@@ -1236,3 +1236,18 @@ test('unloading the plugin closes every stream and forgets every store', async (
     h.reset('s-unload')
   })
 })
+
+test('a project picked from the header loads and streams on first attach', async () => {
+  await withHost((entry) => ({ view: viewFor(entry.url.includes('projectId=p2') ? 'p2' : 'p1') }), async (host) => {
+    const h = face.testHooks()
+    const store = h.pickedStore('p2')
+    assert.equal(store.projectId, 'p2')
+    h.attachStore(store)
+    await flush()
+    await flush()
+    assert.ok(host.calls.some((call) => call.url === '/api/roadmap-board/view?projectId=p2'), 'reads the picked project')
+    assert.equal(store.snapshot.view?.project?.projectId, 'p2')
+    assert.equal(store.source?.url, '/api/roadmap-board/stream?projectId=p2')
+    h.detachStore(store)
+  })
+})

@@ -379,15 +379,21 @@ export function createRoadmapService({
       const telemetry = await readRoadmap(record)
       const index = planIndex(telemetry.parsed)
       const events = Array.isArray(record.events) ? record.events : []
+      // A plan removed from ROADMAP.md but still held in the ledger may only be
+      // released (by a human or the system) so its claim never pins a session.
+      const known = new Set(events.map((event) => event.planId))
       const ctx = {
         planExists: (planId) => index.has(planId),
         dependsOf: (planId) => index.get(planId)?.depends ?? [],
         sessionExists: typeof sessionExists === 'function' ? sessionExists : undefined,
       }
+      const ctxFor = (command) => command.kind === 'release' && !index.has(command.planId) && known.has(command.planId)
+        ? { ...ctx, planExists: () => true }
+        : ctx
       const at = now()
       /** @type {LedgerEvent[]} */
       const appended = []
-      for (const command of commands) appended.push(applyCommand([...events, ...appended], { ...command, at }, ctx))
+      for (const command of commands) appended.push(applyCommand([...events, ...appended], { ...command, at }, ctxFor(command)))
       return persist(projectId, appended, telemetry)
     })
   }
@@ -568,12 +574,12 @@ export function createRoadmapService({
         dependsOf: (id) => index.get(id)?.depends ?? [],
         sessionExists: sessionChecker,
       })
-      // Validate before delivering: never message the agent about feedback the
-      // ledger would then refuse to record (e.g. the plan left review).
-      validate(sessionExists)
+      // SPEC §7 order: record the feedback durably first, then deliver. The
+      // agent is never messaged about feedback the ledger does not hold.
+      const feedbackEvent = validate(sessionExists)
+      const claimant = fold(events).get(planId)?.claim?.sessionId ?? null
+      let view = await persist(projectId, [feedbackEvent], telemetry)
 
-      const state = fold(events).get(planId)
-      const claimant = state?.claim?.sessionId ?? null
       /** @type {{ ok: boolean, code?: string }} */
       let delivery = { ok: false, code: claimant === null ? 'no-claimant' : 'not-deliverable' }
       if (claimant !== null && typeof deliverFeedback === 'function') {
@@ -585,34 +591,21 @@ export function createRoadmapService({
           delivery = { ok: false, code: String(error?.code ?? error?.message ?? 'delivery-error') }
         }
       }
+      if (delivery.ok) return view
 
-      if (delivery.ok) return persist(projectId, [validate(sessionExists)], telemetry)
-
-      // SPEC §7 step 3, on the ledger's own terms: a `feedback` event (which
-      // moves `review` -> `in_progress` and keeps the claim) is followed by a
-      // `system` release carrying the delivery failure, so the plan ends in
-      // `todo` with the human text kept for the next claimant. The system
-      // release cannot come first: the ledger never lets `system` act on a
-      // plan in `review`. The event texts are planned and folded as a whole
-      // first, so a sequence the fold cannot apply is never half recorded.
+      // SPEC §7 step 3: undeliverable → the plan (now in_progress after the
+      // feedback) is released to todo by `system`; the text stays on the timeline.
       logger?.warn?.(`roadmap-board: feedback on ${planId} undeliverable (${String(delivery.code)}); plan released to todo`)
-      const reason = String(delivery.code ?? 'unknown')
-      const planned = [
-        validate(sessionExists),
-        {
-          seq: lastSeq(events) + 1,
-          planId,
-          kind: 'release',
-          actor: 'system',
-          text: undeliverableMarker(text, reason),
-          at,
-        },
-      ]
-      const after = fold([...events, ...planned]).get(planId)
-      if (after?.status !== 'todo' || after.claim !== null) {
-        throw fail('invalid-transition', `could not release plan ${planId} after an undeliverable feedback`)
-      }
-      return persist(projectId, planned, telemetry)
+      const recorded = requireRecord(projectId).events ?? []
+      const release = applyCommand(recorded, {
+        kind: 'release', planId, actor: 'system',
+        text: undeliverableMarker(text, String(delivery.code ?? 'unknown')), at: now(),
+      }, {
+        planExists: (id) => index.has(id),
+        dependsOf: (id) => index.get(id)?.depends ?? [],
+      })
+      view = await persist(projectId, [release], telemetry)
+      return view
     })
   }
 
@@ -645,8 +638,20 @@ export function createRoadmapService({
       if (table.get(projectId) === undefined) throw fail('unknown-project', `unknown project: ${String(projectId)}`)
       const state = liveOf(projectId)
       state.subscribers.add(fn)
+      // SPEC §3: while a board is open, check the base-branch head every
+      // pollIntervalMs (refresh itself is throttled and publishes on change).
+      if (state.watch === undefined || state.watch === null) {
+        state.watch = setInterval(() => {
+          api.refresh(projectId).catch((error) => logger?.warn?.(`roadmap-board: head check failed for ${projectId}: ${String(error?.message ?? error)}`))
+        }, config.pollIntervalMs)
+        state.watch.unref?.()
+      }
       return () => {
         state.subscribers.delete(fn)
+        if (state.subscribers.size === 0 && state.watch) {
+          clearInterval(state.watch)
+          state.watch = null
+        }
       }
     },
 
@@ -789,7 +794,11 @@ export function createRoadmapService({
     },
 
     close() {
-      for (const state of live.values()) state.subscribers.clear()
+      for (const state of live.values()) {
+        state.subscribers.clear()
+        if (state.watch) clearInterval(state.watch)
+        state.watch = null
+      }
       live.clear()
       chains.clear()
     },

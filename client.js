@@ -626,6 +626,9 @@ window.__ModuleLoader__.load({
       let store = STORES.get(key)
       if (store === undefined) {
         store = createStore(key, null)
+        // The picked project is the store's identity; attach() resolves it.
+        store.projectId = projectId
+        store.snapshot = derive(store)
         STORES.set(key, store)
       }
       return store
@@ -688,10 +691,13 @@ window.__ModuleLoader__.load({
       store.attached += 1
       publish(store)
       if (store.attached === 1) {
-        // Only a Session-derived store resolves itself; a picked project has no
-        // Session to ask, so it streams what it already has.
         if (store.mode === 'session' && store.sessionId !== null && store.view === null && store.loadError === null) {
           void resolveSession(store, store.sessionId)
+          return
+        }
+        // A picked project with no view yet: read it once over REST, then stream.
+        if (store.mode === 'project' && store.projectId !== null && store.view === null) {
+          void selectProject(store, store.projectId)
           return
         }
         // Nothing to resolve, or a kept view: the stream tells whether the Host
@@ -1893,6 +1899,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
         timelineOfPlan: (plan) => timelineOfPlan(plan),
         /** One Session's store, as the surfaces see it. */
         store: (sessionId) => storeFor(sessionId),
+        /** The store a header pick creates (no Session). */
+        pickedStore: (projectId) => storeForProject(projectId),
+        attachStore: (store) => attach(store),
+        detachStore: (store) => detach(store),
         snapshot: (sessionId = 's1') => storeFor(sessionId).snapshot,
         /** Attach/detach like the mount effect (refcounted). */
         attach: (sessionId) => attach(storeFor(sessionId)),

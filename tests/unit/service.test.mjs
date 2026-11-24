@@ -750,3 +750,75 @@ test('a claim whose session never submitted still shows the branch in the view',
   const view = await service.refresh(projectId, { force: true })
   assert.equal(planByBranch(view, 'feat/b')?.id, 'P1.1')
 })
+
+// ── final-review fixes ─────────────────────────────────────────────────────
+
+test('feedback is durable before delivery; undeliverable release gets the next unique seq', async () => {
+  let table
+  const seenAtDelivery = []
+  const { service, projectId, table: t } = setup({
+    deliverFeedback: async () => {
+      seenAtDelivery.push(table.get(projectId).events.at(-1).kind)
+      return { ok: false, code: 'session/not-found' }
+    },
+  })
+  table = t
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'sum' })
+  const view = await service.feedback({ projectId, planId: 'P1.1', text: 'redo' })
+  assert.deepEqual(seenAtDelivery, ['feedback'], 'feedback is persisted before the agent is messaged')
+  const seqs = table.get(projectId).events.map((event) => event.seq)
+  assert.equal(new Set(seqs).size, seqs.length, 'seq values are unique')
+  assert.deepEqual(seqs, [...seqs].sort((a, b) => a - b), 'seq values are monotonic')
+  assert.equal(plan(view, 'P1.1').status, 'todo')
+})
+
+test('a delivery that throws after the feedback was stored still leaves a consistent ledger', async () => {
+  const { service, projectId, table } = setup({ deliverFeedback: async () => { throw new Error('boom') } })
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'sum' })
+  await service.feedback({ projectId, planId: 'P1.1', text: 'redo' })
+  assert.deepEqual(table.get(projectId).events.slice(-2).map((event) => [event.kind, event.actor]), [['feedback', 'human'], ['release', 'system']])
+})
+
+test('a claimed plan removed from ROADMAP.md can be released by the human', async () => {
+  const roadmap = '# Roadmap: Flat\n\n## P1: A\n### P1.1: one\n### P1.2: two\n'
+  const git = fakeGit({ roadmap })
+  const { service, projectId } = setup({ git })
+  await service.claim({ ...A(), planId: 'P1.2' })
+  git.state.roadmap = '# Roadmap: Flat\n\n## P1: A\n### P1.1: one\n'
+  await service.refresh(projectId, { force: true })
+  const view = await service.release({ projectId, planId: 'P1.2' })
+  assert.equal(view.removedPlans.find((entry) => entry.id === 'P1.2').status, 'todo')
+  // The session is free again.
+  const claimed = await service.claim({ ...A(), planId: 'P1.1' })
+  assert.equal(claimed.plan.status, 'in_progress')
+  // Still no new work on a removed plan.
+  await assert.rejects(service.claim({ ...B(), planId: 'P1.2' }), { code: 'unknown-plan' })
+  await assert.rejects(service.release({ projectId, planId: 'P9.9' }), { code: 'unknown-plan' })
+})
+
+test('an open board checks the base head every pollIntervalMs and stops on last unsubscribe', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  try {
+    let clock = 0
+    const git = fakeGit()
+    const { service, projectId } = setup({ git, now: () => clock, config: { pollIntervalMs: 1000 } })
+    await service.refresh(projectId, { force: true })
+    const views = []
+    const off = service.subscribe(projectId, (view) => views.push(view))
+    git.state.commits.push('c0ffee0000000000000000000000000000000002')
+    clock += 1000
+    t.mock.timers.tick(1000)
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve))
+    assert.ok(views.some((view) => view.project.baseCommit === 'c0ffee0000000000000000000000000000000002'), 'new base commit is pushed')
+    off()
+    const before = git.state.headCalls
+    clock += 5000
+    t.mock.timers.tick(5000)
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(git.state.headCalls, before, 'no head checks after the last unsubscribe')
+  } finally {
+    t.mock.timers.reset()
+  }
+})
