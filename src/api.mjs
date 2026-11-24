@@ -86,8 +86,20 @@ export function createApiHandler({ service, rejection, cwdOfSession } = {}) {
 
   const badRequest = message => new RoadmapError('bad-request', message, 400)
 
-  /** Read the JSON body: at most {@link MAX_BODY_BYTES}, an object. */
+  /**
+   * Read a JSON request body: JSON content type (parameters such as charset
+   * allowed), at most {@link MAX_BODY_BYTES}, an object.
+   */
   const readBody = async req => {
+    const contentType = String(req.headers?.['content-type'] ?? '').split(';')[0].trim().toLowerCase()
+    if (contentType !== 'application/json') {
+      req.resume?.()
+      throw new RoadmapError(
+        'unsupported-media-type',
+        contentType === '' ? 'A request body needs "content-type: application/json".' : `Unsupported content type "${contentType}"; send application/json.`,
+        415,
+      )
+    }
     const declared = Number(req.headers?.['content-length'])
     if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
       req.resume?.()
@@ -134,6 +146,15 @@ export function createApiHandler({ service, rejection, cwdOfSession } = {}) {
     return value
   }
 
+  /** Decode one path parameter; a malformed escape is the client's fault (400). */
+  const pathParam = (raw) => {
+    try {
+      return decodeURIComponent(raw)
+    } catch {
+      throw badRequest(`Malformed percent-encoding in path parameter "${raw}".`)
+    }
+  }
+
   const requiredQuery = (url, name) => {
     const value = url.searchParams.get(name)
     if (value === null || value.trim() === '') {
@@ -142,21 +163,25 @@ export function createApiHandler({ service, rejection, cwdOfSession } = {}) {
     return value
   }
 
-  /** Open one SSE response; the service subscription is shared per project. */
+  /**
+   * Open one SSE response; the service subscription is shared per project.
+   *
+   * Cleanup (unsubscribe, entry removal, ping) is registered before any
+   * fallible work, and a failure while setting the stream up rolls it back.
+   * The first thing set up is the current view, so a service failure still
+   * gets an ordinary JSON error response.
+   * @returns {{ responded: boolean, error?: unknown }}
+   */
   const openStream = (req, res, projectId) => {
     const channel = channelFor(channels, service, projectId)
-    res.writeHead(200, {
-      'content-type': SSE_TYPE,
-      'cache-control': 'no-cache, no-transform',
-      connection: 'keep-alive',
-      'x-accel-buffering': 'no',
-    })
-    res.flushHeaders?.()
     const sink = (view) => {
       res.write(`data: ${JSON.stringify(view)}\n\n`)
     }
     let ping
+    let closed = false
     const close = () => {
+      if (closed) return
+      closed = true
       if (ping !== undefined) clearInterval(ping)
       ping = undefined
       channel.listeners.delete(sink)
@@ -171,18 +196,42 @@ export function createApiHandler({ service, rejection, cwdOfSession } = {}) {
     }
     channel.listeners.add(sink)
     open.add(entry)
-    // The initial frame is the last known view: the stream never fails on a miss.
-    sink(service.view(projectId))
-    ping = setInterval(() => {
-      try {
-        res.write(': ping\n\n')
-      } catch {
-        close()
-      }
-    }, PING_MS)
-    ping.unref?.()
     res.on?.('close', close)
     res.on?.('error', close)
+    let initial
+    try {
+      // The initial frame is the last known view: resolve it before any byte is sent.
+      initial = service.view(projectId)
+      res.writeHead(200, {
+        'content-type': SSE_TYPE,
+        'cache-control': 'no-cache, no-transform',
+        connection: 'keep-alive',
+        'x-accel-buffering': 'no',
+      })
+      res.flushHeaders?.()
+      sink(initial)
+      ping = setInterval(() => {
+        try {
+          res.write(': ping\n\n')
+        } catch {
+          close()
+        }
+      }, PING_MS)
+      ping.unref?.()
+    } catch (error) {
+      close()
+      // Decide before ending: the response may still be writable as JSON.
+      const responded = res.headersSent === true
+      if (responded) {
+        try {
+          res.end()
+        } catch {
+          // The socket is already gone.
+        }
+      }
+      return { responded, error }
+    }
+    return { responded: true }
   }
 
   /**
@@ -218,7 +267,10 @@ export function createApiHandler({ service, rejection, cwdOfSession } = {}) {
 
     if (rest === '/stream') {
       if (method !== 'GET') return methodNotAllowed('GET')
-      return openStream(req, res, requiredQuery(url, 'projectId'))
+      const projectId = requiredQuery(url, 'projectId')
+      const opened = openStream(req, res, projectId)
+      if (opened.error !== undefined) throw opened.error
+      return
     }
 
     if (rest === '/reload') {
@@ -233,7 +285,7 @@ export function createApiHandler({ service, rejection, cwdOfSession } = {}) {
     const settings = /^\/projects\/([^/]+)\/settings$/.exec(rest)
     if (settings !== null) {
       if (method !== 'PUT') return methodNotAllowed('PUT')
-      const projectId = decodeURIComponent(settings[1])
+      const projectId = pathParam(settings[1])
       const body = await readBody(req)
       const patch = {
         baseBranch: optionalString(body, 'baseBranch'),
@@ -251,7 +303,7 @@ export function createApiHandler({ service, rejection, cwdOfSession } = {}) {
     const plan = /^\/plans\/([^/]+)\/(approve|feedback|release|reopen)$/.exec(rest)
     if (plan !== null) {
       if (method !== 'POST') return methodNotAllowed('POST')
-      const planId = decodeURIComponent(plan[1])
+      const planId = pathParam(plan[1])
       const action = plan[2]
       const body = await readBody(req)
       const projectId = requiredString(body, 'projectId')
@@ -271,11 +323,17 @@ export function createApiHandler({ service, rejection, cwdOfSession } = {}) {
   const handler = async (req, res) => {
     if (rejected(req, res)) return
     const method = (req.method ?? 'GET').toUpperCase()
-    const url = new URL(String(req.url ?? '/'), 'http://localhost')
-    const path = url.pathname
-    const rest = path === BASE_PATH || path.startsWith(`${BASE_PATH}/`) ? path.slice(BASE_PATH.length) : path
+    let rest = ''
     const methodNotAllowed = (allow) => sendJson(res, 405, { code: 'method-not-allowed', message: `Method ${method} is not allowed on ${rest}.` }, allow)
     try {
+      let url
+      try {
+        url = new URL(String(req.url ?? '/'), 'http://localhost')
+      } catch {
+        throw badRequest('Request URL is not valid.')
+      }
+      const path = url.pathname
+      rest = path === BASE_PATH || path.startsWith(`${BASE_PATH}/`) ? path.slice(BASE_PATH.length) : path
       if (rest === '' || rest === '/') {
         throw new RoadmapError('not-found', `No route ${method} ${rest}.`, 404)
       }

@@ -130,15 +130,23 @@ test('roadmap_status lists phases with %, plans with status and claimant, (yours
   assert.match(other, /Nothing is claimable by you right now/)
 })
 
-test('roadmap_status tells an agent waiting for review that the plan unlocked nothing yet', async () => {
+test('roadmap_status tells an agent waiting for review to do nothing until the human acts', async () => {
   const { tool, exec } = setup()
   await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec())
   await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'green' }, exec())
   const text = await tool('roadmap_status').execute({}, exec())
-  assert.match(text, /You are waiting for review of P1\.1;/)
-  // A submitted plan is not marked (yours): there is nothing left to do on it.
-  assert.doesNotMatch(text, /\(yours\)/)
-  assert.doesNotMatch(text, /Goal: Goal:/)
+  assert.match(text, /You are waiting for review of P1\.1; do nothing on it until the human approves or sends feedback \(feedback arrives as a new message\)\./)
+  // SPEC §5: review is an active claim, so the plan is still (yours) and no
+  // other plan is offered.
+  assert.match(text, / {2}P1\.1 CI setup {2}\[review\] · sess-a @ feat\/a {2}\(yours\)/)
+  assert.doesNotMatch(text, /Claimable now by you/)
+  assert.doesNotMatch(text, /claim another plan/)
+  // A second claim is refused: P1.2 first reports its open dependency (P1.1 is
+  // in review, not done), and P1.1 itself is already claimed.
+  const again = await tool('roadmap_claim').execute({ plan_id: 'P1.2' }, exec())
+  assert.match(again, /^Error dependencies-open: plan P1\.2 has open dependencies: P1\.1/)
+  const same = await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec())
+  assert.match(same, /^Error already-claimed:/)
 })
 
 test('roadmap_status with phase_id shows one phase; an unknown phase lists the real ids', async () => {

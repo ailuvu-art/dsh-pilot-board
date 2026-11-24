@@ -74,10 +74,9 @@ const STATUS_NOTE = 'States: todo, in_progress, blocked, review (waiting for the
  * phase with its percentage, each plan with its status and claimant, marking
  * claimable plans and the caller's own claim).
  * @param {{ view: BoardView, ownPlanId: string|null, claimable: string[], phaseId: string|null }} result
- * @param {{ sessionId: string }} caller
  * @returns {string}
  */
-export function renderStatus(result, caller) {
+export function renderStatus(result) {
   const { view } = result
   const lines = []
   const missing = view.errors.find((error) => error.code === 'roadmap-missing')
@@ -114,14 +113,15 @@ export function renderStatus(result, caller) {
   }
 
   lines.push('')
-  // A plan waiting for review is not shown as (yours) or claimed: the agent
-  // has nothing to do on it, and it no longer blocks the session.
-  const reviewOwned = view.phases.flatMap((phase) => phase.plans).filter((plan) => plan.status === 'review' && plan.claim?.sessionId === caller.sessionId)
+  // `ownPlanId` is the session's active claim in any of SPEC §5's active
+  // states, `review` included: a submitted plan still belongs to the agent.
   if (own !== null) {
     const plan = findPlan(view, own)
-    lines.push(`Your active claim: ${own}${plan ? ` ${plan.title} [${plan.status}]` : ''}. Submit it with roadmap_submit when the work is done; you cannot mark it done yourself.`)
-  } else if (reviewOwned.length > 0) {
-    lines.push(`You are waiting for review of ${reviewOwned.map((plan) => plan.id).join(', ')}; the plan unlocks only when the human approves it or sends feedback. Meanwhile you may claim another plan marked (claimable).`)
+    if (plan?.status === 'review') {
+      lines.push(`You are waiting for review of ${own}; do nothing on it until the human approves or sends feedback (feedback arrives as a new message).`)
+    } else {
+      lines.push(`Your active claim: ${own}${plan ? ` ${plan.title} [${plan.status}]` : ''}. Submit it with roadmap_submit when the work is done; you cannot mark it done yourself.`)
+    }
   } else if (result.claimable.length > 0) {
     lines.push(`Claimable now by you: ${result.claimable.join(', ')}. Use roadmap_claim with one of these ids.`)
   } else {
@@ -295,7 +295,7 @@ export function createTools({ service, config, cwdOf }) {
       async execute(args, exec) {
         return run(exec, async ({ sessionId, cwd }) => {
           const result = await service.status({ sessionId, cwd, phaseId: args?.phase_id })
-          return renderStatus(result, { sessionId })
+          return renderStatus(result)
         })
       },
     },

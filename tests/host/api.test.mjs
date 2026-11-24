@@ -366,6 +366,23 @@ test('POST /plans/:planId/:action dispatches approve, feedback, release and reop
   assert.equal(reopen.body.v, 1)
 })
 
+test('malformed percent-encoding in a path parameter is a 400', async () => {
+  const { service, origin } = await server()
+  const badPlan = await request(origin, 'POST', '/plans/%E0%A4%A/approve', { projectId: 'proj-a' })
+  assert.equal(badPlan.status, 400)
+  assert.equal(badPlan.body.code, 'bad-request')
+
+  const badProject = await request(origin, 'PUT', '/projects/%E0%A4%A/settings', { baseBranch: 'main' })
+  assert.equal(badProject.status, 400)
+  assert.equal(badProject.body.code, 'bad-request')
+
+  const badEscape = await request(origin, 'POST', '/plans/%ZZ/reopen', { projectId: 'proj-a' })
+  assert.equal(badEscape.status, 400)
+  assert.equal(badEscape.body.code, 'bad-request')
+
+  assert.deepEqual(service.calls, [], 'a malformed path never reaches the service')
+})
+
 test('plan ids are URL-decoded before reaching the service', async () => {
   const { service, origin } = await server()
   await request(origin, 'POST', `/plans/${encodeURIComponent('P 1/x')}/approve`, { projectId: 'proj-a' })
@@ -379,6 +396,37 @@ test('a service RoadmapError keeps its status and code', async () => {
   assert.deepEqual(result.body, { code: 'invalid-transition', message: 'Plan P9 is not in review.' })
 })
 
+test('a JSON body is required: missing or non-JSON content type is 415 before reading', async () => {
+  const { service, origin } = await server()
+  const send = async (method, path, contentType, payload) => {
+    const headers = contentType === undefined ? {} : { 'content-type': contentType }
+    const response = await fetch(`${origin}${BASE_PATH}${path}`, { method, headers, body: payload })
+    const text = await response.text()
+    return { status: response.status, body: text === '' ? undefined : JSON.parse(text) }
+  }
+  const cases = [
+    ['POST', '/reload', undefined, '{"projectId":"proj-a"}'],
+    ['POST', '/reload', 'text/plain', '{"projectId":"proj-a"}'],
+    ['POST', '/reload', 'application/json-patch+json', '{"projectId":"proj-a"}'],
+    ['POST', '/reload', 'application/x-www-form-urlencoded', 'projectId=proj-a'],
+    ['POST', '/plans/P1/approve', 'text/plain', '{"projectId":"proj-a"}'],
+    ['PUT', '/projects/proj-a/settings', 'text/plain', '{"baseBranch":"main"}'],
+  ]
+  for (const [method, path, contentType, payload] of cases) {
+    const result = await send(method, path, contentType, payload)
+    assert.equal(result.status, 415, `${method} ${path} ${contentType}`)
+    assert.equal(result.body.code, 'unsupported-media-type', `${method} ${path} ${contentType}`)
+  }
+  const noBody = await send('POST', '/reload', undefined, undefined)
+  assert.equal(noBody.status, 415, 'a POST without a declared body is still JSON-only')
+  assert.deepEqual(service.calls, [], 'a rejected content type never reaches the service')
+
+  const charset = await send('POST', '/reload', 'application/json; charset=utf-8', '{"projectId":"proj-a"}')
+  assert.equal(charset.status, 200)
+  const casing = await send('POST', '/reload', 'Application/JSON', '{"projectId":"proj-a"}')
+  assert.equal(casing.status, 200)
+})
+
 test('json bodies are validated: 64 KiB, an object, required strings', async () => {
   const { service, origin } = await server()
   const expectBad = async (method, path, body, label) => {
@@ -388,7 +436,7 @@ test('json bodies are validated: 64 KiB, an object, required strings', async () 
     assert.equal(typeof result.body.message, 'string', label)
   }
 
-  await expectBad('POST', '/reload', undefined, 'no body')
+  await expectBad('POST', '/reload', '', 'empty body')
   await expectBad('POST', '/reload', '{not json', 'malformed JSON')
   await expectBad('POST', '/reload', '[]', 'array body')
   await expectBad('POST', '/reload', '"proj-a"', 'string body')
@@ -550,6 +598,31 @@ test('SSE: a second subscriber after the first left starts a new subscription', 
     again.reader.close()
   }
   await waitUntil(() => handler.openStreams() === 0, 'cleanup')
+})
+
+test('SSE: a failure setting the stream up leaves no subscription and no open stream', async () => {
+  const { service, origin, handler } = await server()
+  const normalView = service.view
+  service.view = (projectId) => {
+    if (projectId === 'broken') throw new Error('view exploded')
+    return normalView(projectId)
+  }
+  const failed = await request(origin, 'GET', '/stream?projectId=broken')
+  assert.equal(failed.status, 500)
+  assert.equal(failed.body.code, 'internal')
+  assert.equal(handler.openStreams(), 0, 'no stream remains open')
+  assert.equal(service.counts.subscribe, 1)
+  assert.equal(service.counts.unsubscribe, 1, 'the subscription is rolled back')
+  assert.equal(service.listenerCount('broken'), 0)
+
+  // The handler still serves the next stream cleanly.
+  const live = await openStream(origin, '/stream?projectId=proj-a')
+  try {
+    await live.reader.nextFrame(0)
+    assert.equal(handler.openStreams(), 1)
+  } finally {
+    live.reader.close()
+  }
 })
 
 test('SSE: /stream needs projectId', async () => {

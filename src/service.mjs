@@ -45,16 +45,13 @@ const VIEW_VERSION = 1
 /** CONTRACTS: a plan timeline is bounded to its last N events. */
 const TIMELINE_LIMIT = 50
 
-/** States that hold a claim (SPEC §5): the plan is not claimable by anybody. */
-const ACTIVE = new Set(['in_progress', 'blocked', 'review'])
-
 /**
- * States whose claim blocks the *session* from claiming another plan. Review is
- * excluded on purpose: the work is submitted and the agent can do nothing with
- * the plan until the human acts, so "wait for review" must not also mean "do
- * nothing else" (the ledger's `activeClaimOf` / `session-has-claim` agree).
+ * States that hold an active claim (SPEC §5), the ledger's own notion (see
+ * `activeClaimOf`): the plan is not claimable by anybody, and its session may
+ * not claim another plan — a submitted plan in `review` still belongs to the
+ * agent until the human approves it or sends feedback.
  */
-const CLAIM_BLOCKS = new Set(['in_progress', 'blocked'])
+const ACTIVE = new Set(['in_progress', 'blocked', 'review'])
 
 /**
  * Text of the `system` release recorded right after a `feedback` that could
@@ -520,13 +517,14 @@ export function createRoadmapService({
   }
 
   /**
-   * The session's active claim from the derived view (no extra fold).
+   * The session's active claim from the derived view (no extra fold), in any
+   * of the ledger's active states — `in_progress`, `blocked`, or `review`.
    * @param {BoardView} view @param {string} sessionId @returns {string|null}
    */
   function ownPlanOf(view, sessionId) {
     for (const phase of view.phases) {
       for (const plan of phase.plans) {
-        if (plan.claim?.sessionId === sessionId && CLAIM_BLOCKS.has(plan.status)) return plan.id
+        if (plan.claim?.sessionId === sessionId && ACTIVE.has(plan.status)) return plan.id
       }
     }
     return null
@@ -695,6 +693,8 @@ export function createRoadmapService({
       // `dependencies-open`, not "unknown plan").
       const open = target.plan.depends.filter((dep) => findDependency(view, dep) !== 'done')
       if (open.length) throw fail('dependencies-open', `plan ${planId} has open dependencies: ${open.join(', ')}`)
+      // SPEC §5: at most one active claim per session; `review` counts, so a
+      // session waiting for review cannot take another plan.
       const own = ownPlanOf(view, op.sessionId)
       if (own !== null) throw fail('session-has-claim', `session ${op.sessionId} already holds a claim on ${own}`)
 

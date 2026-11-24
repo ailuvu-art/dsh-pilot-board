@@ -182,11 +182,32 @@ test('status lists claimable plans by dependency; empty once the session holds a
   assert.equal(second.ownPlanId, null)
   assert.deepEqual(second.claimable, [])
 
-  // While A waits for the review of P1.1 it may take other work, but never a
-  // second plan at the same time.
+  // SPEC §5 counts `review` as an active claim: A keeps its claim on P1.1
+  // while it waits for the human, so it has nothing claimable and cannot take
+  // a second plan — not even a dependency-free one.
   await service.submit({ ...A(), planId: 'P1.1', text: 'done' })
+  const waiting = await service.status(A())
+  assert.equal(waiting.ownPlanId, 'P1.1')
+  assert.deepEqual(waiting.claimable, [])
+  await rejectsWith(() => service.claim({ ...A(), planId: 'P1.1' }), 'already-claimed')
+
+  // Only once the human approves is the claim gone.
   await service.approve({ projectId: REPO.projectId, planId: 'P1.1' })
-  await service.submit({ ...A(), planId: 'P1.2', text: 'never — not claimed' }).catch(() => {})
+  const free = await service.status(A())
+  assert.equal(free.ownPlanId, null)
+  assert.deepEqual(free.claimable, ['P1.2'])
+})
+
+test('a session waiting for review cannot claim a dependency-free plan', async () => {
+  const roadmap = '# Roadmap: Two phases\n## P1: A\n### P1.1: one\n## P2: B\n### P2.1: two\n'
+  const { service, projectId } = setup({ git: fakeGit({ roadmap }) })
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'done' })
+  // P2.1 is claimable for anybody else...
+  assert.deepEqual((await service.status(B())).claimable, ['P2.1'])
+  // ...but not for the session whose plan is in review.
+  assert.deepEqual((await service.status(A())).claimable, [])
+  await rejectsWith(() => service.claim({ ...A(), planId: 'P2.1' }), 'session-has-claim')
 })
 
 test('claim records session, worktree, branch and time; detached HEAD is recorded', async () => {

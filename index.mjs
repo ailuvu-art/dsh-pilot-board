@@ -29,27 +29,44 @@ try {
  * Activate on the Host. Optional services are read via ctx.get: tools only where a
  * model runs, webServer/connection/sessionController only in the web composition.
  */
-export function apply(ctx, rawConfig = {}) {
+export async function apply(ctx, rawConfig = {}) {
   const config = resolveConfig(rawConfig)
-  return installHost(ctx, config)
+  const host = installHost(ctx, config)
+  await host.ready
+  return host
 }
 
 export function installHost(ctx, config) {
   const log = (m) => ctx.logger?.warn?.(m)
-  const host = { config, service: null, api: null, ready: null }
+  const host = { config, service: null, api: null, ready: null, disposed: false }
+  /** @type {null | { close?: () => Promise<void> }} */
+  let store = null
+  let service = null
+  // Registered before any await so an unload during activation still closes
+  // the storage domain, and awaits the close so a quick reload can re-open it.
+  ctx.effect(() => async () => {
+    host.disposed = true
+    service?.close()
+    await host.ready?.catch(() => {})
+    service?.close()
+    await store?.close?.()
+  }, 'roadmap-board: service')
   host.ready = (async () => {
     const [{ createRoadmapService }, { createTools }, lifecycle] = await Promise.all([
       import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/lifecycle.mjs'),
     ])
-    const store = await openTable(ctx, log)
-    const service = createRoadmapService({
+    store = await openTable(ctx)
+    if (host.disposed) return
+    const sessions = ctx.get('sessions')
+    service = createRoadmapService({
       table: store.table,
       config,
+      // Live sessions only: reopen hands a plan back to a session that can act now.
+      sessionExists: (id) => sessions?.get?.(id) !== undefined,
       deliverFeedback: lifecycle.createFeedbackDelivery(ctx, log),
       logger: { info: m => ctx.logger?.info?.(m), warn: log },
     })
     host.service = service
-    ctx.effect(() => () => { service.close(); void store.close?.() }, 'roadmap-board: service')
     lifecycle.wireLifecycle(ctx, { service, config, log })
 
     const tools = ctx.get('tools')
@@ -65,6 +82,7 @@ export function installHost(ctx, config) {
     const connection = ctx.get('connection')
     if (webServer !== undefined && connection !== undefined) {
       const { createApiHandler, BASE_PATH } = await import('./src/api.mjs')
+      if (host.disposed) return
       const handler = createApiHandler({
         service,
         rejection: (req) => connection.requestRejection?.(req),
@@ -97,15 +115,15 @@ export async function cwdOfSession(ctx, sessionId) {
   }
 }
 
-async function openTable(ctx, log) {
+/**
+ * Memory only when no storage facility is mounted (tests). A facility that fails
+ * (already-open, invalid-record) fails activation instead of silently starting
+ * an empty, volatile ledger.
+ */
+async function openTable(ctx) {
   const { memoryTable, fromDomain } = await import('./src/store.mjs')
   const facility = ctx.get('storageDomain')
   if (facility === undefined) return { table: memoryTable() }
-  try {
-    const { roadmapDomainSpec } = await import('./src/domain.mjs')
-    return fromDomain(await facility.open(roadmapDomainSpec()))
-  } catch (error) {
-    log(`roadmap-board: storage domain unavailable (${String(error)}); using memory`)
-    return { table: memoryTable() }
-  }
+  const { roadmapDomainSpec } = await import('./src/domain.mjs')
+  return fromDomain(await facility.open(roadmapDomainSpec()))
 }
