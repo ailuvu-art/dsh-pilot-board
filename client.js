@@ -1,0 +1,1673 @@
+/** @ts-check */
+/**
+ * Browser half of dsh-roadmap-board (SPEC.md §8–§10).
+ *
+ * One right-sidebar tab, `roadmap-board`, for the Session in view:
+ *  - header — project picker, roadmap title, base branch + short commit,
+ *    overall progress bar, Reload, and a settings popover for `baseBranch` /
+ *    `roadmapPath` (PUT /projects/:projectId/settings),
+ *  - validation errors from ROADMAP.md, with line numbers,
+ *  - expandable phase rows with a done/total bar and in-progress / review /
+ *    blocked counts,
+ *  - plan cards — status badge, branch + worktree, claimant link into the
+ *    workspace, relative "updated" age, dependency chips (grey until done),
+ *    a collapsible plain-text description, done criteria, per-plan timeline,
+ *    an actions menu (Release / Reopen) and, for `review`, the agent's
+ *    summary with Approve and Feedback,
+ *  - "Removed plans" (ledger state for IDs ROADMAP.md dropped),
+ *  - a project-wide timeline, newest first, filterable by phase.
+ *
+ * Data flow: GET `/projects` and GET `/view?sessionId=` resolve the current
+ * project once, then `GET /stream?projectId=` pushes every BoardView as an SSE
+ * frame — the board never polls. Reconnect uses exponential backoff and comes
+ * back with a resumed stream (the API's first frame is the current view).
+ * Mutations POST to the same API; every response is a BoardView. The body and
+ * the tab title are the only surfaces, so the live view is one module store.
+ *
+ * Every colour is a `--dsw-alias-*` theme token and every string comes from the
+ * `roadmapBoard` locale namespace, so light/dark and language follow the host.
+ * The only module-table dependency is `react`; `react-dom` (for portals) is
+ * requested optionally.
+ */
+window.__ModuleLoader__.load({
+  id: 'dsh-roadmap-board',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React
+    let createPortal
+    try {
+      createPortal = require('react-dom').createPortal
+    } catch {
+      createPortal = undefined
+    }
+
+    const NS = 'roadmapBoard'
+    const BASE = '/api/roadmap-board'
+
+    /**
+     * The locale namespace, in the bundle: a client cannot load JSON assets.
+     * `locale/en.json` and `locale/vi.json` carry the same key sets (plus the
+     * `meta` block for the plugin directory) and the unit test pins them equal.
+     * Same shape as dsh-working-note/client.js:235.
+     */
+    const DICT = { en: enDict(), vi: viDict() }
+
+    /* ── copy ─────────────────────────────────────────────────────────────── */
+
+    /** English copy: the `roadmapBoard` namespace's key set. */
+    function enDict() {
+      return {
+        'tab.title': 'Roadmap',
+        'tab.guide': 'Roadmap board',
+        'tab.guideDescription': 'Phases, plans, claims, and review of this project’s ROADMAP.md',
+        'loading': 'Loading the board…',
+        'retry': 'Try again',
+        'reload': 'Reload',
+        'reloading': 'Reloading…',
+        'refresh': 'Refresh project list',
+        'connection.live': 'Live',
+        'connection.reconnecting': 'Reconnecting…',
+        'connection.offline': 'Offline',
+        'header.project': 'Project',
+        'header.untitled': 'Untitled roadmap',
+        'header.baseBranch': 'Base branch {branch}',
+        'header.commit': 'Commit {commit}',
+        'header.noCommit': 'No base commit',
+        'header.overall': 'Overall progress',
+        'header.phases': '{done} of {total} plans done',
+        'header.settings': 'Roadmap settings',
+        'header.settingsTitle': 'Roadmap settings',
+        'header.settingsHint': 'Where the board reads this project’s ROADMAP.md.',
+        'header.baseBranchLabel': 'Base branch',
+        'header.roadmapPathLabel': 'Roadmap path',
+        'header.settingsSave': 'Save',
+        'header.settingsClose': 'Close',
+        'header.projectOption': '{repo} · {id}',
+        'errors.title': 'Roadmap problems',
+        'errors.line': 'line {line}',
+        'phases.empty': 'No phases in ROADMAP.md yet.',
+        'phases.expand': 'Expand phase {id}',
+        'phases.collapse': 'Collapse phase {id}',
+        'phases.progress': '{done} of {total} done',
+        'phases.plans': '{count} plans',
+        'phases.noPlans': 'No plans in this phase.',
+        'status.todo': 'To do',
+        'status.in_progress': 'In progress',
+        'status.blocked': 'Blocked',
+        'status.review': 'In review',
+        'status.done': 'Done',
+        'plan.updated': 'updated {time}',
+        'plan.branch': 'Branch {branch}',
+        'plan.worktree': 'Worktree {path}',
+        'plan.noBranch': 'No branch recorded',
+        'plan.claimant': 'Claimed by {id}',
+        'plan.claimantOpen': 'Open session {id}',
+        'plan.depends': 'Depends on',
+        'plan.blocks': 'Blocks',
+        'plan.doneWhen': 'Done when',
+        'plan.descriptionShow': 'Show description',
+        'plan.descriptionHide': 'Hide description',
+        'plan.timelineShow': 'Show timeline ({count})',
+        'plan.timelineHide': 'Hide timeline ({count})',
+        'plan.actions': 'Actions for {id}',
+        'plan.release': 'Release',
+        'plan.reopen': 'Reopen',
+        'plan.notes': 'Notes',
+        'review.summary': 'Summary from the agent',
+        'review.approve': 'Approve',
+        'review.approving': 'Approving…',
+        'review.approved': 'Approved',
+        'review.feedbackLabel': 'Feedback for the agent',
+        'review.feedbackSend': 'Send feedback',
+        'review.feedbackSending': 'Sending…',
+        'review.feedbackSent': 'Feedback sent',
+        'review.empty': 'Write what needs to change.',
+        'removed.title': 'Removed plans',
+        'removed.hint': 'Plans the ledger still tracks but ROADMAP.md no longer lists.',
+        'removed.release': 'Release plan {id}',
+        'timeline.title': 'Project timeline',
+        'timeline.empty': 'Nothing has happened yet.',
+        'timeline.filter': 'Filter by phase',
+        'timeline.all': 'All phases',
+        'timeline.count': '{count} events',
+        'timeline.show': 'Show timeline ({count})',
+        'timeline.hide': 'Hide timeline ({count})',
+        'event.claim': 'claimed',
+        'event.note': 'noted',
+        'event.submit': 'submitted for review',
+        'event.block': 'blocked',
+        'event.unblock': 'unblocked',
+        'event.approve': 'approved',
+        'event.feedback': 'sent feedback',
+        'event.release': 'released',
+        'event.reopen': 'reopened',
+        'actor.agent': 'Agent',
+        'actor.human': 'Human',
+        'actor.system': 'System',
+        'time.now': 'just now',
+        'time.minutes': '{count}m ago',
+        'time.hours': '{count}h ago',
+        'time.days': '{count}d ago',
+        'time.date': '{date}',
+        'error.title': 'The board could not load',
+        'error.unknown': 'Something went wrong ({code}).',
+        'error.noProjects': 'No roadmap project is known yet. Open a session inside a git repository with a ROADMAP.md, or add one through the roadmap agent tools.',
+        'error.not-a-project': 'This session’s directory is not inside a git repository with the roadmap on the base branch.',
+        'error.unknown-project': 'The project is no longer known to the board.',
+        'error.missing-session': 'This tab needs a Session to resolve its project.',
+        'error.unknown-session': 'The Host has no working directory for this Session.',
+        'error.open-failed': 'That claimant session could not be opened; it may no longer exist.',
+        'error.roadmap-invalid': 'ROADMAP.md has problems; see the list above.',
+        'error.unknown-plan': 'That plan is not in the roadmap.',
+        'error.already-claimed': 'This plan is already claimed.',
+        'error.dependencies-open': 'Dependencies are not done yet.',
+        'error.session-has-claim': 'That session already holds another claim.',
+        'error.not-claim-holder': 'Only the claimant can do this.',
+        'error.invalid-transition': 'This action is not allowed in the current state.',
+        'error.missing-project': 'No project selected.',
+        'error.network': 'The Host did not answer.',
+        'error.request': 'The request failed ({code}).',
+        'error.load': 'Could not load the board: {message}',
+        'error.action': 'Could not complete the action: {message}',
+      }
+    }
+
+    /** Natural Vietnamese for every `en` key; kept in lockstep by the unit test. */
+    function viDict() {
+      return {
+        'tab.title': 'Lộ trình',
+        'tab.guide': 'Bảng lộ trình',
+        'tab.guideDescription': 'Pha, kế hoạch, lượt nhận việc và duyệt của ROADMAP.md dự án này',
+        'loading': 'Đang tải bảng…',
+        'retry': 'Thử lại',
+        'reload': 'Tải lại',
+        'reloading': 'Đang tải lại…',
+        'refresh': 'Làm mới danh sách dự án',
+        'connection.live': 'Trực tiếp',
+        'connection.reconnecting': 'Đang kết nối lại…',
+        'connection.offline': 'Mất kết nối',
+        'header.project': 'Dự án',
+        'header.untitled': 'Lộ trình chưa có tên',
+        'header.baseBranch': 'Nhánh gốc {branch}',
+        'header.commit': 'Commit {commit}',
+        'header.noCommit': 'Chưa có commit gốc',
+        'header.overall': 'Tiến độ tổng',
+        'header.phases': '{done}/{total} kế hoạch đã xong',
+        'header.settings': 'Cài đặt lộ trình',
+        'header.settingsTitle': 'Cài đặt lộ trình',
+        'header.settingsHint': 'Nơi bảng đọc ROADMAP.md của dự án này.',
+        'header.baseBranchLabel': 'Nhánh gốc',
+        'header.roadmapPathLabel': 'Đường dẫn lộ trình',
+        'header.settingsSave': 'Lưu',
+        'header.settingsClose': 'Đóng',
+        'header.projectOption': '{repo} · {id}',
+        'errors.title': 'Lỗi lộ trình',
+        'errors.line': 'dòng {line}',
+        'phases.empty': 'ROADMAP.md chưa có pha nào.',
+        'phases.expand': 'Mở rộng pha {id}',
+        'phases.collapse': 'Thu gọn pha {id}',
+        'phases.progress': '{done}/{total} đã xong',
+        'phases.plans': '{count} kế hoạch',
+        'phases.noPlans': 'Pha này chưa có kế hoạch.',
+        'status.todo': 'Cần làm',
+        'status.in_progress': 'Đang làm',
+        'status.blocked': 'Bị chặn',
+        'status.review': 'Chờ duyệt',
+        'status.done': 'Hoàn thành',
+        'plan.updated': 'cập nhật {time}',
+        'plan.branch': 'Nhánh {branch}',
+        'plan.worktree': 'Worktree {path}',
+        'plan.noBranch': 'Không ghi nhận nhánh',
+        'plan.claimant': 'Người nhận: {id}',
+        'plan.claimantOpen': 'Mở phiên {id}',
+        'plan.depends': 'Phụ thuộc',
+        'plan.blocks': 'Chặn',
+        'plan.doneWhen': 'Hoàn thành khi',
+        'plan.descriptionShow': 'Hiện mô tả',
+        'plan.descriptionHide': 'Ẩn mô tả',
+        'plan.timelineShow': 'Hiện dòng thời gian ({count})',
+        'plan.timelineHide': 'Ẩn dòng thời gian ({count})',
+        'plan.actions': 'Thao tác cho {id}',
+        'plan.release': 'Thu hồi',
+        'plan.reopen': 'Mở lại',
+        'plan.notes': 'Ghi chú',
+        'review.summary': 'Tóm tắt từ agent',
+        'review.approve': 'Duyệt',
+        'review.approving': 'Đang duyệt…',
+        'review.approved': 'Đã duyệt',
+        'review.feedbackLabel': 'Phản hồi cho agent',
+        'review.feedbackSend': 'Gửi phản hồi',
+        'review.feedbackSending': 'Đang gửi…',
+        'review.feedbackSent': 'Đã gửi phản hồi',
+        'review.empty': 'Ghi rõ cần sửa những gì.',
+        'removed.title': 'Kế hoạch đã gỡ',
+        'removed.hint': 'Các kế hoạch sổ vẫn theo dõi nhưng ROADMAP.md không còn liệt kê.',
+        'removed.release': 'Thu hồi kế hoạch {id}',
+        'timeline.title': 'Dòng thời gian dự án',
+        'timeline.empty': 'Chưa có hoạt động nào.',
+        'timeline.filter': 'Lọc theo pha',
+        'timeline.all': 'Tất cả các pha',
+        'timeline.count': '{count} sự kiện',
+        'timeline.show': 'Hiện dòng thời gian ({count})',
+        'timeline.hide': 'Ẩn dòng thời gian ({count})',
+        'event.claim': 'đã nhận việc',
+        'event.note': 'ghi chú',
+        'event.submit': 'đã gửi duyệt',
+        'event.block': 'đã chặn',
+        'event.unblock': 'đã bỏ chặn',
+        'event.approve': 'đã duyệt',
+        'event.feedback': 'đã gửi phản hồi',
+        'event.release': 'đã thu hồi',
+        'event.reopen': 'đã mở lại',
+        'actor.agent': 'Agent',
+        'actor.human': 'Người dùng',
+        'actor.system': 'Hệ thống',
+        'time.now': 'vừa xong',
+        'time.minutes': '{count} phút trước',
+        'time.hours': '{count} giờ trước',
+        'time.days': '{count} ngày trước',
+        'time.date': '{date}',
+        'error.title': 'Chưa tải được bảng',
+        'error.unknown': 'Đã xảy ra lỗi ({code}).',
+        'error.noProjects': 'Chưa biết dự án lộ trình nào. Hãy mở phiên trong một kho git có ROADMAP.md, hoặc thêm dự án qua các công cụ lộ trình của agent.',
+        'error.not-a-project': 'Thư mục của phiên này không nằm trong kho git có lộ trình trên nhánh gốc.',
+        'error.unknown-project': 'Bảng không còn biết dự án này.',
+        'error.missing-session': 'Thẻ này cần một phiên để xác định dự án.',
+        'error.unknown-session': 'Host không có thư mục làm việc cho phiên này.',
+        'error.open-failed': 'Không mở được phiên người nhận việc; có thể phiên đã không còn.',
+        'error.missing-project': 'Chưa chọn dự án.',
+        'error.missing-session': 'Thẻ này cần một phiên để xác định dự án.',
+        'error.roadmap-invalid': 'ROADMAP.md có lỗi; xem danh sách phía trên.',
+        'error.unknown-plan': 'Kế hoạch này không có trong lộ trình.',
+        'error.already-claimed': 'Kế hoạch này đã có người nhận.',
+        'error.dependencies-open': 'Các kế hoạch phụ thuộc chưa xong.',
+        'error.session-has-claim': 'Phiên đó đang giữ một lượt nhận việc khác.',
+        'error.not-claim-holder': 'Chỉ người nhận việc mới được làm thao tác này.',
+        'error.invalid-transition': 'Không được phép thao tác này ở trạng thái hiện tại.',
+        'error.network': 'Host không phản hồi.',
+        'error.request': 'Yêu cầu thất bại ({code}).',
+        'error.load': 'Không tải được bảng: {message}',
+        'error.action': 'Không hoàn tất được thao tác: {message}',
+      }
+    }
+
+    /* ── transport ────────────────────────────────────────────────────────── */
+
+    /** A request failure carrying the Host's stable `code` when it sent one. */
+    class BoardError extends Error {
+      /** @param {string} code @param {string} message @param {number} [status] */
+      constructor(code, message, status) {
+        super(message)
+        this.name = 'BoardError'
+        this.code = code
+        this.status = status
+      }
+    }
+
+    /** @param {unknown} error */
+    const errorCode = (error) => (error !== null && typeof error === 'object' && typeof error.code === 'string'
+      ? error.code
+      : (typeof error === 'string' && error !== '' ? error : 'error'))
+
+    /**
+     * JSON request against `/api/roadmap-board`; the browser cookie authenticates
+     * it (no auth header, as in dsh-working-note). Mutations always send
+     * `content-type: application/json` and a JSON object body — the API's
+     * `readBody` requires an object and rejects an empty or non-JSON body.
+     */
+    async function request(path, { method = 'GET', body } = {}) {
+      const init = { method, credentials: 'same-origin', headers: { accept: 'application/json' } }
+      if (method !== 'GET' || body !== undefined) {
+        init.headers['content-type'] = 'application/json'
+        init.body = JSON.stringify(body ?? {})
+      }
+      let response
+      try {
+        response = await fetch(`${BASE}${path}`, init)
+      } catch (error) {
+        throw new BoardError('network', String(error?.message ?? error))
+      }
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new BoardError(
+          typeof payload?.code === 'string' ? payload.code : 'request',
+          typeof payload?.message === 'string' && payload.message !== '' ? payload.message : response.statusText,
+          response.status,
+        )
+      }
+      return payload
+    }
+
+    /* ── pure helpers ─────────────────────────────────────────────────────── */
+
+    /** Every plan by ID (with its phase), then the removed ones. */
+    function planIndex(view) {
+      const index = new Map()
+      if (view === null || typeof view !== 'object') return index
+      for (const phase of Array.isArray(view.phases) ? view.phases : []) {
+        for (const plan of Array.isArray(phase?.plans) ? phase.plans : []) {
+          if (plan !== null && typeof plan === 'object' && typeof plan.id === 'string') {
+            index.set(plan.id, { ...plan, phaseId: phase.id ?? null, phaseTitle: phase.title ?? null })
+          }
+        }
+      }
+      for (const plan of Array.isArray(view.removedPlans) ? view.removedPlans : []) {
+        if (plan !== null && typeof plan === 'object' && typeof plan.id === 'string' && !index.has(plan.id)) {
+          index.set(plan.id, { ...plan, phaseId: null, phaseTitle: null, removed: true })
+        }
+      }
+      return index
+    }
+
+    /** Phases that can be rendered: an object with a string id. */
+    function usablePhases(view) {
+      return (Array.isArray(view?.phases) ? view.phases : []).filter(phase => (
+        phase !== null && typeof phase === 'object' && typeof phase.id === 'string' && phase.id !== ''
+      ))
+    }
+
+    /** Phase id + title in file order, for the timeline filter. */
+    function phaseChoices(view) {
+      return usablePhases(view).map(phase => ({ id: phase.id, title: String(phase.title ?? '') }))
+    }
+
+    /** Header bar: every phase's done ÷ every plan. */
+    function overallProgress(view) {
+      let done = 0
+      let total = 0
+      for (const phase of Array.isArray(view?.phases) ? view.phases : []) {
+        done += Number(phase?.progress?.done ?? 0)
+        total += Number(phase?.progress?.total ?? 0)
+      }
+      return { done, total, percent: total === 0 ? 0 : Math.round((done / total) * 100) }
+    }
+
+    /** Status counts of one phase's plans. */
+    function statusCounts(plans) {
+      const counts = { todo: 0, in_progress: 0, blocked: 0, review: 0, done: 0 }
+      for (const plan of Array.isArray(plans) ? plans : []) {
+        if (plan !== null && typeof plan === 'object' && Object.prototype.hasOwnProperty.call(counts, plan.status)) {
+          counts[plan.status] += 1
+        }
+      }
+      return counts
+    }
+
+    /** `a1b2c3d4e5f6…` → `a1b2c3d`. */
+    function shortCommit(commit) {
+      return typeof commit === 'string' && commit !== '' ? commit.slice(0, 7) : null
+    }
+
+    /** A session id long enough to hurt the card is shortened for the link text. */
+    function shortSession(sessionId) {
+      if (typeof sessionId !== 'string') return ''
+      return sessionId.length > 20 ? `${sessionId.slice(0, 8)}…${sessionId.slice(-4)}` : sessionId
+    }
+
+    /** `relativeTime(at, now, t)` → copy already rendered ("12m ago"). */
+    function relativeTime(at, now, t) {
+      if (typeof at !== 'number' || !Number.isFinite(at)) return ''
+      const seconds = Math.max(0, Math.round((now - at) / 1000))
+      if (seconds < 45) return t('time.now')
+      const minutes = Math.round(seconds / 60)
+      if (minutes < 60) return t('time.minutes', { count: minutes })
+      const hours = Math.round(minutes / 60)
+      if (hours < 24) return t('time.hours', { count: hours })
+      const days = Math.round(hours / 24)
+      if (days < 14) return t('time.days', { count: days })
+      try {
+        return t('time.date', { date: new Date(at).toLocaleDateString() })
+      } catch {
+        return t('time.days', { count: days })
+      }
+    }
+
+    /** The wall clock of one event, in the browser's zone. */
+    function clockTime(at) {
+      const value = Number(at)
+      if (!Number.isFinite(value)) return ''
+      try {
+        return new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      } catch {
+        return ''
+      }
+    }
+
+    /**
+     * Markdown → plain text. Descriptions keep their line breaks and words;
+     * heading markers, emphasis, code fences/spans, link targets, quote marks
+     * and block markers lose their syntax. No renderer, no innerHTML.
+     * @param {unknown} source
+     */
+    function plainText(source) {
+      if (typeof source !== 'string' || source.trim() === '') return ''
+      return source
+        .replace(/\r\n?/g, '\n')
+        .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+        .replace(/^\s{0,3}(?:>\s*)+/gm, '')
+        .replace(/^\s*```[^\n]*$/gm, '')
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/`+([^`]*)`+/g, '$1')
+        .replace(/(\*\*|__)(.+?)\1/g, '$2')
+        .replace(/(^|[^*\w])\*(?!\s)([^*]+?)\*/g, '$1$2')
+        .replace(/(^|[^_\w])_(?!\s)([^_]+?)_/g, '$1$2')
+        .replace(/^\s*[-*+]\s+/gm, '• ')
+        .replace(/^\s*(\d+)[.)]\s+/gm, '$1. ')
+        .replace(/^\s*(?:[-*_]\s*){3,}$/gm, '')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+    }
+
+    /** PlanView timeline is newest LAST; the card reads newest first. */
+    function timelineOfPlan(plan) {
+      const list = Array.isArray(plan?.timeline) ? plan.timeline : []
+      return [...list].reverse()
+    }
+
+    /** Every event on the board, newest first, optionally one phase. */
+    function projectTimeline(index, phaseId) {
+      const rows = []
+      for (const plan of index.values()) {
+        if (phaseId !== null && phaseId !== '' && plan.phaseId !== phaseId) continue
+        for (const event of Array.isArray(plan.timeline) ? plan.timeline : []) {
+          if (event !== null && typeof event === 'object') rows.push({ event, plan })
+        }
+      }
+      rows.sort((a, b) => {
+        const delta = Number(b.event.at ?? 0) - Number(a.event.at ?? 0)
+        return delta !== 0 ? delta : Number(b.event.seq ?? 0) - Number(a.event.seq ?? 0)
+      })
+      return rows
+    }
+
+    /** A plan's "updated" stamp: its newest event, else its claim time. */
+    function updatedAtOf(plan) {
+      const timeline = Array.isArray(plan?.timeline) ? plan.timeline : []
+      const last = timeline[timeline.length - 1]
+      if (last !== undefined && typeof last.at === 'number') return last.at
+      if (typeof plan?.claim?.at === 'number') return plan.claim.at
+      return undefined
+    }
+
+    /** Release / Reopen are allowed by the state, per SPEC §5. */
+    const ACTIONS_FOR = {
+      todo: [],
+      in_progress: ['release'],
+      blocked: ['release'],
+      review: ['release'],
+      done: ['reopen'],
+    }
+
+    /** The kinds an actions menu offers for one plan. */
+    function actionsAllowed(status) {
+      return ACTIONS_FOR[status] ?? []
+    }
+
+    /** Backoff for the stream: 1s, 2s, 4s … capped at 30s. */
+    const RECONNECT_MIN_MS = 1000
+    const RECONNECT_MAX_MS = 30_000
+    const backoffDelay = (attempt) => Math.min(RECONNECT_MAX_MS, RECONNECT_MIN_MS * (2 ** Math.max(0, attempt)))
+
+    /* ── live store ───────────────────────────────────────────────────────── */
+
+    /**
+     * One board per page: the body and the tab title read the same snapshot.
+     * `useSyncExternalStore` needs the snapshot reference to change only when
+     * the data does, so every mutation publishes a fresh frozen object.
+     */
+    const store = {
+      sessionId: null,
+      projectId: null,
+      view: null,
+      loadError: null,
+      /** The last failure: a remount after a hidden tab still shows why it failed. */
+      lastError: null,
+      streamError: null,
+      connected: false,
+      reconnectDelayMs: null,
+      source: null,
+      retryTimer: null,
+      attempt: 0,
+      generation: 0,
+      snapshot: null,
+      listeners: new Set(),
+    }
+    store.snapshot = derive()
+
+    function derive() {
+      return Object.freeze({
+        sessionId: store.sessionId,
+        projectId: store.projectId,
+        view: store.view,
+        loadError: store.loadError,
+        streamError: store.streamError,
+        connected: store.connected,
+        reconnectDelayMs: store.reconnectDelayMs,
+      })
+    }
+
+    function publish() {
+      store.snapshot = derive()
+      for (const listener of [...store.listeners]) {
+        try {
+          listener()
+        } catch {
+          // One broken listener must not starve the others.
+        }
+      }
+    }
+
+    function subscribe(listener) {
+      store.listeners.add(listener)
+      return () => {
+        store.listeners.delete(listener)
+      }
+    }
+
+    /** Re-read the Session's project (the retry button, and a stream that cannot resume). */
+    function retry() {
+      if (store.sessionId !== null) {
+        store.loadError = null
+        publish()
+        void resolveSession(store.sessionId)
+        return
+      }
+      const projectId = store.projectId
+      if (projectId !== null) void selectProject(projectId)
+    }
+
+    /** The React seat over the module store. */
+    function useBoard() {
+      return useSyncExternalStore(subscribe, () => store.snapshot, () => store.snapshot)
+    }
+
+    function closeStream() {
+      if (store.retryTimer !== null) clearTimeout(store.retryTimer)
+      store.retryTimer = null
+      store.source?.close()
+      store.source = null
+      store.attempt = 0
+      store.reconnectDelayMs = null
+      store.connected = false
+    }
+
+    /** First mount (or a Session switch): resolve the Session's project, stream it. */
+    function mount(sessionId) {
+      if (typeof sessionId !== 'string' || sessionId === '') {
+        if (store.view === null) {
+          store.loadError = new BoardError('missing-session', 'This tab needs a Session to resolve its project.')
+          publish()
+        }
+        return
+      }
+      if (store.sessionId === sessionId) {
+        // Remounted after the tab was hidden: resume the stream if it stopped.
+        if (store.source === null && store.retryTimer === null && store.projectId !== null && store.loadError === null) openStream()
+        return
+      }
+      store.sessionId = sessionId
+      store.projectId = null
+      store.view = null
+      store.loadError = null
+      store.streamError = null
+      publish()
+      void resolveSession(sessionId)
+    }
+
+    /** Hidden tab: stop talking to the Host, keep the last view for the remount. */
+    function unmount() {
+      closeStream()
+      store.sessionId = null
+    }
+
+    async function resolveSession(sessionId) {
+      const generation = ++store.generation
+      closeStream()
+      try {
+        const state = await request(`/view?sessionId=${encodeURIComponent(sessionId)}`)
+        if (generation !== store.generation) return
+        store.lastError = null
+        applyView(state)
+        openStream()
+      } catch (error) {
+        if (generation !== store.generation) return
+        store.loadError = error instanceof Error && typeof error.code === 'string' ? error : new BoardError('network', String(error))
+        store.lastError = store.loadError
+        publish()
+      }
+    }
+
+    /** A project picked from the header. */
+    async function selectProject(projectId) {
+      const generation = ++store.generation
+      closeStream()
+      store.projectId = projectId
+      store.view = null
+      store.loadError = null
+      store.streamError = null
+      publish()
+      try {
+        const state = await request(`/view?projectId=${encodeURIComponent(projectId)}`)
+        if (generation !== store.generation) return
+        store.lastError = null
+        applyView(state)
+        openStream()
+      } catch (error) {
+        if (generation !== store.generation) return
+        store.loadError = error instanceof Error && typeof error.code === 'string' ? error : new BoardError('network', String(error))
+        store.lastError = store.loadError
+        publish()
+      }
+    }
+
+    function applyView(state) {
+      if (state === null || typeof state !== 'object') return
+      store.view = state
+      if (typeof state.project?.projectId === 'string' && state.project.projectId !== '') store.projectId = state.project.projectId
+      store.loadError = null
+      store.streamError = null
+      publish()
+    }
+
+    /**
+     * Open the project's SSE stream; its first frame is the current view. A
+     * frame only resets the backoff when a previous connection had failed, so
+     * a Host that dies after every frame still backs off.
+     */
+    function openStream() {
+      store.source?.close()
+      store.source = null
+      if (store.projectId === null || typeof EventSource === 'undefined') return
+      const generation = store.generation
+      let source
+      try {
+        source = new EventSource(`${BASE}/stream?projectId=${encodeURIComponent(store.projectId)}`)
+      } catch (error) {
+        store.streamError = new BoardError('network', String(error?.message ?? error))
+        store.connected = false
+        publish()
+        scheduleReconnect()
+        return
+      }
+      store.source = source
+      source.onopen = () => {
+        if (generation !== store.generation) return
+        store.attempt = 0
+        store.reconnectDelayMs = null
+        store.streamError = null
+        store.connected = true
+        publish()
+      }
+      const wasDown = store.streamError !== null || store.connected === false
+      source.onmessage = (event) => {
+        if (generation !== store.generation) return
+        let payload
+        try {
+          payload = JSON.parse(String(event?.data))
+        } catch {
+          return
+        }
+        if (payload === null || typeof payload !== 'object' || payload.v !== 1) return
+        // A frame proves a healthy connection, so the next outage starts at 1s.
+        if (wasDown) store.attempt = 0
+        store.connected = true
+        applyView(payload)
+      }
+      source.onerror = () => {
+        if (generation !== store.generation) return
+        // EventSource retries on its own schedule and hides how many times it
+        // failed; close it and own the backoff so the delay is visible.
+        source.close()
+        if (store.source === source) store.source = null
+        store.connected = false
+        store.streamError = store.streamError ?? new BoardError('network', 'The live stream was interrupted.')
+        publish()
+        scheduleReconnect()
+      }
+    }
+
+    function scheduleReconnect() {
+      if (store.projectId === null) return
+      if (store.retryTimer !== null) clearTimeout(store.retryTimer)
+      const delay = backoffDelay(store.attempt)
+      store.attempt += 1
+      store.reconnectDelayMs = delay
+      publish()
+      store.retryTimer = setTimeout(() => {
+        store.retryTimer = null
+        if (store.projectId === null) return
+        if (store.view === null) {
+          void (store.sessionId === null ? selectProject(store.projectId) : resolveSession(store.sessionId))
+          return
+        }
+        openStream()
+      }, delay)
+    }
+
+    /** POST a plan action and adopt the returned view (the stream confirms it). */
+    async function planRequest(planId, action, body) {
+      if (store.projectId === null) throw new BoardError('missing-project', 'No project selected.')
+      const state = await request(`/plans/${encodeURIComponent(planId)}/${action}`, {
+        method: 'POST',
+        body: { projectId: store.projectId, ...body },
+      })
+      applyView(state)
+      return state
+    }
+
+    /** POST /reload: re-read the base branch now. */
+    async function reloadProject() {
+      if (store.projectId === null) throw new BoardError('missing-project', 'No project selected.')
+      const state = await request('/reload', { method: 'POST', body: { projectId: store.projectId } })
+      applyView(state)
+      return state
+    }
+
+    /** PUT /projects/:projectId/settings. */
+    async function saveSettings(projectId, settings) {
+      const state = await request(`/projects/${encodeURIComponent(projectId)}/settings`, { method: 'PUT', body: settings })
+      applyView(state)
+      return state
+    }
+
+    /** GET /projects. */
+    async function loadProjects() {
+      const payload = await request('/projects')
+      return (Array.isArray(payload?.projects) ? payload.projects : []).filter(project => (
+        project !== null && typeof project === 'object' && typeof project.projectId === 'string'
+      ))
+    }
+
+    /* ── styles (theme tokens only, one <style> id) ───────────────────────── */
+
+    const STYLE_ID = 'dsh-roadmap-board-style'
+    const CSS = `
+.rb-root{box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:12px;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+.rb-muted{color:var(--dsw-alias-label-secondary)}
+.rb-caption{color:var(--dsw-alias-label-tertiary)}
+.rb-grow{flex:1 1 auto;min-width:0}
+.rb-row{display:flex;align-items:center;gap:6px;min-width:0}
+.rb-wrap{flex-wrap:wrap;row-gap:4px}
+.rb-card{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);padding:10px}
+.rb-section-title{margin:0;font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dsw-alias-label-secondary)}
+.rb-title{margin:0;font-size:14px;font-weight:600;line-height:1.3}
+.rb-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
+.rb-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:24px;padding:0 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
+.rb-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.rb-btn:disabled{cursor:not-allowed;opacity:.45}
+.rb-btn:focus-visible,.rb-phase-head:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
+.rb-btn-primary{background:var(--dsw-alias-button-primary-fill);border-color:transparent;color:var(--dsw-alias-label-primary-foreground);padding:0 10px}
+.rb-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}
+.rb-btn-link{height:auto;padding:0;border:0;background:transparent;color:var(--dsw-alias-link);max-width:100%;overflow:hidden;text-overflow:ellipsis;justify-content:flex-start}
+.rb-btn-link:hover:not(:disabled){background:transparent;text-decoration:underline}
+.rb-btn-icon{width:24px;padding:0}
+.rb-input{box-sizing:border-box;width:100%;min-height:26px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);padding:4px 8px;font:inherit;font-size:12px}
+.rb-input:focus{outline:none;border-color:var(--dsw-alias-border-l2)}
+textarea.rb-input{min-height:54px;resize:vertical}
+.rb-select{box-sizing:border-box;max-width:100%;height:24px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:0 4px}
+.rb-label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--dsw-alias-label-secondary);min-width:0}
+.rb-bar{position:relative;display:inline-block;height:4px;border-radius:999px;background:var(--dsw-alias-fill-l1);overflow:hidden;flex:1 1 48px;min-width:40px;vertical-align:middle}
+.rb-bar-sm{height:3px}
+.rb-bar-fill{position:absolute;inset:0 auto 0 0;border-radius:999px;background:var(--dsw-alias-state-success-primary)}
+.rb-bar-in_progress .rb-bar-fill{background:var(--dsw-alias-state-business-primary)}
+.rb-bar-review .rb-bar-fill{background:var(--dsw-alias-state-warn-primary)}
+.rb-bar-blocked .rb-bar-fill{background:var(--dsw-alias-state-error-primary)}
+.rb-badge{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border-radius:999px;border:1px solid currentColor;background:var(--dsw-alias-bg-base);font-size:10px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;flex:none}
+.rb-st-todo{color:var(--dsw-alias-label-secondary)}
+.rb-st-in_progress{color:var(--dsw-alias-state-business-primary)}
+.rb-st-review{color:var(--dsw-alias-state-warn-primary)}
+.rb-st-blocked{color:var(--dsw-alias-state-error-primary)}
+.rb-st-done{color:var(--dsw-alias-state-success-primary)}
+.rb-dot{display:inline-block;width:6px;height:6px;border-radius:999px;flex:none;background:currentColor}
+.rb-counts{display:inline-flex;gap:6px;flex-wrap:wrap;font-size:11px}
+.rb-count{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.rb-chip{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-tertiary);font-size:10px;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.rb-chip-done{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-secondary)}
+.rb-phase{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.rb-phase-head{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:8px 10px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.rb-phase-head:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.rb-phase-body{display:flex;flex-direction:column;gap:8px;padding:0 10px 10px}
+.rb-caret{display:inline-block;width:10px;flex:none;color:var(--dsw-alias-label-secondary)}
+.rb-caret-open{transform:rotate(90deg)}
+.rb-plan{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);padding:8px 9px}
+.rb-plan-review{border-color:var(--dsw-alias-state-warn-secondary)}
+.rb-plan-head{display:flex;align-items:flex-start;gap:6px}
+.rb-plan-title{font-weight:600;min-width:0}
+.rb-plan-meta{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:3px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.rb-desc{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:4px}
+.rb-review{margin-top:8px;padding:7px 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-state-warn-secondary);background:var(--dsw-alias-bg-layer-1);display:flex;flex-direction:column;gap:6px}
+.rb-pre{margin:0;max-height:200px;overflow:auto;white-space:pre-wrap;font:inherit;font-size:12px}
+.rb-actions{position:relative;flex:none}
+.rb-menu{position:absolute;right:0;top:26px;z-index:5;min-width:140px;padding:4px;border-radius:var(--dsw-radius-md);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-overlay);box-shadow:0 8px 24px var(--dsw-alias-bg-mask-1);display:flex;flex-direction:column}
+.rb-menu-item{display:flex;align-items:center;box-sizing:border-box;width:100%;height:26px;padding:0 8px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;text-align:left;cursor:pointer;white-space:nowrap}
+.rb-menu-item:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.rb-menu-item:disabled{color:var(--dsw-alias-label-tertiary);cursor:not-allowed}
+.rb-menu-item-danger{color:var(--dsw-alias-state-error-primary)}
+.rb-menu-item-danger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger)}
+.rb-errors{border:1px solid var(--dsw-alias-state-error-primary);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);padding:8px 10px}
+.rb-error-list{margin:4px 0 0;padding-left:16px;display:flex;flex-direction:column;gap:2px}
+.rb-error-code{color:var(--dsw-alias-state-error-primary);font-weight:600}
+.rb-notice{margin:0;padding:6px 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary)}
+.rb-notice-error{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
+.rb-notice-ok{border-color:var(--dsw-alias-state-success-secondary);color:var(--dsw-alias-label-primary)}
+.rb-timeline{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;max-height:320px;overflow:auto}
+.rb-timeline-row{display:grid;grid-template-columns:auto auto 1fr;gap:1px 6px;align-items:baseline;padding:3px 0;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px}
+.rb-timeline-row:first-child{border-top:0}
+.rb-timeline-text{grid-column:1 / -1;white-space:pre-wrap;color:var(--dsw-alias-label-secondary);padding-left:2px}
+.rb-status{display:inline-flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;color:var(--dsw-alias-state-success-primary)}
+.rb-status-off{color:var(--dsw-alias-label-secondary)}
+.rb-status-error{color:var(--dsw-alias-state-error-primary)}
+`
+    let ownsStyle = false
+
+    /** Inject the sheet once per document; a second instance reuses it. */
+    function ensureStyles() {
+      const head = typeof document === 'undefined' || document === null ? null : document.head
+      if (head === null || head === undefined) return
+      const existing = typeof document.getElementById === 'function' ? document.getElementById(STYLE_ID) : null
+      if (existing !== null && existing !== undefined) {
+        if (typeof existing.textContent === 'string' && existing.textContent !== CSS) existing.textContent = CSS
+        return
+      }
+      const style = document.createElement('style')
+      style.id = STYLE_ID
+      style.textContent = CSS
+      head.appendChild(style)
+      ownsStyle = true
+    }
+
+    /** Remove only the sheet this instance added. */
+    function removeStyles() {
+      if (!ownsStyle) return
+      const existing = typeof document?.getElementById === 'function' ? document.getElementById(STYLE_ID) : null
+      existing?.remove?.()
+      ownsStyle = false
+    }
+
+    /* ── components ───────────────────────────────────────────────────────── */
+
+    /** `t`, with a guard for a stubbed locale that echoes keys. */
+    function hasCopy(t, key) {
+      try {
+        return t(key) !== key
+      } catch {
+        return false
+      }
+    }
+
+    function ProgressBar({ done, total, status, small, label }) {
+      const value = Number(done) || 0
+      const max = Number(total) || 0
+      const percent = max > 0 ? Math.max(0, Math.min(100, Math.round((value / max) * 100))) : 0
+      return h('span', {
+        'className': `rb-bar${small === true ? ' rb-bar-sm' : ''}${typeof status === 'string' ? ` rb-bar-${status}` : ''}`,
+        'role': 'progressbar',
+        'aria-valuemin': 0,
+        'aria-valuemax': max,
+        'aria-valuenow': value,
+        'aria-label': label,
+      }, h('span', { className: 'rb-bar-fill', style: { width: `${percent}%` } }))
+    }
+
+    function StatusBadge({ status, t }) {
+      const known = ['todo', 'in_progress', 'blocked', 'review', 'done'].includes(status) ? status : 'todo'
+      return h('span', { className: `rb-badge rb-st-${known}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`status.${known}`))
+    }
+
+    /** in_progress / review / blocked counts next to a phase bar. */
+    function Counts({ plans, t }) {
+      const counts = statusCounts(plans)
+      return h('span', { className: 'rb-counts' }, ['in_progress', 'review', 'blocked'].map(status => h('span', {
+        key: status, className: `rb-count rb-st-${status}`, title: t(`status.${status}`),
+      },
+      h('span', { className: 'rb-dot', 'aria-hidden': 'true' }),
+      h('span', { 'aria-label': t(`status.${status}`) }, String(counts[status])))))
+    }
+
+    /** The user's copy for a failure code; the Host's message is the tooltip. */
+    function ErrorLine({ error, t }) {
+      if (error === null || error === undefined) return null
+      const code = errorCode(error)
+      const message = String(error.message ?? '')
+      const key = `error.${code}`
+      const text = hasCopy(t, key) ? t(key) : t('error.unknown', { code })
+      return h('p', { className: 'rb-notice rb-notice-error', role: 'alert', title: message }, text)
+    }
+
+    function SettingsForm({ view, busy, onClose, onSave, onError, t }) {
+      const [baseBranch, setBaseBranch] = useState(() => String(view?.project?.baseBranch ?? ''))
+      const [roadmapPath, setRoadmapPath] = useState(() => String(view?.project?.roadmapPath ?? ''))
+      const first = useRef(null)
+      useEffect(() => {
+        if (typeof first.current?.focus === 'function') first.current.focus()
+      }, [])
+      const submit = (event) => {
+        event?.preventDefault?.()
+        const patch = {}
+        if (baseBranch.trim() !== '' && baseBranch.trim() !== view?.project?.baseBranch) patch.baseBranch = baseBranch.trim()
+        if (roadmapPath.trim() !== '' && roadmapPath.trim() !== view?.project?.roadmapPath) patch.roadmapPath = roadmapPath.trim()
+        if (Object.keys(patch).length === 0) {
+          onClose()
+          return
+        }
+        onSave(patch).then(onClose, onError)
+      }
+      return h('div', {
+        className: 'rb-card', id: 'rb-settings', role: 'group', 'aria-label': t('header.settingsTitle'),
+      },
+      h('div', { className: 'rb-row' },
+        h('h3', { className: 'rb-section-title' }, t('header.settingsTitle')),
+        h('span', { className: 'rb-grow' }),
+        h('button', { type: 'button', className: 'rb-btn', disabled: busy === true, onClick: onClose }, t('header.settingsClose'))),
+      h('p', { className: 'rb-caption', style: { margin: '4px 0 6px' } }, t('header.settingsHint')),
+      h('form', { onSubmit: submit, style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+        h('label', { className: 'rb-label', htmlFor: 'rb-base-branch' }, t('header.baseBranchLabel'),
+          h('input', {
+            id: 'rb-base-branch', ref: first, className: 'rb-input', name: 'baseBranch', value: baseBranch,
+            autoComplete: 'off', spellCheck: false, disabled: busy === true,
+            onChange: (event) => setBaseBranch(String(event.target.value ?? '')),
+          })),
+        h('label', { className: 'rb-label', htmlFor: 'rb-roadmap-path' }, t('header.roadmapPathLabel'),
+          h('input', {
+            id: 'rb-roadmap-path', className: 'rb-input', name: 'roadmapPath', value: roadmapPath,
+            autoComplete: 'off', spellCheck: false, disabled: busy === true,
+            onChange: (event) => setRoadmapPath(String(event.target.value ?? '')),
+          })),
+        h('div', { className: 'rb-row', style: { marginTop: '2px' } },
+          h('span', { className: 'rb-grow' }),
+          h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: busy === true }, t('header.settingsSave')))))
+    }
+
+    /** One event line of a timeline (newest first). */
+    function TimelineRow({ event, plan, t, showPlan }) {
+      const kind = hasCopy(t, `event.${event.kind}`) ? String(event.kind) : 'note'
+      const actor = hasCopy(t, `actor.${event.actor}`) ? String(event.actor) : 'system'
+      const text = typeof event.text === 'string' && event.text.trim() !== '' ? event.text : null
+      const where = typeof event.worktree === 'string' && event.worktree !== '' ? event.worktree : (typeof event.branch === 'string' ? event.branch : null)
+      return h('li', { className: 'rb-timeline-row' },
+        h('span', { className: 'rb-mono rb-caption', title: new Date(Number(event.at)).toISOString?.() ?? clockTime(event.at) }, clockTime(event.at)),
+        h('span', { className: 'rb-muted' },
+          showPlan === true ? h('span', null, h('span', { className: 'rb-mono' }, String(plan?.id ?? '')), ' · ') : null,
+          `${t(`actor.${actor}`)} ${t(`event.${kind}`)}`),
+        where === null ? h('span') : h('span', { className: 'rb-caption rb-mono', title: where }, where.split('/').filter(Boolean).slice(-2).join('/')),
+        text === null ? null : h('span', { className: 'rb-timeline-text' }, text))
+    }
+
+    /** Release / Reopen for one plan, shown only where SPEC §5 allows it. */
+    function PlanActions({ plan, disabled, run, t }) {
+      const [open, setOpen] = useState(false)
+      const kinds = actionsAllowed(plan.status)
+      if (kinds.length === 0 || typeof run !== 'function') return null
+      const label = t('plan.actions', { id: plan.id })
+      return h('div', { className: 'rb-actions' },
+        h('button', {
+          type: 'button', className: 'rb-btn rb-btn-icon', 'aria-haspopup': 'menu', 'aria-expanded': open,
+          'aria-label': label, title: label, disabled: disabled === true,
+          onClick: () => setOpen(value => !value),
+        }, '⋯'),
+        open === true ? h('div', { className: 'rb-menu', role: 'menu', 'aria-label': label }, kinds.map(kind => h('button', {
+          key: kind, type: 'button', role: 'menuitem', disabled: disabled === true,
+          className: `rb-menu-item${kind === 'release' ? ' rb-menu-item-danger' : ''}`,
+          onClick: () => {
+            setOpen(false)
+            run(kind, plan.id)
+          },
+        }, t(`plan.${kind}`)))) : null)
+    }
+
+    /** Review block: the agent's summary, Approve, and a feedback box. */
+    function ReviewBox({ plan, disabled, onApprove, onFeedback, t }) {
+      const [feedback, setFeedback] = useState('')
+      const [busy, setBusy] = useState(null)
+      const [notice, setNotice] = useState(null)
+      const locked = disabled === true || busy !== null
+      const summary = plainText(plan.lastSummary)
+      const approve = () => {
+        setNotice(null)
+        setBusy('approve')
+        onApprove(plan.id).then(() => setNotice(t('review.approved')), () => setNotice(null)).finally(() => setBusy(null))
+      }
+      const send = () => {
+        const text = feedback.trim()
+        if (text === '') return
+        setNotice(null)
+        setBusy('feedback')
+        onFeedback(plan.id, text).then(() => {
+          setFeedback('')
+          setNotice(t('review.feedbackSent'))
+        }, () => setNotice(null)).finally(() => setBusy(null))
+      }
+      return h('div', { className: 'rb-review' },
+        h('h4', { className: 'rb-section-title' }, t('review.summary')),
+        h('pre', { className: 'rb-pre' }, summary === '' ? '—' : summary),
+        h('div', { className: 'rb-row' },
+          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: approve },
+            busy === 'approve' ? t('review.approving') : t('review.approve')),
+          notice === null ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
+        h('label', { className: 'rb-label' }, t('review.feedbackLabel'),
+          h('textarea', {
+            className: 'rb-input', rows: 3, value: feedback, placeholder: t('review.empty'), disabled: locked,
+            'aria-label': t('review.feedbackLabel'),
+            onChange: (event) => setFeedback(String(event.target.value ?? '')),
+          })),
+        h('div', { className: 'rb-row' },
+          h('span', { className: 'rb-grow' }),
+          h('button', {
+            type: 'button', className: 'rb-btn', disabled: locked || feedback.trim() === '', onClick: send,
+          }, busy === 'feedback' ? t('review.feedbackSending') : t('review.feedbackSend'))))
+    }
+
+    /** One plan: ID, title, badge, claim facts, dependencies, text, timeline. */
+    function PlanCard({ plan, index, now, disabled, handlers, t }) {
+      const [showDescription, setShowDescription] = useState(false)
+      const [showTimeline, setShowTimeline] = useState(false)
+      const description = plainText(plan.description)
+      const depends = (Array.isArray(plan.depends) ? plan.depends : []).filter(id => typeof id === 'string')
+      const claimant = typeof plan.claim?.sessionId === 'string' && plan.claim.sessionId !== '' ? plan.claim.sessionId : null
+      const timeline = timelineOfPlan(plan)
+      const updated = updatedAtOf(plan)
+      const worktree = typeof plan.claim?.worktree === 'string' && plan.claim.worktree !== '' ? plan.claim.worktree : null
+      const branch = typeof plan.claim?.branch === 'string' && plan.claim.branch !== '' ? plan.claim.branch : null
+      const doneWhen = typeof plan.doneWhen === 'string' && plan.doneWhen.trim() !== '' ? plainText(plan.doneWhen) : null
+      const title = String(plan.title ?? '')
+      const canOpen = typeof handlers?.openSession === 'function' && claimant !== null
+      const children = []
+
+      children.push(h('div', { key: 'head', className: 'rb-plan-head' },
+        h('div', { className: 'rb-grow' },
+          h('div', { className: 'rb-row rb-wrap' },
+            h('span', { className: 'rb-mono rb-caption' }, String(plan.id)),
+            h('span', { className: 'rb-plan-title' }, title),
+            h('span', { className: 'rb-grow' }),
+            h(StatusBadge, { status: plan.status, t })),
+          h('div', { className: 'rb-plan-meta' },
+            branch === null
+              ? h('span', { className: 'rb-caption' }, t('plan.noBranch'))
+              : h('span', { className: 'rb-mono', title: t('plan.branch', { branch }) }, `⎇ ${branch}`),
+            worktree === null ? null : h('span', {
+              className: 'rb-mono rb-caption', title: t('plan.worktree', { path: worktree }),
+            }, worktree.split('/').filter(Boolean).slice(-2).join('/')),
+            claimant === null ? null : (canOpen
+              ? h('button', {
+                  type: 'button', className: 'rb-btn rb-btn-link rb-mono',
+                  title: t('plan.claimantOpen', { id: claimant }),
+                  onClick: () => {
+                    // Closed (deleted, or another device's session): say so inline.
+                    void Promise.resolve(handlers.openSession(claimant)).then((result) => {
+                      if (result !== undefined && result !== null && result.ok !== true) handlers.onFailure?.(result)
+                    })
+                  },
+                }, shortSession(claimant))
+              : h('span', { className: 'rb-mono', title: claimant }, shortSession(claimant))),
+            h('span', { className: 'rb-caption' }, t('plan.updated', { time: relativeTime(updated, now, t) })))),
+        h(PlanActions, { plan, disabled, run: handlers?.run, t })))
+
+      if (depends.length > 0) {
+        children.push(h('div', { key: 'depends', className: 'rb-row rb-wrap', style: { marginTop: '4px' } },
+          h('span', { className: 'rb-caption' }, `${t('plan.depends')}:`),
+          depends.map((id) => {
+            const target = index instanceof Map ? index.get(id) : undefined
+            const done = target?.status === 'done'
+            return h('span', {
+              key: `dep-${id}`,
+              className: `rb-chip${done ? ' rb-chip-done' : ''}`,
+              title: typeof target?.title === 'string' && target.title !== '' ? `${id}: ${target.title}` : id,
+              'data-done': done ? 'true' : 'false',
+            }, done ? '✓' : '○', id)
+          })))
+      }
+
+      if (description !== '') {
+        children.push(h('div', { key: 'description', className: 'rb-desc' },
+          h('button', {
+            type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': showDescription,
+            onClick: () => setShowDescription(value => !value),
+          }, showDescription ? t('plan.descriptionHide') : t('plan.descriptionShow')),
+          showDescription ? h('pre', { className: 'rb-pre', style: { color: 'inherit' } }, description) : null))
+      }
+
+      if (doneWhen !== null) {
+        children.push(h('div', { key: 'done-when', className: 'rb-plan-meta' },
+          h('span', { className: 'rb-caption' }, `${t('plan.doneWhen')}:`),
+          h('span', null, doneWhen)))
+      }
+
+      children.push(h('div', { key: 'timeline', style: { marginTop: '4px' } },
+        h('button', {
+          type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': showTimeline,
+          onClick: () => setShowTimeline(value => !value),
+        }, showTimeline
+          ? t('plan.timelineHide', { count: timeline.length })
+          : t('plan.timelineShow', { count: timeline.length })),
+        showTimeline
+          ? (timeline.length === 0
+              ? h('p', { className: 'rb-notice', style: { marginTop: '6px' } }, t('timeline.empty'))
+              : h('ul', { className: 'rb-timeline' }, timeline.map(event => h(TimelineRow, {
+                  key: `evt-${event.seq}`, event, t,
+                }))))
+          : null))
+
+      if (plan.status === 'review') {
+        children.push(h(ReviewBox, {
+          key: 'review', plan, disabled, t,
+          onApprove: (id) => handlers.approve(id),
+          onFeedback: (id, text) => handlers.feedback(id, text),
+        }))
+      }
+
+      return h('article', {
+        className: `rb-plan${plan.status === 'review' ? ' rb-plan-review' : ''}`,
+        'aria-label': `${plan.id}: ${title}`,
+      }, children)
+    }
+
+    /** An expandable phase row. */
+    function PhaseRow({ phase, index, now, open, disabled, onToggle, handlers, t }) {
+      const plans = Array.isArray(phase.plans) ? phase.plans : []
+      const done = Number(phase.progress?.done ?? statusCounts(plans).done)
+      const total = Number(phase.progress?.total ?? plans.length)
+      const label = open ? t('phases.collapse', { id: phase.id }) : t('phases.expand', { id: phase.id })
+      const bodyId = `rb-phase-${String(phase.id).replace(/[^\w-]/g, '_')}`
+      return h('section', { className: 'rb-phase' },
+        h('button', {
+          type: 'button', className: 'rb-phase-head', 'aria-expanded': open, 'aria-controls': bodyId,
+          'aria-label': label, title: label, onClick: () => onToggle(phase.id),
+        },
+        h('span', { className: `rb-caret${open ? ' rb-caret-open' : ''}`, 'aria-hidden': 'true' }, '▸'),
+        h('span', { className: 'rb-grow' },
+          h('span', { className: 'rb-row rb-wrap' },
+            h('span', { className: 'rb-mono rb-caption' }, String(phase.id)),
+            h('span', { className: 'rb-plan-title' }, String(phase.title ?? ''))),
+          h('span', { className: 'rb-row', style: { marginTop: '4px' } },
+            h(ProgressBar, { done, total, small: true, label: t('phases.progress', { done, total }) }),
+            h('span', { className: 'rb-caption' }, t('phases.progress', { done, total })),
+            h(Counts, { plans, t }))),
+        h('span', { className: 'rb-caption' }, t('phases.plans', { count: plans.length }))),
+        open
+          ? h('div', { className: 'rb-phase-body', id: bodyId },
+              plans.length === 0
+                ? h('p', { className: 'rb-notice' }, t('phases.noPlans'))
+                : plans.map(plan => h(PlanCard, { key: plan.id, plan, index, now, disabled, handlers, t })))
+          : null)
+    }
+
+    /** ROADMAP.md validation errors (code, message, line). */
+    function ErrorsBlock({ errors, t }) {
+      const list = Array.isArray(errors) ? errors : []
+      if (list.length === 0) return null
+      return h('div', { className: 'rb-errors', role: 'alert' },
+        h('h3', { className: 'rb-section-title', style: { color: 'inherit' } }, t('errors.title')),
+        h('ul', { className: 'rb-error-list' }, list.map((error, position) => h('li', { key: `${error?.code ?? 'error'}-${position}-${error?.line ?? ''}` },
+          h('span', { className: 'rb-error-code rb-mono' }, String(error?.code ?? '')),
+          error?.line === undefined || error?.line === null
+            ? null
+            : h('span', { className: 'rb-caption rb-mono' }, ` · ${t('errors.line', { line: error.line })}`),
+          h('span', null, ` — ${String(error?.message ?? '')}`)))))
+    }
+
+    /** Ledger state for plan IDs ROADMAP.md no longer lists (`orphan-state`). */
+    function RemovedPlans({ plans, now, disabled, handlers, t }) {
+      const [open, setOpen] = useState(false)
+      const list = Array.isArray(plans) ? plans : []
+      if (list.length === 0) return null
+      return h('section', { className: 'rb-card' },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('h3', { className: 'rb-section-title' }, t('removed.title')),
+          h('span', { className: 'rb-caption' }, `(${list.length})`),
+          h('span', { className: 'rb-grow' }),
+          h('button', {
+            type: 'button', className: 'rb-btn', 'aria-expanded': open, title: t('removed.hint'),
+            onClick: () => setOpen(value => !value),
+          }, t('removed.hint'))),
+        open
+          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' } },
+              list.map(plan => h('div', { key: plan.id, className: 'rb-plan' },
+                h('div', { className: 'rb-row rb-wrap' },
+                  h('span', { className: 'rb-mono rb-caption' }, String(plan.id)),
+                  h('span', { className: 'rb-plan-title' }, String(plan.title ?? '')),
+                  h('span', { className: 'rb-grow' }),
+                  h(StatusBadge, { status: plan.status, t }),
+                  h(PlanActions, { plan, disabled, run: handlers?.run, t })),
+                h('div', { className: 'rb-plan-meta' },
+                  typeof plan.claim?.sessionId === 'string'
+                    ? h('span', { className: 'rb-mono', title: plan.claim.sessionId }, shortSession(plan.claim.sessionId))
+                    : null,
+                  h('span', { className: 'rb-caption' }, t('plan.updated', { time: relativeTime(updatedAtOf(plan), now, t) }))))))
+          : null)
+    }
+
+    /** Project-wide timeline: newest first, filter by phase. */
+    function ProjectTimeline({ index, phases, t }) {
+      const [phaseId, setPhaseId] = useState('')
+      const [open, setOpen] = useState(false)
+      const rows = projectTimeline(index, phaseId)
+      return h('section', { className: 'rb-card' },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('h3', { className: 'rb-section-title' }, t('timeline.title')),
+          h('span', { className: 'rb-caption' }, t('timeline.count', { count: rows.length })),
+          h('span', { className: 'rb-grow' }),
+          h('button', {
+            type: 'button', className: 'rb-btn', 'aria-expanded': open,
+            onClick: () => setOpen(value => !value),
+          }, open ? t('timeline.hide', { count: rows.length }) : t('timeline.show', { count: rows.length }))),
+        open
+          ? h('div', { style: { marginTop: '6px' } },
+              h('label', { className: 'rb-label', style: { maxWidth: '220px' } }, t('timeline.filter'),
+                h('select', {
+                  className: 'rb-select', value: phaseId, 'aria-label': t('timeline.filter'),
+                  onChange: (event) => setPhaseId(String(event.target.value ?? '')),
+                },
+                h('option', { value: '' }, t('timeline.all')),
+                phases.map(phase => h('option', { key: phase.id, value: phase.id }, `${phase.id}: ${phase.title}`)))),
+              rows.length === 0
+                ? h('p', { className: 'rb-notice', style: { marginTop: '6px' } }, t('timeline.empty'))
+                : h('ul', { className: 'rb-timeline' }, rows.map(row => h(TimelineRow, {
+                    key: `${row.plan.id}-${row.event.seq}`, event: row.event, plan: row.plan, t, showPlan: true,
+                  }))))
+          : null)
+    }
+
+    function Header({ state, projects, openSession, busy, settingsOpen, onSelectProject, onReload, onToggleSettings, onSaveSettings, onCloseSettings, onError, t }) {
+      const view = state.view
+      const projectId = state.projectId
+      const overall = overallProgress(view)
+      const commit = shortCommit(view?.project?.baseCommit)
+      const canOpen = typeof openSession === 'function'
+      const known = projects.length > 0
+        ? projects
+        : (projectId === null ? [] : [{ projectId, repoName: String(view?.project?.repoName ?? '') }])
+      const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
+      const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
+      // A Load button is useless on a project that cannot be resolved: say why.
+      const loadError = state.view === null && state.loadError !== null ? state.loadError : null
+      return h('header', { className: 'rb-card' },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('label', { className: 'rb-label', style: { flex: '1 1 160px' } }, t('header.project'),
+            h('select', {
+              className: 'rb-select', value: projectId ?? '', 'aria-label': t('header.project'),
+              disabled: busy || known.length <= 1,
+              onChange: (event) => onSelectProject(String(event.target.value ?? '')),
+            }, known.map(project => h('option', { key: project.projectId, value: project.projectId },
+              t('header.projectOption', { repo: String(project.repoName ?? ''), id: project.projectId }))))),
+          h('span', {
+            className: `rb-status${statusClass}`, role: 'status',
+            title: state.streamError === null ? statusText
+              : `${statusText}${state.reconnectDelayMs === null ? '' : ` (${Math.round(state.reconnectDelayMs / 1000)}s)`}`,
+          }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), statusText),
+          h('button', {
+            type: 'button', className: 'rb-btn', disabled: busy || projectId === null,
+            onClick: () => onReload(),
+          }, busy ? t('reloading') : t('reload')),
+          h('button', {
+            type: 'button', className: 'rb-btn rb-btn-icon', 'aria-expanded': settingsOpen,
+            'aria-controls': 'rb-settings', 'aria-label': t('header.settings'), title: t('header.settings'),
+            disabled: view === null, onClick: onToggleSettings,
+          }, '⚙')),
+        h('h2', { className: 'rb-title', style: { marginTop: '6px' } }, String(view?.title ?? t('header.untitled'))),
+        h('div', { className: 'rb-row rb-wrap', style: { marginTop: '2px' } },
+          h('span', { className: 'rb-mono rb-caption' }, t('header.baseBranch', { branch: String(view?.project?.baseBranch ?? '—') })),
+          h('span', { className: 'rb-mono rb-caption', title: String(view?.project?.baseCommit ?? '') },
+            commit === null ? t('header.noCommit') : t('header.commit', { commit })),
+          h('span', { className: 'rb-grow' }),
+          h('span', { className: 'rb-caption' }, t('header.phases', { done: overall.done, total: overall.total }))),
+        view === null ? null : h('div', { className: 'rb-row', style: { marginTop: '6px' } },
+          h(ProgressBar, { done: overall.done, total: overall.total, label: t('header.overall') }),
+          h('span', { className: 'rb-caption rb-mono' }, `${overall.percent}%`)),
+        settingsOpen && view !== null
+          ? h(SettingsForm, { view, busy, t, onClose: onCloseSettings, onError, onSave: onSaveSettings })
+          : null)
+    }
+
+    /**
+     * The whole board for the Session's project.
+     * @param {{
+     *   sessionId?: string,
+     *   openSession?: (request: { sessionId: string }) => Promise<{ ok: boolean, code?: string }>,
+     *   t: (key: string, params?: Record<string, unknown>) => string,
+     * }} props
+     */
+    function RoadmapBoard({ sessionId, openSession, t }) {
+      const state = useBoard()
+      const [projects, setProjects] = useState([])
+      const [busy, setBusy] = useState(false)
+      const [notice, setNotice] = useState(null)
+      const [actionError, setActionError] = useState(null)
+      const [settingsOpen, setSettingsOpen] = useState(false)
+      const [openPhases, setOpenPhases] = useState({})
+      const [now, setNow] = useState(() => Date.now())
+
+      useEffect(() => {
+        mount(sessionId)
+        return () => unmount()
+      }, [sessionId])
+
+      // The picker lists what the ledger knows; refreshed once a project resolves.
+      useEffect(() => {
+        if (state.projectId === null) return undefined
+        let cancelled = false
+        loadProjects().then((list) => {
+          if (!cancelled) setProjects(list)
+        }).catch(() => {
+          if (!cancelled) setProjects([])
+        })
+        return () => {
+          cancelled = true
+        }
+      }, [state.projectId, state.view?.updatedAt])
+
+      // Relative ages tick without asking the Host anything.
+      useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 30_000)
+        return () => clearInterval(timer)
+      }, [])
+
+      /** One in-flight request at a time; every button is disabled meanwhile. */
+      const perform = useCallback((work) => {
+        setBusy(true)
+        setActionError(null)
+        setNotice(null)
+        const running = Promise.resolve().then(work)
+        return running.then(
+          (value) => {
+            setBusy(false)
+            return value
+          },
+          (error) => {
+            setBusy(false)
+            setActionError(error)
+            throw error
+          },
+        )
+      }, [])
+
+      const view = state.view
+      const index = planIndex(view)
+      const phases = usablePhases(view)
+      const canOpen = typeof openSession === 'function'
+      const handlers = {
+        openSession: canOpen ? (id) => openSession(id) : undefined,
+        approve: (id) => perform(() => planRequest(id, 'approve', {})).then(() => setNotice(t('review.approved'))),
+        feedback: (id, text) => perform(() => planRequest(id, 'feedback', { text })),
+        run: (kind, id) => {
+          perform(() => planRequest(id, kind, {})).catch(() => {}) // the error is rendered from actionError
+        },
+        onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The claimant session could not be opened.')),
+      }
+
+      if (view === null) {
+        return h('div', { className: 'rb-root', 'data-roadmap-board': '' },
+          h(Header, {
+            state, projects, openSession, busy, settingsOpen, t,
+            onSelectProject: (projectId) => {
+              if (projectId === '' || projectId === state.projectId) return
+              perform(() => selectProject(projectId)).catch(() => {})
+            },
+            onReload: () => {
+              perform(() => reloadProject()).catch(() => {})
+            },
+            onToggleSettings: () => setSettingsOpen(value => !value),
+            onCloseSettings: () => setSettingsOpen(false),
+            onSaveSettings: (patch) => perform(() => saveSettings(state.projectId, patch)),
+            onError: (error) => setActionError(error),
+          }),
+          state.loadError !== null
+            ? h('div', { className: 'rb-card' },
+                h('h3', { className: 'rb-section-title' }, t('error.title')),
+                h(ErrorLine, { error: state.loadError, t }),
+                h('button', {
+                  type: 'button', className: 'rb-btn', style: { marginTop: '6px' },
+                  onClick: () => retry(),
+                }, t('retry')))
+            : h('p', { className: 'rb-notice', role: 'status' }, t('loading')))
+      }
+
+      const header = h(Header, {
+        state,
+        projects,
+        openSession,
+        busy,
+        settingsOpen,
+        t,
+        onSelectProject: (projectId) => {
+          if (projectId === '' || projectId === state.projectId) return
+          perform(() => selectProject(projectId)).catch(() => {})
+        },
+        onReload: () => {
+          perform(() => reloadProject()).catch(() => {})
+        },
+        onToggleSettings: () => setSettingsOpen(value => !value),
+        onCloseSettings: () => setSettingsOpen(false),
+        onSaveSettings: (patch) => perform(() => saveSettings(view.project.projectId, patch)),
+        onError: (error) => setActionError(error),
+      })
+
+      const body = [
+          h(ErrorLine, { key: 'action-error', error: actionError, t }),
+          notice === null ? null : h('p', { key: 'notice', className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
+          state.streamError === null ? null : h('p', { key: 'stream-error', className: 'rb-notice', role: 'status' },
+            state.reconnectDelayMs === null ? t('connection.reconnecting')
+              : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
+          h(ErrorsBlock, { key: 'errors', errors: view.errors, t }),
+          phases.length === 0
+            ? h('p', { key: 'empty', className: 'rb-notice' }, t('phases.empty'))
+            : h('div', { key: 'phases', style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, phases.map(phase => h(PhaseRow, {
+                key: phase.id, phase, index, now, handlers, t,
+                open: openPhases[phase.id] === true,
+                disabled: busy,
+                onToggle: (id) => setOpenPhases(current => ({ ...current, [id]: current[id] !== true })),
+              }))),
+          h(RemovedPlans, { key: 'removed', plans: view.removedPlans, now, disabled: busy, handlers, t }),
+          h(ProjectTimeline, { key: 'timeline', index, phases: phaseChoices(view), t }),
+      ]
+
+      return h('div', { className: 'rb-root', 'data-roadmap-board': '' }, header, body)
+    }
+
+    /* ── registration ─────────────────────────────────────────────────────── */
+
+    /**
+     * Resolve `ctx.uiWorkspace` lazily. It is NOT in `face.inject`: Cordis
+     * throws on reading an undeclared service and holds activation until every
+     * injected one exists, so a shell without it would lose the whole tab.
+     * Resolved per click, so a service that arrives later is still picked up.
+     * @param {any} ctx client root context
+     */
+    function workspaceOf(ctx) {
+      let workspace
+      try {
+        workspace = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : undefined
+      } catch {
+        workspace = undefined
+      }
+      if (workspace === undefined || workspace === null) workspace = ctx.uiWorkspace
+      return workspace ?? null
+    }
+
+    /**
+     * Bind claimant-session navigation once per apply. `openSession(target)`
+     * takes a `SessionTarget = SessionId | SubagentAddress` (an address is a
+     * plain string), so a claimant's session id is passed as the string id.
+     * `retain` throws only for an id this client does not know (deleted, or
+     * another device's session); that is a UI notice, not an activation failure.
+     * @param {any} ctx client root context
+     * @returns {((sessionId: string) => Promise<{ok: true} | {ok: false, code: string}>) | undefined}
+     */
+    function bindOpenSession(ctx) {
+      return async (sessionId) => {
+        const target = workspaceOf(ctx)
+        if (typeof target?.openSession !== 'function') return { ok: false, code: 'no-workspace' }
+        try {
+          // void return by contract; mirror the shipped callers (ui-subagent).
+          target.openSession(sessionId)
+          return { ok: true }
+        } catch (error) {
+          return { ok: false, code: error?.message === undefined ? 'open-failed' : String(error.message) }
+        }
+      }
+    }
+
+    /**
+     * The module system reads `apply`/`inject` from this bundle's exports, so
+     * the plugin face is a module-level object (as dsh-working-note/client.js).
+     */
+    const face = {
+      // Every service this apply REQUIRES is declared: Cordis throws on an
+      // undeclared read and waits for an injected one that is missing.
+      // `uiWorkspace` is optional, so it is resolved lazily in bindOpenSession.
+      inject: ['slots', 'locale', 'sidebarRightTabs'],
+      apply(ctx) {
+        // The module system reports activation failures without the reason.
+        try {
+          install(ctx)
+        } catch (error) {
+          console.error('[roadmap-board] activation failed', error)
+          throw error
+        }
+      },
+    }
+
+    const TAB_ID = 'dsh-roadmap-board'
+    const TAB_KIND = 'roadmap-board'
+
+    /** One registration pass; every resource rides ctx effects. */
+    function install(ctx) {
+      ensureStyles()
+      ctx.effect(() => () => removeStyles(), 'roadmap-board: styles')
+      const locale = ctx.locale
+      // A duplicate (namespace, locale) throws; during an HMR replacement the
+      // previous instance may still hold ours for a few ticks, so a collision
+      // means "already registered", not a reason to fail the entry.
+      let bound = null
+      try {
+        ctx.effect(() => locale.register(NS, DICT), 'roadmap-board: copy')
+        // Bound translate: reads the active locale at call time.
+        bound = locale.bind(NS)
+      } catch (error) {
+        if (!/already has locale/.test(String(error?.message ?? error))) throw error
+        console.warn('[roadmap-board] copy already registered by a previous instance; reusing it')
+      }
+      const t = bound ?? ((key) => key)
+
+      if (ctx.sidebarRightTabs?.register !== undefined) ctx.effect(() => ctx.sidebarRightTabs.register({
+        id: TAB_ID,
+        kind: TAB_KIND,
+        keepMounted: true,
+        priority: 'extension',
+        title: () => t('tab.title'),
+        guide: [{
+          id: TAB_KIND,
+          order: 40,
+          title: () => t('tab.guide'),
+          description: () => t('tab.guideDescription'),
+        }],
+      }), 'roadmap-board: tab type')
+
+      // Resolved per click: a shell without the service answers { ok: false }.
+      const openSession = bindOpenSession(ctx)
+
+      ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+        name: 'sidebar.right.pane.tab', key: TAB_ID, locale: NS,
+      }, (props) => h(RoadmapBoard, {
+        sessionId: props?.sessionId,
+        openSession,
+        t,
+      })))
+
+      ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+        name: 'sidebar.right.pane.tab.title', key: TAB_ID, locale: NS,
+      }, (props) => h(TabTitle, { useSession: props?.useSession, t })))
+    }
+
+    /** The tab chip's live title: the roadmap title once it arrives. */
+    function TabTitle({ t }) {
+      const state = useBoard()
+      const title = typeof state.view?.title === 'string' && state.view.title !== '' ? state.view.title : t('tab.title')
+      return h('span', { title }, '▦ ', title)
+    }
+
+    /* ── one-pass render (the unit test drives it; also usable from a console) ── */
+
+    /**
+     * Feed the shared store a BoardView and render the board for it, calling
+     * each function component once with its props (the hooks return their
+     * initial value). Every element reached must build without throwing.
+     * @param {object | null} view a BoardView as the HTTP API sends it
+     * @param {(key: string, params?: Record<string, unknown>) => string} t
+     * @returns {number} how many elements were rendered
+     */
+    function renderSnapshot(view, t) {
+      if (view === null) {
+        store.view = null
+        store.loadError = store.lastError ?? store.loadError
+      } else {
+        applyView(view)
+      }
+      let count = 0
+      const seen = new Set()
+      const visit = (node, depth) => {
+        if (node === null || node === undefined || typeof node === 'boolean' || depth > 60) return
+        if (Array.isArray(node)) {
+          for (const child of node) visit(child, depth)
+          return
+        }
+        if (typeof node !== 'object') return
+        count += 1
+        if (typeof node.type === 'function') {
+          if (seen.has(node.type)) return
+          seen.add(node.type)
+          visit(node.type(node.props ?? {}), depth + 1)
+          return
+        }
+        visit(node.props?.children, depth + 1)
+      }
+      visit(RoadmapBoard({ sessionId: 'render-session', openSession: (sessionId) => sessionId, t }), 0)
+      return count
+    }
+
+    /** Pieces the unit test drives through `face.testHooks`; `apply` stays the only entry the module system acts on. */
+    function testHooks() {
+      return {
+        renderSnapshot: (view, t) => renderSnapshot(view, t),
+        plainText: (source) => plainText(source),
+        planIndex: (view) => planIndex(view),
+        overallProgress: (view) => overallProgress(view),
+        projectTimeline: (index, phaseId) => projectTimeline(index, phaseId),
+        actionsAllowed: (status) => actionsAllowed(status),
+        relativeTime: (at, now, t) => relativeTime(at, now, t),
+        timelineOfPlan: (plan) => timelineOfPlan(plan),
+        snapshot: () => store.snapshot,
+        /** The store's own request functions, so a test can assert the wire format. */
+        requests: {
+          /** GET /view?projectId=: also gives later mutations a project. */
+          view: (projectId) => selectProject(projectId),
+          reload: () => reloadProject(),
+          plan: (planId, action, body) => planRequest(planId, action, body ?? {}),
+          settings: (projectId, patch) => saveSettings(projectId, patch),
+        },
+        /** Forget the current Session/view so a test can start from a clean store. */
+        reset: () => {
+          closeStream()
+          store.sessionId = null
+          store.projectId = null
+          store.view = null
+          store.loadError = null
+          store.lastError = null
+          store.streamError = null
+          store.connected = false
+          store.generation += 1
+          publish()
+        },
+        mount: (sessionId) => mount(sessionId),
+        unmount: () => unmount(),
+      }
+    }
+
+    // Attached after the face exists (a module-level const cannot be read early).
+    face.testHooks = testHooks
+
+    return face
+  },
+})

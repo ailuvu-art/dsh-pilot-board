@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Roadmap board: three milestone pins on a route, with a progress bar under it. -->
+  <path d="M4.5 17.5c2.2 0 2.8-3 5-3s2.8 2 5 2 2.5-2.5 5-2.5" fill="none"/>
+  <circle cx="4.5" cy="17.5" r="1.9" fill="currentColor" stroke="none"/>
+  <circle cx="12" cy="12" r="1.9" fill="none"/>
+  <circle cx="19.5" cy="10" r="1.9" fill="currentColor" stroke="none"/>
+  <path d="M3.5 21h6.5" stroke-width="2"/>
+  <path d="M12.5 21h4" stroke-width="2" opacity="0.45"/>
+  <path d="M19 21h1.5" stroke-width="2" opacity="0.45"/>
+</svg>

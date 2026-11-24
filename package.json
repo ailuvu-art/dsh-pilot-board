@@ -12,7 +12,7 @@
   },
   "files": ["index.mjs", "src", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md"],
   "scripts": {
-    "check": "node --check index.mjs && for f in src/*.mjs; do node --check $f || exit 1; done",
+    "check": "node --check index.mjs && node --check client.js && for f in src/*.mjs; do node --check $f || exit 1; done",
     "test": "node --test tests/unit/ tests/host/"
   },
   "dsh": {
