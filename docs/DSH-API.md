@@ -162,7 +162,8 @@ Constraints and gotchas (all verified):
 **Archive: Verified. Deletion: Verified absent, with a recommendation.**
 
 Archive family, all declared in `packages/workspace/workspace/src/index.ts:119-168`, service
-`ctx.workspaceRegistry` (`:117`):
+`ctx.workspaceRegistry` (`super(ctx, 'workspaceRegistry')` at `:211`; Context member declared `:116-118`);
+every payload is `SessionActivityRequest = { sessionId: SessionId }` (`:97-100`):
 
 | Event | Payload | Mode | Fired from |
 |---|---|---|---|

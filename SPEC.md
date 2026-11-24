@@ -131,9 +131,10 @@ Rules enforced inside the service, not only in prompts:
 A claim is released automatically and the plan goes back to `todo` when the claiming session:
 
 - ends a turn with reason `error` (an LLM or runtime failure that stopped the turn), or
-- is archived or deleted.
+- is archived (`workspace/session-archived`), or
+- is found gone when the service tries to reach it (`sessionController.resolveAgent` → `session/not-found`). DSH has no session-deletion event, so "deleted" means "unresumable".
 
-A user cancel or a normal turn end does **not** release. Auto-release writes a `release` event with `actor: "system"` and the cause, so the board shows why the plan returned to `todo`. A plan in `review` is never auto-released, because the work is already submitted.
+A user cancel (`aborted` with cause `user`), any other `aborted`, `interrupted`, `forked`, or a normal turn end does **not** release. Auto-release writes a `release` event with `actor: "system"` and the cause, so the board shows why the plan returned to `todo`. A plan in `review` is never auto-released, because the work is already submitted.
 
 ## 6. Agent tools (Host)
 
@@ -271,19 +272,14 @@ Verified in the installed DSH source (0.2.2-rc.5) or in the working `dsh-working
 - Storage: `ctx.storageDomain.open(spec)` → `domain.table(name)` with `get/put/entries`.
 - Tools: `ctx.tools.register({ name, description, parameters, output, presentCall, execute(args, exec) })`; the session from `exec.agent.session.header.id`.
 - HTTP: `ctx.webServer` + `ctx.connection.requestRejection`.
-- Follow-up turn: `agent.followup(message)` (core `Agent` runtime type).
-- Resume a non-live session: `ApiSessionAgentController.resolveAgent(sessionId)` in `dsh-api-session-controller`.
-- Session cwd: `workingDirectory` session projection (`dsh-working-directory`).
-- Turn end reasons: `TurnEndReasonMap` includes `error` and `interrupted`; `agent/error` event exists.
+- Follow-up turn: `agent.followup(createUserMessage({ content: [{type:'text', text}], source: {kind:'user'} }))`; returns void.
+- Resume a non-live session: `ctx.sessionController.resolveAgent(sessionId)` → `{agent} | {error}` (web composition only; skip archived ids via `ctx.workspaceRegistry.archivedSessionIds`).
+- Session cwd: `ctx.workingDirectory.get(exec.agent.session)`.
+- Turn end: `ctx.on('session/event', (session, event) => …, { global: true })`, `event.type === 'turn/end'`, `event.data.reason.kind`.
 - Archive: `workspace/session-archived` event.
 - Right sidebar: `sidebar.right.pane.tab` slot + `ctx.sidebarRightTabs.register`.
 
-To verify in P0, before writing code that relies on them:
-
-- How a Host plugin observes `turn/end` for every session (session projection vs. event listener), per the projection rules in `dsh-doc` practices.
-- The public service name and access path for `resolveAgent` from a third-party plugin.
-- An event for session deletion (only archive is confirmed).
-- The `UserMessage` fields required by `agent.followup`.
+All verified in P0; evidence in `docs/DSH-API.md`. Still to check in a browser: `ctx.uiWorkspace.openSession(sessionId)` for the claimant link.
 
 ## 13. Package layout
 
@@ -321,7 +317,7 @@ tests/                 node --test: parser, ledger fold, service, tools, api
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | Release a claim from a dead or idle session | Auto-release only when the session hits an error (turn ends with `error`) or is archived/deleted |
+| 1 | Release a claim from a dead or idle session | Auto-release only when a turn ends with `error`, the session is archived, or it is unresumable (no delete event in DSH) |
 | 2 | One session, several plans | No: at most one active claim per session |
 | 3 | Where the roadmap is read | Base branch through git |
 | 4 | Name | `dsh-roadmap-board` |
