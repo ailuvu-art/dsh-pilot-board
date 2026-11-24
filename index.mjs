@@ -33,7 +33,8 @@ export async function apply(ctx, rawConfig = {}) {
   const config = resolveConfig(rawConfig)
   const host = installHost(ctx, config)
   await host.ready
-  return host
+  // Cordis treats a non-function apply result as an effect disposer and rejects
+  // any other value ("Invalid effect"); resolve to undefined. Tests use installHost.
 }
 
 export function installHost(ctx, config) {

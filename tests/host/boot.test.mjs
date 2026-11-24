@@ -38,7 +38,7 @@ test('host boot: tools in two worktrees share one board; HTTP approve; auto-rele
   const r = repo()
   t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
   const f = fakeCtx({ s1: r.main, s2: r.wt })
-  await apply(f.ctx, {})
+  assert.equal(await apply(f.ctx, {}), undefined, 'Cordis rejects non-function apply results')
   assert.deepEqual([...f.tools.keys()].sort(), ['roadmap_block', 'roadmap_claim', 'roadmap_note', 'roadmap_status', 'roadmap_submit', 'roadmap_unblock'])
   const call = (name, args, id) => f.tools.get(name).execute(args, f.exec(id))
   assert.match(await call('roadmap_claim', { plan_id: 'P1.1' }, 's1'), /^Claimed P1\.1/)
