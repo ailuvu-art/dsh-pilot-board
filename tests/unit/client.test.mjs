@@ -43,6 +43,11 @@ globalThis.document = {
   },
 }
 
+/**
+ * The browser's EventSource, scripted: a connection opens asynchronously and
+ * delivers nothing until a test calls `frame()`, because every real frame is a
+ * BoardView and a test always wants to say which one.
+ */
 globalThis.EventSource = class {
   constructor(url) {
     this.url = url
@@ -51,6 +56,14 @@ globalThis.EventSource = class {
     this.onerror = null
     this.closed = false
     streams.push(this)
+    setTimeout(() => {
+      if (!this.closed) this.onopen?.()
+    }, 0)
+  }
+
+  /** Deliver one BoardView frame, as the Host does after a mutation. */
+  frame(view) {
+    this.onmessage?.({ data: JSON.stringify(view) })
   }
 
   close() {
@@ -83,6 +96,25 @@ const defaultFetch = async (url, init = {}) => {
   }
 }
 globalThis.fetch = defaultFetch
+
+/* ── timers ───────────────────────────────────────────────────────────────── */
+
+/**
+ * The browser fires a 0 ms timer on the next turn, before pending immediates;
+ * Node would run it after every `setImmediate`. A test Host must not depend on
+ * that difference, so main-phase 0 ms timers run on the next microtask.
+ */
+const nodeSetTimeout = globalThis.setTimeout
+globalThis.setTimeout = (handler, delay = 0, ...rest) => {
+  if (delay <= 0 && typeof handler === 'function') {
+    let cancelled = false
+    queueMicrotask(() => {
+      if (!cancelled) handler(...rest)
+    })
+    return { unref() {}, cancel: () => { cancelled = true } }
+  }
+  return nodeSetTimeout(handler, delay, ...rest)
+}
 
 /* ── stub `react`: plain objects, hooks return their initial value ────────── */
 
@@ -278,8 +310,16 @@ test('apply registers the tab type, both slots, and the locale', () => {
   assert.deepEqual(opened, [])
 })
 
-/** Apply against a minimal context and return the registrations. */
+/** Store teardown from the last apply(): drops every store a test created. */
+let applyTeardown = () => {}
+
+/**
+ * Apply against a minimal context and return the registrations. The previous
+ * apply's stores are dropped first, so a workspace registered by one test can
+ * never leak into another.
+ */
 function applyWith(ctx) {
+  applyTeardown()
   const slots = []
   const services = {
     effect: (fn) => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
@@ -292,6 +332,7 @@ function applyWith(ctx) {
     ...ctx,
   }
   face.apply(services)
+  applyTeardown = () => face.testHooks().clear()
   return slots
 }
 
@@ -313,48 +354,47 @@ const CLAIMANT_VIEW = {
   updatedAt: 2,
 }
 
+/** The PlanCard of the first phase of a CLAIMANT_VIEW board, rendered open. */
+function claimantCard(slots, sessionId) {
+  face.testHooks().renderSnapshot(CLAIMANT_VIEW, (key) => key, sessionId)
+  const row = findComponent(slots[0].component({ sessionId }), 'PhaseRow')
+  assert.ok(row !== undefined, 'the phase row renders')
+  const card = findComponent(row.type({ ...row.props, open: true }), 'PlanCard')
+  assert.ok(card !== undefined, 'the plan card renders when the phase is open')
+  return card
+}
+
 test('the claimant link is resolved lazily and called with the Session id', async () => {
   const opened = []
   const slots = applyWith({
     get: (name) => {
       if (name === 'uiWorkspace') return { openSession: (target) => { opened.push(target) } }
-      throw new Error(`cannot get property "${name}" without inject`)
+      return undefined
     },
   })
-  face.testHooks().renderSnapshot(CLAIMANT_VIEW, (key) => key)
-  // The board hands PlanCard a bound handler; call it as the button does. A
-  // plan in review is also the interesting case: Release sits beside it.
-  const body = slots[0].component({ sessionId: 's1' })
-  const row = findComponent(body, 'PhaseRow')
-  assert.ok(row !== undefined, 'the phase row renders')
-  const card = findComponent(row.type({ ...row.props, open: true }), 'PlanCard')
-  assert.ok(card !== undefined, 'the plan card renders when the phase is open')
+  const card = claimantCard(slots, 's-claim')
   assert.equal(typeof card.props.handlers?.openSession, 'function', 'the claimant link is bound')
   const result = await card.props.handlers.openSession('sess-claimant-1')
   assert.deepEqual(result, { ok: true })
   // SessionTarget = SessionId | SubagentAddress, so the id string is the target.
   assert.deepEqual(opened, ['sess-claimant-1'], 'openSession receives the id string')
+  face.testHooks().reset('s-claim')
 })
-
 
 test('without uiWorkspace at apply time the board still registers; a later one is used', async () => {
   let workspace
   const slots = applyWith({ get: (name) => (name === 'uiWorkspace' ? workspace : undefined) })
   assert.equal(slots.length, 2, 'both slots register without the optional service')
-  face.testHooks().renderSnapshot(CLAIMANT_VIEW, (key) => key)
-  assert.doesNotThrow(() => slots[0].component({ sessionId: 's1' }))
-  const card = () => {
-    const row = findComponent(slots[0].component({ sessionId: 's1' }), 'PhaseRow')
-    return findComponent(row.type({ ...row.props, open: true }), 'PlanCard')
-  }
   // No service yet: the link answers, and the board says why it did not open.
-  assert.deepEqual(await card().props.handlers.openSession('sess-claimant-1'), { ok: false, code: 'no-workspace' })
-  // The service arrives after activation: the lazy lookup picks it up.
+  const early = await claimantCard(slots, 's-late').props.handlers.openSession('sess-claimant-1')
+  assert.deepEqual(early, { ok: false, code: 'no-workspace' })
+  // The service arrives after activation: the per-click lookup picks it up.
   const opened = []
   workspace = { openSession: (target) => { opened.push(target) } }
-  assert.deepEqual(await card().props.handlers.openSession('sess-claimant-1'), { ok: true })
+  const later = await claimantCard(slots, 's-late').props.handlers.openSession('sess-claimant-1')
+  assert.deepEqual(later, { ok: true })
   assert.deepEqual(opened, ['sess-claimant-1'])
-  face.testHooks().reset()
+  face.testHooks().reset('s-late')
 })
 
 test('a refused navigation is reported as a code, never thrown', async () => {
@@ -364,13 +404,10 @@ test('a refused navigation is reported as a code, never thrown', async () => {
       ? { openSession: () => { throw new Error('sessions.retain: unknown session s-x') } }
       : undefined),
   })
-  face.testHooks().renderSnapshot(CLAIMANT_VIEW, (key) => key)
-  const row = findComponent(slots[0].component({ sessionId: 's1' }), 'PhaseRow')
-  const card = findComponent(row.type({ ...row.props, open: true }), 'PlanCard')
-  const result = await card.props.handlers.openSession('s-x')
+  const result = await claimantCard(slots, 's-refuse').props.handlers.openSession('s-x')
   assert.equal(result.ok, false)
   assert.match(result.code, /unknown session s-x/)
-  face.testHooks().reset()
+  face.testHooks().reset('s-refuse')
 })
 
 /** The first element of `name` in a tree, calling function components as it goes. */
@@ -390,7 +427,6 @@ function findComponent(node, name, depth = 0) {
   return findComponent(node.props?.children, name, depth + 1)
 }
 
-
 test('a shell without uiWorkspace or sidebarRightTabs still activates', () => {
   const slots = []
   const ctx = {
@@ -403,22 +439,7 @@ test('a shell without uiWorkspace or sidebarRightTabs still activates', () => {
   }
   assert.doesNotThrow(() => face.apply(ctx))
   assert.equal(slots.length, 2)
-  assert.doesNotThrow(() => slots[0].component({ sessionId: 's1' }))
-})
-
-test('a locale that already has the namespace does not fail activation', () => {
-  const ctx = {
-    effect: (fn) => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
-    locale: {
-      register() {
-        throw new Error('locale namespace "roadmapBoard" already has locale "en"')
-      },
-      bind: () => (key) => key,
-    },
-    sidebarRightTabs: { register: () => () => {} },
-    slots: { inject: (name, callback) => { callback(); return () => {} }, register: () => () => {} },
-  }
-  assert.doesNotThrow(() => face.apply(ctx))
+  assert.doesNotThrow(() => slots[0].component({ sessionId: 's-shell' }))
 })
 
 /* ── copy ─────────────────────────────────────────────────────────────────── */
@@ -728,7 +749,7 @@ test('the board renders a full BoardView without throwing, in every locale', () 
     const count = hooks.renderSnapshot(VIEW, translate(locales[locale]))
     assert.ok(count > 40, `${locale}: rendered ${count} elements`)
   }
-  assert.equal(hooks.snapshot().view.title, 'Demo project')
+  assert.equal(hooks.snapshot('render-session').view.title, 'Demo project')
 })
 
 test('the board renders every degraded frame shape', () => {
@@ -753,15 +774,465 @@ test('the board renders every degraded frame shape', () => {
     ['malformed lists', { ...VIEW, phases: [null, { id: 'P4' }], removedPlans: [null, { title: 'no id' }], errors: [null] }],
   ]
   for (const [label, view] of shapes) {
-    assert.doesNotThrow(() => hooks.renderSnapshot(view, t), label)
+    assert.doesNotThrow(() => hooks.renderSnapshot(view, t, 'render-shapes'), label)
   }
 })
 
-test('an unresolved project renders the session error, not a crash', () => {
-  hooks.reset()
-  hooks.mount('')
-  const state = hooks.snapshot()
-  assert.equal(state.view, null)
-  assert.equal(state.loadError?.code, 'missing-session')
-  assert.doesNotThrow(() => hooks.renderSnapshot(null, t))
+test('a tab without a Session renders the session error, not a crash', () => {
+  // No Session and no view: the board explains it instead of crashing.
+  assert.doesNotThrow(() => hooks.renderSnapshot(null, t, ''))
+  // A Session whose resolution failed shows the Host's code through the copy.
+  const count = hooks.renderSnapshot(null, t, 'no-session-case', { code: 'not-a-project', message: 'not a repo' })
+  assert.ok(count > 0, 'the shell renders')
+  const store = hooks.store('no-session-case')
+  assert.equal(store.snapshot.loadError?.code, 'not-a-project')
+  hooks.reset('no-session-case')
+})
+
+/* ── a test-controlled Host ───────────────────────────────────────────────── */
+
+/**
+ * A Host the test drives: every request answers from `route(url, init)` and
+ * may be held open (`deferred: true`) so a response can arrive late.
+ */
+function hostFor(route) {
+  const calls = []
+  const held = []
+  const fetchImpl = async (url, init = {}) => {
+    const method = init.method ?? 'GET'
+    const entry = { url: String(url), method, body: init.body, headers: init.headers ?? {} }
+    calls.push(entry)
+    const answer = route(entry) ?? { view: viewFor('p1', { title: 'Demo' }) }
+    if (answer.deferred === true) {
+      let resolve
+      const promise = new Promise((done) => { resolve = done })
+      held.push({ entry, resolve: (response) => resolve(respond(answer)) })
+      return promise
+    }
+    return respond(answer)
+  }
+  return { fetchImpl, calls, held, release: (index = 0, response) => held[index].resolve(response) }
+}
+
+const respond = (answer) => ({
+  ok: answer.ok ?? true,
+  status: answer.status ?? (answer.ok === false ? 400 : 200),
+  statusText: answer.statusText ?? '',
+  json: async () => (answer.body === undefined ? answer.view : answer.body),
+})
+
+/** One BoardView; `overrides` may replace the project id and title. */
+function viewFor(projectId, { title = projectId } = {}) {
+  return {
+    v: 1,
+    project: { projectId, repoName: `repo-${projectId}`, baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abcdef12' },
+    title,
+    errors: [],
+    phases: [{ id: 'P1', title: 'Foundation', description: '', progress: { done: 0, total: 0 }, plans: [] }],
+    removedPlans: [],
+    updatedAt: 1,
+  }
+}
+
+/**
+ * Let a request chain settle: a few rounds also waits on any timers the store
+ * would have passed on the way. Kept explicit so a test reads as: act, await.
+ */
+const flush = async (rounds = 30) => {
+  for (let round = 0; round < rounds; round += 1) await new Promise((resolve) => setImmediate(resolve))
+}
+
+/**
+ * A context whose `effect` runs like a mount. Returns the slots, the opened
+ * claimant targets and the effects' disposers.
+ */
+function mountHarness({ get } = {}) {
+  const slots = []
+  const opened = []
+  const disposers = []
+  const cleanups = []
+  const ctx = {
+    effect(fn, label) {
+      const dispose = fn()
+      if (typeof dispose === 'function') {
+        disposers.push({ label, dispose })
+        cleanups.push(() => dispose())
+      }
+      return () => {}
+    },
+    locale: { register: () => () => {}, bind: () => (key) => key },
+    sidebarRightTabs: { register: () => () => {} },
+    slots: {
+      inject: (name, callback) => { callback(); return () => {} },
+      register: (options, component) => { slots.push({ ...options, component }); return () => {} },
+    },
+    get: get ?? ((name) => (name === 'uiWorkspace'
+      ? { openSession: (target) => { opened.push(target) } }
+      : undefined)),
+  }
+  face.apply(ctx)
+  return { slots, opened, ctx, teardown: () => { for (const fn of cleanups.splice(0)) fn() } }
+}
+
+/** Swap the global fetch for the duration of one test and restore it. */
+async function withHost(route, work) {
+  const previous = globalThis.fetch
+  const host = hostFor(route)
+  globalThis.fetch = host.fetchImpl
+  try {
+    return await work(host)
+  } finally {
+    globalThis.fetch = previous
+  }
+}
+
+/* ── 1. stale mutation responses ──────────────────────────────────────────── */
+
+test('a late answer never overwrites a newer project', async () => {
+  await withHost((entry) => {
+    if (entry.url.includes('/plans/')) return { deferred: true }
+    return { view: viewFor('p1', { title: 'Old title' }) }
+  }, async (host) => {
+    const h = face.testHooks()
+    h.reset('s-stale')
+    h.attach('s-stale')
+    const store = h.store('s-stale')
+    await h.requests.view('p1', 's-stale')
+    assert.equal(store.snapshot.projectId, 'p1')
+    // Start an action on p1, hold its answer.
+    const pending = h.requests.plan('P1.1', 'approve', {}, 's-stale')
+    await flush()
+    // Meanwhile the user picks another project: new generation, new project.
+    globalThis.fetch = async () => respond({ view: viewFor('p2', { title: 'New title' }) })
+    await h.requests.view('p2', 's-stale')
+    assert.equal(store.snapshot.projectId, 'p2')
+    assert.equal(store.snapshot.view.title, 'New title')
+    // The old answer arrives late: it must be ignored, not painted over p2.
+    host.release(0, { ok: true, view: viewFor('p1', { title: 'Stale title' }) })
+    await pending
+    assert.equal(store.snapshot.projectId, 'p2')
+    assert.equal(store.snapshot.view.title, 'New title', 'stale view ignored')
+    h.reset('s-stale')
+  })
+})
+
+test('a late answer from another project id is ignored even at the same generation', async () => {
+  await withHost((entry) => (entry.url.includes('/plans/') ? { deferred: true } : { view: viewFor('p1') }), async (host) => {
+    const h = face.testHooks()
+    h.reset('s-guard')
+    h.attach('s-guard')
+    const store = h.store('s-guard')
+    await h.requests.view('p1', 's-guard')
+    const pending = h.requests.plan('P1.1', 'approve', {}, 's-guard')
+    await flush()
+    // The Host answers about a different project (a bug or a rename): refuse it.
+    host.release(0, { ok: true, view: viewFor('p9', { title: 'Not mine' }) })
+    await pending
+    assert.equal(store.snapshot.projectId, 'p1')
+    assert.notEqual(store.snapshot.view?.title, 'Not mine')
+    h.reset('s-guard')
+  })
+})
+
+/* ── 2. unmount refuses work ──────────────────────────────────────────────── */
+
+test('no request, stream or reconnect happens after the last detach', async () => {
+  await withHost(() => ({ view: viewFor('p1') }), async (host) => {
+    const h = face.testHooks()
+    h.reset('s-detach')
+    const store = h.store('s-detach')
+    h.attach('s-detach')
+    await flush()
+    assert.equal(store.attached, 1)
+    assert.ok(store.source !== null, 'attached: one stream')
+    h.detach('s-detach')
+    assert.equal(store.source, null, 'detached: the stream is closed')
+    const calls = host.calls.length
+    // A late callback (a reconnect timer that already fired) must do nothing.
+    await flush()
+    assert.equal(host.calls.length, calls, 'no request after detach')
+    assert.equal(streams.filter(stream => !stream.closed).length, 0, 'no open stream after detach')
+    // A mutation on a detached store is refused before it reaches the Host.
+    const refused = await settled(face.testHooks().requests.reload('s-detach'))
+    assert.equal(refused.ok, false)
+    assert.equal(host.calls.length, calls, 'a detached store sends nothing')
+    h.reset('s-detach')
+  })
+})
+
+test('detaching while a view request is in flight drops the answer', async () => {
+  await withHost(() => ({ deferred: true }), async (host) => {
+    const h = face.testHooks()
+    h.reset('s-inflight')
+    h.attach('s-inflight')
+    const store = h.store('s-inflight')
+    await flush()
+    assert.equal(host.held.length, 1, 'one view request is pending')
+    h.detach('s-inflight')
+    host.release(0, { ok: true, view: viewFor('p1', { title: 'Too late' }) })
+    await flush()
+    assert.equal(store.snapshot.view, null, 'the detached store ignored the answer')
+    assert.ok(store.generation > 0, 'the generation moved on detach')
+    h.reset('s-inflight')
+  })
+})
+
+/* ── 3. one store per Session ─────────────────────────────────────────────── */
+
+test('two Sessions get two independent stores and streams', async () => {
+  await withHost((entry) => {
+    const sessionId = new URL(entry.url, 'http://x').searchParams.get('sessionId')
+    return { view: viewFor(sessionId === 'sess-A' ? 'proj-A' : 'proj-B', { title: sessionId === 'sess-A' ? 'Board A' : 'Board B' }) }
+  }, async () => {
+    const h = face.testHooks()
+    h.reset('sess-A')
+    h.reset('sess-B')
+    const a = h.store('sess-A')
+    const b = h.store('sess-B')
+    assert.notEqual(a, b, 'one store per Session')
+    h.attach('sess-A')
+    h.attach('sess-B')
+    await flush()
+    assert.equal(a.snapshot.projectId, 'proj-A')
+    assert.equal(b.snapshot.projectId, 'proj-B')
+    assert.equal(a.snapshot.view.title, 'Board A')
+    assert.equal(b.snapshot.view.title, 'Board B')
+    // Two streams, one per project.
+    const live = streams.filter(stream => !stream.closed)
+    assert.equal(live.length, 2)
+    // Detaching one leaves the other's stream open.
+    h.detach('sess-A')
+    assert.equal(a.source, null)
+    assert.ok(b.source !== null, 'B keeps streaming')
+    // A frame for B never reaches A.
+    if (b.onFrame !== null) b.onFrame({ data: JSON.stringify({ ...viewFor('proj-B', { title: 'B live' }) }) })
+    assert.notEqual(a.snapshot.view?.title, 'B live')
+    assert.equal(b.snapshot.view.title, 'B live')
+    h.detach('sess-B')
+    h.reset('sess-A')
+    h.reset('sess-B')
+  })
+})
+
+test('the attach refcount keeps one stream while any sibling surface is mounted', async () => {
+  await withHost(() => ({ view: viewFor('p1') }), async () => {
+    const h = face.testHooks()
+    h.reset('sess-ref')
+    h.attach('sess-ref')
+    h.attach('sess-ref')
+    await flush()
+    const store = h.store('sess-ref')
+    const created = streams.length
+    h.detach('sess-ref')
+    assert.equal(store.attached, 1, 'still attached')
+    assert.ok(store.source !== null, 'the stream stays for the retained sibling')
+    h.detach('sess-ref')
+    assert.equal(store.source, null, 'the last detach closes the stream')
+    assert.equal(streams.length, created, 'no extra stream was opened')
+    h.reset('sess-ref')
+  })
+})
+
+/* ── 4. uiWorkspace through ctx.get only ──────────────────────────────────── */
+
+test('uiWorkspace is only found through ctx.get, never rejects', async () => {
+  // A context WITHOUT a `uiWorkspace` property: reading it would be a Cordis error.
+  const { slots } = mountHarness({
+    get: (name) => {
+      if (name === 'uiWorkspace') return undefined
+      throw new Error(`cannot get property "${name}" without inject`)
+    },
+  })
+  const view = CLAIMANT_VIEW
+  face.testHooks().renderSnapshot(view, t, 's-get')
+  const row = findComponent(slots[0].component({ sessionId: 's-get' }), 'PhaseRow')
+  const card = findComponent(row.type({ ...row.props, open: true }), 'PlanCard')
+  const result = await card.props.handlers.openSession('sess-claimant-1')
+  assert.deepEqual(result, { ok: false, code: 'no-workspace' })
+  face.testHooks().reset('s-get')
+})
+
+/* ── 5. locale collision still translates ─────────────────────────────────── */
+
+test('a locale collision still yields bound translations', () => {
+  const slots = []
+  const registered = []
+  const ctx = {
+    effect: (fn) => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
+    locale: {
+      register: () => { throw new Error('locale namespace "roadmapBoard" already has locale "en"') },
+      bind: (ns) => {
+        registered.push(ns)
+        return (key) => `bound:${key}`
+      },
+    },
+    sidebarRightTabs: { register: () => () => {} },
+    slots: {
+      inject: (name, callback) => { callback(); return () => {} },
+      register: (options, component) => { slots.push({ ...options, component }); return () => {} },
+    },
+  }
+  face.apply(ctx)
+  // The collision is swallowed, but the binding is real (not a key echo).
+  assert.deepEqual(registered, ['roadmapBoard'], 'bind() is called even after the collision')
+  const title = slots[1].component({ sessionId: 's-locale' })
+  assert.match(textOf(title), /bound:tab\.title/)
+  face.testHooks().reset('s-locale')
+})
+
+/* ── 6. retry keeps the resolution mode ───────────────────────────────────── */
+
+test('retry repeats the picked project, not the Session resolution', async () => {
+  let fail = true
+  await withHost((entry) => {
+    if (fail) return { ok: false, status: 503, body: { code: 'roadmap-missing', message: 'down' } }
+    return { view: viewFor(entry.url.includes('projectId=p2') ? 'p2' : 'p1') }
+  }, async (host) => {
+    const h = face.testHooks()
+    h.reset('sess-retry')
+    h.attach('sess-retry')
+    const store = h.store('sess-retry')
+    // Picked from the header; the Host is down.
+    await h.requests.view('p2', 'sess-retry')
+    assert.equal(store.snapshot.loadError?.code, 'roadmap-missing')
+    assert.equal(store.mode, 'project', 'the store remembers the explicit pick')
+    fail = false
+    host.calls.length = 0
+    // Retry through the request path a reader would get: same mode.
+    await face.testHooks().requests.retry('sess-retry')
+    assert.equal(host.calls[0].url, '/api/roadmap-board/view?projectId=p2', 'retry re-reads the picked project')
+    h.detach('sess-retry')
+    h.reset('sess-retry')
+  })
+})
+
+test('retry after a Session-derived failure re-resolves by sessionId', async () => {
+  let fail = true
+  await withHost((entry) => {
+    if (fail) return { ok: false, status: 404, body: { code: 'not-a-project', message: 'no git here' } }
+    return { view: viewFor('p1') }
+  }, async (host) => {
+    const h = face.testHooks()
+    h.reset('sess-mode')
+    const store = h.store('sess-mode')
+    h.attach('sess-mode')
+    await flush()
+    assert.equal(store.snapshot.loadError?.code, 'not-a-project')
+    fail = false
+    host.calls.length = 0
+    await face.testHooks().requests.retry('sess-mode')
+    assert.equal(host.calls[0].url, '/api/roadmap-board/view?sessionId=sess-mode')
+    h.detach('sess-mode')
+    h.reset('sess-mode')
+  })
+})
+
+/* ── 7. backoff only resets after a healthy stretch ───────────────────────── */
+
+test('a Host that drops right after a frame keeps backing off', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  try {
+    await withHost(() => ({ view: viewFor('p1') }), async () => {
+      const h = face.testHooks()
+      h.reset('sess-backoff')
+      const store = h.store('sess-backoff')
+      store.projectId = 'p1'
+      h.attach('sess-backoff')
+      await flush()
+      const current = () => [...streams].reverse().find(stream => !stream.closed)
+      const drop = async () => {
+        current().frame(viewFor('p1'))
+        current().onerror()
+        await flush()
+      }
+      await drop()
+      assert.equal(store.attempt, 1)
+      // A fresh connection, one frame, then a drop one second later: still failing.
+      t.mock.timers.tick(1_000)
+      await flush()
+      t.mock.timers.tick(1_000)
+      await drop()
+      assert.equal(store.attempt, 2, 'a 1s health stretch does not reset the backoff')
+      assert.equal(store.reconnectDelayMs, 2_000, 'the delay doubles')
+      // Now the connection lives ≥10s before it drops: the backoff restarts.
+      t.mock.timers.tick(2_000)
+      await flush()
+      current().frame(viewFor('p1'))
+      t.mock.timers.tick(10_000)
+      await flush()
+      assert.equal(store.attempt, 0, 'healthy for 10s resets the attempts')
+      current().onerror()
+      await flush()
+      assert.equal(store.reconnectDelayMs, 1_000, 'the next outage starts at 1s')
+      h.detach('sess-backoff')
+      h.reset('sess-backoff')
+    })
+  } finally {
+    t.mock.timers.reset()
+  }
+})
+
+/* ── remount and unload ───────────────────────────────────────────────────── */
+
+test('a remount repeats the store\'s own resolution', async () => {
+  await withHost((entry) => ({ view: viewFor(entry.url.includes('projectId=p2') ? 'p2' : 'p1') }), async (host) => {
+    const h = face.testHooks()
+    h.reset('s-remount')
+    h.attach('s-remount')
+    await h.requests.view('p2', 's-remount')
+    assert.equal(h.store('s-remount').mode, 'project')
+    h.detach('s-remount')
+    // The picked project survives its store (no Session to re-derive it from)…
+    assert.equal(h.store('s-remount').projectId, 'p2')
+    host.calls.length = 0
+    h.attach('s-remount')
+    await flush()
+    // …and the remount streams it again. Its single read is the resync
+    // (/view?projectId=), never a Session resolution.
+    await flush()
+    assert.deepEqual(host.calls.map(call => call.url), ['/api/roadmap-board/view?projectId=p2'])
+    assert.equal(h.store('s-remount').source?.url, '/api/roadmap-board/stream?projectId=p2')
+    h.detach('s-remount')
+    h.reset('s-remount')
+  })
+})
+
+test('a Session-derived store drops its project on the last detach and re-resolves on attach', async () => {
+  await withHost(() => ({ view: viewFor('p1') }), async (host) => {
+    const h = face.testHooks()
+    h.reset('s-again')
+    h.attach('s-again')
+    await flush()
+    const store = h.store('s-again')
+    assert.equal(store.view?.title, 'p1')
+    h.detach('s-again')
+    assert.equal(store.view, null, 'a hidden tab keeps no project to leak into the next Session view')
+    assert.equal(store.projectId, null)
+    host.calls.length = 0
+    h.attach('s-again')
+    await flush()
+    assert.equal(host.calls[0].url, '/api/roadmap-board/view?sessionId=s-again')
+    h.detach('s-again')
+    h.reset('s-again')
+  })
+})
+
+test('unloading the plugin closes every stream and forgets every store', async () => {
+  await withHost(() => ({ view: viewFor('p1') }), async () => {
+    const { slots } = mountHarness()
+    void slots
+    const h = face.testHooks()
+    h.reset('s-unload')
+    h.attach('s-unload')
+    await flush()
+    const store = h.store('s-unload')
+    assert.ok(store.source !== null)
+    // The disposer registered by ctx.effect for 'roadmap-board: stores'.
+    applyTeardown()
+    assert.equal(store.source, null, 'the stream is closed on unload')
+    assert.notEqual(h.store('s-unload'), store, 'the store map was forgotten')
+    const fresh = h.store('s-unload')
+    assert.equal(fresh.attached, 0)
+    h.reset('s-unload')
+  })
 })

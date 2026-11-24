@@ -292,6 +292,17 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * Each store schedules on its own task: a cancelled timer chain belongs to
+     * the transport. (The browser has one timer set per page; a test runner can
+     * only fake the main phase, which is what the transport uses.)
+     */
+    const scheduleFor = (store) => store.schedule ??= {
+      setTimeout: (handler, delay) => globalThis.setTimeout(handler, delay),
+      clearTimeout: (handle) => globalThis.clearTimeout(handle),
+    }
+
+
     /* ── transport ────────────────────────────────────────────────────────── */
 
     /** A request failure carrying the Host's stable `code` when it sent one. */
@@ -514,31 +525,61 @@ window.__ModuleLoader__.load({
     /* ── live store ───────────────────────────────────────────────────────── */
 
     /**
-     * One board per page: the body and the tab title read the same snapshot.
-     * `useSyncExternalStore` needs the snapshot reference to change only when
-     * the data does, so every mutation publishes a fresh frozen object.
+     * Stores: ONE per Session, kept for the page's lifetime.
+     *
+     * A keep-mounted tab's body is retained while its Session is not on screen,
+     * so two Sessions can hold a board at once; a module-wide store would make
+     * them overwrite each other's view, project and errors. `dsh-working-note`
+     * solved this with a per-Session store plus an attach refcount; this is the
+     * same shape:
+     *  - \`mount\`/\`unmount\` are refcounted \`attach\`/\`detach\` (body AND title
+     *    each attach, so the title alone can resolve a Session);
+     *  - only an attached store talks to the Host — a detached one refuses to
+     *    open or reconnect a stream;
+     *  - every state transition that starts or abandons work bumps
+     *    \`generation\`; a response (REST or SSE) is applied only when its
+     *    generation AND projectId are still current.
+     *
+     * \`useSyncExternalStore\` needs a referentially stable snapshot between
+     * publishes: \`snapshot\` is swapped only in \`publish\`.
      */
-    const store = {
-      sessionId: null,
-      projectId: null,
-      view: null,
-      loadError: null,
-      /** The last failure: a remount after a hidden tab still shows why it failed. */
-      lastError: null,
-      streamError: null,
-      connected: false,
-      reconnectDelayMs: null,
-      source: null,
-      retryTimer: null,
-      attempt: 0,
-      generation: 0,
-      snapshot: null,
-      listeners: new Set(),
-    }
-    store.snapshot = derive()
+    /** Key → store. Keys are strings ('s:<id>' / 'picked:<id>'), so a Map (a WeakMap only takes objects). */
+    const STORES = new Map()
+    /** Long enough that a Host dying after every frame still backs off. */
+    const HEALTHY_MS = 10_000
 
-    function derive() {
+    /** One store per Session key (\`s:…\`), plus \`picked:…\` for a project chosen without a Session. */
+    function createStore(key, sessionId) {
+      const store = {
+        key,
+        sessionId,
+        attached: 0,
+        detachTimer: null,
+        mode: sessionId === null ? 'project' : 'session',
+        projectId: null,
+        view: null,
+        loadError: null,
+        streamError: null,
+        connected: false,
+        reconnectDelayMs: null,
+        source: null,
+        onFrame: null,
+        retryTimer: null,
+        attempt: 0,
+        resync: false,
+        healthyTimer: null,
+        onHealthy: null,
+        generation: 0,
+        snapshot: null,
+        listeners: new Set(),
+      }
+      store.snapshot = derive(store)
+      return store
+    }
+
+    function derive(store) {
       return Object.freeze({
+        key: store.key,
         sessionId: store.sessionId,
         projectId: store.projectId,
         view: store.view,
@@ -546,11 +587,12 @@ window.__ModuleLoader__.load({
         streamError: store.streamError,
         connected: store.connected,
         reconnectDelayMs: store.reconnectDelayMs,
+        attached: store.attached > 0,
       })
     }
 
-    function publish() {
-      store.snapshot = derive()
+    function publish(store) {
+      store.snapshot = derive(store)
       for (const listener of [...store.listeners]) {
         try {
           listener()
@@ -560,150 +602,235 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function subscribe(listener) {
+    function subscribeTo(store, listener) {
       store.listeners.add(listener)
       return () => {
         store.listeners.delete(listener)
       }
     }
 
-    /** Re-read the Session's project (the retry button, and a stream that cannot resume). */
-    function retry() {
-      if (store.sessionId !== null) {
-        store.loadError = null
-        publish()
-        void resolveSession(store.sessionId)
-        return
+    /** The store rendered for a Session (created on first use). */
+    function storeFor(sessionId) {
+      const key = `s:${sessionId}`
+      let store = STORES.get(key)
+      if (store === undefined) {
+        store = createStore(key, sessionId)
+        STORES.set(key, store)
       }
-      const projectId = store.projectId
-      if (projectId !== null) void selectProject(projectId)
+      return store
     }
 
-    /** The React seat over the module store. */
-    function useBoard() {
-      return useSyncExternalStore(subscribe, () => store.snapshot, () => store.snapshot)
+    /** The store rendered for a project picked without its Session. */
+    function storeForProject(projectId) {
+      const key = `picked:${projectId}`
+      let store = STORES.get(key)
+      if (store === undefined) {
+        store = createStore(key, null)
+        STORES.set(key, store)
+      }
+      return store
     }
 
-    function closeStream() {
-      if (store.retryTimer !== null) clearTimeout(store.retryTimer)
+    /** True while both lookups still name what the request was about. */
+    function current(store, generation, projectId) {
+      return store.attached > 0 && store.generation === generation && store.projectId === projectId
+    }
+
+    function liveSource(store) {
+      report(store, false)
+    }
+
+    function closeStream(store, { keepBackoff = false } = {}) {
+      if (store.retryTimer !== null) scheduleFor(store).clearTimeout(store.retryTimer)
       store.retryTimer = null
+      closeHealthTimer(store)
       store.source?.close()
       store.source = null
-      store.attempt = 0
-      store.reconnectDelayMs = null
-      store.connected = false
-    }
-
-    /** First mount (or a Session switch): resolve the Session's project, stream it. */
-    function mount(sessionId) {
-      if (typeof sessionId !== 'string' || sessionId === '') {
-        if (store.view === null) {
-          store.loadError = new BoardError('missing-session', 'This tab needs a Session to resolve its project.')
-          publish()
-        }
-        return
+      store.onFrame = null
+      if (!keepBackoff) {
+        store.attempt = 0
+        store.resync = false
+        store.reconnectDelayMs = null
       }
-      if (store.sessionId === sessionId) {
-        // Remounted after the tab was hidden: resume the stream if it stopped.
-        if (store.source === null && store.retryTimer === null && store.projectId !== null && store.loadError === null) openStream()
-        return
-      }
-      store.sessionId = sessionId
-      store.projectId = null
-      store.view = null
-      store.loadError = null
-      store.streamError = null
-      publish()
-      void resolveSession(sessionId)
-    }
-
-    /** Hidden tab: stop talking to the Host, keep the last view for the remount. */
-    function unmount() {
-      closeStream()
-      store.sessionId = null
-    }
-
-    async function resolveSession(sessionId) {
-      const generation = ++store.generation
-      closeStream()
-      try {
-        const state = await request(`/view?sessionId=${encodeURIComponent(sessionId)}`)
-        if (generation !== store.generation) return
-        store.lastError = null
-        applyView(state)
-        openStream()
-      } catch (error) {
-        if (generation !== store.generation) return
-        store.loadError = error instanceof Error && typeof error.code === 'string' ? error : new BoardError('network', String(error))
-        store.lastError = store.loadError
-        publish()
+      if (store.connected) {
+        store.connected = false
+        publish(store)
       }
     }
 
-    /** A project picked from the header. */
-    async function selectProject(projectId) {
-      const generation = ++store.generation
-      closeStream()
-      store.projectId = projectId
-      store.view = null
-      store.loadError = null
-      store.streamError = null
-      publish()
-      try {
-        const state = await request(`/view?projectId=${encodeURIComponent(projectId)}`)
-        if (generation !== store.generation) return
-        store.lastError = null
-        applyView(state)
-        openStream()
-      } catch (error) {
-        if (generation !== store.generation) return
-        store.loadError = error instanceof Error && typeof error.code === 'string' ? error : new BoardError('network', String(error))
-        store.lastError = store.loadError
-        publish()
-      }
-    }
-
-    function applyView(state) {
-      if (state === null || typeof state !== 'object') return
-      store.view = state
-      if (typeof state.project?.projectId === 'string' && state.project.projectId !== '') store.projectId = state.project.projectId
-      store.loadError = null
-      store.streamError = null
-      publish()
+    function closeHealthTimer(store) {
+      if (store.healthyTimer !== null) scheduleFor(store).clearTimeout(store.healthyTimer)
+      store.healthyTimer = null
+      store.onHealthy = null
     }
 
     /**
-     * Open the project's SSE stream; its first frame is the current view. A
-     * frame only resets the backoff when a previous connection had failed, so
-     * a Host that dies after every frame still backs off.
+     * Register a work handler. A module-level store cannot bail before React
+     * installed this instance's ctx, and a handler that throws would break the
+     * test harness; so: set when apply() runs, no-op until then.
      */
-    function openStream() {
-      store.source?.close()
-      store.source = null
-      if (store.projectId === null || typeof EventSource === 'undefined') return
+    let workHandler = null
+    /** A surface's in-flight state, driven by the promise a request returns. */
+    const report = (store, busy) => {
+      try {
+        workHandler?.(store, busy)
+      } catch {
+        // Reporting never affects the page.
+      }
+    }
+
+    /** Attach a surface to its store; the first attachment resolves and streams. */
+    function attach(store) {
+      if (store.detachTimer !== null) {
+        clearTimeout(store.detachTimer)
+        store.detachTimer = null
+      }
+      store.attached += 1
+      publish(store)
+      if (store.attached === 1) {
+        // Only a Session-derived store resolves itself; a picked project has no
+        // Session to ask, so it streams what it already has.
+        if (store.mode === 'session' && store.sessionId !== null && store.view === null && store.loadError === null) {
+          void resolveSession(store, store.sessionId)
+          return
+        }
+        // Nothing to resolve, or a kept view: the stream tells whether the Host
+        // still knows the project. An empty answer forces a REST re-read.
+        if (store.projectId !== null && !liveSource(store)) openStream(store, { resync: true })
+        return
+      }
+      // A retained sibling tab of the same Session was live: share its stream
+      // so every attached surface sees the same frames.
+      const source = store.source
+      if (source !== null && liveSource(store) && store.onFrame !== null) source.onmessage = store.onFrame
+    }
+
+    /**
+     * Detach a surface. The last detach bumps the generation (pending responses
+     * are refused from here on), stops the stream, and drops a Session-derived
+     * project so a remount re-resolves. An explicitly picked project has no
+     * Session to resolve from and survives on its store key.
+     */
+    function detach(store) {
+      if (store.attached === 0) return
+      store.attached -= 1
+      if (store.attached > 0) {
+        publish(store)
+        return
+      }
+      store.generation += 1
+      closeStream(store)
+      if (store.mode === 'session') {
+        store.projectId = null
+        store.view = null
+        store.loadError = null
+        store.streamError = null
+      }
+      publish(store)
+    }
+
+    /** After a transport outage every store re-reads once the transport answers. */
+    function recoverAll() {
+      for (const store of STORES.values()) {
+        if (store.attached === 0) continue
+        if (store.sessionId !== null) void resolveSession(store, store.sessionId)
+        else if (store.projectId !== null) void selectProject(store, store.projectId)
+      }
+    }
+
+    /**
+     * Resolve a Session's project (GET /view?sessionId=) and stream it. `mode`
+     * is the resolution the store keeps: a retry repeats THIS, not whatever the
+     * store currently holds.
+     */
+    async function resolveSession(store, sessionId, { mode = 'session', projectId = null } = {}) {
+      const generation = ++store.generation
+      store.mode = mode
+      store.projectId = mode === 'project' ? projectId : null
+      closeStream(store)
+      if (mode !== 'project') {
+        store.view = null
+        store.streamError = null
+      }
+      store.loadError = null
+      publish(store)
+      const query = mode === 'project' ? `projectId=${encodeURIComponent(projectId)}` : `sessionId=${encodeURIComponent(sessionId)}`
+      report(store, true)
+      let state
+      try {
+        state = await request(`/view?${query}`)
+      } catch (error) {
+        report(store, false)
+        if (store.generation !== generation) return
+        store.loadError = failure(error)
+        publish(store)
+        return
+      }
+      if (!current(store, generation, mode === 'project' ? projectId : null)) return
+      applyView(store, state)
+      openStream(store)
+    }
+
+    /** A project picked from the header, on a project-keyed store. */
+    function selectProject(store, projectId) {
+      return resolveSession(store, null, { mode: 'project', projectId })
+    }
+
+    /** Re-read whatever resolution the store uses (retry, transport recovery). */
+    function retry(store) {
+      if (store.attached === 0) return
+      if (store.mode === 'project' && store.projectId !== null) {
+        return selectProject(store, store.projectId)
+      }
+      if (store.sessionId !== null) return resolveSession(store, store.sessionId)
+      return Promise.resolve()
+    }
+
+    /**
+     * Apply a BoardView to a store. `expected` is the project the request was
+     * about; omit it only for a first resolve, which adopts the view's own id
+     * (a fresh Session store has no project to compare against yet).
+     */
+    function applyView(store, state, expected) {
+      if (state === null || typeof state !== 'object') return false
+      const projectId = state.project?.projectId
+      if (expected !== undefined && projectId !== undefined && projectId !== expected) return false
+      if (typeof projectId === 'string' && projectId !== '') store.projectId = projectId
+      store.view = state
+      store.loadError = null
+      store.streamError = null
+      publish(store)
+      return true
+    }
+
+    /** A failed request as the store keeps it. */
+    const failure = (error) => (error instanceof Error && typeof error.code === 'string' ? error : new BoardError('network', String(error)))
+
+    /**
+     * Open the project's SSE stream. Its first frame is the current view. The
+     * backoff resets only after the stream stayed healthy for {@link HEALTHY_MS},
+     * not on a frame, so a Host that accepts and immediately drops keeps backing off.
+     */
+    function openStream(store, { resync = false } = {}) {
+      closeStream(store, { keepBackoff: true })
+      if (store.attached === 0 || store.projectId === null || typeof EventSource === 'undefined') return
       const generation = store.generation
+      const projectId = store.projectId
       let source
       try {
-        source = new EventSource(`${BASE}/stream?projectId=${encodeURIComponent(store.projectId)}`)
+        source = new EventSource(`${BASE}/stream?projectId=${encodeURIComponent(projectId)}`)
       } catch (error) {
         store.streamError = new BoardError('network', String(error?.message ?? error))
-        store.connected = false
-        publish()
-        scheduleReconnect()
+        publish(store)
+        scheduleReconnect(store)
         return
       }
       store.source = source
-      source.onopen = () => {
-        if (generation !== store.generation) return
-        store.attempt = 0
-        store.reconnectDelayMs = null
-        store.streamError = null
-        store.connected = true
-        publish()
-      }
-      const wasDown = store.streamError !== null || store.connected === false
-      source.onmessage = (event) => {
-        if (generation !== store.generation) return
+      let needView = resync === true
+      // A resync request is spent by this connection.
+      store.resync = false
+      const onFrame = (event) => {
+        if (store.generation !== generation || store.projectId !== projectId || store.attached === 0) return
         let payload
         try {
           payload = JSON.parse(String(event?.data))
@@ -711,66 +838,130 @@ window.__ModuleLoader__.load({
           return
         }
         if (payload === null || typeof payload !== 'object' || payload.v !== 1) return
-        // A frame proves a healthy connection, so the next outage starts at 1s.
-        if (wasDown) store.attempt = 0
-        store.connected = true
-        applyView(payload)
+        if (store.connected !== true) {
+          store.connected = true
+          publish(store)
+        }
+        // A complete view arrived: no resync read is needed for this connection.
+        if (needView === true && payload.updatedAt !== undefined) needView = false
+        applyView(store, payload)
+        closeHealthTimer(store)
+        let healthy = false
+        store.onHealthy = () => {
+          // Once this connection reset the backoff, later frames must not re-arm it.
+          if (healthy || store.source !== source) return
+          healthy = true
+          store.attempt = 0
+          store.reconnectDelayMs = null
+        }
+        store.healthyTimer = scheduleFor(store).setTimeout(store.onHealthy, HEALTHY_MS)
+      }
+      store.onFrame = onFrame
+      source.onmessage = onFrame
+      source.onopen = () => {
+        if (store.generation !== generation || store.projectId !== projectId) return
+        if (!store.connected) {
+          store.connected = true
+          publish(store)
+        }
+        if (needView) {
+          needView = false
+          // Resuming after an outage: one REST read covers a Host that restarted.
+          void resyncView(store, generation, projectId)
+        }
       }
       source.onerror = () => {
-        if (generation !== store.generation) return
-        // EventSource retries on its own schedule and hides how many times it
-        // failed; close it and own the backoff so the delay is visible.
+        if (store.generation !== generation || store.projectId !== projectId) return
+        // EventSource retries on its own schedule and hides the count; close it
+        // and own the backoff so the delay is visible.
         source.close()
-        if (store.source === source) store.source = null
+        closeHealthTimer(store)
+        if (store.source === source) {
+          store.source = null
+          store.onFrame = null
+        }
         store.connected = false
         store.streamError = store.streamError ?? new BoardError('network', 'The live stream was interrupted.')
-        publish()
-        scheduleReconnect()
+        publish(store)
+        scheduleReconnect(store)
       }
     }
 
-    function scheduleReconnect() {
-      if (store.projectId === null) return
-      if (store.retryTimer !== null) clearTimeout(store.retryTimer)
+    /** One REST read on a resumed stream; a failure means the project is gone. */
+    async function resyncView(store, generation, projectId) {
+      report(store, true)
+      let state
+      try {
+        state = await request(`/view?projectId=${encodeURIComponent(projectId)}`)
+      } catch (error) {
+        report(store, false)
+        if (!current(store, generation, projectId)) return
+        store.loadError = failure(error)
+        store.view = null
+        publish(store)
+        return
+      }
+      if (!current(store, generation, projectId)) return
+      applyView(store, state)
+    }
+
+    function scheduleReconnect(store) {
+      if (store.attached === 0 || store.projectId === null) return
+      if (store.retryTimer !== null) scheduleFor(store).clearTimeout(store.retryTimer)
       const delay = backoffDelay(store.attempt)
       store.attempt += 1
       store.reconnectDelayMs = delay
-      publish()
-      store.retryTimer = setTimeout(() => {
+      publish(store)
+      store.retryTimer = scheduleFor(store).setTimeout(() => {
         store.retryTimer = null
-        if (store.projectId === null) return
+        if (store.attached === 0) return
         if (store.view === null) {
-          void (store.sessionId === null ? selectProject(store.projectId) : resolveSession(store.sessionId))
+          // Nothing usable on screen: the resolution is the cheapest way back.
+          void retry(store)
           return
         }
-        openStream()
+        openStream(store, { resync: store.resync })
       }, delay)
     }
 
-    /** POST a plan action and adopt the returned view (the stream confirms it). */
-    async function planRequest(planId, action, body) {
-      if (store.projectId === null) throw new BoardError('missing-project', 'No project selected.')
-      const state = await request(`/plans/${encodeURIComponent(planId)}/${action}`, {
-        method: 'POST',
-        body: { projectId: store.projectId, ...body },
-      })
-      applyView(state)
+    /**
+     * One mutation on one project. The store is captured BEFORE the request:
+     * the answer applies only when the generation and project are still the
+     * ones the action was taken on, so a slow answer never lands on another
+     * project the user switched to meanwhile.
+     */
+    async function mutate(store, projectId, path, { method = 'POST', body } = {}) {
+      if (store === null || projectId === null || projectId === '') throw new BoardError('missing-project', 'No project selected.')
+      const generation = store.generation
+      report(store, true)
+      let state
+      try {
+        state = await request(path, { method, body })
+      } finally {
+        report(store, false)
+      }
+      if (current(store, generation, projectId)) applyView(store, state, projectId)
       return state
+    }
+
+    /** POST a plan action and adopt the returned view (the stream confirms it). */
+    function planRequest(store, planId, action, body, projectId) {
+      return mutate(store, projectId, `/plans/${encodeURIComponent(planId)}/${action}`, {
+        body: { projectId, ...body },
+      })
     }
 
     /** POST /reload: re-read the base branch now. */
-    async function reloadProject() {
-      if (store.projectId === null) throw new BoardError('missing-project', 'No project selected.')
-      const state = await request('/reload', { method: 'POST', body: { projectId: store.projectId } })
-      applyView(state)
-      return state
+    function reloadProject(store, projectId) {
+      return mutate(store, projectId, '/reload', { body: { projectId } })
     }
 
     /** PUT /projects/:projectId/settings. */
-    async function saveSettings(projectId, settings) {
-      const state = await request(`/projects/${encodeURIComponent(projectId)}/settings`, { method: 'PUT', body: settings })
-      applyView(state)
-      return state
+    function saveSettings(store, projectId, settings) {
+      return mutate(store, projectId, `/projects/${encodeURIComponent(projectId)}/settings`, {
+        method: 'PUT',
+        body: settings,
+      })
     }
 
     /** GET /projects. */
@@ -779,6 +970,27 @@ window.__ModuleLoader__.load({
       return (Array.isArray(payload?.projects) ? payload.projects : []).filter(project => (
         project !== null && typeof project === 'object' && typeof project.projectId === 'string'
       ))
+    }
+
+    /** What a surface with no Session and no picked project reads. */
+    const NO_STORE = Object.freeze({
+      key: 'none', sessionId: null, projectId: null, view: null,
+      loadError: new BoardError('missing-session', 'This tab needs a Session to resolve its project.'),
+      streamError: null, connected: false, reconnectDelayMs: null, attached: false,
+    })
+
+    /** The React seat over one store; attaches for the component's lifetime. */
+    function useBoard(store) {
+      const state = useSyncExternalStore(
+        (listener) => subscribeTo(store, listener),
+        () => store.snapshot,
+        () => store.snapshot,
+      )
+      useEffect(() => {
+        attach(store)
+        return () => detach(store)
+      }, [store])
+      return state
     }
 
     /* ── styles (theme tokens only, one <style> id) ───────────────────────── */
@@ -1330,7 +1542,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * }} props
      */
     function RoadmapBoard({ sessionId, openSession, t }) {
-      const state = useBoard()
+      // One store per Session (attach/detach rides useBoard's effect); a project
+      // picked from the header lives in its own project-keyed store, remembered here.
+      const sessionStore = typeof sessionId === 'string' && sessionId !== '' ? storeFor(sessionId) : null
+      const [pickedStore, setPickedStore] = useState(null)
+      const store = pickedStore ?? sessionStore
+      const state = store === null ? NO_STORE : useBoard(store)
       const [projects, setProjects] = useState([])
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState(null)
@@ -1338,11 +1555,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [settingsOpen, setSettingsOpen] = useState(false)
       const [openPhases, setOpenPhases] = useState({})
       const [now, setNow] = useState(() => Date.now())
+      const projectId = state.projectId
 
-      useEffect(() => {
-        mount(sessionId)
-        return () => unmount()
-      }, [sessionId])
+      /** Explicit pick: switch this surface to the project's store. */
+      const chooseProject = useCallback((next) => {
+        setPickedStore(storeForProject(next))
+      }, [])
 
       // The picker lists what the ledger knows; refreshed once a project resolves.
       useEffect(() => {
@@ -1389,10 +1607,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const canOpen = typeof openSession === 'function'
       const handlers = {
         openSession: canOpen ? (id) => openSession(id) : undefined,
-        approve: (id) => perform(() => planRequest(id, 'approve', {})).then(() => setNotice(t('review.approved'))),
-        feedback: (id, text) => perform(() => planRequest(id, 'feedback', { text })),
+        approve: (id) => perform(() => planRequest(store, id, 'approve', {}, projectId)).then(() => setNotice(t('review.approved'))),
+        feedback: (id, text) => perform(() => planRequest(store, id, 'feedback', { text }, projectId)),
         run: (kind, id) => {
-          perform(() => planRequest(id, kind, {})).catch(() => {}) // the error is rendered from actionError
+          perform(() => planRequest(store, id, kind, {}, projectId)).catch(() => {}) // the error is rendered from actionError
         },
         onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The claimant session could not be opened.')),
       }
@@ -1401,16 +1619,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
         return h('div', { className: 'rb-root', 'data-roadmap-board': '' },
           h(Header, {
             state, projects, openSession, busy, settingsOpen, t,
-            onSelectProject: (projectId) => {
-              if (projectId === '' || projectId === state.projectId) return
-              perform(() => selectProject(projectId)).catch(() => {})
+            onSelectProject: (next) => {
+              if (next === '' || next === projectId) return
+              chooseProject(next)
             },
             onReload: () => {
-              perform(() => reloadProject()).catch(() => {})
+              perform(() => reloadProject(store, projectId)).catch(() => {})
             },
             onToggleSettings: () => setSettingsOpen(value => !value),
             onCloseSettings: () => setSettingsOpen(false),
-            onSaveSettings: (patch) => perform(() => saveSettings(state.projectId, patch)),
+            onSaveSettings: (patch) => perform(() => saveSettings(store, projectId, patch)),
             onError: (error) => setActionError(error),
           }),
           state.loadError !== null
@@ -1419,7 +1637,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
                 h(ErrorLine, { error: state.loadError, t }),
                 h('button', {
                   type: 'button', className: 'rb-btn', style: { marginTop: '6px' },
-                  onClick: () => retry(),
+                  onClick: () => {
+                    // Same resolution as last time: a picked project stays picked.
+                    perform(() => retry(store)).catch(() => {})
+                  },
                 }, t('retry')))
             : h('p', { className: 'rb-notice', role: 'status' }, t('loading')))
       }
@@ -1431,16 +1652,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
         busy,
         settingsOpen,
         t,
-        onSelectProject: (projectId) => {
-          if (projectId === '' || projectId === state.projectId) return
-          perform(() => selectProject(projectId)).catch(() => {})
+        onSelectProject: (next) => {
+          if (next === '' || next === projectId) return
+          chooseProject(next)
         },
         onReload: () => {
-          perform(() => reloadProject()).catch(() => {})
+          perform(() => reloadProject(store, projectId)).catch(() => {})
         },
         onToggleSettings: () => setSettingsOpen(value => !value),
         onCloseSettings: () => setSettingsOpen(false),
-        onSaveSettings: (patch) => perform(() => saveSettings(view.project.projectId, patch)),
+        onSaveSettings: (patch) => perform(() => saveSettings(store, projectId, patch)),
         onError: (error) => setActionError(error),
       })
 
@@ -1469,42 +1690,32 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /* ── registration ─────────────────────────────────────────────────────── */
 
     /**
-     * Resolve `ctx.uiWorkspace` lazily. It is NOT in `face.inject`: Cordis
-     * throws on reading an undeclared service and holds activation until every
-     * injected one exists, so a shell without it would lose the whole tab.
-     * Resolved per click, so a service that arrives later is still picked up.
+     * Bind claimant-session navigation once per apply.
+     *
+     * `uiWorkspace` is deliberately NOT in `face.inject`: Cordis throws on an
+     * undeclared read and holds activation until an injected service exists, so
+     * a shell without it would lose the whole tab. It is found through
+     * `ctx.get('uiWorkspace')` on every click (a plugin loaded later is still
+     * seen); the lookup and the navigation share one try, and the returned
+     * promise NEVER rejects — a failure is `{ ok: false, code }`, shown inline.
+     *
+     * `openSession(target)` takes `SessionTarget = SessionId | SubagentAddress`
+     * and resolves `target.childSessionId` when given an address, so a
+     * claimant's session id is passed as the plain string id. Its return value
+     * is `void`; `retain` throws only for an id this client does not know
+     * (deleted, or another device's session).
      * @param {any} ctx client root context
-     */
-    function workspaceOf(ctx) {
-      let workspace
-      try {
-        workspace = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : undefined
-      } catch {
-        workspace = undefined
-      }
-      if (workspace === undefined || workspace === null) workspace = ctx.uiWorkspace
-      return workspace ?? null
-    }
-
-    /**
-     * Bind claimant-session navigation once per apply. `openSession(target)`
-     * takes a `SessionTarget = SessionId | SubagentAddress` (an address is a
-     * plain string), so a claimant's session id is passed as the string id.
-     * `retain` throws only for an id this client does not know (deleted, or
-     * another device's session); that is a UI notice, not an activation failure.
-     * @param {any} ctx client root context
-     * @returns {((sessionId: string) => Promise<{ok: true} | {ok: false, code: string}>) | undefined}
+     * @returns {(sessionId: string) => Promise<{ok: true} | {ok: false, code: string}>}
      */
     function bindOpenSession(ctx) {
       return async (sessionId) => {
-        const target = workspaceOf(ctx)
-        if (typeof target?.openSession !== 'function') return { ok: false, code: 'no-workspace' }
         try {
-          // void return by contract; mirror the shipped callers (ui-subagent).
-          target.openSession(sessionId)
+          const workspace = typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : undefined
+          if (typeof workspace?.openSession !== 'function') return { ok: false, code: 'no-workspace' }
+          workspace.openSession(sessionId)
           return { ok: true }
         } catch (error) {
-          return { ok: false, code: error?.message === undefined ? 'open-failed' : String(error.message) }
+          return { ok: false, code: error?.message === undefined || error.message === '' ? 'open-failed' : String(error.message) }
         }
       }
     }
@@ -1539,17 +1750,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const locale = ctx.locale
       // A duplicate (namespace, locale) throws; during an HMR replacement the
       // previous instance may still hold ours for a few ticks, so a collision
-      // means "already registered", not a reason to fail the entry.
-      let bound = null
+      // means "already registered". Only that is swallowed — the binding below
+      // happens either way, so a collision still gets real translations.
       try {
         ctx.effect(() => locale.register(NS, DICT), 'roadmap-board: copy')
-        // Bound translate: reads the active locale at call time.
-        bound = locale.bind(NS)
       } catch (error) {
         if (!/already has locale/.test(String(error?.message ?? error))) throw error
         console.warn('[roadmap-board] copy already registered by a previous instance; reusing it')
       }
-      const t = bound ?? ((key) => key)
+      // Bound translate: reads the active locale at call time. Never a key echo.
+      const t = locale.bind(NS)
 
       if (ctx.sidebarRightTabs?.register !== undefined) ctx.effect(() => ctx.sidebarRightTabs.register({
         id: TAB_ID,
@@ -1565,6 +1775,26 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }],
       }), 'roadmap-board: tab type')
 
+      // A store's stream, timers and listeners must not outlive the plugin.
+      ctx.effect(() => () => {
+        for (const store of STORES.values()) {
+          store.generation += 1
+          closeStream(store)
+          store.listeners.clear()
+        }
+        STORES.clear()
+        workHandler = null
+      }, 'roadmap-board: stores')
+
+      // A Host that was unreachable (fetch throws, streams never open) recovers
+      // when the browser says the network is back, without waiting out a timer.
+      ctx.effect(() => {
+        if (typeof window?.addEventListener !== 'function') return () => {}
+        const onOnline = () => recoverAll()
+        window.addEventListener('online', onOnline)
+        return () => window.removeEventListener?.('online', onOnline)
+      }, 'roadmap-board: transport recovery')
+
       // Resolved per click: a shell without the service answers { ok: false }.
       const openSession = bindOpenSession(ctx)
 
@@ -1578,12 +1808,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
         name: 'sidebar.right.pane.tab.title', key: TAB_ID, locale: NS,
-      }, (props) => h(TabTitle, { useSession: props?.useSession, t })))
+      }, (props) => h(TabTitle, { sessionId: props?.sessionId, t })))
     }
 
-    /** The tab chip's live title: the roadmap title once it arrives. */
-    function TabTitle({ t }) {
-      const state = useBoard()
+    /** The tab chip's live title: the roadmap title of THIS Session's store. */
+    function TabTitle({ sessionId, t }) {
+      // Attaching here too is what lets a title-only mount resolve the Session.
+      const store = typeof sessionId === 'string' && sessionId !== '' ? storeFor(sessionId) : null
+      const state = useBoard(store)
       const title = typeof state.view?.title === 'string' && state.view.title !== '' ? state.view.title : t('tab.title')
       return h('span', { title }, '▦ ', title)
     }
@@ -1591,20 +1823,30 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /* ── one-pass render (the unit test drives it; also usable from a console) ── */
 
     /**
-     * Feed the shared store a BoardView and render the board for it, calling
-     * each function component once with its props (the hooks return their
-     * initial value). Every element reached must build without throwing.
+     * Seed one Session's store with a BoardView (or a failure) and render the
+     * board for it, calling each function component once with its props (the
+     * hooks return their initial value). Every element reached must build
+     * without throwing.
      * @param {object | null} view a BoardView as the HTTP API sends it
      * @param {(key: string, params?: Record<string, unknown>) => string} t
+     * @param {string} [sessionId] whose store to seed
+     * @param {{ code: string, message: string } | null} [loadError]
      * @returns {number} how many elements were rendered
      */
-    function renderSnapshot(view, t) {
+    function renderSnapshot(view, t, sessionId = 'render-session', loadError = null, openSession = (id) => id) {
+      const store = storeFor(sessionId)
       if (view === null) {
         store.view = null
-        store.loadError = store.lastError ?? store.loadError
+        store.loadError = loadError
+        if (store.projectId === null && loadError === null) {
+          store.loadError = new BoardError('missing-session', 'This tab needs a Session to resolve its project.')
+        }
       } else {
-        applyView(view)
+        store.view = view
+        if (typeof view.project?.projectId === 'string') store.projectId = view.project.projectId
+        store.loadError = null
       }
+      publish(store)
       let count = 0
       const seen = new Set()
       const visit = (node, depth) => {
@@ -1623,14 +1865,25 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }
         visit(node.props?.children, depth + 1)
       }
-      visit(RoadmapBoard({ sessionId: 'render-session', openSession: (sessionId) => sessionId, t }), 0)
+      visit(RoadmapBoard({ sessionId, openSession, t }), 0)
       return count
+    }
+
+    /**
+     * Let the tests see the in-flight work state a surface would render:
+     * every request start reports (store, start: boolean) to the current handler.
+     */
+    function watchWork(handler) {
+      workHandler = handler
+      return () => {
+        if (workHandler === handler) workHandler = null
+      }
     }
 
     /** Pieces the unit test drives through `face.testHooks`; `apply` stays the only entry the module system acts on. */
     function testHooks() {
       return {
-        renderSnapshot: (view, t) => renderSnapshot(view, t),
+        renderSnapshot: (view, t, sessionId, loadError, openSession) => renderSnapshot(view, t, sessionId, loadError, openSession),
         plainText: (source) => plainText(source),
         planIndex: (view) => planIndex(view),
         overallProgress: (view) => overallProgress(view),
@@ -1638,30 +1891,53 @@ textarea.rb-input{min-height:54px;resize:vertical}
         actionsAllowed: (status) => actionsAllowed(status),
         relativeTime: (at, now, t) => relativeTime(at, now, t),
         timelineOfPlan: (plan) => timelineOfPlan(plan),
-        snapshot: () => store.snapshot,
+        /** One Session's store, as the surfaces see it. */
+        store: (sessionId) => storeFor(sessionId),
+        snapshot: (sessionId = 's1') => storeFor(sessionId).snapshot,
+        /** Attach/detach like the mount effect (refcounted). */
+        attach: (sessionId) => attach(storeFor(sessionId)),
+        detach: (sessionId) => detach(storeFor(sessionId)),
         /** The store's own request functions, so a test can assert the wire format. */
         requests: {
-          /** GET /view?projectId=: also gives later mutations a project. */
-          view: (projectId) => selectProject(projectId),
-          reload: () => reloadProject(),
-          plan: (planId, action, body) => planRequest(planId, action, body ?? {}),
-          settings: (projectId, patch) => saveSettings(projectId, patch),
+          retry: (sessionId = 's1') => retry(storeFor(sessionId)),
+          view: (projectId, sessionId = 's1') => selectProject(storeFor(sessionId), projectId),
+          reload: (sessionId = 's1') => reloadProject(storeFor(sessionId), storeFor(sessionId).projectId),
+          plan: (planId, action, body, sessionId = 's1') => {
+            const store = storeFor(sessionId)
+            return planRequest(store, planId, action, body ?? {}, store.projectId)
+          },
+          settings: (projectId, patch, sessionId = 's1') => saveSettings(storeFor(sessionId), projectId, patch),
         },
-        /** Forget the current Session/view so a test can start from a clean store. */
-        reset: () => {
-          closeStream()
-          store.sessionId = null
+        /** A store dropped entirely (a test's clean slate). */
+        reset: (sessionId = 's1') => {
+          const store = storeFor(sessionId)
+          store.generation += 1
+          closeStream(store)
+          store.attached = 0
+          store.mode = 'session'
           store.projectId = null
           store.view = null
           store.loadError = null
-          store.lastError = null
           store.streamError = null
           store.connected = false
-          store.generation += 1
-          publish()
+          publish(store)
         },
-        mount: (sessionId) => mount(sessionId),
-        unmount: () => unmount(),
+        watchWork: (handler) => watchWork(handler),
+        /** Drop every store (a test's clean slate between applies). */
+        clear: () => {
+          for (const store of STORES.values()) {
+            store.generation += 1
+            closeStream(store)
+            store.listeners.clear()
+            store.attached = 0
+          }
+          STORES.clear()
+          workHandler = null
+        },
+        /** What the transport does after a browser "online" event. */
+        recover: () => recoverAll(),
+        /** Late frames of a closed stream must not land: the body keeps its own handler. */
+        framesOf: (store) => store.onFrame,
       }
     }
 
