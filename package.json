@@ -1,0 +1,27 @@
+{
+  "name": "dsh-roadmap-board",
+  "version": "0.1.0",
+  "description": "One board for a project's ROADMAP.md phases and plans: agents in any git worktree claim, note, and submit plans; a human approves or sends feedback.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.mjs", "src", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md"],
+  "scripts": {
+    "check": "node --check index.mjs && for f in src/*.mjs; do node --check $f || exit 1; done",
+    "test": "node --test tests/unit/ tests/host/"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-sidebar-right", "@deepseek-ai/dsh-client-locale"]
+    }
+  },
+  "keywords": ["deepseek", "harness", "dsh", "dsh-plugin", "roadmap", "kanban"]
+}

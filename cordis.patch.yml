@@ -1,0 +1,11 @@
+- insert:
+    - id: roadmap-board
+      name: dsh-roadmap-board
+      config:
+        baseBranch: main
+        roadmapPath: ROADMAP.md
+        pollIntervalMs: 5000
+        gitTimeoutMs: 5000
+        maxEventsPerProject: 5000
+        toolResultMaxChars: 6000
+        autoReleaseOnError: true
