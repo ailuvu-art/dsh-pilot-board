@@ -1,0 +1,621 @@
+/**
+ * HTTP + SSE contract (SPEC §10, CONTRACTS `src/api.mjs`).
+ *
+ * A real `http.createServer` on port 0 serves `createApiHandler` with a fake
+ * RoadmapService, so the tests exercise real sockets: status/code matrix,
+ * request rejection, body validation, error mapping, the SSE initial frame,
+ * pushed frames, one shared subscription per project, per-stream unsubscribe
+ * on disconnect, and close() on plugin unload.
+ */
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import http from 'node:http'
+import { afterEach, mock, test } from 'node:test'
+
+import { BASE_PATH, MAX_BODY_BYTES, createApiHandler } from '../../src/api.mjs'
+import { fail } from '../../src/errors.mjs'
+
+const view = (projectId, revision = 0) => ({
+  v: 1,
+  project: { projectId, repoName: `repo-${projectId}`, baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abc1234' },
+  title: `Roadmap ${projectId}`,
+  errors: [],
+  phases: [],
+  removedPlans: [],
+  updatedAt: 1_700_000_000_000 + revision,
+})
+
+/**
+ * A fake RoadmapService: every method records its call and answers with
+ * `view(projectId, revision)`. `subscribe` keeps one listener set per project
+ * and counts subscribe/unsubscribe so sharing is observable.
+ */
+function fakeService() {
+  const service = new EventEmitter()
+  const calls = []
+  const revision = new Map()
+  const listeners = new Map()
+  const counts = { subscribe: 0, unsubscribe: 0, subscribeCalls: [] }
+  const record = (name, ...args) => {
+    calls.push({ name, args })
+  }
+  const nextView = (projectId) => {
+    revision.set(projectId, (revision.get(projectId) ?? 0) + 1)
+    return view(projectId, revision.get(projectId))
+  }
+  const push = (projectId, payload = nextView(projectId)) => {
+    for (const listener of [...(listeners.get(projectId) ?? [])]) listener(payload)
+  }
+  Object.assign(service, {
+    calls,
+    push,
+    counts,
+    listenerCount: projectId => listeners.get(projectId)?.size ?? 0,
+    lastCall: name => [...calls].reverse().find(call => call.name === name),
+    projectForCwd: async (cwd) => {
+      record('projectForCwd', cwd)
+      if (cwd === '/not-a-repo') throw fail('not-a-project', 'Not a git repository.')
+      return 'proj-a'
+    },
+    refresh: async (projectId, options) => {
+      options === undefined ? record('refresh', projectId) : record('refresh', projectId, options)
+      if (projectId === 'missing') throw fail('unknown-project', `Unknown project ${projectId}.`)
+      return nextView(projectId)
+    },
+    view: (projectId) => {
+      record('view', projectId)
+      if (projectId === 'missing') throw fail('unknown-project', `Unknown project ${projectId}.`)
+      return view(projectId, revision.get(projectId) ?? 0)
+    },
+    listProjects: () => {
+      record('listProjects')
+      return [{ projectId: 'proj-a', repoName: 'repo-a' }, { projectId: 'proj-b', repoName: 'repo-b' }]
+    },
+    subscribe: (projectId, fn) => {
+      record('subscribe', projectId)
+      counts.subscribe += 1
+      counts.subscribeCalls.push(projectId)
+      const set = listeners.get(projectId) ?? new Set()
+      set.add(fn)
+      listeners.set(projectId, set)
+      let active = true
+      return () => {
+        if (!active) return
+        active = false
+        counts.unsubscribe += 1
+        record('unsubscribe', projectId)
+        set.delete(fn)
+        if (set.size === 0) listeners.delete(projectId)
+      }
+    },
+    setProjectSettings: async (projectId, patch) => {
+      record('setProjectSettings', projectId, patch)
+      if (projectId === 'missing') throw fail('unknown-project', `Unknown project ${projectId}.`)
+      return nextView(projectId)
+    },
+    approve: async (input) => {
+      record('approve', input)
+      return nextView(input.projectId)
+    },
+    feedback: async (input) => {
+      record('feedback', input)
+      if (input.planId === 'P9') throw fail('invalid-transition', 'Plan P9 is not in review.')
+      return nextView(input.projectId)
+    },
+    release: async (input) => {
+      record('release', input)
+      return nextView(input.projectId)
+    },
+    reopen: async (input) => {
+      record('reopen', input)
+      return nextView(input.projectId)
+    },
+    close: () => {},
+  })
+  return service
+}
+
+/** Start a real server for one handler; returns helpers and closes it after the test. */
+async function startServer({ rejection, cwdOfSession = () => '/work/proj-a' } = {}) {
+  const service = fakeService()
+  const handler = createApiHandler({ service, rejection, cwdOfSession })
+  /** Live sockets, so a hung SSE response cannot keep a test file open. */
+  const sockets = new Set()
+  const server = http.createServer(handler)
+  server.on('connection', (socket) => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  return {
+    service,
+    handler,
+    server,
+    origin,
+    async stop() {
+      handler.close()
+      for (const socket of sockets) socket.destroy()
+      await new Promise(resolve => server.close(resolve))
+    },
+  }
+}
+
+/** One JSON request through a real socket. */
+async function request(origin, method, path, body, headers = {}) {
+  const payload = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)
+  const response = await fetch(`${origin}${BASE_PATH}${path}`, {
+    method,
+    headers: payload === undefined ? headers : { 'content-type': 'application/json', ...headers },
+    body: payload,
+  })
+  const text = await response.text()
+  return { status: response.status, headers: response.headers, body: text === '' ? undefined : JSON.parse(text) }
+}
+
+/**
+ * An SSE reader: collects complete `data:` frames and `: ping` comments, and
+ * can `close()` the socket the way a browser tab would.
+ */
+function sseReader(response, abort) {
+  const decoder = new TextDecoder()
+  const frames = []
+  const comments = []
+  let raw = ''
+  let finished = false
+  let waiters = []
+  const notify = () => {
+    for (const waiter of waiters.splice(0)) waiter()
+  }
+  const finishedPromise = (async () => {
+    try {
+      for await (const chunk of response.body) {
+        const text = decoder.decode(chunk, { stream: true })
+        raw += text
+        let index
+        while ((index = raw.indexOf('\n\n')) >= 0) {
+          const block = raw.slice(0, index)
+          raw = raw.slice(index + 2)
+          if (block.startsWith('data: ')) frames.push(JSON.parse(block.slice(6)))
+          else if (block.startsWith(': ')) comments.push(block.slice(2))
+        }
+        notify()
+      }
+    } catch {
+      // The reader aborted the socket.
+    } finally {
+      finished = true
+      notify()
+    }
+  })()
+  const waitFor = async (predicate, label) => {
+    for (let i = 0; i < 500; i += 1) {
+      if (predicate()) return
+      await new Promise((resolve) => {
+        waiters.push(resolve)
+        setTimeout(resolve, 10)
+      })
+    }
+    assert.fail(`timed out waiting for ${label}`)
+  }
+  return {
+    frames: () => [...frames],
+    comments: () => [...comments],
+    finished: () => finishedPromise,
+    async nextFrame(index) {
+      await waitFor(() => frames.length > index, `SSE frame ${index}`)
+      return frames[index]
+    },
+    async pushed(count) {
+      await waitFor(() => frames.length >= count, `${count} SSE frames`)
+      return [...frames]
+    },
+    async ended() {
+      await waitFor(() => finished, 'the stream to end')
+    },
+    close() {
+      abort()
+    },
+  }
+}
+
+const openStream = async (origin, path) => {
+  const controller = new AbortController()
+  const response = await fetch(`${origin}${BASE_PATH}${path}`, { headers: { accept: 'text/event-stream' }, signal: controller.signal })
+  return { response, reader: sseReader(response, () => controller.abort()) }
+}
+
+/** Wait until `predicate` holds (real sockets settle asynchronously). */
+const waitUntil = async (predicate, label = 'condition') => {
+  for (let i = 0; i < 500; i += 1) {
+    if (predicate()) return
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.fail(`timed out waiting for ${label}`)
+}
+
+/** Every server a test started; each is closed (and its sockets destroyed) afterwards. */
+const running = new Set()
+afterEach(async () => {
+  for (const handle of running) await handle.stop()
+  running.clear()
+})
+
+const server = async (options) => {
+  const handle = await startServer(options)
+  running.add(handle)
+  return handle
+}
+
+test('every route answers 401 or 403 from rejection before it is read', async () => {
+  let status = 401
+  const { service, origin } = await server({ rejection: () => status })
+  const attempts = [
+    ['GET', '/projects'],
+    ['GET', '/view?projectId=proj-a'],
+    ['GET', '/stream?projectId=proj-a'],
+    ['POST', '/reload', { projectId: 'proj-a' }],
+    ['POST', '/plans/P1/approve', { projectId: 'proj-a' }],
+    ['PUT', '/projects/proj-a/settings', { baseBranch: 'main' }],
+    ['GET', '/nope'],
+  ]
+  for (const [method, path, body] of attempts) {
+    const result = await request(origin, method, path, body)
+    assert.equal(result.status, 401, `${method} ${path}`)
+    assert.equal(result.body, undefined)
+  }
+  status = 403
+  const forbidden = await request(origin, 'POST', '/reload', { projectId: 'proj-a' })
+  assert.equal(forbidden.status, 403)
+  assert.deepEqual(service.calls, [], 'rejected requests never reach the service')
+})
+
+test('GET /projects lists the known projects', async () => {
+  const { origin } = await server()
+  const result = await request(origin, 'GET', '/projects')
+  assert.equal(result.status, 200)
+  assert.deepEqual(result.body, { projects: [{ projectId: 'proj-a', repoName: 'repo-a' }, { projectId: 'proj-b', repoName: 'repo-b' }] })
+  assert.match(result.headers.get('content-type'), /application\/json/)
+  assert.equal(result.headers.get('cache-control'), 'no-store')
+})
+
+test('GET /view resolves a project by id, refreshing it first', async () => {
+  const { service, origin } = await server()
+  const result = await request(origin, 'GET', '/view?projectId=proj-a')
+  assert.equal(result.status, 200)
+  assert.equal(result.body.v, 1)
+  assert.equal(result.body.project.projectId, 'proj-a')
+  assert.deepEqual(service.calls.map(call => call.name), ['refresh'])
+  assert.equal(service.lastCall('refresh').args[0], 'proj-a')
+  assert.equal(service.lastCall('refresh').args.length, 1, 'a plain view read does not force')
+})
+
+test('GET /view resolves a session through its cwd and projectForCwd', async () => {
+  const sessionCwds = { s1: '/work/proj-a' }
+  const { service, origin } = await server({ cwdOfSession: sessionId => sessionCwds[sessionId] })
+  const result = await request(origin, 'GET', '/view?sessionId=s1')
+  assert.equal(result.status, 200)
+  assert.equal(result.body.project.projectId, 'proj-a')
+  assert.deepEqual(service.calls.map(call => call.name), ['projectForCwd', 'refresh'])
+  assert.deepEqual(service.lastCall('projectForCwd').args, ['/work/proj-a'])
+
+  const unknown = await request(origin, 'GET', '/view?sessionId=nope')
+  assert.equal(unknown.status, 404)
+  assert.equal(unknown.body.code, 'unknown-session')
+
+  const notRepo = await server({ cwdOfSession: () => '/not-a-repo' })
+  const notAProject = await request(notRepo.origin, 'GET', '/view?sessionId=s9')
+  assert.equal(notAProject.status, 400)
+  assert.equal(notAProject.body.code, 'not-a-project')
+})
+
+test('GET /view awaits an async cwdOfSession', async () => {
+  const { service, origin } = await server({ cwdOfSession: async sessionId => (sessionId === 'ready' ? '/work/proj-a' : undefined) })
+  const ready = await request(origin, 'GET', '/view?sessionId=ready')
+  assert.equal(ready.status, 200)
+  assert.equal(ready.body.project.projectId, 'proj-a')
+  assert.equal(service.lastCall('projectForCwd').args[0], '/work/proj-a')
+
+  const unresolved = await request(origin, 'GET', '/view?sessionId=gone')
+  assert.equal(unresolved.status, 404)
+  assert.equal(unresolved.body.code, 'unknown-session')
+  assert.equal(service.lastCall('projectForCwd').args[0], '/work/proj-a', 'an unknown session never resolves a project')
+})
+
+test('GET /view needs projectId or sessionId and maps service errors', async () => {
+  const { origin } = await server()
+  const missing = await request(origin, 'GET', '/view')
+  assert.equal(missing.status, 400)
+  assert.equal(missing.body.code, 'bad-request')
+
+  const unknown = await request(origin, 'GET', '/view?projectId=missing')
+  assert.equal(unknown.status, 404)
+  assert.equal(unknown.body.code, 'unknown-project')
+  assert.equal(typeof unknown.body.message, 'string')
+})
+
+test('POST /reload forces a refresh and answers with the view', async () => {
+  const { service, origin } = await server()
+  const result = await request(origin, 'POST', '/reload', { projectId: 'proj-a' })
+  assert.equal(result.status, 200)
+  assert.equal(result.body.project.projectId, 'proj-a')
+  assert.deepEqual(service.lastCall('refresh').args, ['proj-a', { force: true }])
+})
+
+test('POST /plans/:planId/:action dispatches approve, feedback, release and reopen', async () => {
+  const { service, origin } = await server()
+  const approve = await request(origin, 'POST', '/plans/P1/approve', { projectId: 'proj-a' })
+  assert.equal(approve.status, 200)
+  assert.deepEqual(service.lastCall('approve').args, [{ projectId: 'proj-a', planId: 'P1' }])
+
+  const feedback = await request(origin, 'POST', '/plans/P1.2/feedback', { projectId: 'proj-a', text: 'Add the index.' })
+  assert.equal(feedback.status, 200)
+  assert.deepEqual(service.lastCall('feedback').args, [{ projectId: 'proj-a', planId: 'P1.2', text: 'Add the index.' }])
+
+  const release = await request(origin, 'POST', '/plans/P1/release', { projectId: 'proj-a', reason: 'done elsewhere' })
+  assert.equal(release.status, 200)
+  assert.deepEqual(service.lastCall('release').args, [{ projectId: 'proj-a', planId: 'P1', text: 'done elsewhere' }])
+
+  const bareRelease = await request(origin, 'POST', '/plans/P1/release', { projectId: 'proj-a' })
+  assert.equal(bareRelease.status, 200)
+  assert.deepEqual(service.lastCall('release').args, [{ projectId: 'proj-a', planId: 'P1', text: undefined }])
+
+  const reopen = await request(origin, 'POST', '/plans/P1/reopen', { projectId: 'proj-a' })
+  assert.equal(reopen.status, 200)
+  assert.deepEqual(service.lastCall('reopen').args, [{ projectId: 'proj-a', planId: 'P1' }])
+  assert.equal(reopen.body.v, 1)
+})
+
+test('plan ids are URL-decoded before reaching the service', async () => {
+  const { service, origin } = await server()
+  await request(origin, 'POST', `/plans/${encodeURIComponent('P 1/x')}/approve`, { projectId: 'proj-a' })
+  assert.equal(service.lastCall('approve').args[0].planId, 'P 1/x')
+})
+
+test('a service RoadmapError keeps its status and code', async () => {
+  const { origin } = await server()
+  const result = await request(origin, 'POST', '/plans/P9/feedback', { projectId: 'proj-a', text: 'nope' })
+  assert.equal(result.status, 409)
+  assert.deepEqual(result.body, { code: 'invalid-transition', message: 'Plan P9 is not in review.' })
+})
+
+test('json bodies are validated: 64 KiB, an object, required strings', async () => {
+  const { service, origin } = await server()
+  const expectBad = async (method, path, body, label) => {
+    const result = await request(origin, method, path, body)
+    assert.equal(result.status, 400, label)
+    assert.equal(result.body.code, 'bad-request', label)
+    assert.equal(typeof result.body.message, 'string', label)
+  }
+
+  await expectBad('POST', '/reload', undefined, 'no body')
+  await expectBad('POST', '/reload', '{not json', 'malformed JSON')
+  await expectBad('POST', '/reload', '[]', 'array body')
+  await expectBad('POST', '/reload', '"proj-a"', 'string body')
+  await expectBad('POST', '/reload', {}, 'missing projectId')
+  await expectBad('POST', '/reload', { projectId: 42 }, 'non-string projectId')
+  await expectBad('POST', '/reload', { projectId: '   ' }, 'blank projectId')
+  await expectBad('POST', '/plans/P1/feedback', { projectId: 'proj-a' }, 'feedback without text')
+  await expectBad('POST', '/plans/P1/feedback', { projectId: 'proj-a', text: '' }, 'feedback with empty text')
+  await expectBad('POST', '/plans/P1/release', { projectId: 'proj-a', reason: 7 }, 'non-string reason')
+  await expectBad('PUT', '/projects/proj-a/settings', {}, 'settings without fields')
+  await expectBad('PUT', '/projects/proj-a/settings', { baseBranch: '' }, 'blank baseBranch')
+  await expectBad('PUT', '/projects/proj-a/settings', { roadmapPath: null, baseBranch: 3 }, 'non-string baseBranch')
+
+  const oversized = JSON.stringify({ projectId: 'proj-a', text: 'x'.repeat(MAX_BODY_BYTES + 10) })
+  const tooLarge = await request(origin, 'POST', '/plans/P1/feedback', oversized)
+  assert.equal(tooLarge.status, 413)
+  assert.equal(tooLarge.body.code, 'bad-request')
+
+  assert.deepEqual(service.calls, [], 'invalid bodies never reach the service')
+})
+
+test('PUT /projects/:projectId/settings passes the overrides through', async () => {
+  const { service, origin } = await server()
+  const result = await request(origin, 'PUT', '/projects/proj-a/settings', { baseBranch: 'develop', roadmapPath: 'docs/ROADMAP.md' })
+  assert.equal(result.status, 200)
+  assert.equal(result.body.project.projectId, 'proj-a')
+  assert.deepEqual(service.lastCall('setProjectSettings').args, ['proj-a', { baseBranch: 'develop', roadmapPath: 'docs/ROADMAP.md' }])
+
+  const partial = await request(origin, 'PUT', '/projects/proj-b/settings', { roadmapPath: 'ROADMAP.md' })
+  assert.equal(partial.status, 200)
+  assert.deepEqual(service.lastCall('setProjectSettings').args, ['proj-b', { baseBranch: undefined, roadmapPath: 'ROADMAP.md' }])
+
+  const unknown = await request(origin, 'PUT', '/projects/missing/settings', { baseBranch: 'main' })
+  assert.equal(unknown.status, 404)
+  assert.equal(unknown.body.code, 'unknown-project')
+})
+
+test('unknown routes are 404 and known paths with the wrong method are 405', async () => {
+  const { origin } = await server()
+  const notFound = await request(origin, 'GET', '/nope')
+  assert.equal(notFound.status, 404)
+  assert.equal(notFound.body.code, 'not-found')
+
+  const unknownAction = await request(origin, 'POST', '/plans/P1/explode', { projectId: 'proj-a' })
+  assert.equal(unknownAction.status, 404)
+  assert.equal(unknownAction.body.code, 'not-found')
+
+  const outsideBase = await fetch(`${origin}/elsewhere`)
+  assert.equal(outsideBase.status, 404)
+  await outsideBase.text()
+
+  const methodCases = [
+    ['POST', '/projects', 'GET'],
+    ['POST', '/view?projectId=proj-a', 'GET'],
+    ['POST', '/stream?projectId=proj-a', 'GET'],
+    ['GET', '/reload', 'POST'],
+    ['GET', '/plans/P1/approve', 'POST'],
+    ['DELETE', '/plans/P1/feedback', 'POST'],
+    ['POST', '/projects/proj-a/settings', 'PUT'],
+  ]
+  for (const [method, path, allow] of methodCases) {
+    const result = await request(origin, method, path, method === 'GET' || method === 'DELETE' ? undefined : { projectId: 'proj-a' })
+    assert.equal(result.status, 405, `${method} ${path}`)
+    assert.equal(result.body.code, 'method-not-allowed', `${method} ${path}`)
+    assert.equal(result.headers.get('allow'), allow, `${method} ${path}`)
+  }
+})
+
+test('an unexpected service error is a 500 internal that leaks no stack', async () => {
+  const { service, origin } = await server()
+  service.refresh = async () => {
+    throw new Error('boom at /secret/path.mjs:12:3')
+  }
+  const result = await request(origin, 'POST', '/reload', { projectId: 'proj-a' })
+  assert.equal(result.status, 500)
+  assert.equal(result.body.code, 'internal')
+  assert.doesNotMatch(result.body.message, /secret\/path|boom/)
+  assert.doesNotMatch(result.body.message, /\bat\s+\S+\s+\(/)
+  assert.equal(Object.keys(result.body).sort().join(','), 'code,message')
+})
+
+test('SSE: initial frame, then each pushed view on the shared subscription', async () => {
+  const { service, origin } = await server()
+  const { response, reader } = await openStream(origin, '/stream?projectId=proj-a')
+  try {
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type'), /text\/event-stream/)
+    assert.match(response.headers.get('cache-control'), /no-cache/)
+    const initial = await reader.nextFrame(0)
+    assert.equal(initial.v, 1)
+    assert.equal(initial.project.projectId, 'proj-a')
+
+    service.push('proj-a', view('proj-a', 5))
+    service.push('proj-a', view('proj-a', 6))
+    const frames = await reader.pushed(3)
+    assert.deepEqual(frames.map(frame => frame.updatedAt), [initial.updatedAt, view('proj-a', 5).updatedAt, view('proj-a', 6).updatedAt])
+    assert.equal(service.counts.subscribe, 1)
+    assert.equal(service.listenerCount('proj-a'), 1)
+  } finally {
+    reader.close()
+  }
+})
+
+test('SSE: two streams on one project share a single service subscription', async () => {
+  const { service, origin, handler } = await server()
+  const first = await openStream(origin, '/stream?projectId=proj-a')
+  const second = await openStream(origin, '/stream?projectId=proj-a')
+  const other = await openStream(origin, '/stream?projectId=proj-b')
+  try {
+    await first.reader.nextFrame(0)
+    await second.reader.nextFrame(0)
+    await other.reader.nextFrame(0)
+    assert.equal(service.counts.subscribe, 2, 'one subscription per project')
+    assert.deepEqual(service.counts.subscribeCalls, ['proj-a', 'proj-b'])
+    assert.equal(handler.openStreams(), 3)
+
+    service.push('proj-a', view('proj-a', 7))
+    assert.equal((await first.reader.pushed(2)).at(-1).updatedAt, view('proj-a', 7).updatedAt)
+    assert.equal((await second.reader.pushed(2)).at(-1).updatedAt, view('proj-a', 7).updatedAt)
+    assert.equal(other.reader.frames().length, 1, 'a project stream ignores other projects')
+
+    // Disconnecting one stream keeps the shared subscription for the other.
+    first.reader.close()
+    await waitUntil(() => handler.openStreams() === 2, 'first stream cleanup')
+    assert.equal(service.counts.unsubscribe, 0)
+    assert.equal(service.listenerCount('proj-a'), 1)
+
+    service.push('proj-a', view('proj-a', 8))
+    assert.equal((await second.reader.pushed(3)).at(-1).updatedAt, view('proj-a', 8).updatedAt)
+
+    // The last listener on a project unsubscribes.
+    second.reader.close()
+    other.reader.close()
+    await waitUntil(() => service.counts.unsubscribe === 2, 'per-project unsubscribe')
+    assert.deepEqual(service.calls.filter(call => call.name === 'unsubscribe').map(call => call.args[0]).sort(), ['proj-a', 'proj-b'])
+    assert.equal(service.listenerCount('proj-a'), 0)
+    await waitUntil(() => handler.openStreams() === 0, 'all streams cleaned up')
+  } finally {
+    first.reader.close()
+    second.reader.close()
+    other.reader.close()
+  }
+})
+
+test('SSE: a second subscriber after the first left starts a new subscription', async () => {
+  const { service, origin, handler } = await server()
+  const first = await openStream(origin, '/stream?projectId=proj-a')
+  await first.reader.nextFrame(0)
+  first.reader.close()
+  await waitUntil(() => service.counts.unsubscribe === 1, 'unsubscribe after the last listener left')
+
+  const again = await openStream(origin, '/stream?projectId=proj-a')
+  try {
+    await again.reader.nextFrame(0)
+    assert.equal(service.counts.subscribe, 2)
+    service.push('proj-a', view('proj-a', 9))
+    assert.equal((await again.reader.pushed(2)).at(-1).updatedAt, view('proj-a', 9).updatedAt)
+  } finally {
+    again.reader.close()
+  }
+  await waitUntil(() => handler.openStreams() === 0, 'cleanup')
+})
+
+test('SSE: /stream needs projectId', async () => {
+  const { service, origin } = await server()
+  const result = await request(origin, 'GET', '/stream')
+  assert.equal(result.status, 400)
+  assert.equal(result.body.code, 'bad-request')
+  assert.equal(service.counts.subscribe, 0)
+})
+
+test('close() ends every open stream and drops every subscription', async () => {
+  const { service, origin, handler } = await server()
+  const first = await openStream(origin, '/stream?projectId=proj-a')
+  const second = await openStream(origin, '/stream?projectId=proj-b')
+  const shared = await openStream(origin, '/stream?projectId=proj-a')
+  await first.reader.nextFrame(0)
+  await second.reader.nextFrame(0)
+  await shared.reader.nextFrame(0)
+  assert.equal(handler.openStreams(), 3)
+
+  handler.close()
+  assert.equal(handler.openStreams(), 0)
+  assert.equal(service.counts.unsubscribe, 2)
+  assert.equal(service.listenerCount('proj-a'), 0)
+
+  // Every response body reaches its end.
+  await Promise.all([first, second, shared].map(({ reader }) => reader.ended()))
+  assert.equal(service.listenerCount('proj-b'), 0)
+
+  // The ended streams can still be closed from the client side; closing twice is harmless.
+  await Promise.all([first, second, shared].map(({ reader }) => reader.close()))
+  handler.close()
+  assert.equal(service.counts.unsubscribe, 2)
+  assert.equal(handler.openStreams(), 0)
+})
+
+test('a pending SSE response is ended cleanly when close() runs', async () => {
+  const { service, origin, handler } = await server()
+  const live = await openStream(origin, '/stream?projectId=proj-a')
+  await live.reader.nextFrame(0)
+  handler.close()
+  await live.reader.ended()
+  live.reader.close()
+  assert.equal(service.counts.unsubscribe, 1)
+  // The server keeps serving ordinary requests after the streams ended.
+  const after = await request(origin, 'GET', '/projects')
+  assert.equal(after.status, 200)
+})
+
+test('an open stream sends a : ping every 15 seconds', async (t) => {
+  mock.timers.enable({ apis: ['setInterval'] })
+  t.after(() => mock.timers.reset())
+  const { origin } = await server()
+  const live = await openStream(origin, '/stream?projectId=proj-a')
+  try {
+    await live.reader.nextFrame(0)
+    for (let i = 1; i <= 3; i += 1) {
+      mock.timers.tick(15_000)
+      const expected = i
+      for (let spin = 0; spin < 500 && live.reader.comments().length < expected; spin += 1) {
+        await new Promise(resolve => setTimeout(resolve, 5))
+      }
+      assert.equal(live.reader.comments().length, expected)
+    }
+    assert.ok(live.reader.comments().every(comment => comment === 'ping'))
+  } finally {
+    live.reader.close()
+  }
+})

@@ -627,3 +627,109 @@ window.__ModuleLoader__.load({
    `ctx.webServer` + `ctx.connection.requestRejection`, `ctx.workingDirectory.get` (not
    "`dsh-working-directory`"), `workspace/session-archived`, `sidebar.right.pane.tab` +
    `ctx.sidebarRightTabs.register`.
+
+---
+
+## 9. Working directory by session id
+
+**Verified.** The one production precedent for exactly this problem (a Host owner holding only a
+`sessionId`, needing the directory of a possibly cold session) is
+`packages/experimental/worktree/src/archive.ts:200-225`. It uses **two paths, live and cold**, and both
+land on `ctx.workingDirectory`:
+
+| Candidate | Verdict |
+|---|---|
+| `ctx.workingDirectory.get(session)` | The only correct reader — but needs a **`Session`**, not an id (`packages/session/working-directory/src/index.ts:141-143`). |
+| `ctx.sessions` | Live-only registry: `get(id)` returns `undefined` for a cold session (`packages/core/session/src/index.ts:1455-1457`). Correct as the *fast path*. |
+| `ctx.sessionQuery.inspectSession(id, read, signal)` | The cold path: prepares the stored session **without attaching or resuming it**, then runs a synchronous getter. Exact answer to this question. |
+| `ctx.sessionProjectionCache.cachedSnapshot(header, ['workingDirectory'])` | Optional zero-log-read fast path; needs a **`SessionHeader`**, not a bare id, and may be stale. |
+| `ctx.sessionController.resolveAgent(id)` | Correct but **expensive and side-effecting**: it resumes (publishes) the session and composes an Agent. Use only when you must deliver a turn (see §2). |
+| `ctx.sessionQuery.observeSession(id)` | Works but returns a full event array and a lease you must dispose; `inspectSession` is the narrow form. |
+
+Evidence:
+- **Live**: `ctx.sessions.get(sessionId)` → `Session`, then `ctx.workingDirectory.get(session)` returns the
+  effective absolute directory with no filesystem I/O (`packages/session/working-directory/src/index.ts:141-143`,
+  installed `lib/index.js:99`), falling back to the deployment `defaultDirectory` when the projection holds
+  `null`. Projection: `workingDirectory: string | null`, `init: header => header.cwd ?? null`,
+  `apply` reads `working-directory/change` (`:104-110`; declared `:62-65`) — so `cd` changes are honored.
+- **Cold**: `inspectSession(sessionId, session => ctx.workingDirectory.get(session), signal)`
+  (`packages/session-query/session-query/src/index.ts:158-160`; implementation
+  `src/observation.ts:99-106`). Its `acquire()` prefers the live session and otherwise prepares a persisted
+  one without publishing it (`src/observation.ts:131-177`). Call sites: `worktree/src/archive.ts:217`, `:224`,
+  `:235`.
+- **Why the projection still works on a prepared Session**: `inspect` passes `projectionMode: 'none'`, which
+  only suppresses `observation.projections` (a snapshot of *client* wire values, `observation.ts:181`,
+  `:313-315`). The working-directory unit folds lazily per `Session` through
+  `ProjectionHandle.stateOf` → `cellFor`, which builds a cell by replaying `session.snapshotEvents()`
+  (`packages/session/session-projection/src/index.ts:839-853`) — for an unpublished prepared session too.
+  That is exactly how `worktree` reads a cold session's directory.
+- **Failure mode**: a session that is neither live nor stored throws `SessionQueryError` with code
+  `SESSION_QUERY_SESSION_NOT_FOUND` (`packages/session-query/session-query/src/config.ts:44`,
+  constructors `corpus.ts:318` / `observation.ts:133-134`, `:385-390`). Catch it and return `undefined`
+  instead of letting a stale browser id 500 the route.
+- **Optional fast path** (`worktree/src/archive.ts:221-224`): the projection cache answers from a durable
+  checkpoint with no log read — `ctx.sessionProjectionCache.cachedSnapshot(header, ['workingDirectory'])`
+  (`packages/session/session-projection-cache/src/index.ts:162-170`, service `:114`, Context member `:64-66`),
+  and returns `undefined` when there is no usable row. Its doc says the view "is as stale as the last durable
+  checkpoint but never wrong" (`:150-153`). It needs a `SessionHeader`, which costs the same listing you were
+  trying to avoid; skip it unless you already hold the header.
+
+Snippet (drop-in for a Host HTTP handler):
+
+```js
+/**
+ * The effective working directory of one Session, live or cold, without resuming it.
+ * @param {object} ctx Host context with `sessions`, `sessionQuery`, and `workingDirectory`.
+ * @param {string} sessionId Session identity from the request.
+ * @returns {Promise<string|undefined>} the directory, or undefined when the session is unknown.
+ */
+export async function cwdOfSession(ctx, sessionId) {
+  const live = ctx.sessions?.get?.(sessionId)
+  if (live !== undefined) return ctx.workingDirectory.get(live)      // fast path, no I/O
+  try {
+    return await ctx.sessionQuery.inspectSession(
+      sessionId,
+      session => ctx.workingDirectory.get(session),                  // cold path, no resume
+    )
+  } catch (error) {
+    if (error?.code === 'SESSION_QUERY_SESSION_NOT_FOUND') return undefined
+    throw error
+  }
+}
+```
+
+Injection: add `'sessions'`, `'sessionQuery'`, and `'workingDirectory'` to the plugin's `inject` array — all
+three are mounted by `dsh-base` (`packages/bundle/base/cordis.patch.yml:157-158` mounts
+`session-query-sqlite`, which provides `ctx.sessionQuery`; `:166-167` mounts `working-directory`;
+`ctx.sessions` comes from the Session layer the same bundle mounts). Reading them through the declared
+`ctx.<name>` properties is correct only because they are injected; `ctx.get('sessionProjectionCache')` stays
+the optional form (`packages/AGENTS.md`: optional services use `ctx.get`).
+
+Caution for SPEC §6/§10: this answer is the **directory**, not a git repository. `cwdOfSession` may return a
+subdirectory of the checkout; resolve the worktree/toplevel yourself (`git rev-parse --show-toplevel` in that
+directory) before comparing projects — a session that ran `cd` keeps the same project but not the same string.
+
+### Sidebar tab body: is `props.sessionId` always present?
+
+**Verified: yes — it is statically non-optional and always supplied for the tab body.**
+
+1. The tab kind is declared `scope: 'session'` for both seats
+   (`packages/client/ui-sidebar-right/src/client/contract/slots.ts:59-64`, `:73-78`).
+2. Slot props are derived from that scope: `PropsRuntime` includes
+   `ScopeStandardProps<ScopeOf<K>>`, and `'session'` selects `SessionStandardProps`
+   (`packages/client/ui-slots/src/index.ts:246-250`, `:255-262`; `SlotScope` union `:104`).
+3. `SessionStandardProps` declares `sessionId: SessionId` **non-optional**, unlike the
+   `SessionMaybeStandardProps` variant whose `sessionId: SessionId | undefined` is for `'session-maybe'`
+   (`packages/client/ui-session/src/client/index.ts:166-175` vs `:177-186`).
+4. Runtime: `BUILTIN_SOURCE` materializes `props: { sessionId: binding.sessionId }`
+   (`packages/client/ui-session/src/client/index.ts:266-276`), and `SessionBinding.sessionId` is
+   `readonly sessionId: SessionId` (`packages/api/session-controller/src/client/sessions/service.ts:105-112`).
+5. The seat that hosts the tab body is itself a `scope: 'session'` registration whose inject receives the id:
+   `'rightbar.session': { kind: 'single', scope: 'session' }` and `inject: (sessionId) => ({ … })`
+   (`packages/client/ui-sidebar-right/src/client/index.ts:236`, `:244-263`).
+
+Practical consequence: read `props.sessionId` directly in the tab body (as `dsh-working-note/client.js:902`,
+`:931` does). The `'session-maybe'` care is only needed for seats outside a Session — the
+`conversation.input.dock` strip in that plugin reads the same prop from a session-scoped seat, not a maybe one.
+Scope gating is a **type-level** guarantee plus the framework's binding; a defensive
+`if (props.sessionId === undefined) return null` is dead code, and an absent Session renders no tab body at all.

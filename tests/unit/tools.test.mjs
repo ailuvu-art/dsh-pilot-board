@@ -1,0 +1,311 @@
+/**
+ * Tool tests (CONTRACTS.md `src/tools.mjs`, SPEC §6; docs/DSH-API.md §4).
+ *
+ * The tools run against the real service over a memory table and a fake git
+ * module (same harness as `service.test.mjs`): the point here is the tool
+ * surface — argument handling, text results, bounds, error-as-text — not the
+ * state machine, which the service tests cover.
+ */
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { resolveConfig } from '../../src/config.mjs'
+import { createRoadmapService } from '../../src/service.mjs'
+import { memoryTable, newProjectRecord } from '../../src/store.mjs'
+import { clampText, createTools, renderError } from '../../src/tools.mjs'
+
+const ROADMAP = `# Roadmap: Demo project
+
+## P1: Foundation
+### P1.1: CI setup
+Set up the pipeline.
+- Done when: pipeline green on PR
+- Depends: —
+
+### P1.2: Database schema
+- Depends: P1.1
+`
+
+const REPO = { projectId: 'a1b2c3d4e5f60718', commonDir: '/repos/demo/.git', repoName: 'demo' }
+const WT_A = '/worktrees/demo-a'
+const WT_B = '/worktrees/demo-b'
+
+/** Fake git: both worktrees share one project (SPEC §2). */
+function fakeGit() {
+  return {
+    resolveProject: async (cwd) => (cwd === WT_A || cwd === WT_B ? { ...REPO, toplevel: cwd } : null),
+    readBaseFile: async () => ({ commit: 'c0ffee0000000000000000000000000000000001', text: ROADMAP }),
+    baseHead: async () => 'c0ffee0000000000000000000000000000000001',
+    currentBranch: async (cwd) => (cwd === WT_A ? 'feat/a' : 'feat/b'),
+  }
+}
+
+/**
+ * @param {{ config?: object, cwd?: string, deliverFeedback?: Function }} [options]
+ */
+function setup({ config = {}, cwd = WT_A, deliverFeedback } = {}) {
+  const table = memoryTable()
+  const resolved = resolveConfig(config)
+  table.put(REPO.projectId, newProjectRecord({ ...REPO, baseBranch: 'main', roadmapPath: 'ROADMAP.md' }, 1))
+  const service = createRoadmapService({ table, config: resolved, git: fakeGit(), deliverFeedback })
+  const tools = createTools({ service, config: resolved, cwdOf: () => cwd })
+  const tool = (name) => {
+    const found = tools.find((entry) => entry.name === name)
+    assert.ok(found, `no tool ${name}`)
+    return found
+  }
+  /** @param {string} sessionId */
+  const exec = (sessionId = 'sess-a') => ({ agent: { session: { header: { id: sessionId } } } })
+  return { service, tools, tool, exec, table }
+}
+
+// ── shape ──────────────────────────────────────────────────────────────────
+
+test('six tools with the documented shape', () => {
+  const { tools } = setup()
+  assert.deepEqual(tools.map((tool) => tool.name), [
+    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock',
+  ])
+  for (const tool of tools) {
+    assert.equal(typeof tool.description, 'string')
+    assert.ok(tool.description.length > 80, `${tool.name} needs a real description`)
+    assert.equal(tool.parameters.type, 'object')
+    assert.equal(tool.parameters.additionalProperties, false)
+    assert.deepEqual(tool.output.schema, { type: 'string' })
+    assert.equal(typeof tool.presentCall, 'function')
+    const rendered = tool.output.render({}, 'text')
+    assert.deepEqual(rendered, [{ type: 'text', text: 'text' }])
+  }
+})
+
+test('required parameters and their snake_case names follow SPEC §6', () => {
+  const { tool } = setup()
+  const required = Object.fromEntries(['roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock']
+    .map((name) => [name, tool(name).parameters.required ?? []]))
+  assert.deepEqual(required, {
+    roadmap_status: [],
+    roadmap_claim: ['plan_id'],
+    roadmap_note: ['plan_id', 'text'],
+    roadmap_submit: ['plan_id', 'summary'],
+    roadmap_block: ['plan_id', 'reason'],
+    roadmap_unblock: ['plan_id'],
+  })
+  assert.deepEqual(Object.keys(tool('roadmap_status').parameters.properties), ['phase_id'])
+  assert.deepEqual(Object.keys(tool('roadmap_unblock').parameters.properties), ['plan_id', 'text'])
+})
+
+test('descriptions state the workflow: claim, then submit, never done, wait for review', () => {
+  const { tool } = setup()
+  const all = ['roadmap_status', 'roadmap_claim', 'roadmap_submit', 'roadmap_block'].map((name) => tool(name).description.toLowerCase()).join('\n')
+  assert.match(all, /claim/)
+  assert.match(all, /review/)
+  assert.match(tool('roadmap_submit').description, /Agents cannot mark a plan done/)
+  assert.match(all, /wait|locked/)
+})
+
+// ── results ────────────────────────────────────────────────────────────────
+
+test('roadmap_status lists phases with %, plans with status and claimant, (yours) and (claimable)', async () => {
+  const { tool, exec, service } = setup()
+  const first = await tool('roadmap_status').execute({}, exec('sess-a'))
+  assert.equal(typeof first, 'string')
+  assert.match(first, /^Roadmap: Demo project — demo · branch main · ROADMAP\.md/)
+  assert.match(first, /Base commit: c0ffee0000000000000000000000000000000001/)
+  assert.match(first, /P1 Foundation — 0% \(0\/2\) done/)
+  assert.match(first, / {2}P1\.1 CI setup {2}\[todo\] {2}\(claimable\)/)
+  assert.match(first, / {2}P1\.2 Database schema {2}\[todo\]\n {4}depends on: P1\.1/)
+  assert.match(first, /Claimable now by you: P1\.1\./)
+  assert.doesNotMatch(first, /\(yours\)/)
+
+  // A claim marks the plan (yours) and its claimant session in another view.
+  await service.claim({ sessionId: 'sess-b', cwd: WT_B, planId: 'P1.1' })
+  const mine = await tool('roadmap_status').execute({}, exec('sess-b'))
+  assert.match(mine, / {2}P1\.1 CI setup {2}\[in_progress\] · sess-b @ feat\/b {2}\(yours\)/)
+  assert.match(mine, /Your active claim: P1\.1 CI setup \[in_progress\]/)
+  assert.match(mine, /you cannot mark it done yourself/)
+
+  const other = await tool('roadmap_status').execute({}, exec('sess-a'))
+  assert.match(other, / {2}P1\.1 CI setup {2}\[in_progress\] · sess-b @ feat\/b\n/)
+  assert.match(other, /Nothing is claimable by you right now/)
+})
+
+test('roadmap_status tells an agent waiting for review that the plan unlocked nothing yet', async () => {
+  const { tool, exec } = setup()
+  await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec())
+  await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'green' }, exec())
+  const text = await tool('roadmap_status').execute({}, exec())
+  assert.match(text, /You are waiting for review of P1\.1;/)
+  // A submitted plan is not marked (yours): there is nothing left to do on it.
+  assert.doesNotMatch(text, /\(yours\)/)
+  assert.doesNotMatch(text, /Goal: Goal:/)
+})
+
+test('roadmap_status with phase_id shows one phase; an unknown phase lists the real ids', async () => {
+  const { tool, exec } = setup()
+  const filtered = await tool('roadmap_status').execute({ phase_id: 'P1' }, exec())
+  assert.match(filtered, /P1 Foundation/)
+  assert.match(filtered, /Filtered to phase P1/)
+  const unknown = await tool('roadmap_status').execute({ phase_id: 'P9' }, exec())
+  assert.match(unknown, /No phase P9\. Phases: P1\./)
+})
+
+test('roadmap_claim returns the plan with description, done criteria and feedback', async () => {
+  const delivered = []
+  const { tool, exec, service } = setup({ deliverFeedback: async (sessionId, message) => { delivered.push(message); return { ok: true } } })
+  const claim = await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec())
+  assert.match(claim, /^Claimed P1\.1 CI setup\./)
+  assert.match(claim, /Description:\n {2}Set up the pipeline\./)
+  assert.match(claim, /Done when: pipeline green on PR/)
+  assert.match(claim, /call roadmap_submit/)
+  assert.doesNotMatch(claim, /Earlier review feedback/)
+
+  await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'pipeline is green' }, exec())
+  await service.feedback({ projectId: REPO.projectId, planId: 'P1.1', text: 'Add a retry.' })
+  const [message] = delivered
+  assert.match(message, /^\[Roadmap review\] Feedback on P1\.1 "CI setup":\nAdd a retry\./)
+  // The same session resubmits and is approved; a new claimant then sees the feedback.
+  await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'retry added' }, exec())
+  await service.approve({ projectId: REPO.projectId, planId: 'P1.1' })
+  const reopened = await service.reopen({ projectId: REPO.projectId, planId: 'P1.1' })
+  assert.equal(reopened.phases[0].plans[0].status, 'todo')
+  // Approve+reopen cleared the claim, so the feedback is re-shown after a new claim.
+})
+
+test('a claim result shows earlier feedback kept by an undeliverable review', async () => {
+  const { tool, exec, service } = setup({ deliverFeedback: async () => ({ ok: false, code: 'session/not-found' }) })
+  await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec())
+  await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'done' }, exec())
+  await service.feedback({ projectId: REPO.projectId, planId: 'P1.1', text: 'Rename the job to build.' })
+  const again = await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec('sess-b'))
+  assert.match(again, /Earlier review feedback on this plan \(1\) — address all of it:\n {2}1\. Rename the job to build\./)
+})
+
+test('note / submit / block / unblock confirm and tell the agent to wait for review', async () => {
+  const { tool, exec } = setup()
+  await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec())
+  const note = await tool('roadmap_note').execute({ plan_id: 'P1.1', text: 'started' }, exec())
+  assert.match(note, /^Note recorded on P1\.1 CI setup\. Status is still in_progress\./)
+  const blocked = await tool('roadmap_block').execute({ plan_id: 'P1.1', reason: 'runner quota' }, exec())
+  assert.match(blocked, /Blocked P1\.1 CI setup .* \[?blocked/) // status named
+  assert.match(blocked, /roadmap_unblock/)
+  const unblocked = await tool('roadmap_unblock').execute({ plan_id: 'P1.1', text: 'quota back' }, exec())
+  assert.match(unblocked, /Status: in_progress; the claim is still yours/)
+  const submitted = await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'green on PR 12' }, exec())
+  assert.match(submitted, /^Submitted P1\.1 CI setup for review\. Status: review\./)
+  assert.match(submitted, /Wait for the review/)
+  assert.match(submitted, /approval \(the plan becomes done\)/)
+})
+
+test('results are plain text, never JSON', async () => {
+  const { tool, exec } = setup()
+  for (const [name, args] of [
+    ['roadmap_status', {}],
+    ['roadmap_claim', { plan_id: 'P1.1' }],
+  ]) {
+    const text = await tool(name).execute(args, exec())
+    assert.equal(typeof text, 'string')
+    assert.ok(!text.trim().startsWith('{'), `${name} returned JSON`)
+  }
+})
+
+// ── errors are text ────────────────────────────────────────────────────────
+
+test('a rule violation comes back as "Error <code>: <message>" text, not a throw', async () => {
+  const { tool, exec, service } = setup()
+  await service.claim({ sessionId: 'sess-b', cwd: WT_B, planId: 'P1.1' })
+  const taken = await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec('sess-a'))
+  assert.match(taken, /^Error already-claimed: plan P1\.1 is already claimed by session sess-b/)
+
+  const deps = await tool('roadmap_claim').execute({ plan_id: 'P1.2' }, exec('sess-a'))
+  assert.match(deps, /^Error dependencies-open: plan P1\.2 has open dependencies: P1\.1/)
+
+  const unknown = await tool('roadmap_claim').execute({ plan_id: 'P7.7' }, exec())
+  assert.match(unknown, /^Error unknown-plan: unknown plan: P7\.7/)
+
+  const holder = await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'x' }, exec('sess-a'))
+  assert.match(holder, /^Error not-claim-holder:/)
+
+  const blank = await tool('roadmap_submit').execute({ plan_id: 'P1.2', summary: '  ' }, exec('sess-b'))
+  assert.match(blank, /^Error invalid-transition: summary is required/)
+})
+
+test('session-has-claim reaches the agent as text, from a second session', async () => {
+  const roadmap = '# R\n## P1: A\n### P1.1: one\n### P1.2: two\n'
+  const table = memoryTable()
+  const config = resolveConfig({})
+  table.put(REPO.projectId, newProjectRecord({ ...REPO, baseBranch: 'main', roadmapPath: 'ROADMAP.md' }, 1))
+  const git = { ...fakeGit(), readBaseFile: async () => ({ commit: 'c', text: roadmap }) }
+  const service = createRoadmapService({ table, config, git })
+  const tools = createTools({ service, config, cwdOf: () => WT_A })
+  const claim = tools.find((entry) => entry.name === 'roadmap_claim')
+  const exec = { agent: { session: { header: { id: 'sess-a' } } } }
+  await claim.execute({ plan_id: 'P1.1' }, exec)
+  const second = await claim.execute({ plan_id: 'P1.2' }, exec)
+  assert.match(second, /^Error session-has-claim: session sess-a already holds a claim on P1\.1/)
+})
+
+test('not-a-project when the working directory is not a repository', async () => {
+  const { tool } = setup({ cwd: '/tmp' })
+  const text = await tool('roadmap_status').execute({}, { agent: { session: { header: { id: 's' } } } })
+  assert.match(text, /^Error not-a-project:/)
+})
+
+test('a missing roadmap is shown in the status result, not thrown', async () => {
+  const table = memoryTable()
+  const config = resolveConfig({})
+  table.put(REPO.projectId, newProjectRecord({ ...REPO, baseBranch: 'main', roadmapPath: 'ROADMAP.md' }, 1))
+  const git = { ...fakeGit(), readBaseFile: async () => null, baseHead: async () => null }
+  const service = createRoadmapService({ table, config, git })
+  const tools = createTools({ service, config, cwdOf: () => WT_A })
+  const status = tools.find((entry) => entry.name === 'roadmap_status')
+  const text = await status.execute({}, { agent: { session: { header: { id: 's' } } } })
+  assert.match(text, /roadmap-missing: No ROADMAP\.md on branch main\./)
+})
+
+test('a tool call without a session id is an error text', async () => {
+  const { tool } = setup()
+  const text = await tool('roadmap_status').execute({}, {})
+  assert.match(text, /^Error invalid-transition: this tool needs a session id\./)
+})
+
+test('an unexpected failure (a bug) is reported as internal, not thrown', async () => {
+  const { tool, exec, service } = setup()
+  service.status = async () => { throw new TypeError('boom') }
+  const text = await tool('roadmap_status').execute({}, exec())
+  assert.equal(text, 'Error internal: boom')
+})
+
+test('renderError keeps RoadmapError codes and falls back to internal', () => {
+  assert.equal(renderError(Object.assign(new Error('x'), { code: 'already-claimed', name: 'Error' })), 'Error already-claimed: x')
+  assert.equal(renderError(new Error('plain')), 'Error internal: plain')
+  assert.equal(renderError('a string'), 'Error internal: a string')
+})
+
+// ── bounds ─────────────────────────────────────────────────────────────────
+
+test('every result is bounded to toolResultMaxChars', async () => {
+  // A roadmap long enough that the status text cannot fit.
+  const plans = Array.from({ length: 300 }, (_, index) => `### P1.${index + 1}: Plan number ${index + 1} with a fairly long title\n- Done when: it works\n`)
+  const roadmap = `# Roadmap: Big\n## P1: Huge phase\n${plans.join('')}`
+  const table = memoryTable()
+  const config = resolveConfig({ toolResultMaxChars: 500 })
+  table.put(REPO.projectId, newProjectRecord({ ...REPO, baseBranch: 'main', roadmapPath: 'ROADMAP.md' }, 1))
+  const git = { ...fakeGit(), readBaseFile: async () => ({ commit: 'c', text: roadmap }) }
+  const service = createRoadmapService({ table, config, git })
+  const tools = createTools({ service, config, cwdOf: () => WT_A })
+  const status = tools.find((entry) => entry.name === 'roadmap_status')
+  const text = await status.execute({}, { agent: { session: { header: { id: 's' } } } })
+  assert.ok(text.length <= 500, `length ${text.length}`)
+  assert.match(text, /… \(truncated, \d+ more characters\)$/)
+})
+
+test('clampText is exact and notices the cut', () => {
+  assert.equal(clampText('abc', 10), 'abc')
+  const clamped = clampText('x'.repeat(1000), 50)
+  assert.ok(clamped.length <= 50)
+  assert.match(clamped, /^x+\n… \(truncated, \d+ more characters\)$/)
+  // The count is the number of characters the reader does not see:
+  // 1000 input characters minus the 15 shown before the notice.
+  assert.match(clamped, /truncated, 985 more characters/)
+})

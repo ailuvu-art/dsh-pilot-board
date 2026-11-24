@@ -1,0 +1,324 @@
+/**
+ * The browser transport: authenticated HTTP + SSE (SPEC §10).
+ *
+ * Every request passes `rejection(req)` (the Host's
+ * `ctx.connection.requestRejection`) before a route is read. Mutations go
+ * through the RoadmapService and answer with the resulting BoardView; the
+ * board's live view arrives on one SSE stream per project, shared by every
+ * open tab and ended by `close()` when the plugin unloads.
+ */
+
+import { RoadmapError } from './errors.mjs'
+
+export const BASE_PATH = '/api/roadmap-board'
+/** Keep-alive interval inside an open SSE response. */
+export const PING_MS = 15_000
+/** Hard bound on a request body (SPEC §10, CONTRACTS). */
+export const MAX_BODY_BYTES = 64 * 1024
+
+const JSON_TYPE = 'application/json; charset=utf-8'
+const SSE_TYPE = 'text/event-stream; charset=utf-8'
+
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/** One service subscription shared by every stream watching `projectId`. */
+const channelFor = (channels, service, projectId) => {
+  let channel = channels.get(projectId)
+  if (channel !== undefined) return channel
+  /** @type {Set<(view: object) => void>} */
+  const listeners = new Set()
+  const unsubscribe = service.subscribe(projectId, (view) => {
+    for (const listener of [...listeners]) {
+      try {
+        listener(view)
+      } catch {
+        // A dropped socket unregisters through its own close handler.
+      }
+    }
+  })
+  channel = { listeners, unsubscribe }
+  channels.set(projectId, channel)
+  return channel
+}
+
+/** Drop the service subscription once the last listener on a project leaves. */
+const releaseChannel = (channels, projectId, channel) => {
+  if (channels.get(projectId) !== channel || channel.listeners.size > 0) return
+  channels.delete(projectId)
+  try {
+    channel.unsubscribe?.()
+  } catch {
+    // Unsubscribe is best-effort during teardown.
+  }
+}
+
+/**
+ * Mount the routes.
+ * @param {{
+ *   service: import('./service.mjs').RoadmapService,
+ *   rejection?: (req: import('node:http').IncomingMessage) => 401 | 403 | undefined,
+ *   cwdOfSession?: (sessionId: string) => string | undefined | Promise<string | undefined>,
+ * }} options
+ * @returns {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>) & { close: () => void }}
+ */
+export function createApiHandler({ service, rejection, cwdOfSession } = {}) {
+  if (service === undefined || service === null) throw new TypeError('createApiHandler needs a service')
+  /** @type {Map<string, { listeners: Set<(view: object) => void>, unsubscribe?: () => void }>} */
+  const channels = new Map()
+  /** @type {Set<{ end: () => void }>} */
+  const open = new Set()
+
+  const rejected = (req, res) => {
+    const status = rejection?.(req)
+    if (status === undefined || status === null) return false
+    res.statusCode = status
+    res.end()
+    return true
+  }
+
+  const sendJson = (res, status, body, allow) => {
+    res.statusCode = status
+    res.setHeader('content-type', JSON_TYPE)
+    res.setHeader('cache-control', 'no-store')
+    if (allow !== undefined) res.setHeader('allow', allow)
+    res.end(JSON.stringify(body))
+  }
+
+  const badRequest = message => new RoadmapError('bad-request', message, 400)
+
+  /** Read the JSON body: at most {@link MAX_BODY_BYTES}, an object. */
+  const readBody = async req => {
+    const declared = Number(req.headers?.['content-length'])
+    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+      req.resume?.()
+      throw new RoadmapError('bad-request', `Request body exceeds ${MAX_BODY_BYTES} bytes.`, 413)
+    }
+    const chunks = []
+    let size = 0
+    let tooLarge = false
+    for await (const chunk of req) {
+      size += chunk.length
+      if (size > MAX_BODY_BYTES) {
+        tooLarge = true
+        continue
+      }
+      chunks.push(chunk)
+    }
+    if (tooLarge) throw new RoadmapError('bad-request', `Request body exceeds ${MAX_BODY_BYTES} bytes.`, 413)
+    const text = Buffer.concat(chunks).toString('utf8')
+    if (text.trim() === '') throw badRequest('Request body must be a JSON object.')
+    let parsed
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      throw badRequest('Request body is not valid JSON.')
+    }
+    if (!isObject(parsed)) throw badRequest('Request body must be a JSON object.')
+    return parsed
+  }
+
+  /** A required non-empty string field. */
+  const requiredString = (body, field) => {
+    const value = body[field]
+    if (typeof value !== 'string' || value.trim() === '') {
+      throw badRequest(`"${field}" must be a non-empty string.`)
+    }
+    return value
+  }
+
+  /** An optional string field: absent or null → undefined, not a string → 400. */
+  const optionalString = (body, field) => {
+    const value = body[field]
+    if (value === undefined || value === null) return undefined
+    if (typeof value !== 'string') throw badRequest(`"${field}" must be a string.`)
+    return value
+  }
+
+  const requiredQuery = (url, name) => {
+    const value = url.searchParams.get(name)
+    if (value === null || value.trim() === '') {
+      throw badRequest(`Query parameter "${name}" is required.`)
+    }
+    return value
+  }
+
+  /** Open one SSE response; the service subscription is shared per project. */
+  const openStream = (req, res, projectId) => {
+    const channel = channelFor(channels, service, projectId)
+    res.writeHead(200, {
+      'content-type': SSE_TYPE,
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    })
+    res.flushHeaders?.()
+    const sink = (view) => {
+      res.write(`data: ${JSON.stringify(view)}\n\n`)
+    }
+    let ping
+    const close = () => {
+      if (ping !== undefined) clearInterval(ping)
+      ping = undefined
+      channel.listeners.delete(sink)
+      open.delete(entry)
+      releaseChannel(channels, projectId, channel)
+    }
+    const entry = {
+      end() {
+        close()
+        res.end()
+      },
+    }
+    channel.listeners.add(sink)
+    open.add(entry)
+    // The initial frame is the last known view: the stream never fails on a miss.
+    sink(service.view(projectId))
+    ping = setInterval(() => {
+      try {
+        res.write(': ping\n\n')
+      } catch {
+        close()
+      }
+    }, PING_MS)
+    ping.unref?.()
+    res.on?.('close', close)
+    res.on?.('error', close)
+  }
+
+  /**
+   * Route one authenticated request.
+   * @param {string} method
+   * @param {string} rest - path after {@link BASE_PATH}.
+   * @param {URL} url
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:http').ServerResponse} res
+   * @param {(allow?: string) => void} methodNotAllowed
+   */
+  const dispatch = async (method, rest, url, req, res, methodNotAllowed) => {
+    if (rest === '/projects') {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      return sendJson(res, 200, { projects: service.listProjects() ?? [] })
+    }
+
+    if (rest === '/view') {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      const projectId = url.searchParams.get('projectId')
+      const sessionId = url.searchParams.get('sessionId')
+      if (projectId !== null && projectId !== '') return sendJson(res, 200, await service.refresh(projectId))
+      if (sessionId !== null && sessionId !== '') {
+        const cwd = await cwdOfSession?.(sessionId)
+        if (typeof cwd !== 'string' || cwd === '') {
+          throw new RoadmapError('unknown-session', `No working directory for session ${sessionId}.`, 404)
+        }
+        const resolved = await service.projectForCwd(cwd)
+        return sendJson(res, 200, await service.refresh(resolved))
+      }
+      throw badRequest('Query parameter "projectId" or "sessionId" is required.')
+    }
+
+    if (rest === '/stream') {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      return openStream(req, res, requiredQuery(url, 'projectId'))
+    }
+
+    if (rest === '/reload') {
+      if (method !== 'POST') return methodNotAllowed('POST')
+      const body = await readBody(req)
+      return sendJson(res, 200, await service.refresh(requiredString(body, 'projectId'), { force: true }))
+    }
+
+    if (rest === '/projects/settings') {
+      return methodNotAllowed('PUT')
+    }
+    const settings = /^\/projects\/([^/]+)\/settings$/.exec(rest)
+    if (settings !== null) {
+      if (method !== 'PUT') return methodNotAllowed('PUT')
+      const projectId = decodeURIComponent(settings[1])
+      const body = await readBody(req)
+      const patch = {
+        baseBranch: optionalString(body, 'baseBranch'),
+        roadmapPath: optionalString(body, 'roadmapPath'),
+      }
+      if (patch.baseBranch === undefined && patch.roadmapPath === undefined) {
+        throw badRequest('Provide "baseBranch" or "roadmapPath".')
+      }
+      for (const [field, value] of Object.entries(patch)) {
+        if (value !== undefined && value.trim() === '') throw badRequest(`"${field}" must not be empty.`)
+      }
+      return sendJson(res, 200, await service.setProjectSettings(projectId, patch))
+    }
+
+    const plan = /^\/plans\/([^/]+)\/(approve|feedback|release|reopen)$/.exec(rest)
+    if (plan !== null) {
+      if (method !== 'POST') return methodNotAllowed('POST')
+      const planId = decodeURIComponent(plan[1])
+      const action = plan[2]
+      const body = await readBody(req)
+      const projectId = requiredString(body, 'projectId')
+      if (action === 'approve') return sendJson(res, 200, await service.approve({ projectId, planId }))
+      if (action === 'reopen') return sendJson(res, 200, await service.reopen({ projectId, planId }))
+      if (action === 'feedback') {
+        const text = requiredString(body, 'text')
+        return sendJson(res, 200, await service.feedback({ projectId, planId, text }))
+      }
+      const reason = optionalString(body, 'reason')
+      return sendJson(res, 200, await service.release({ projectId, planId, text: reason }))
+    }
+
+    return sendJson(res, 404, { code: 'not-found', message: `No route ${method} ${rest}.` })
+  }
+
+  const handler = async (req, res) => {
+    if (rejected(req, res)) return
+    const method = (req.method ?? 'GET').toUpperCase()
+    const url = new URL(String(req.url ?? '/'), 'http://localhost')
+    const path = url.pathname
+    const rest = path === BASE_PATH || path.startsWith(`${BASE_PATH}/`) ? path.slice(BASE_PATH.length) : path
+    const methodNotAllowed = (allow) => sendJson(res, 405, { code: 'method-not-allowed', message: `Method ${method} is not allowed on ${rest}.` }, allow)
+    try {
+      if (rest === '' || rest === '/') {
+        throw new RoadmapError('not-found', `No route ${method} ${rest}.`, 404)
+      }
+      await dispatch(method, rest.replace(/\/+$/, '') || '/', url, req, res, methodNotAllowed)
+    } catch (error) {
+      if (res.headersSent) {
+        // An SSE stream (or a partially written response) owns the socket now.
+        try {
+          res.end()
+        } catch {
+          // The socket is already gone.
+        }
+        return
+      }
+      if (error instanceof RoadmapError) {
+        return sendJson(res, error.status, { code: error.code, message: error.message })
+      }
+      return sendJson(res, 500, { code: 'internal', message: 'Internal server error.' })
+    }
+  }
+
+  /** End every open SSE response and drop every service subscription. */
+  handler.close = () => {
+    for (const entry of [...open]) {
+      try {
+        entry.end()
+      } catch {
+        // The socket is already gone.
+      }
+    }
+    open.clear()
+    for (const [projectId, channel] of [...channels]) {
+      channel.listeners.clear()
+      try {
+        channel.unsubscribe?.()
+      } catch {
+        // Unsubscribe is best-effort during unload.
+      }
+      channels.delete(projectId)
+    }
+  }
+  /** Number of open SSE responses (tests and diagnostics). */
+  handler.openStreams = () => open.size
+
+  return handler
+}

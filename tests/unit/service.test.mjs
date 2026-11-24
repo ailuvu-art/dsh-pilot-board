@@ -1,0 +1,731 @@
+/**
+ * Service tests (CONTRACTS.md `src/service.mjs`, SPEC §3, §5, §7, §9).
+ *
+ * Git is a fake: no real repository, no processes. The fake maps a working
+ * directory to a worktree of one project — all worktrees share one common dir,
+ * exactly the situation SPEC §2 describes — and serves ROADMAP.md from memory
+ * with a controllable commit id.
+ */
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { resolveConfig } from '../../src/config.mjs'
+import { RoadmapError } from '../../src/errors.mjs'
+import { collectFeedback, createRoadmapService, feedbackMessage } from '../../src/service.mjs'
+import { memoryTable, newProjectRecord } from '../../src/store.mjs'
+
+const ROADMAP = `# Roadmap: Demo project
+
+## P1: Foundation
+Goal: get the basics in place.
+
+### P1.1: CI setup
+Set up the pipeline.
+- Done when: pipeline green on PR
+- Depends: —
+
+### P1.2: Database schema
+Schema first, then migrations.
+- Depends: P1.1
+
+### P1.3: Auth
+- Depends: P1.2
+`
+
+/** One repository with two worktrees (SPEC §2: agents work in separate worktrees). */
+const REPO = { projectId: 'a1b2c3d4e5f60718', commonDir: '/repos/demo/.git', repoName: 'demo' }
+const WORKTREES = {
+  '/worktrees/demo-a': { toplevel: '/worktrees/demo-a', branch: 'feat/a' },
+  '/worktrees/demo-b': { toplevel: '/worktrees/demo-b', branch: 'feat/b' },
+}
+
+/**
+ * Fake git module with call counters and knobs for the missing-headroadmap case.
+ * @param {{ roadmap?: string|null, commits?: string[], head?: (calls: number) => string|null }} [options]
+ */
+function fakeGit(options = {}) {
+  const state = {
+    roadmap: options.roadmap === undefined ? ROADMAP : options.roadmap,
+    commits: options.commits ?? ['c0ffee0000000000000000000000000000000001'],
+    readCalls: 0,
+    headCalls: 0,
+    head: options.head ?? (() => state.commits.at(-1) ?? null),
+    detach: false,
+  }
+  const git = {
+    state,
+    resolveProject: async (cwd) => {
+      const worktree = WORKTREES[cwd]
+      if (worktree === undefined) return null
+      return { ...REPO, toplevel: worktree.toplevel }
+    },
+    readBaseFile: async (_cwd, _branch, _path) => {
+      state.readCalls += 1
+      if (state.roadmap === null) return null
+      return { commit: state.commits.at(-1) ?? null, text: state.roadmap }
+    },
+    baseHead: async () => {
+      state.headCalls += 1
+      return state.head(state.headCalls)
+    },
+    currentBranch: async (cwd) => {
+      if (state.detach) return 'HEAD@c0ffee0'
+      const branch = WORKTREES[cwd]?.branch
+      if (branch === undefined) throw new Error('not a repository')
+      return branch
+    },
+  }
+  return git
+}
+
+/**
+ * Build a service over a fresh memory table and fake git. The project record
+ * is registered as a session's first tool call would: on first sight.
+ * @param {{ config?: object, git?: ReturnType<typeof fakeGit>, now?: () => number,
+ *           deliverFeedback?: Function, sessionExists?: Function, registered?: boolean }} [options]
+ */
+function setup({ config = {}, git = fakeGit(), now, deliverFeedback, sessionExists, registered = true } = {}) {
+  const table = memoryTable()
+  const resolved = resolveConfig(config)
+  const record = newProjectRecord({ ...REPO, baseBranch: resolved.baseBranch, roadmapPath: resolved.roadmapPath }, 1)
+  if (registered) table.put(REPO.projectId, record)
+  const notices = []
+  const service = createRoadmapService({
+    table,
+    config: resolved,
+    git,
+    now: now ?? (() => 1_700_000_000_000),
+    deliverFeedback,
+    sessionExists,
+    logger: { info() {}, warn: (message) => notices.push(String(message)) },
+  })
+  return { table, service, git, notices, projectId: REPO.projectId }
+}
+
+const A = (sessionId = 'sess-a') => ({ sessionId, cwd: '/worktrees/demo-a' })
+const B = (sessionId = 'sess-b') => ({ sessionId, cwd: '/worktrees/demo-b' })
+
+/** @param {import('../../src/service.mjs').BoardView} view @param {string} planId */
+function plan(view, planId) {
+  for (const phase of view.phases) for (const p of phase.plans) if (p.id === planId) return p
+  throw new Error(`no plan ${planId}`)
+}
+
+/** @param {import('../../src/service.mjs').BoardView} view @param {string} branch */
+function planByBranch(view, branch) {
+  for (const phase of view.phases) for (const p of phase.plans) if (p.claim?.branch === branch) return p
+  return null
+}
+
+/**
+ * @param {() => Promise<unknown>} fn @param {string} code
+ */
+async function rejectsWith(fn, code) {
+  await assert.rejects(fn, (error) => {
+    assert.ok(error instanceof RoadmapError, `expected RoadmapError, got ${error}`)
+    assert.equal(error.code, code)
+    return true
+  })
+}
+
+// ── views and project identity ─────────────────────────────────────────────
+
+test('projectForCwd maps every worktree to one project record; not-a-project elsewhere', async () => {
+  const { service, table, projectId } = setup()
+  assert.equal(await service.projectForCwd('/worktrees/demo-a'), projectId)
+  assert.equal(await service.projectForCwd('/worktrees/demo-b'), projectId)
+  assert.equal(table.size, 1)
+  assert.deepEqual(service.listProjects(), [{ projectId, repoName: 'demo' }])
+  await rejectsWith(() => service.projectForCwd('/tmp/nowhere'), 'not-a-project')
+})
+
+test('refresh derives the view from parser + fold: title, phases, progress, base commit', async () => {
+  const { service, git, projectId } = setup()
+  const view = await service.refresh(projectId, { force: true })
+  assert.equal(view.v, 1)
+  assert.equal(view.title, 'Demo project')
+  assert.deepEqual(view.project, {
+    projectId,
+    repoName: 'demo',
+    baseBranch: 'main',
+    roadmapPath: 'ROADMAP.md',
+    baseCommit: 'c0ffee0000000000000000000000000000000001',
+  })
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.phases.map((phase) => phase.id), ['P1'])
+  assert.deepEqual(view.phases[0].progress, { done: 0, total: 3 })
+  assert.deepEqual(view.removedPlans, [])
+  assert.deepEqual(plan(view, 'P1.1'), {
+    id: 'P1.1',
+    title: 'CI setup',
+    description: 'Set up the pipeline.',
+    doneWhen: 'pipeline green on PR',
+    depends: [],
+    status: 'todo',
+    claim: null,
+    lastSummary: null,
+    timeline: [],
+  })
+  assert.equal(git.state.readCalls, 1)
+})
+
+test('status lists claimable plans by dependency; empty once the session holds a claim', async () => {
+  const { service } = setup()
+  const first = await service.status(A())
+  assert.deepEqual(first.claimable, ['P1.1'])
+  assert.equal(first.ownPlanId, null)
+
+  // Somebody else claims P1.1 and P1.2 is not claimable by B either.
+  await service.claim({ ...A(), planId: 'P1.1' })
+  const second = await service.status(B())
+  assert.equal(second.ownPlanId, null)
+  assert.deepEqual(second.claimable, [])
+
+  // While A waits for the review of P1.1 it may take other work, but never a
+  // second plan at the same time.
+  await service.submit({ ...A(), planId: 'P1.1', text: 'done' })
+  await service.approve({ projectId: REPO.projectId, planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.2', text: 'never — not claimed' }).catch(() => {})
+})
+
+test('claim records session, worktree, branch and time; detached HEAD is recorded', async () => {
+  const git = fakeGit()
+  const { service } = setup({ git })
+  const { plan: claimed } = await service.claim({ ...A(), planId: 'P1.1' })
+  assert.equal(claimed.status, 'in_progress')
+  assert.deepEqual(claimed.claim, {
+    sessionId: 'sess-a',
+    worktree: '/worktrees/demo-a',
+    branch: 'feat/a',
+    at: 1_700_000_000_000,
+  })
+  assert.deepEqual(claimed.timeline.map((event) => [event.seq, event.kind, event.actor]), [[1, 'claim', 'agent']])
+
+  git.state.detach = true
+  await service.approve({ projectId: REPO.projectId, planId: 'P1.1' }).catch(() => {})
+  const reopened = setup({ git }).service
+  await reopened.claim({ ...A(), planId: 'P1.1' })
+  await reopened.reopen({ projectId: REPO.projectId, planId: 'P1.1' }).catch(() => {})
+  const view = await reopened.refresh(REPO.projectId, { force: true })
+  assert.equal(plan(view, 'P1.1').claim.branch, 'HEAD@c0ffee0')
+})
+
+// ── SPEC §2 exit check: two worktrees, two plans, one board ────────────────
+
+test('two sessions in two worktrees claim different plans and share one board', async () => {
+  const { service, projectId } = setup()
+  const first = await service.claim({ ...A(), planId: 'P1.1' })
+  // P1.2 depends on P1.1, which is only in_progress: open dependency.
+  await rejectsWith(() => service.claim({ ...B(), planId: 'P1.2' }), 'dependencies-open')
+  // P1.1 is taken anyway.
+  await rejectsWith(() => service.claim({ ...B(), planId: 'P1.1' }), 'already-claimed')
+
+  // Both worktrees see the same board: the claim of A is visible from B.
+  const fromB = await service.status(B())
+  assert.deepEqual(fromB.view.project, first.view.project)
+  assert.equal(plan(fromB.view, 'P1.1').status, 'in_progress')
+  assert.equal(plan(fromB.view, 'P1.1').claim.sessionId, 'sess-a')
+  assert.equal(fromB.ownPlanId, null)
+})
+
+test('a second claim on the same plan fails with already-claimed, naming the holder', async () => {
+  const { service } = setup()
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await assert.rejects(() => service.claim({ ...B(), planId: 'P1.1' }), (error) => {
+    assert.equal(error.code, 'already-claimed')
+    assert.match(error.message, /sess-a/)
+    return true
+  })
+})
+
+test('claim fails with dependencies-open until every dependency is done', async () => {
+  const { service, projectId } = setup()
+  await rejectsWith(() => service.claim({ ...A(), planId: 'P1.2' }), 'dependencies-open')
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await rejectsWith(() => service.claim({ ...B(), planId: 'P1.2' }), 'dependencies-open')
+  // Approving P1.1 needs it in review first.
+  await service.submit({ ...A(), planId: 'P1.1', text: 'pipeline green' })
+  await service.approve({ projectId, planId: 'P1.1' })
+  const { plan: claimed } = await service.claim({ ...B(), planId: 'P1.2' })
+  assert.equal(claimed.status, 'in_progress')
+})
+
+test('claim fails with session-has-claim when the session already holds another plan', async () => {
+  const roadmap = `# Roadmap: Two phases
+## P1: A
+### P1.1: one
+### P1.2: two
+## P2: B
+### P2.1: three
+`
+  const { service } = setup({ git: fakeGit({ roadmap }) })
+  await service.claim({ ...A(), planId: 'P1.1' })
+  // P1.2 and P2.1 are both claimable on their own, but A already holds P1.1.
+  await rejectsWith(() => service.claim({ ...A(), planId: 'P1.2' }), 'session-has-claim')
+  await rejectsWith(() => service.claim({ ...A(), planId: 'P2.1' }), 'session-has-claim')
+  // Another session may still take a free plan.
+  const { plan: other } = await service.claim({ ...B(), planId: 'P2.1' })
+  assert.equal(other.claim.sessionId, 'sess-b')
+})
+
+test('unknown plan ids are rejected with unknown-plan', async () => {
+  const { service } = setup()
+  await rejectsWith(() => service.claim({ ...A(), planId: 'P9.9' }), 'unknown-plan')
+})
+
+// ── review flow ────────────────────────────────────────────────────────────
+
+test('submit -> approve -> done; an agent can never reach done itself', async () => {
+  const { service, projectId } = setup()
+  await service.claim({ ...A(), planId: 'P1.1' })
+  const submitted = await service.submit({ ...A(), planId: 'P1.1', text: 'green on PR 12' })
+  assert.equal(submitted.plan.status, 'review')
+  assert.equal(submitted.plan.lastSummary, 'green on PR 12')
+  assert.equal(submitted.plan.claim.sessionId, 'sess-a', 'review keeps the claim')
+
+  // Agents have no operation that reaches `done`: their writes keep the plan
+  // in review (note is the only one allowed there), and only the human
+  // `approve` board action moves it on.
+  for (const write of [
+    () => service.note({ ...A(), planId: 'P1.1', text: 'waiting' }),
+    () => service.submit({ ...A(), planId: 'P1.1', text: 'again' }),
+    () => service.unblock({ ...A(), planId: 'P1.1' }),
+    () => service.claim({ ...A(), planId: 'P1.1' }),
+  ]) {
+    const outcome = await write().then((result) => result.plan.status, (error) => error.code)
+    assert.notEqual(outcome, 'done')
+  }
+  assert.equal(plan(await service.refresh(projectId, { force: true }), 'P1.1').status, 'review')
+
+  const approved = await service.approve({ projectId, planId: 'P1.1' })
+  const done = plan(approved, 'P1.1')
+  assert.equal(done.status, 'done')
+  assert.equal(done.claim, null)
+  assert.deepEqual(approved.phases[0].progress, { done: 1, total: 3 })
+  // Done plans are not claimable any more.
+  await rejectsWith(() => service.claim({ ...B(), planId: 'P1.1' }), 'already-claimed')
+})
+
+test('non-holder tool calls fail with not-claim-holder', async () => {
+  const { service } = setup()
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await rejectsWith(() => service.submit({ ...B(), planId: 'P1.1', text: 'mine' }), 'not-claim-holder')
+})
+
+test('feedback delivery: claimant gets the SPEC §7 text as a follow-up and keeps the claim', async () => {
+  const delivered = []
+  const { service, projectId } = setup({ deliverFeedback: async (sessionId, message) => { delivered.push({ sessionId, message }); return { ok: true } } })
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'ready' })
+  const view = await service.feedback({ projectId, planId: 'P1.1', text: 'Add a retry to the deploy step.' })
+
+  assert.equal(delivered.length, 1)
+  assert.equal(delivered[0].sessionId, 'sess-a')
+  assert.equal(
+    delivered[0].message,
+    '[Roadmap review] Feedback on P1.1 "CI setup":\nAdd a retry to the deploy step.\nAddress it, then call roadmap_submit again.',
+  )
+  assert.equal(delivered[0].message, feedbackMessage({ id: 'P1.1', title: 'CI setup' }, 'Add a retry to the deploy step.'))
+
+  const after = plan(view, 'P1.1')
+  assert.equal(after.status, 'in_progress')
+  assert.equal(after.claim.sessionId, 'sess-a', 'the claim is kept')
+  assert.deepEqual(after.timeline.map((event) => event.kind), ['claim', 'submit', 'feedback'])
+  assert.equal(after.timeline.at(-1).actor, 'human')
+})
+
+test('feedback on a plan that is not in review is refused and not delivered', async () => {
+  const delivered = []
+  const { service, projectId } = setup({ deliverFeedback: async (sessionId, message) => { delivered.push(message); return { ok: true } } })
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await rejectsWith(() => service.feedback({ projectId, planId: 'P1.1', text: 'too early' }), 'invalid-transition')
+  assert.deepEqual(delivered, [])
+})
+
+test('undeliverable feedback: plan released to todo and the next claimant gets the feedback', async () => {
+  const delivered = []
+  const { service, projectId, notices } = setup({
+    deliverFeedback: async (sessionId, message) => { delivered.push({ sessionId, message }); return { ok: false, code: 'session/not-found' } },
+  })
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'ready' })
+  const view = await service.feedback({ projectId, planId: 'P1.1', text: 'Clean up the test names.' })
+
+  const released = plan(view, 'P1.1')
+  assert.equal(delivered.length, 1, 'delivery was attempted once')
+  assert.equal(released.status, 'todo')
+  assert.equal(released.claim, null)
+  const kinds = released.timeline.map((event) => `${event.actor}:${event.kind}`)
+  assert.deepEqual(kinds, ['agent:claim', 'agent:submit', 'human:feedback', 'system:release'])
+  assert.match(released.timeline.at(-1).text, /feedback undeliverable: session\/not-found/)
+  assert.equal(notices.filter((line) => line.includes('undeliverable')).length, 1)
+
+  // A different session claims it later and receives the earlier feedback.
+  const { plan: claimed, feedback } = await service.claim({ ...B(), planId: 'P1.1' })
+  assert.equal(claimed.status, 'in_progress')
+  assert.deepEqual(feedback, ['Clean up the test names.'])
+})
+
+test('collectFeedback lists every feedback text once, oldest first', () => {
+  const events = [
+    { seq: 1, planId: 'P', kind: 'claim', actor: 'agent', sessionId: 's1', at: 1 },
+    { seq: 2, planId: 'P', kind: 'submit', actor: 'agent', sessionId: 's1', text: 'v1', at: 2 },
+    { seq: 3, planId: 'P', kind: 'feedback', actor: 'human', text: 'first', at: 3 },
+    { seq: 4, planId: 'P', kind: 'release', actor: 'system', text: 'feedback undeliverable: x (feedback text kept: "first")', at: 4 },
+    { seq: 5, planId: 'P', kind: 'claim', actor: 'agent', sessionId: 's2', at: 5 },
+    { seq: 6, planId: 'P', kind: 'submit', actor: 'agent', sessionId: 's2', text: 'v2', at: 6 },
+    { seq: 7, planId: 'P', kind: 'feedback', actor: 'human', text: 'second', at: 7 },
+  ]
+  // A hand-built ledger the fold would keep in one state; feed the state shape directly.
+  assert.deepEqual(collectFeedback({ events }), ['first', 'second'])
+  // The cap removed the feedback event: its text survives on the marker.
+  assert.deepEqual(collectFeedback({ events: events.filter((event) => event.seq !== 3) }), ['first', 'second'])
+  assert.deepEqual(collectFeedback(undefined), [])
+})
+
+test('claim result carries all feedback of the plan, and a re-delivered one is not duplicated', async () => {
+  const responses = [{ ok: true }, { ok: false, code: 'timeout' }]
+  const { service, projectId } = setup({ deliverFeedback: async () => responses.shift() })
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'v1' })
+  await service.feedback({ projectId, planId: 'P1.1', text: 'first' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'v2' })
+  const view = await service.feedback({ projectId, planId: 'P1.1', text: 'second' })
+  assert.equal(plan(view, 'P1.1').status, 'todo')
+  const { feedback } = await service.claim({ ...B(), planId: 'P1.1' })
+  assert.deepEqual(feedback, ['first', 'second'])
+})
+
+// ── human release / reopen ─────────────────────────────────────────────────
+
+test('reopen: reassigns to the last claimant while it exists and is free, else todo', async () => {
+  const alive = new Set(['sess-a'])
+  const { service, projectId } = setup({ sessionExists: (sessionId) => alive.has(sessionId) })
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'done' })
+  await service.approve({ projectId, planId: 'P1.1' })
+
+  const assigned = await service.reopen({ projectId, planId: 'P1.1' })
+  const restored = plan(assigned, 'P1.1')
+  assert.equal(restored.status, 'in_progress')
+  assert.equal(restored.claim.sessionId, 'sess-a')
+  assert.equal(restored.timeline.at(-1).actor, 'human')
+
+  // Back to done, then the session is gone.
+  await service.submit({ ...A(), planId: 'P1.1', text: 'again' })
+  await service.approve({ projectId, planId: 'P1.1' })
+  alive.delete('sess-a')
+  const unassigned = await service.reopen({ projectId, planId: 'P1.1' })
+  assert.equal(plan(unassigned, 'P1.1').status, 'todo')
+  assert.equal(plan(unassigned, 'P1.1').claim, null)
+})
+
+test('reopen on a done plan restores the old claimant worktree and branch from its claim', async () => {
+  const { service, projectId } = setup({ sessionExists: () => true })
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'done' })
+  await service.approve({ projectId, planId: 'P1.1' })
+  const view = await service.reopen({ projectId, planId: 'P1.1' })
+  assert.deepEqual(plan(view, 'P1.1').claim, { sessionId: 'sess-a', worktree: '/worktrees/demo-a', branch: 'feat/a', at: 1_700_000_000_000 })
+})
+
+// ── auto-release ───────────────────────────────────────────────────────────
+
+test('releaseSession releases in_progress and blocked claims and leaves finished work alone', async () => {
+  // Independent plans, so two sessions can hold one each at the same time.
+  const roadmap = '# Roadmap: Flat\n## P1: A\n### P1.1: one\n### P1.2: two\n### P1.3: three\n'
+  const { service, projectId } = setup({ git: fakeGit({ roadmap }) })
+  // A: P1.1 submitted (review). B: P1.2 blocked.
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'ok' })
+  await service.claim({ ...B(), planId: 'P1.2' })
+  const blocked = await service.block({ ...B(), planId: 'P1.2', text: 'needs a DB' })
+  assert.equal(blocked.plan.status, 'blocked')
+
+  assert.equal(await service.releaseSession('sess-b', 'workspace/session-archived'), 1)
+  const afterB = await service.refresh(projectId, { force: true })
+  const releasedPlan = plan(afterB, 'P1.2')
+  assert.equal(releasedPlan.status, 'todo')
+  assert.equal(releasedPlan.claim, null)
+  assert.equal(releasedPlan.timeline.at(-1).kind, 'release')
+  assert.match(releasedPlan.timeline.at(-1).text, /workspace\/session-archived/)
+  assert.equal(await service.releaseSession('sess-b', 'error'), 0, 'nothing left to release')
+
+  // A's submitted plan is a live review: not touched by someone else's end.
+  assert.equal(await service.releaseSession('sess-b', 'error'), 0)
+  assert.equal(plan(await service.refresh(projectId, { force: true }), 'P1.1').status, 'review')
+})
+
+test('auto-release never touches a plan in review (SPEC §5)', async () => {
+  const { service, projectId } = setup()
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'ok' })
+  assert.equal(await service.releaseSession('sess-a', 'workspace/session-archived'), 0)
+  const view = await service.refresh(projectId, { force: true })
+  assert.equal(plan(view, 'P1.1').status, 'review')
+  assert.equal(plan(view, 'P1.1').lastSummary, 'ok')
+  const last = plan(view, 'P1.1').timeline.at(-1)
+  assert.equal(last.kind, 'submit')
+})
+
+// ── orphan-state in removedPlans ───────────────────────────────────────────
+
+test('a status for a plan removed from ROADMAP.md is an orphan-state error and a removedPlan', async () => {
+  // Four independent plans, so dropping any of them never breaks a dependency.
+  const roadmap = '# Roadmap: Flat\n\n## P1: A\n### P1.1: one\n### P1.2: two\n### P1.3: three\n### P1.4: four\n'
+  const git = fakeGit({ roadmap })
+  const { service, projectId } = setup({ git })
+  // P1.2 is claimed and P1.3 is finished and approved; P1.4 never touched.
+  await service.claim({ ...B(), planId: 'P1.2' })
+  await service.claim({ ...A(), planId: 'P1.3' })
+  await service.submit({ ...A(), planId: 'P1.3', text: 'done' })
+  await service.approve({ projectId, planId: 'P1.3' })
+
+  // P1.3 and P1.4 disappear from the base branch.
+  git.state.roadmap = '# Roadmap: Flat\n\n## P1: A\n### P1.1: one\n### P1.2: two\n'
+  const view = await service.refresh(projectId, { force: true })
+
+  // Only P1.3 has ledger state, so only it is an orphan (SPEC §4).
+  assert.deepEqual(view.errors.map((error) => error.code), ['orphan-state'])
+  assert.match(view.errors[0].message, /P1\.3/)
+  assert.deepEqual(view.phases[0].plans.map((entry) => entry.id), ['P1.1', 'P1.2'])
+  assert.equal(view.removedPlans.length, 1)
+  const removed = view.removedPlans[0]
+  assert.equal(removed.id, 'P1.3')
+  assert.equal(removed.status, 'done')
+  assert.equal(removed.claim, null)
+  assert.deepEqual(removed.timeline.map((event) => event.kind), ['claim', 'submit', 'approve'])
+
+  // Now the claimed plan disappears too: status, claim and timeline survive.
+  git.state.roadmap = '# Roadmap: Flat\n\n## P1: A\n### P1.1: one\n'
+  const trimmed = await service.refresh(projectId, { force: true })
+  const claimed = trimmed.removedPlans.find((entry) => entry.id === 'P1.2')
+  assert.equal(claimed?.status, 'in_progress')
+  assert.equal(claimed?.claim.sessionId, 'sess-b')
+  assert.equal(claimed?.timeline.length, 1)
+  assert.deepEqual(trimmed.errors.map((error) => error.code), ['orphan-state', 'orphan-state'])
+  // The approved plan stays done: its dependants would still see it as done.
+  assert.equal(trimmed.removedPlans.find((entry) => entry.id === 'P1.3')?.status, 'done')
+
+  // Valid plans still work while the file has problems (CONTRACTS).
+  const { plan: now } = await service.claim({ ...A(), planId: 'P1.1' })
+  assert.equal(now.status, 'in_progress')
+})
+
+// ── roadmap-missing ────────────────────────────────────────────────────────
+
+test('roadmap-missing: view keeps the error, no phases, agent ops say unknown-plan', async () => {
+  const { service, projectId } = setup({ git: fakeGit({ roadmap: null }) })
+  const view = await service.refresh(projectId, { force: true })
+  assert.deepEqual(view.errors.map((error) => error.code), ['roadmap-missing'])
+  assert.deepEqual(view.phases, [])
+  assert.equal(view.project.baseCommit, null)
+  assert.equal(view.errors[0].message, 'No ROADMAP.md on branch main.')
+
+  const status = await service.status(A())
+  assert.deepEqual(status.claimable, [])
+  await rejectsWith(() => service.claim({ ...A(), planId: 'P1.1' }), 'unknown-plan')
+})
+
+test('refresh never throws when git itself fails; the board reports missing', async () => {
+  const git = fakeGit()
+  git.readBaseFile = async () => { throw new Error('git timed out') }
+  git.baseHead = async () => { throw new Error('git timed out') }
+  const { service, projectId } = setup({ git })
+  const view = await service.refresh(projectId, { force: true })
+  assert.equal(view.errors[0].code, 'roadmap-missing')
+})
+
+// ── subscribe ──────────────────────────────────────────────────────────────
+
+test('subscribe is notified after every mutation and force refresh; unsubscribe stops it', async () => {
+  const { service, projectId } = setup()
+  await service.refresh(projectId, { force: true })
+  /** @type {import('../../src/service.mjs').BoardView[]} */
+  const seen = []
+  const stop = service.subscribe(projectId, (view) => seen.push(view))
+
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.note({ ...A(), planId: 'P1.1', text: 'started' })
+  await service.block({ ...A(), planId: 'P1.1', text: 'waiting for CI' })
+  await service.unblock({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'done' })
+  await service.release({ projectId, planId: 'P1.1' })
+  await service.refresh(projectId, { force: true })
+
+  // One notification per call (the agent ops also re-read the roadmap, but a
+  // re-read that is not a mutation is not announced twice).
+  assert.equal(seen.length, 7)
+  assert.deepEqual(seen.map((view) => plan(view, 'P1.1').status), [
+    'in_progress', 'in_progress', 'blocked', 'in_progress', 'review', 'todo', 'todo',
+  ])
+  // Every published view equals what `view()` returns afterwards.
+  assert.equal(service.view(projectId), seen.at(-1))
+
+  stop()
+  await service.claim({ ...B(), planId: 'P1.1' })
+  assert.equal(seen.length, 7)
+})
+
+test('a throwing subscriber does not break the mutation', async () => {
+  const { service, projectId } = setup()
+  await service.refresh(projectId, { force: true })
+  service.subscribe(projectId, () => { throw new Error('boom') })
+  const ok = []
+  service.subscribe(projectId, (view) => ok.push(view))
+  const { plan: claimed } = await service.claim({ ...A(), planId: 'P1.1' })
+  assert.equal(claimed.status, 'in_progress')
+  assert.equal(ok.length, 1)
+})
+
+test('subscribe on an unknown project is refused', () => {
+  const { service } = setup()
+  assert.throws(() => service.subscribe('nope', () => {}), (error) => error.code === 'unknown-project')
+})
+
+// ── head-check throttling ──────────────────────────────────────────────────
+
+test('refresh waits pollIntervalMs between base-head checks unless forced', async () => {
+  let clock = 1_000_000
+  const git = fakeGit()
+  const { service, projectId } = setup({ git, now: () => clock })
+
+  await service.refresh(projectId)
+  assert.equal(git.state.headCalls, 1)
+  await service.refresh(projectId)
+  assert.equal(git.state.headCalls, 1, 'inside the window: no head check')
+
+  clock += 4000
+  await service.refresh(projectId)
+  assert.equal(git.state.headCalls, 1)
+  clock += 1000 // exactly pollIntervalMs (5000) reached
+  await service.refresh(projectId)
+  assert.equal(git.state.headCalls, 2)
+
+  clock += 1
+  await service.refresh(projectId, { force: true })
+  assert.equal(git.state.headCalls, 3, 'force ignores the window')
+})
+
+test('a roadmap change on the base branch is picked up once the head moves', async () => {
+  let clock = 1_000_000
+  const git = fakeGit({ commits: ['1111111111111111111111111111111111111111'] })
+  const { service, projectId } = setup({ git, now: () => clock })
+  const before = await service.refresh(projectId)
+  assert.equal(before.phases[0].plans.length, 3)
+
+  git.state.commits.push('2222222222222222222222222222222222222222')
+  git.state.roadmap = `${ROADMAP}\n### P1.4: Extra\n`
+  clock += 10_000
+  const after = await service.refresh(projectId)
+  assert.equal(after.project.baseCommit, '2222222222222222222222222222222222222222')
+  assert.equal(after.phases[0].plans.length, 4)
+})
+
+// ── per-project write serialisation ────────────────────────────────────────
+
+test('concurrent writes of one project are serialised; only one claim per plan wins', async () => {
+  const { service, projectId } = setup()
+  const contenders = Array.from({ length: 6 }, (_, index) => service.claim({ sessionId: `s${index}`, cwd: '/worktrees/demo-a', planId: 'P1.1' }))
+  const results = await Promise.allSettled(contenders)
+  const wins = results.filter((result) => result.status === 'fulfilled')
+  const losses = results.filter((result) => result.status === 'rejected')
+  assert.equal(wins.length, 1)
+  assert.equal(losses.length, 5)
+  for (const loss of losses) assert.equal(loss.reason.code, 'already-claimed')
+  const view = await service.refresh(projectId, { force: true })
+  assert.deepEqual(plan(view, 'P1.1').timeline.map((event) => event.kind), ['claim'])
+})
+
+test('concurrent claims from two worktrees serialise on the shared project', async () => {
+  const { service } = setup()
+  const [a, b] = await Promise.allSettled([
+    service.claim({ sessionId: 'sess-a', cwd: '/worktrees/demo-a', planId: 'P1.1' }),
+    service.claim({ sessionId: 'sess-b', cwd: '/worktrees/demo-b', planId: 'P1.1' }),
+  ])
+  assert.equal([a, b].filter((result) => result.status === 'fulfilled').length, 1)
+})
+
+// ── record, caps and settings ──────────────────────────────────────────────
+
+test('every mutation persists a capped ledger; seq never renumbers', async () => {
+  const { service, table, projectId } = setup({ config: { maxEventsPerProject: 10 } })
+  await service.claim({ ...A(), planId: 'P1.1' })
+  for (let i = 0; i < 15; i += 1) await service.note({ ...A(), planId: 'P1.1', text: `note ${i}` })
+  const record = table.get(projectId)
+  assert.ok(record.events.length <= 15, 'notes are capped (transitions are kept)')
+  const seqs = record.events.map((event) => event.seq)
+  assert.deepEqual(seqs, [...seqs].sort((x, y) => x - y))
+  assert.equal(new Set(seqs).size, seqs.length)
+  assert.equal(record.events[0].kind, 'claim')
+  assert.equal(record.events.at(-1).seq, 16)
+  assert.equal(plan(service.view(projectId), 'P1.1').timeline.length, record.events.length)
+})
+
+test('the plan timeline is bounded to the last 50 events', async () => {
+  const { service, projectId } = setup()
+  await service.claim({ ...A(), planId: 'P1.1' })
+  for (let i = 0; i < 60; i += 1) await service.note({ ...A(), planId: 'P1.1', text: `n${i}` })
+  const view = await service.refresh(projectId, { force: true })
+  const timeline = plan(view, 'P1.1').timeline
+  assert.equal(timeline.length, 50)
+  assert.equal(timeline.at(-1).text, 'n59')
+})
+
+test('setProjectSettings changes base branch / roadmap path and re-reads the board', async () => {
+  const seen = []
+  const git = fakeGit()
+  const read = git.readBaseFile
+  git.readBaseFile = async (cwd, branch, path, opts) => { seen.push(`${branch}:${path}`); return read(cwd, branch, path, opts) }
+  const { service, projectId, table } = setup({ git })
+  const view = await service.setProjectSettings(projectId, { baseBranch: 'trunk', roadmapPath: 'docs/ROADMAP.md' })
+  assert.equal(view.project.baseBranch, 'trunk')
+  assert.equal(view.project.roadmapPath, 'docs/ROADMAP.md')
+  assert.equal(table.get(projectId).baseBranch, 'trunk')
+  assert.equal(seen.at(-1), 'trunk:docs/ROADMAP.md')
+  await assert.rejects(() => service.setProjectSettings(projectId, { roadmapPath: '/etc/passwd' }), TypeError)
+  await assert.rejects(() => service.setProjectSettings('nope', { baseBranch: 'x' }), (error) => error.code === 'unknown-project')
+})
+
+test('view of an unknown project is unknown-project; close drops subscribers', async () => {
+  const { service, projectId } = setup()
+  assert.throws(() => service.view('nope'), (error) => error.code === 'unknown-project')
+  await service.refresh(projectId, { force: true })
+  let calls = 0
+  service.subscribe(projectId, () => { calls += 1 })
+  service.close()
+  await service.refresh(projectId, { force: true })
+  assert.equal(calls, 0)
+})
+
+// ── parser errors stay readable ────────────────────────────────────────────
+
+test('parser errors are on the view while valid plans keep working', async () => {
+  const roadmap = `# Roadmap: Broken
+## P1: A
+### P1.1: one
+- Depends: P1.2
+### P1.2: two
+- Depends: P1.1
+`
+  const { service, projectId } = setup({ git: fakeGit({ roadmap }) })
+  const view = await service.refresh(projectId, { force: true })
+  assert.ok(view.errors.some((error) => error.code === 'dependency-cycle'))
+  assert.ok(view.errors.every((error) => typeof error.message === 'string' && error.message.length > 0))
+  await rejectsWith(() => service.claim({ ...A(), planId: 'P1.1' }), 'dependencies-open')
+})
+
+// ── claim worktree detection ───────────────────────────────────────────────
+
+test('claim from an unknown directory is not-a-project', async () => {
+  const { service } = setup()
+  await rejectsWith(() => service.claim({ sessionId: 'x', cwd: '/tmp', planId: 'P1.1' }), 'not-a-project')
+})
+
+test('a claim whose session never submitted still shows the branch in the view', async () => {
+  const { service, projectId } = setup()
+  await service.claim({ ...B(), planId: 'P1.1' })
+  const view = await service.refresh(projectId, { force: true })
+  assert.equal(planByBranch(view, 'feat/b')?.id, 'P1.1')
+})

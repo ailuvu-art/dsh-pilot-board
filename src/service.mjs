@@ -1,0 +1,846 @@
+/**
+ * RoadmapService: the one implementation of the board (SPEC §2, §3, §5–§7, §9;
+ * CONTRACTS.md `src/service.mjs`).
+ *
+ * - Structure (phases, plans, dependencies) comes from the base-branch
+ *   `ROADMAP.md` through the parser; status and claims come from the ledger and
+ *   are **always derived** by folding it — nothing here stores a status.
+ * - The `BoardView` is the single payload for REST, SSE, and the agent tools.
+ * - Every write of one project runs on that project's promise chain, so two
+ *   sessions claiming at the same moment cannot both win.
+ * - Per-project live state (last view, subscribers, head-check throttle) is in
+ *   memory, keyed by project id; the ledger in the table is the source of truth.
+ *
+ * @typedef {import('./ledger.mjs').LedgerEvent} LedgerEvent
+ * @typedef {import('./ledger.mjs').PlanState} PlanState
+ * @typedef {import('./ledger.mjs').Claim} Claim
+ * @typedef {'todo'|'in_progress'|'blocked'|'review'|'done'} Status
+ * @typedef {{ id: string, title: string, description: string, doneWhen: string|null, depends: string[],
+ *             status: Status, claim: Claim|null, lastSummary: string|null, timeline: LedgerEvent[] }} PlanView
+ * @typedef {{ id: string, title: string, description: string, progress: { done: number, total: number },
+ *             plans: PlanView[] }} PhaseView
+ * @typedef {{ code: string, message: string, line?: number }} ViewError
+ * @typedef {{ projectId: string, repoName: string, baseBranch: string, roadmapPath: string,
+ *             baseCommit: string|null }} ProjectView
+ * @typedef {{ v: 1, project: ProjectView, title: string|null, errors: ViewError[], phases: PhaseView[],
+ *             removedPlans: PlanView[], updatedAt: number }} BoardView
+ * @typedef {{ projectId: string, commonDir: string, repoName: string, baseBranch: string, roadmapPath: string,
+ *             events: LedgerEvent[], updatedAt: number }} ProjectRecord
+ * @typedef {{ get: (key: string) => ProjectRecord|undefined, entries: () => IterableIterator<[string, ProjectRecord]>,
+ *             put: (key: string, value: ProjectRecord) => Promise<void> }} Table
+ * @typedef {typeof import('./git.mjs')} GitModule
+ * @typedef {{ parsed: ReturnType<import('./parser.mjs').parseRoadmap>, commit: string|null, missing: boolean }} Telemetry
+ * @typedef {{ sessionId: string, cwd: string }} Caller
+ */
+
+import { fail } from './errors.mjs'
+import * as gitModule from './git.mjs'
+import { applyCommand, capEvents, fold } from './ledger.mjs'
+import { parseRoadmap, planIndex } from './parser.mjs'
+import { newProjectRecord } from './store.mjs'
+
+/** SPEC §9: payload version, bumped only on a breaking shape change. */
+const VIEW_VERSION = 1
+
+/** CONTRACTS: a plan timeline is bounded to its last N events. */
+const TIMELINE_LIMIT = 50
+
+/** States that hold a claim (SPEC §5): the plan is not claimable by anybody. */
+const ACTIVE = new Set(['in_progress', 'blocked', 'review'])
+
+/**
+ * States whose claim blocks the *session* from claiming another plan. Review is
+ * excluded on purpose: the work is submitted and the agent can do nothing with
+ * the plan until the human acts, so "wait for review" must not also mean "do
+ * nothing else" (the ledger's `activeClaimOf` / `session-has-claim` agree).
+ */
+const CLAIM_BLOCKS = new Set(['in_progress', 'blocked'])
+
+/**
+ * Text of the `system` release recorded right after a `feedback` that could
+ * not be delivered (SPEC §7 step 3). It names the failure so the board shows
+ * why the plan returned to `todo`, and quotes the feedback so the text is
+ * still in the timeline even if the ledger cap later trims the feedback event.
+ * @param {string} text the undeliverable feedback
+ * @param {string} code delivery failure code
+ */
+function undeliverableMarker(text, code) {
+  return `feedback undeliverable: ${code} (feedback text kept: ${JSON.stringify(text)})`
+}
+
+/**
+ * The feedback text carried by an undeliverable marker.
+ * @param {string} marker @returns {string|null}
+ */
+function markedFeedback(marker) {
+  const match = /^feedback undeliverable: [^(]*\(feedback text kept: ([\s\S]*)\)$/.exec(String(marker ?? ''))
+  if (match === null) return null
+  try {
+    const text = JSON.parse(match[1])
+    return typeof text === 'string' ? text : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Text of the SPEC §7 follow-up message delivered to a claimant session.
+ * @param {{ id: string, title: string }} plan @param {string} text human feedback
+ * @returns {string}
+ */
+export function feedbackMessage(plan, text) {
+  return `[Roadmap review] Feedback on ${plan.id} "${plan.title}":\n${text}\nAddress it, then call roadmap_submit again.`
+}
+
+/**
+ * Every feedback text recorded on one plan, oldest first, including texts that
+ * a failed delivery carried onto its system release (SPEC §7 step 3: the next
+ * claimant receives them). Unknown text shapes are skipped, never thrown on.
+ * @param {PlanState|undefined} state
+ * @returns {string[]}
+ */
+export function collectFeedback(state) {
+  /** @type {string[]} */
+  const out = []
+  const events = Array.isArray(state?.events) ? state.events : []
+  for (let i = 0; i < events.length; i += 1) {
+    const event = events[i]
+    if (event?.kind === 'feedback' && typeof event.text === 'string' && event.text.trim()) out.push(event.text)
+    if (event?.kind !== 'release' || event.actor !== 'system') continue
+    const carried = markedFeedback(event.text)
+    if (carried === null || !carried.trim()) continue
+    // The marker follows its own feedback event, which already listed the
+    // text (the undo-safe copy): list it only when that event is gone.
+    const previous = events[i - 1]
+    const alreadyListed = previous?.kind === 'feedback' && previous.text === carried
+    if (!alreadyListed) out.push(carried)
+  }
+  return out
+}
+
+/** @returns {ReturnType<import('./parser.mjs').parseRoadmap>} */
+function blankRoadmap() {
+  return { title: null, phases: [], errors: [] }
+}
+
+/** @param {LedgerEvent[]} events @returns {number} next observable seq */
+function lastSeq(events) {
+  let max = 0
+  for (const event of events) if (Number.isFinite(event?.seq) && event.seq > max) max = event.seq
+  return max
+}
+
+/** @param {string} code @param {string} message @param {number} [line] @returns {ViewError} */
+function viewError(code, message, line) {
+  return line === undefined ? { code, message } : { code, message, line }
+}
+
+/** @param {string} id */
+function isPlainString(id) {
+  return typeof id === 'string' && id.trim() !== ''
+}
+
+/**
+ * Derive a `BoardView` from a parsed roadmap and a project record. The only
+ * input for status is `fold(record.events)` (SPEC §9).
+ * @param {ReturnType<import('./parser.mjs').parseRoadmap>} parsed
+ * @param {ProjectRecord} record
+ * @returns {BoardView}
+ */
+function deriveView(parsed, record) {
+  const states = fold(record.events)
+  const index = planIndex(parsed)
+
+  /** @param {{ id: string, title: string, description: string, doneWhen?: string|null, depends?: string[] }} plan */
+  const planView = (plan) => {
+    const state = states.get(plan.id)
+    return {
+      id: plan.id,
+      title: plan.title,
+      description: plan.description,
+      doneWhen: plan.doneWhen ?? null,
+      depends: [...(plan.depends ?? [])],
+      status: state?.status ?? 'todo',
+      claim: state?.claim ? { ...state.claim } : null,
+      lastSummary: state?.lastSummary ?? null,
+      timeline: (state?.events ?? []).slice(-TIMELINE_LIMIT),
+    }
+  }
+
+  /** @type {PhaseView[]} */
+  const phases = parsed.phases.map((phase) => {
+    const plans = phase.plans.map(planView)
+    return {
+      id: phase.id,
+      title: phase.title,
+      description: phase.description,
+      progress: { done: plans.filter((plan) => plan.status === 'done').length, total: plans.length },
+      plans,
+    }
+  })
+
+  /** @type {ViewError[]} */
+  const errors = parsed.errors.map((error) => viewError(error.code, error.message, error.line))
+  /** @type {PlanView[]} */
+  const removedPlans = []
+  for (const planId of [...states.keys()].filter((id) => !index.has(id)).sort()) {
+    const state = states.get(planId)
+    errors.push(viewError(
+      'orphan-state',
+      `Plan ${planId} is no longer in ${record.roadmapPath}; its ${state?.status ?? 'todo'} status and timeline are kept under removed plans.`,
+    ))
+    removedPlans.push({
+      id: planId,
+      title: planId,
+      description: '',
+      doneWhen: null,
+      depends: [],
+      status: state?.status ?? 'todo',
+      claim: state?.claim ? { ...state.claim } : null,
+      lastSummary: state?.lastSummary ?? null,
+      timeline: (state?.events ?? []).slice(-TIMELINE_LIMIT),
+    })
+  }
+
+  return {
+    v: VIEW_VERSION,
+    project: {
+      projectId: record.projectId,
+      repoName: record.repoName,
+      baseBranch: record.baseBranch,
+      roadmapPath: record.roadmapPath,
+      baseCommit: null,
+    },
+    title: parsed.title,
+    errors,
+    phases,
+    removedPlans,
+    updatedAt: record.updatedAt,
+  }
+}
+
+/**
+ * Create the roadmap service.
+ * @param {object} options
+ * @param {Table} options.table store table (`memoryTable()` in tests)
+ * @param {ReturnType<import('./config.mjs').resolveConfig>} options.config
+ * @param {GitModule} [options.git] injectable git module (tests pass a fake)
+ * @param {() => number} [options.now] clock, epoch ms
+ * @param {(sessionId: string) => boolean} [options.sessionExists] used by ledger `reopen`
+ * @param {(sessionId: string, message: string) => Promise<{ ok: boolean, code?: string }>} [options.deliverFeedback]
+ * @param {{ info?: Function, warn?: Function }} [options.logger]
+ * @returns {RoadmapService}
+ */
+export function createRoadmapService({
+  table,
+  config,
+  git = gitModule,
+  now = Date.now,
+  sessionExists,
+  deliverFeedback,
+  logger,
+} = {}) {
+  if (table === undefined || table === null) throw new TypeError('dsh-roadmap-board: createRoadmapService needs a table')
+  if (config === undefined || config === null) throw new TypeError('dsh-roadmap-board: createRoadmapService needs a config')
+
+  const gitOptions = { timeoutMs: config.gitTimeoutMs }
+
+  /**
+   * @typedef {object} LiveState
+   * @property {BoardView} view last computed view
+   * @property {Set<(view: BoardView) => void>} subscribers
+   * @property {boolean} headChecked whether `baseHead` ran since the last force
+   * @property {number} lastHeadCheck clock value of that run
+   */
+  /** @type {Map<string, LiveState>} */
+  const live = new Map()
+  /** @type {Map<string, Promise<unknown>>} one write chain per project */
+  const chains = new Map()
+
+  /** @param {string} projectId @returns {LiveState} */
+  function liveOf(projectId) {
+    let state = live.get(projectId)
+    if (state === undefined) {
+      state = { view: emptyView(config.baseBranch, config.roadmapPath), subscribers: new Set(), headChecked: false, lastHeadCheck: -Infinity }
+      live.set(projectId, state)
+    }
+    return state
+  }
+
+  /** @param {string} baseBranch @param {string} roadmapPath @returns {BoardView} */
+  function emptyView(baseBranch, roadmapPath) {
+    return {
+      v: VIEW_VERSION,
+      project: { projectId: '', repoName: '', baseBranch, roadmapPath, baseCommit: null },
+      title: null,
+      errors: [],
+      phases: [],
+      removedPlans: [],
+      updatedAt: 0,
+    }
+  }
+
+  /** @param {string} projectId @returns {ProjectRecord} */
+  function requireRecord(projectId) {
+    const record = typeof projectId === 'string' ? table.get(projectId) : undefined
+    if (record === undefined) throw fail('unknown-project', `unknown project: ${String(projectId)}`)
+    return record
+  }
+
+  /**
+   * Publish a view: store it, notify subscribers (each failure contained).
+   * @param {string} projectId @param {BoardView} view
+   */
+  function publish(projectId, view) {
+    const state = liveOf(projectId)
+    state.view = view
+    for (const fn of [...state.subscribers]) {
+      try {
+        fn(view)
+      } catch (error) {
+        logger?.warn?.(`roadmap-board: subscriber failed: ${String(error?.message ?? error)}`)
+      }
+    }
+    return view
+  }
+
+  /**
+   * Read the base-branch roadmap. A missing branch/file is a state of the
+   * board (`roadmap-missing`), never an exception (CONTRACTS).
+   * @param {ProjectRecord} record @returns {Promise<Telemetry>}
+   */
+  async function readRoadmap(record) {
+    let file = null
+    try {
+      file = await git.readBaseFile(record.commonDir, record.baseBranch, record.roadmapPath, gitOptions)
+    } catch (error) {
+      logger?.warn?.(`roadmap-board: cannot read ${record.roadmapPath} on ${record.baseBranch}: ${String(error?.message ?? error)}`)
+    }
+    if (file === null || file === undefined || typeof file.text !== 'string') {
+      return { parsed: blankRoadmap(), commit: null, missing: true }
+    }
+    return { parsed: parseRoadmap(file.text), commit: file.commit ?? null, missing: false }
+  }
+
+  /**
+   * View for a freshly read roadmap, including the `roadmap-missing` error.
+   * @param {ProjectRecord} record @param {Telemetry} telemetry @returns {BoardView}
+   */
+  function viewOf(record, telemetry) {
+    const view = deriveView(telemetry.parsed, record)
+    view.project.baseCommit = telemetry.commit
+    if (telemetry.missing) {
+      view.errors.unshift(viewError('roadmap-missing', `No ${record.roadmapPath} on branch ${record.baseBranch}.`))
+      view.phases = []
+    }
+    return view
+  }
+
+  /**
+   * Run `fn` on the project's write chain; a failed write does not break the chain.
+   * @template T @param {string} projectId @param {() => Promise<T>} fn @returns {Promise<T>}
+   */
+  function serialize(projectId, fn) {
+    const previous = chains.get(projectId) ?? Promise.resolve()
+    const run = previous.then(fn, fn)
+    const tail = run.then(() => {}, () => {})
+    chains.set(projectId, tail)
+    void tail.then(() => {
+      if (chains.get(projectId) === tail) chains.delete(projectId)
+    })
+    return run
+  }
+
+  /**
+   * Append events to the ledger: cap, persist, recompute the view (status is
+   * derived by the fold), then publish. Runs inside a write slot.
+   * @param {string} projectId @param {LedgerEvent[]} appended @param {Telemetry} telemetry
+   * @returns {Promise<BoardView>}
+   */
+  async function persist(projectId, appended, telemetry) {
+    const current = requireRecord(projectId)
+    const next = {
+      ...current,
+      events: capEvents([...(current.events ?? []), ...appended], config.maxEventsPerProject),
+      updatedAt: now(),
+    }
+    await table.put(projectId, next)
+    return publish(projectId, viewOf(next, telemetry))
+  }
+
+  /**
+   * Validate `commands` in order against the current ledger, then record them.
+   * It runs inside a write slot of its own; nothing else may write meanwhile.
+   * @param {string} projectId
+   * @param {{ kind: string, planId: string, actor: string, sessionId?: string, worktree?: string,
+   *           branch?: string, text?: string }[]} commands
+   * @returns {Promise<BoardView>}
+   */
+  function commit(projectId, commands) {
+    return serialize(projectId, async () => {
+      const record = requireRecord(projectId)
+      const telemetry = await readRoadmap(record)
+      const index = planIndex(telemetry.parsed)
+      const events = Array.isArray(record.events) ? record.events : []
+      const ctx = {
+        planExists: (planId) => index.has(planId),
+        dependsOf: (planId) => index.get(planId)?.depends ?? [],
+        sessionExists: typeof sessionExists === 'function' ? sessionExists : undefined,
+      }
+      const at = now()
+      /** @type {LedgerEvent[]} */
+      const appended = []
+      for (const command of commands) appended.push(applyCommand([...events, ...appended], { ...command, at }, ctx))
+      return persist(projectId, appended, telemetry)
+    })
+  }
+
+  /**
+   * Probe the caller's worktree for the claim record (SPEC §6). A git failure
+   * degrades to null fields instead of failing the call.
+   * @param {string} cwd @returns {Promise<{ worktree: string|null, branch: string|null }>}
+   */
+  async function probeCaller(cwd) {
+    /** @type {string|null} */
+    let worktree = null
+    /** @type {string|null} */
+    let branch = null
+    try {
+      const project = await git.resolveProject(cwd, gitOptions)
+      if (typeof project?.toplevel === 'string' && project.toplevel !== '') worktree = project.toplevel
+      branch = await git.currentBranch(cwd, gitOptions)
+    } catch (error) {
+      logger?.warn?.(`roadmap-board: cannot probe caller ${cwd}: ${String(error?.message ?? error)}`)
+    }
+    return { worktree: typeof branch === 'string' ? worktree : null, branch: typeof branch === 'string' ? branch : null }
+  }
+
+  /**
+   * Resolve (and on first sight create) the project of a working directory.
+   * @param {string} cwd @returns {Promise<string>}
+   */
+  async function projectForCwd(cwd) {
+    if (!isPlainString(cwd)) throw fail('not-a-project', 'the session has no working directory')
+    let project
+    try {
+      project = await git.resolveProject(cwd, gitOptions)
+    } catch (error) {
+      throw fail('not-a-project', `${cwd} is not inside a git repository: ${String(error?.message ?? error)}`)
+    }
+    if (project === null || project === undefined || !isPlainString(project.projectId)) {
+      throw fail('not-a-project', `${cwd} is not inside a git repository`)
+    }
+    liveOf(project.projectId)
+    if (table.get(project.projectId) !== undefined) return project.projectId
+    const record = newProjectRecord({
+      projectId: project.projectId,
+      commonDir: project.commonDir,
+      repoName: project.repoName,
+      baseBranch: config.baseBranch,
+      roadmapPath: config.roadmapPath,
+    }, now())
+    await table.put(record.projectId, record)
+    return record.projectId
+  }
+
+  /**
+   * Re-read the base branch unless the head was checked within
+   * `pollIntervalMs` and no force was asked (CONTRACTS "Head check").
+   * @param {string} projectId @param {{ force?: boolean }} [options] @returns {Promise<BoardView>}
+   */
+  async function refresh(projectId, options = {}) {
+    const record = requireRecord(projectId)
+    const state = liveOf(projectId)
+    const force = options?.force === true
+    const stamp = now()
+    if (!force && state.headChecked && stamp - state.lastHeadCheck < config.pollIntervalMs) return state.view
+
+    let head
+    try {
+      head = await git.baseHead(record.commonDir, record.baseBranch, gitOptions)
+    } catch (error) {
+      logger?.warn?.(`roadmap-board: cannot read head of ${record.baseBranch}: ${String(error?.message ?? error)}`)
+      head = null
+    }
+    state.headChecked = true
+    state.lastHeadCheck = stamp
+
+    // Throttled miss after a miss: keep the error without another file read.
+    if (!force && head === null && state.view.errors.some((error) => error.code === 'roadmap-missing')) return state.view
+
+    return publish(projectId, viewOf(record, await readRoadmap(record)))
+  }
+
+  /**
+   * Project, current view and caller probe for an agent operation: read the
+   * base branch first (SPEC §3: every `roadmap_*` call re-reads).
+   * @param {Caller} caller
+   */
+  async function prepare(caller) {
+    if (!isPlainString(caller?.sessionId)) throw fail('invalid-transition', 'the tool call has no session id')
+    const projectId = await projectForCwd(caller.cwd)
+    const record = requireRecord(projectId)
+    // Advisory: the scratch view only feeds the upfront checks in `claim`; it
+    // is NOT published, so one tool call announces at most one mutation.
+    const telemetry = await readRoadmap(record)
+    return { projectId, record, telemetry, view: viewOf(record, telemetry) }
+  }
+
+  /**
+   * @param {BoardView} view @param {string} planId @returns {{ plan: PlanView, phase: PhaseView|null }}
+   */
+  function findPlan(view, planId) {
+    for (const phase of view.phases) {
+      for (const plan of phase.plans) if (plan.id === planId) return { plan, phase }
+    }
+    for (const plan of view.removedPlans) if (plan.id === planId) return { plan, phase: null }
+    throw fail('unknown-plan', `unknown plan: ${String(planId)}. Call roadmap_status for the plan ids.`)
+  }
+
+  /**
+   * Plan ids the session may claim now: `todo` plans with every dependency
+   * `done` (SPEC §5). Empty when the session already holds an active claim.
+   * @param {BoardView} view @param {string} sessionId @returns {string[]}
+   */
+  function claimableOf(view, sessionId) {
+    /** @type {Map<string, Status>} */
+    const status = new Map()
+    for (const phase of view.phases) for (const plan of phase.plans) status.set(plan.id, plan.status)
+    const busy = ownPlanOf(view, sessionId) !== null
+    /** @type {string[]} */
+    const out = []
+    if (busy) return out
+    for (const phase of view.phases) {
+      for (const plan of phase.plans) {
+        if (plan.status !== 'todo') continue
+        if (plan.depends.every((dep) => status.get(dep) === 'done')) out.push(plan.id)
+      }
+    }
+    return out
+  }
+
+  /**
+   * The session's active claim from the derived view (no extra fold).
+   * @param {BoardView} view @param {string} sessionId @returns {string|null}
+   */
+  function ownPlanOf(view, sessionId) {
+    for (const phase of view.phases) {
+      for (const plan of phase.plans) {
+        if (plan.claim?.sessionId === sessionId && CLAIM_BLOCKS.has(plan.status)) return plan.id
+      }
+    }
+    return null
+  }
+
+  /**
+   * One agent write (note/submit/block/unblock).
+   * @param {Caller & { planId?: string, text?: string }} op
+   * @param {'note'|'submit'|'block'|'unblock'} kind
+   */
+  async function agentWrite(op, kind) {
+    const { projectId, view } = await prepare(op)
+    const planId = String(op.planId ?? '')
+    findPlan(view, planId)
+    const caller = await probeCaller(op.cwd)
+    /** @type {object} */
+    const base = { kind, planId, actor: 'agent', sessionId: op.sessionId }
+    if (caller.worktree !== null) base.worktree = caller.worktree
+    if (caller.branch !== null) base.branch = caller.branch
+    if (typeof op.text === 'string') base.text = op.text
+    const next = await commit(projectId, [base])
+    return { view: next, plan: findPlan(next, planId).plan }
+  }
+
+  /**
+   * Record human feedback and deliver it to the claimant (SPEC §7).
+   * @param {string} projectId @param {string} planId @param {string} text
+   * @returns {Promise<BoardView>}
+   */
+  async function feedbackOp(projectId, planId, text) {
+    return serialize(projectId, async () => {
+      const record = requireRecord(projectId)
+      const telemetry = await readRoadmap(record)
+      const index = planIndex(telemetry.parsed)
+      const events = Array.isArray(record.events) ? record.events : []
+      const at = now()
+      const validate = (sessionChecker) => applyCommand(events, {
+        kind: 'feedback', planId, actor: 'human', text, at,
+      }, {
+        planExists: (id) => index.has(id),
+        dependsOf: (id) => index.get(id)?.depends ?? [],
+        sessionExists: sessionChecker,
+      })
+      // Validate before delivering: never message the agent about feedback the
+      // ledger would then refuse to record (e.g. the plan left review).
+      validate(sessionExists)
+
+      const state = fold(events).get(planId)
+      const claimant = state?.claim?.sessionId ?? null
+      /** @type {{ ok: boolean, code?: string }} */
+      let delivery = { ok: false, code: claimant === null ? 'no-claimant' : 'not-deliverable' }
+      if (claimant !== null && typeof deliverFeedback === 'function') {
+        try {
+          const meta = index.get(planId)
+          const result = await deliverFeedback(claimant, feedbackMessage({ id: planId, title: meta?.title ?? planId }, text))
+          delivery = result?.ok === true ? { ok: true } : { ok: false, code: String(result?.code ?? 'unknown') }
+        } catch (error) {
+          delivery = { ok: false, code: String(error?.code ?? error?.message ?? 'delivery-error') }
+        }
+      }
+
+      if (delivery.ok) return persist(projectId, [validate(sessionExists)], telemetry)
+
+      // SPEC §7 step 3, on the ledger's own terms: a `feedback` event (which
+      // moves `review` -> `in_progress` and keeps the claim) is followed by a
+      // `system` release carrying the delivery failure, so the plan ends in
+      // `todo` with the human text kept for the next claimant. The system
+      // release cannot come first: the ledger never lets `system` act on a
+      // plan in `review`. The event texts are planned and folded as a whole
+      // first, so a sequence the fold cannot apply is never half recorded.
+      logger?.warn?.(`roadmap-board: feedback on ${planId} undeliverable (${String(delivery.code)}); plan released to todo`)
+      const reason = String(delivery.code ?? 'unknown')
+      const planned = [
+        validate(sessionExists),
+        {
+          seq: lastSeq(events) + 1,
+          planId,
+          kind: 'release',
+          actor: 'system',
+          text: undeliverableMarker(text, reason),
+          at,
+        },
+      ]
+      const after = fold([...events, ...planned]).get(planId)
+      if (after?.status !== 'todo' || after.claim !== null) {
+        throw fail('invalid-transition', `could not release plan ${planId} after an undeliverable feedback`)
+      }
+      return persist(projectId, planned, telemetry)
+    })
+  }
+
+  /** @type {RoadmapService} */
+  const api = {
+    // ── project resolution / views ────────────────────────────────────────
+    projectForCwd,
+
+    refresh,
+
+    view(projectId) {
+      const record = requireRecord(projectId)
+      const state = liveOf(projectId)
+      // Not computed in this process yet (fresh start, or a project id read
+      // from storage by the REST layer): publish an empty board rather than a
+      // stale one; the caller refreshes for content.
+      if (state.view.project.projectId !== record.projectId) publish(projectId, deriveView(blankRoadmap(), record))
+      return state.view
+    },
+
+    listProjects() {
+      /** @type {{ projectId: string, repoName: string }[]} */
+      const out = []
+      for (const [projectId, record] of table.entries()) out.push({ projectId, repoName: record?.repoName ?? projectId })
+      return out
+    },
+
+    subscribe(projectId, fn) {
+      if (typeof fn !== 'function') throw new TypeError('dsh-roadmap-board: subscribe needs a function')
+      if (table.get(projectId) === undefined) throw fail('unknown-project', `unknown project: ${String(projectId)}`)
+      const state = liveOf(projectId)
+      state.subscribers.add(fn)
+      return () => {
+        state.subscribers.delete(fn)
+      }
+    },
+
+    async setProjectSettings(projectId, settings = {}) {
+      requireRecord(projectId)
+      return serialize(projectId, async () => {
+        const record = requireRecord(projectId)
+        /** @type {ProjectRecord} */
+        const next = { ...record, updatedAt: now() }
+        if (settings.baseBranch !== undefined) {
+          const branch = settings.baseBranch
+          if (typeof branch !== 'string' || !/^[A-Za-z0-9._/-]+$/.test(branch) || branch.startsWith('/') || branch.startsWith('-') || branch.endsWith('/')) {
+            throw new TypeError(`dsh-roadmap-board: invalid baseBranch: ${JSON.stringify(branch)}`)
+          }
+          next.baseBranch = branch
+        }
+        if (settings.roadmapPath !== undefined) {
+          const roadmapPath = typeof settings.roadmapPath === 'string' ? settings.roadmapPath.trim() : ''
+          if (!roadmapPath || roadmapPath.startsWith('-') || roadmapPath.startsWith('/')) {
+            throw new TypeError(`dsh-roadmap-board: invalid roadmapPath: ${JSON.stringify(settings.roadmapPath)}`)
+          }
+          next.roadmapPath = roadmapPath
+        }
+        await table.put(projectId, next)
+        const state = liveOf(projectId)
+        state.headChecked = false
+        return publish(projectId, viewOf(next, await readRoadmap(next)))
+      })
+    },
+
+    // ── agent ops ─────────────────────────────────────────────────────────
+    async claim(op) {
+      const { projectId, view } = await prepare(op)
+      const planId = String(op.planId ?? '')
+      // Cheap precondition on the view we just read, so an impossible claim
+      // fails without waiting for the write slot; `applyCommand` re-checks
+      // everything inside it against the latest ledger.
+      const target = findPlan(view, planId)
+      if (target.plan.status !== 'todo' || target.plan.claim !== null) {
+        throw fail('already-claimed', `plan ${planId} is already claimed${target.plan.claim ? ` by session ${target.plan.claim.sessionId}` : ''} (${target.plan.status})`)
+      }
+      // A dependency that names no plan can never be done, so it is open
+      // (SPEC §4 ignores an unknown dependency id; the call fails with
+      // `dependencies-open`, not "unknown plan").
+      const open = target.plan.depends.filter((dep) => findDependency(view, dep) !== 'done')
+      if (open.length) throw fail('dependencies-open', `plan ${planId} has open dependencies: ${open.join(', ')}`)
+      const own = ownPlanOf(view, op.sessionId)
+      if (own !== null) throw fail('session-has-claim', `session ${op.sessionId} already holds a claim on ${own}`)
+
+      const caller = await probeCaller(op.cwd)
+      /** @type {object} */
+      const command = { kind: 'claim', planId, actor: 'agent', sessionId: op.sessionId }
+      if (caller.worktree !== null) command.worktree = caller.worktree
+      if (caller.branch !== null) command.branch = caller.branch
+      const next = await commit(projectId, [command])
+      const plan = findPlan(next, planId).plan
+      // Feedback travels with the claim (SPEC §7 step 3): a new claimant must
+      // see everything the human said about this plan earlier.
+      return { view: next, plan, feedback: collectFeedback(fold(requireRecord(projectId).events).get(planId)) }
+    },
+
+    note: (op) => agentWrite(op, 'note'),
+    submit: (op) => agentWrite(op, 'submit'),
+    block: (op) => agentWrite(op, 'block'),
+    unblock: (op) => agentWrite(op, 'unblock'),
+
+    async status(op) {
+      const { projectId, view } = await prepare(op)
+      // The re-read *is* the board content for a read-only call: publish it so
+      // an open board picks up a moved base branch, which is one notification.
+      const current = publish(projectId, view)
+      const ownPlanId = ownPlanOf(current, op.sessionId)
+      const missing = current.errors.some((error) => error.code === 'roadmap-missing')
+      return {
+        view: current,
+        ownPlanId,
+        claimable: missing || ownPlanId !== null ? [] : claimableOf(current, op.sessionId),
+        phaseId: typeof op.phaseId === 'string' && op.phaseId.trim() !== '' ? op.phaseId.trim() : null,
+      }
+    },
+
+    // ── human ops (board) ─────────────────────────────────────────────────
+    approve({ projectId, planId }) {
+      requireRecord(projectId)
+      return commit(projectId, [{ kind: 'approve', planId: String(planId ?? ''), actor: 'human' }])
+    },
+
+    feedback({ projectId, planId, text }) {
+      return feedbackOp(String(projectId ?? ''), String(planId ?? ''), String(text ?? ''))
+    },
+
+    release({ projectId, planId, text }) {
+      requireRecord(projectId)
+      /** @type {object} */
+      const command = { kind: 'release', planId: String(planId ?? ''), actor: 'human' }
+      if (typeof text === 'string' && text.trim() !== '') command.text = text
+      return commit(projectId, [command])
+    },
+
+    reopen({ projectId, planId }) {
+      requireRecord(projectId)
+      return commit(projectId, [{ kind: 'reopen', planId: String(planId ?? ''), actor: 'human' }])
+    },
+
+    // ── system ────────────────────────────────────────────────────────────
+    async releaseSession(sessionId, cause) {
+      if (!isPlainString(sessionId)) return 0
+      const reason = typeof cause === 'string' && cause.trim() !== '' ? cause.slice(0, 200) : 'unknown'
+      let count = 0
+      for (const [projectId] of [...table.entries()]) {
+        count += await serialize(projectId, async () => {
+          const record = requireRecord(projectId)
+          const telemetry = await readRoadmap(record)
+          const index = planIndex(telemetry.parsed)
+          const events = Array.isArray(record.events) ? record.events : []
+          const states = fold(events)
+          // SPEC §5: a plan in `review` is never auto-released; the work is
+          // submitted and waits for the human (who may Release it by hand).
+          // Removed plans are included so their claims do not pin a session.
+          const targets = [...states.entries()]
+            .filter(([, state]) => state.claim?.sessionId === sessionId && (state.status === 'in_progress' || state.status === 'blocked'))
+            .map(([planId]) => planId)
+          if (targets.length === 0) return 0
+          /** @type {LedgerEvent[]} */
+          const appended = []
+          for (const planId of targets) {
+            const event = { seq: lastSeq([...events, ...appended]) + 1, planId, kind: 'release', actor: 'system', text: `auto-release: ${reason}`, at: now() }
+            const after = fold([...events, ...appended, event]).get(planId)
+            if (after?.status !== 'todo' || after.claim !== null) continue
+            appended.push(event)
+          }
+          if (appended.length === 0) return 0
+          await persist(projectId, appended, telemetry)
+          return appended.length
+        })
+      }
+      return count
+    },
+
+    close() {
+      for (const state of live.values()) state.subscribers.clear()
+      live.clear()
+      chains.clear()
+    },
+  }
+
+  /**
+   * Status of a dependency, searched in phases then removed plans.
+   * @param {BoardView} view @param {string} planId @returns {Status|undefined}
+   */
+  function findDependency(view, planId) {
+    for (const phase of view.phases) for (const plan of phase.plans) if (plan.id === planId) return plan.status
+    for (const plan of view.removedPlans) if (plan.id === planId) return plan.status
+    return undefined
+  }
+
+  return api
+}
+
+/**
+ * @typedef {object} ClaimOpResult
+ * @property {BoardView} view
+ * @property {PlanView} plan
+ * @property {string[]} feedback all feedback texts recorded on the plan, oldest first
+ *
+ * @typedef {object} WriteOpResult
+ * @property {BoardView} view
+ * @property {PlanView} plan
+ *
+ * @typedef {object} StatusOpResult
+ * @property {BoardView} view
+ * @property {string|null} ownPlanId the session's active claim, or null
+ * @property {string[]} claimable plan ids the session may claim now; empty when it already holds a claim
+ * @property {string|null} phaseId echo of the requested phase filter
+ *
+ * @typedef {object} RoadmapService
+ * @property {(cwd: string) => Promise<string>} projectForCwd
+ * @property {(projectId: string, options?: { force?: boolean }) => Promise<BoardView>} refresh
+ * @property {(projectId: string) => BoardView} view
+ * @property {() => { projectId: string, repoName: string }[]} listProjects
+ * @property {(projectId: string, fn: (view: BoardView) => void) => (() => void)} subscribe
+ * @property {(projectId: string, settings: { baseBranch?: string, roadmapPath?: string }) => Promise<BoardView>} setProjectSettings
+ * @property {(op: Caller & { planId: string }) => Promise<ClaimOpResult>} claim
+ * @property {(op: Caller & { planId: string, text: string }) => Promise<WriteOpResult>} note
+ * @property {(op: Caller & { planId: string, text: string }) => Promise<WriteOpResult>} submit
+ * @property {(op: Caller & { planId: string, text: string }) => Promise<WriteOpResult>} block
+ * @property {(op: Caller & { planId: string, text?: string }) => Promise<WriteOpResult>} unblock
+ * @property {(op: Caller & { phaseId?: string }) => Promise<StatusOpResult>} status
+ * @property {(op: { projectId: string, planId: string }) => Promise<BoardView>} approve
+ * @property {(op: { projectId: string, planId: string, text: string }) => Promise<BoardView>} feedback
+ * @property {(op: { projectId: string, planId: string, text?: string }) => Promise<BoardView>} release
+ * @property {(op: { projectId: string, planId: string }) => Promise<BoardView>} reopen
+ * @property {(sessionId: string, cause: string) => Promise<number>} releaseSession
+ * @property {() => void} close
+ */

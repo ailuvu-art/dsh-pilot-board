@@ -25,8 +25,87 @@ try {
   Config = undefined
 }
 
+/**
+ * Activate on the Host. Optional services are read via ctx.get: tools only where a
+ * model runs, webServer/connection/sessionController only in the web composition.
+ */
 export function apply(ctx, rawConfig = {}) {
   const config = resolveConfig(rawConfig)
-  ctx.logger?.('roadmap-board')?.info?.('loaded (scaffold)')
-  return { config }
+  return installHost(ctx, config)
+}
+
+export function installHost(ctx, config) {
+  const log = (m) => ctx.logger?.warn?.(m)
+  const host = { config, service: null, api: null, ready: null }
+  host.ready = (async () => {
+    const [{ createRoadmapService }, { createTools }, lifecycle] = await Promise.all([
+      import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/lifecycle.mjs'),
+    ])
+    const store = await openTable(ctx, log)
+    const service = createRoadmapService({
+      table: store.table,
+      config,
+      deliverFeedback: lifecycle.createFeedbackDelivery(ctx, log),
+      logger: { info: m => ctx.logger?.info?.(m), warn: log },
+    })
+    host.service = service
+    ctx.effect(() => () => { service.close(); void store.close?.() }, 'roadmap-board: service')
+    lifecycle.wireLifecycle(ctx, { service, config, log })
+
+    const tools = ctx.get('tools')
+    const workingDirectory = ctx.get('workingDirectory')
+    if (tools !== undefined) {
+      const cwdOf = (exec) => workingDirectory?.get(exec.agent.session) ?? process.cwd()
+      for (const def of createTools({ service, config, cwdOf })) {
+        ctx.effect(() => tools.register(def), `roadmap-board: tool ${def.name}`)
+      }
+    }
+
+    const webServer = ctx.get('webServer')
+    const connection = ctx.get('connection')
+    if (webServer !== undefined && connection !== undefined) {
+      const { createApiHandler, BASE_PATH } = await import('./src/api.mjs')
+      const handler = createApiHandler({
+        service,
+        rejection: (req) => connection.requestRejection?.(req),
+        cwdOfSession: (sessionId) => cwdOfSession(ctx, sessionId),
+      })
+      host.api = handler
+      ctx.effect(() => {
+        const off = webServer.register({ kind: 'prefix', path: BASE_PATH, handler })
+        return () => { handler.close?.(); off() }
+      }, 'roadmap-board: HTTP API')
+    }
+  })()
+  host.ready.catch((error) => log(`roadmap-board: activation failed: ${String(error?.stack ?? error)}`))
+  return host
+}
+
+/** Working directory of a session by id, live or cold (docs/DSH-API.md §9). */
+export async function cwdOfSession(ctx, sessionId) {
+  const wd = ctx.get('workingDirectory')
+  if (wd === undefined) return undefined
+  const live = ctx.get('sessions')?.get?.(sessionId)
+  if (live !== undefined) return wd.get(live)
+  const query = ctx.get('sessionQuery')
+  if (query?.inspectSession === undefined) return undefined
+  try {
+    return await query.inspectSession(sessionId, session => wd.get(session))
+  } catch (error) {
+    if (error?.code === 'SESSION_QUERY_SESSION_NOT_FOUND') return undefined
+    throw error
+  }
+}
+
+async function openTable(ctx, log) {
+  const { memoryTable, fromDomain } = await import('./src/store.mjs')
+  const facility = ctx.get('storageDomain')
+  if (facility === undefined) return { table: memoryTable() }
+  try {
+    const { roadmapDomainSpec } = await import('./src/domain.mjs')
+    return fromDomain(await facility.open(roadmapDomainSpec()))
+  } catch (error) {
+    log(`roadmap-board: storage domain unavailable (${String(error)}); using memory`)
+    return { table: memoryTable() }
+  }
 }
