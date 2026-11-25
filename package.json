@@ -21,13 +21,13 @@
   ],
   "scripts": {
     "check": "node --check index.mjs && node --check client.js && for f in src/*.mjs; do node --check $f || exit 1; done",
-    "test": "node --test tests/unit/ tests/host/"
+    "test": "node --test tests/unit/*.test.mjs tests/host/*.test.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "*",
-    "@deepseek-ai/schemastery": "*",
-    "@deepseek-ai/dsh-storage-domain": "*",
     "@deepseek-ai/dsh-llm": "*",
+    "@deepseek-ai/dsh-storage-domain": "*",
+    "@deepseek-ai/schemastery": "*",
     "zod": "*"
   },
   "peerDependenciesMeta": {
