@@ -7,9 +7,10 @@
  * - `dsh_roadmap_board_archive`: table `archives`, key = a deterministic
  *   encoding of `[projectId, planId, seq]`, value = the archived LedgerEvent.
  *
- * The archive is opened lazily, on the first `put`: DSH validates and loads
- * every declared table of a domain at `open`, so an eagerly opened archive
- * table would hold every archived event in memory on every normal load.
+ * The archive is opened lazily, on the first write or explicit history read:
+ * DSH validates and loads every declared table of a domain at `open`, so an
+ * eagerly opened archive table would hold every archived event in memory on
+ * every normal load.
  * Real handles come from `ctx.storageDomain.open`; tests use `memoryTable()`.
  */
 
@@ -61,6 +62,11 @@ export function archiveTable(domain) {
       const [projectId, planId, seq] = JSON.parse(key)
       await table.put(archiveKey(projectId, planId, seq), value)
     },
+    readPlan(projectId, planId, through) {
+      return Array.from(table.entries(), ([key, event]) =>
+        event.planId === planId && event.seq <= through && key === archiveKey(projectId, planId, event.seq)
+          ? event : null).filter(event => event !== null).sort((a, b) => a.seq - b.seq)
+    },
     size: () => table.size,
   }
 }
@@ -105,7 +111,9 @@ export function fromDomain(domain, archives) {
     archives: {
       /** @param {string} key @param {any} value */
       put: async (key, value) => (await ensureArchive()).put(key, value),
-      /** Archive reads: only for a maintenance path, never for a board load. */
+      /** Explicit history access; a normal board load never calls this. */
+      readPlan: async (projectId, planId, through) => (await ensureArchive()).readPlan(projectId, planId, through),
+      /** Non-opening point lookup for diagnostics. */
       get: (/** @type {string} */ key) => (archive === null ? undefined : archive.get(key)),
       /** Whether the archive domain has been opened (diagnostics; opening is a read of the medium). */
       isOpen: () => archive !== null,

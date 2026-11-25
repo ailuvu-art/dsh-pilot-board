@@ -25,7 +25,10 @@
  * @typedef {{ v: 1, project: ProjectView, title: string|null, errors: ViewError[], phases: PhaseView[],
  *             removedPlans: PlanView[], updatedAt: number }} BoardView
  * @typedef {{ projectId: string, commonDir: string, repoName: string, baseBranch: string, roadmapPath: string,
- *             events: LedgerEvent[], updatedAt: number }} ProjectRecord
+ *             events: LedgerEvent[], updatedAt: number, sequenceFloor?: number,
+ *             checkpoints?: import('./ledger.mjs').Checkpoint[] }} ProjectRecord
+ * @typedef {{ put: (key: string, value: LedgerEvent) => Promise<void>,
+ *             readPlan: (projectId: string, planId: string, through: number) => Promise<LedgerEvent[]> }} ArchiveTable
  * @typedef {{ get: (key: string) => ProjectRecord|undefined, entries: () => IterableIterator<[string, ProjectRecord]>,
  *             put: (key: string, value: ProjectRecord) => Promise<void> }} Table
  * @typedef {typeof import('./git.mjs')} GitModule
@@ -35,7 +38,7 @@
 
 import { fail } from './errors.mjs'
 import * as gitModule from './git.mjs'
-import { applyCommand, capEvents, fold } from './ledger.mjs'
+import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
 import { parseRoadmap, planIndex } from './parser.mjs'
 import { newProjectRecord } from './store.mjs'
 
@@ -113,6 +116,13 @@ export function collectFeedback(state, precedingEvent) {
     if (!alreadyListed) out.push(carried)
   }
   return out
+}
+
+/** Store only the metadata that applyCommand uses to construct a reopen. */
+function claimMetadata(claim) {
+  if (!claim) return undefined
+  const { sessionId, worktree, branch } = claim
+  return { sessionId, worktree, branch }
 }
 
 /** @returns {ReturnType<import('./parser.mjs').parseRoadmap>} */
@@ -244,7 +254,7 @@ export function createRoadmapService({
 
   const gitOptions = { timeoutMs: config.gitTimeoutMs }
   /** Compaction needs somewhere to put archived events; without it the ledger is only note-capped. */
-  const archive = archives !== undefined && archives !== null && typeof archives.put === 'function' ? archives : null
+  const archive = archives !== undefined && archives !== null && typeof archives.put === 'function' && typeof archives.readPlan === 'function' ? archives : null
 
   /**
    * @typedef {object} LiveState
@@ -388,17 +398,11 @@ export function createRoadmapService({
         // Fold the removed prefix on top of the previous checkpoint; its state
         // fields survive, its events do not (they are archived).
         const { events: removed, ...seed } = fold(prefix, previous ? [previous] : []).get(planId)
-        const feedback = [...(previous?.feedback ?? []), ...collectFeedback({ events: removed }, previous?.lastEvent)]
-        const claims = new Map((previous?.claims ?? []).map(claim => [claim.sessionId, claim]))
+        const lastClaim = claimMetadata(findRawClaim(removed, seed.lastClaimant) ?? checkpointClaim(previous, seed.lastClaimant))
         for (const event of removed) {
-          if (event.kind === 'claim' && event.sessionId) {
-            const { sessionId, worktree, branch } = event
-            claims.set(sessionId, { sessionId, worktree, branch })
-          }
           await archive.put(JSON.stringify([projectId, event.planId, event.seq]), event)
         }
-        const { seq, kind, text } = removed.at(-1)
-        checkpoints.set(planId, { planId, seq, state: seed, feedback, claims: [...claims.values()], lastEvent: { kind, text } })
+        checkpoints.set(planId, { planId, seq: removed.at(-1).seq, state: seed, lastClaim })
       }
     }
     const next = {
@@ -410,7 +414,12 @@ export function createRoadmapService({
       sequenceFloor: Math.max(current.sequenceFloor ?? 0, lastSeq(events)),
       updatedAt: now(),
     }
-    if (checkpoints.size) next.checkpoints = [...checkpoints.values()]
+    if (checkpoints.size) next.checkpoints = [...checkpoints.values()].map(checkpoint => {
+      if (!archive?.readPlan) return checkpoint
+      // Normalize old checkpoints on ledger writes. Their prefix is already in the archive.
+      const { planId, seq, state } = checkpoint
+      return { planId, seq, state, lastClaim: claimMetadata(checkpointClaim(checkpoint, state.lastClaimant)) }
+    })
     await table.put(projectId, next)
     return publish(projectId, viewOf(next, telemetry))
   }
@@ -423,7 +432,7 @@ export function createRoadmapService({
    *           branch?: string, text?: string }[]} commands
    * @returns {Promise<BoardView>}
    */
-  function commit(projectId, commands) {
+  function commit(projectId, commands, beforePersist) {
     return serialize(projectId, async () => {
       const record = requireRecord(projectId)
       const telemetry = await readRoadmap(record)
@@ -444,7 +453,25 @@ export function createRoadmapService({
       const at = now()
       /** @type {LedgerEvent[]} */
       const appended = []
-      for (const command of commands) appended.push(applyCommand([...events, ...appended], { ...command, at }, ctxFor(command)))
+      for (const command of commands) {
+        const candidateEvents = [...events, ...appended]
+        let context = ctxFor(command)
+        const event = applyCommand(candidateEvents, { ...command, at }, context)
+        if (event.kind === 'reopen' && event.sessionId && archive?.readPlan) {
+          const checkpoint = record.checkpoints?.find(entry => entry.planId === event.planId)
+          const state = fold(candidateEvents, record.checkpoints).get(event.planId)
+          // A hand-written ledger can legally fold a reopen to a different session.
+          // Its raw claim may be archived but not be the checkpoint's cached one.
+          if (checkpoint && !findRawClaim(state.events, event.sessionId) && !checkpointClaim(checkpoint, event.sessionId)) {
+            const prefix = await archive.readPlan(projectId, event.planId, checkpoint.seq)
+            context = { ...context, reopenClaim: findRawClaim(prefix, event.sessionId) }
+            appended.push(applyCommand(candidateEvents, { ...command, at }, context))
+            continue
+          }
+        }
+        appended.push(event)
+      }
+      await beforePersist?.(record)
       return persist(projectId, appended, telemetry)
     })
   }
@@ -762,18 +789,22 @@ export function createRoadmapService({
       const command = { kind: 'claim', planId, actor: 'agent', sessionId: op.sessionId }
       if (caller.worktree !== null) command.worktree = caller.worktree
       if (caller.branch !== null) command.branch = caller.branch
-      const next = await commit(projectId, [command])
-      const plan = findPlan(next, planId).plan
-      // Feedback travels with the claim (SPEC §7 step 3): a new claimant must
-      // see everything the human said about this plan earlier.
-      const stored = requireRecord(projectId)
-      const checkpoint = stored.checkpoints?.find((entry) => entry.planId === planId)
-      // Feedback archived with the prefix comes first, then the retained window.
-      return {
-        view: next,
-        plan,
-        feedback: [...(checkpoint?.feedback ?? []), ...collectFeedback(fold(stored.events, stored.checkpoints).get(planId), checkpoint?.lastEvent)],
-      }
+      let feedback
+      const next = await commit(projectId, [command], async record => {
+        const checkpoint = record.checkpoints?.find(entry => entry.planId === planId)
+        const state = fold(record.events, record.checkpoints).get(planId)
+        // Read under the write lock and before claiming: an archive error must
+        // not leave the session holding a claim it was told failed.
+        if (Array.isArray(checkpoint?.feedback)) {
+          feedback = [...checkpoint.feedback, ...collectFeedback(state, checkpoint.lastEvent)]
+        } else if (checkpoint) {
+          const prefix = await archive.readPlan(projectId, planId, checkpoint.seq)
+          feedback = collectFeedback({ events: [...prefix, ...state.events] })
+        } else {
+          feedback = collectFeedback(state)
+        }
+      })
+      return { view: next, plan: findPlan(next, planId).plan, feedback }
     },
 
     note: (op) => agentWrite(op, 'note'),

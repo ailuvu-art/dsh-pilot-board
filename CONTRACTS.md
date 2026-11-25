@@ -79,6 +79,8 @@ Verified DSH API facts: `docs/DSH-API.md` (read the relevant section before usin
 ```js
 export function createRoadmapService({
   table,                 // store table (memoryTable() in tests): get/entries sync, put async
+  archives,              // optional { put(key, event), readPlan(projectId, planId, through) → Promise<LedgerEvent[]> };
+                         //   without it no plan is compacted
   config,                // resolveConfig() result
   git = gitModule,       // { resolveProject, readBaseFile, baseHead, currentBranch } — injectable for tests
   now = Date.now,
@@ -117,7 +119,8 @@ interface RoadmapService {
 - Writes serialised per project (a promise chain). Append = `applyCommand` → push → `capEvents(maxEventsPerProject)` → `table.put`. Then recompute view and notify subscribers.
 - `feedback`: after recording, call `deliverFeedback(claimSessionId, text)` with the SPEC §7 message. If missing or `{ok:false}` → append system `release` with text `feedback undeliverable: <code>`. Return the final view.
 - `release` by system must not touch `review` plans (ledger already enforces).
-- Timeline in PlanView bounded to the last 50 events of that plan.
+- Timeline in PlanView bounded to the last 50 events of that plan. A completed plan's checkpoint (`{ planId, seq, state, lastClaim? }`) is constant size: it adds only the raw claim metadata (`sessionId`, `worktree`, `branch`) of `state.lastClaimant`. `claims`, `feedback` and `lastEvent` are the legacy shape (read, never written).
+- The archive is read only by `claim` (feedback for the new claimant: archived events with `seq ≤ checkpoint.seq`, in seq order, appended to the retained window) and, for a reducer-legal reopen whose session's raw claim is archived but is not the checkpoint's `lastClaim`, by the reopen mutation. Board refresh/view never reads it.
 - Head check: `refresh` without force calls `git.baseHead` at most once per `pollIntervalMs` per project.
 
 ## src/tools.mjs  (owner: agent `service`)

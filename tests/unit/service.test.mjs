@@ -118,7 +118,13 @@ function archiveKey(projectId, { planId, seq }) {
 function archiveSpy(options = {}) {
   const stored = memoryTable()
   const archive = { reads: 0, writes: 0, stored, failNext: options.failNext === true }
-  archive.get = (key) => { archive.reads += 1; return stored.get(key) }
+  archive.readPlan = async (projectId, planId, through) => {
+    archive.reads += 1
+    return [...stored.entries()].filter(([key]) => {
+      const [project, plan, seq] = JSON.parse(key)
+      return project === projectId && plan === planId && seq <= through
+    }).map(([, event]) => event).sort((a, b) => a.seq - b.seq)
+  }
   archive.put = async (key, value) => {
     archive.writes += 1
     await stored.put(key, value)
@@ -897,5 +903,55 @@ test('archive failure leaves the active record unchanged; retry preserves recent
   git.state.roadmap = COMPACT_ROADMAP
   const claimed = await restarted.claim({ ...B(), planId: op.planId })
   assert.deepEqual(claimed.feedback, ['first review'])
-  assert.equal(archives.reads, 0)
+  assert.equal(archives.reads, 1)
+})
+
+test('repeated completion cycles bound the checkpoint and claim feedback crosses the archive boundary once', async () => {
+  const archives = archiveSpy()
+  const make = (storage) => setup({ git: fakeGit({ roadmap: COMPACT_ROADMAP }), archives: storage,
+    sessionExists: () => true, deliverFeedback: async () => ({ ok: false, code: 'missing' }) })
+  const compact = make(archives)
+  const reference = make()
+  const projectId = compact.projectId
+  const planId = 'P1.1'
+  const human = { projectId, planId }
+  const step = async (method, op) => {
+    const full = await reference.service[method](op)
+    const bounded = await compact.service[method](op)
+    if (method === 'claim') assert.deepEqual(bounded.feedback, full.feedback)
+    else {
+      const { timeline: _bounded, ...actual } = plan(compact.service.view(projectId), planId)
+      const { timeline: _full, ...expected } = plan(reference.service.view(projectId), planId)
+      assert.deepEqual(actual, expected)
+    }
+    return bounded
+  }
+  let checkpointBytes
+  for (let i = 0; i < 12; i++) {
+    const op = { ...A(`owner-${String(i).padStart(2, '0')}`), planId }
+    const next = { ...B(`finisher-${String(i).padStart(2, '0')}`), planId }
+    await step('claim', op)
+    await step('submit', { ...op, text: 'draft' })
+    await step('feedback', { ...human, text: `review ${i}: ${'x'.repeat(250)}` })
+    await step('claim', next)
+    for (let j = 0; j < 46; j++) await step('note', { ...next, text: 'progress' })
+    await step('submit', { ...next, text: 'final' })
+    await step('approve', human)
+    const saved = compact.table.get(projectId)
+    assert.equal(saved.events.length, 50)
+    assert.equal(saved.events[0].kind, 'release', 'first retained event is the boundary marker')
+    const bytes = JSON.stringify(saved.checkpoints[0]).length
+    checkpointBytes ??= bytes
+    assert.ok(bytes <= checkpointBytes + 15, `checkpoint grew from ${checkpointBytes} to ${bytes} bytes`)
+    const before = archives.reads
+    await compact.service.refresh(projectId, { force: true })
+    await step('reopen', human)
+    assert.equal(archives.reads, before, 'board refresh and ordinary reopen use no archive reads')
+    await step('release', human)
+  }
+  const checkpoint = compact.table.get(projectId).checkpoints[0]
+  await archives.put(JSON.stringify([projectId, planId, checkpoint.seq + 10_000]),
+    { seq: checkpoint.seq + 10_000, planId, kind: 'feedback', actor: 'human', text: 'unpublished', at: 0 })
+  const result = await step('claim', { ...A('final-claimant'), planId })
+  assert.deepEqual(result.feedback, Array.from({ length: 12 }, (_, i) => `review ${i}: ${'x'.repeat(250)}`))
 })

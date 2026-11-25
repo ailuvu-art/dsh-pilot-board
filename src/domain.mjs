@@ -47,9 +47,11 @@ export function roadmapDomainSpec() {
     lastClaimant: z.string().nullable(),
     updatedAt: z.number().int(),
   })
+  const claimMetadata = z.object({ sessionId: z.string(), worktree: z.string().optional(), branch: z.string().optional() })
   const checkpoint = z.object({
     planId: z.string(), seq: z.number().int(), state: planState,
-    claims: z.array(z.object({ sessionId: z.string(), worktree: z.string().optional(), branch: z.string().optional() })).optional(),
+    lastClaim: claimMetadata.optional(),
+    claims: z.array(claimMetadata).optional(),
     feedback: z.array(z.string()).optional(),
     lastEvent: z.object({ kind: z.string(), text: z.string().optional() }).optional(),
   })
@@ -75,7 +77,8 @@ export function roadmapDomainSpec() {
 /**
  * The archive domain: one record per archived event, keyed by the adapter's
  * deterministic encoding of `[projectId, planId, seq]`. Opened only when the
- * first event is archived (see `store.mjs`), so a normal load never reads it.
+ * first event is archived or history is explicitly requested (see `store.mjs`),
+ * so a normal load never reads it.
  */
 export function roadmapArchiveDomainSpec() {
   const storageDomain = require('@deepseek-ai/dsh-storage-domain')

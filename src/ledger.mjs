@@ -19,16 +19,16 @@
  *             updatedAt: number, events: LedgerEvent[] }} PlanState
  * A compact checkpoint (P2.2): the folded state of one plan plus `seq`, the
  * high-water mark of events already archived (never replayed), and the
- * metadata the archive prefix carried (claims for reopen, feedback texts,
- * and the event just before the retained window).
+ * last raw claim metadata required by reopen. Other fields are legacy.
  * @typedef {{ planId: string, seq: number, state: PlanState,
- *             claims?: { sessionId: string, worktree?: string, branch?: string }[],
+ *             lastClaim?: ClaimMetadata, claims?: ClaimMetadata[],
  *             feedback?: string[], lastEvent?: { kind: string, text?: string } }} Checkpoint
+ * @typedef {{ sessionId: string, worktree?: string, branch?: string }} ClaimMetadata
  * @typedef {{ kind: EventKind, planId: string, actor: Actor, sessionId?: string, worktree?: string,
  *             branch?: string, text?: string, at: number }} Command
  * @typedef {{ planExists?:(planId: string) => boolean, dependsOf?:(planId: string) => string[],
  *             sessionExists?:(sessionId: string) => boolean, checkpoints?:Checkpoint[],
- *             sequenceFloor?:number }} CommandContext
+ *             reopenClaim?: ClaimMetadata, sequenceFloor?:number }} CommandContext
  */
 
 import { fail } from './errors.mjs'
@@ -224,9 +224,20 @@ function assertHolder(state, sessionId, planId) {
   }
 }
 
+/** Reopen searches raw claim events, not reopen events or only accepted transitions. */
+export function findRawClaim(events, claimant) {
+  return events.findLast(ev => ev.kind === 'claim' && ev.sessionId === claimant)
+}
+
+/** Claim metadata can come from either checkpoint shape. */
+export function checkpointClaim(checkpoint, claimant) {
+  if (checkpoint?.lastClaim?.sessionId === claimant) return checkpoint.lastClaim
+  return checkpoint?.claims?.find(claim => claim.sessionId === claimant)
+}
+
 /**
  * Validate one transition and return the event to append. A reopen whose last
- * claim is archived takes its worktree/branch from the checkpoint's `claims`.
+ * claim is archived takes its worktree/branch from the checkpoint or an explicit archive lookup.
  *
  * @param {LedgerEvent[]} events @param {Command} cmd @param {CommandContext} [ctx]
  * @returns {LedgerEvent}
@@ -344,8 +355,9 @@ export function applyCommand(events, cmd, ctx = {}) {
       if (reassign) {
         sessionId = claimant
         // The claim may be archived, so fall back to the checkpoint's claim record.
-        const lastClaim = [...state.events].reverse().find((ev) => ev.kind === 'claim' && ev.sessionId === claimant)
-          ?? checkpoints?.find((entry) => entry.planId === planId)?.claims?.find((claim) => claim.sessionId === claimant)
+        const lastClaim = findRawClaim(state.events, claimant)
+          ?? checkpointClaim(checkpoints?.find((entry) => entry.planId === planId), claimant)
+          ?? ctx.reopenClaim
         if (typeof lastClaim?.worktree === 'string') worktree = lastClaim.worktree
         if (typeof lastClaim?.branch === 'string') branch = lastClaim.branch
       }
