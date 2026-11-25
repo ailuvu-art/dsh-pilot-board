@@ -96,7 +96,7 @@ export function feedbackMessage(plan, text) {
  * @param {PlanState|undefined} state
  * @returns {string[]}
  */
-export function collectFeedback(state) {
+export function collectFeedback(state, precedingEvent) {
   /** @type {string[]} */
   const out = []
   const events = Array.isArray(state?.events) ? state.events : []
@@ -108,7 +108,7 @@ export function collectFeedback(state) {
     if (carried === null || !carried.trim()) continue
     // The marker follows its own feedback event, which already listed the
     // text (the undo-safe copy): list it only when that event is gone.
-    const previous = events[i - 1]
+    const previous = i === 0 ? precedingEvent : events[i - 1]
     const alreadyListed = previous?.kind === 'feedback' && previous.text === carried
     if (!alreadyListed) out.push(carried)
   }
@@ -139,13 +139,13 @@ function isPlainString(id) {
 
 /**
  * Derive a `BoardView` from a parsed roadmap and a project record. The only
- * input for status is `fold(record.events)` (SPEC §9).
+ * input for status is `fold(record.events, record.checkpoints)` (SPEC §9).
  * @param {ReturnType<import('./parser.mjs').parseRoadmap>} parsed
  * @param {ProjectRecord} record
  * @returns {BoardView}
  */
 function deriveView(parsed, record) {
-  const states = fold(record.events)
+  const states = fold(record.events, record.checkpoints)
   const index = planIndex(parsed)
 
   /** @param {{ id: string, title: string, description: string, doneWhen?: string|null, depends?: string[] }} plan */
@@ -220,6 +220,7 @@ function deriveView(parsed, record) {
  * Create the roadmap service.
  * @param {object} options
  * @param {Table} options.table store table (`memoryTable()` in tests)
+ * @param {ArchiveTable} [options.archives] archive table for compacted events; without it no plan is compacted
  * @param {ReturnType<import('./config.mjs').resolveConfig>} options.config
  * @param {GitModule} [options.git] injectable git module (tests pass a fake)
  * @param {() => number} [options.now] clock, epoch ms
@@ -230,6 +231,7 @@ function deriveView(parsed, record) {
  */
 export function createRoadmapService({
   table,
+  archives,
   config,
   git = gitModule,
   now = Date.now,
@@ -241,6 +243,8 @@ export function createRoadmapService({
   if (config === undefined || config === null) throw new TypeError('dsh-roadmap-board: createRoadmapService needs a config')
 
   const gitOptions = { timeoutMs: config.gitTimeoutMs }
+  /** Compaction needs somewhere to put archived events; without it the ledger is only note-capped. */
+  const archive = archives !== undefined && archives !== null && typeof archives.put === 'function' ? archives : null
 
   /**
    * @typedef {object} LiveState
@@ -349,18 +353,64 @@ export function createRoadmapService({
   }
 
   /**
-   * Append events to the ledger: cap, persist, recompute the view (status is
-   * derived by the fold), then publish. Runs inside a write slot.
+   * The replay context every command validation and fold of a project shares:
+   * its checkpoints (status of archived prefixes) and its sequence floor.
+   * @param {ProjectRecord} record
+   */
+  function ledgerContext(record) {
+    return { checkpoints: record.checkpoints, sequenceFloor: record.sequenceFloor }
+  }
+
+  /**
+   * Append events to the ledger and compact completed plans, then recompute
+   * the view (status is derived by the fold) and publish. Runs inside a
+   * write slot, so archives and the record write as one serialized step.
+   *
+   * A completed plan holding more than the timeline window (`TIMELINE_LIMIT`)
+   * of events archives its oldest events first — one `put` per event under the
+   * deterministic key `JSON.stringify([projectId, planId, seq])` — and only
+   * then writes the record with its checkpoint. If an archive write fails, the
+   * record is left exactly as it was and the same transition can be retried.
+   *
    * @param {string} projectId @param {LedgerEvent[]} appended @param {Telemetry} telemetry
    * @returns {Promise<BoardView>}
    */
   async function persist(projectId, appended, telemetry) {
     const current = requireRecord(projectId)
+    const events = [...current.events, ...appended]
+    const checkpoints = new Map((current.checkpoints ?? []).map(entry => [entry.planId, entry]))
+    if (archive) {
+      for (const [planId, state] of fold(events, current.checkpoints)) {
+        // Active plans keep their full history; only a completed plan is compacted.
+        if (state.status !== 'done' || state.events.length <= TIMELINE_LIMIT) continue
+        const prefix = state.events.slice(0, -TIMELINE_LIMIT)
+        const previous = checkpoints.get(planId)
+        // Fold the removed prefix on top of the previous checkpoint; its state
+        // fields survive, its events do not (they are archived).
+        const { events: removed, ...seed } = fold(prefix, previous ? [previous] : []).get(planId)
+        const feedback = [...(previous?.feedback ?? []), ...collectFeedback({ events: removed }, previous?.lastEvent)]
+        const claims = new Map((previous?.claims ?? []).map(claim => [claim.sessionId, claim]))
+        for (const event of removed) {
+          if (event.kind === 'claim' && event.sessionId) {
+            const { sessionId, worktree, branch } = event
+            claims.set(sessionId, { sessionId, worktree, branch })
+          }
+          await archive.put(JSON.stringify([projectId, event.planId, event.seq]), event)
+        }
+        const { seq, kind, text } = removed.at(-1)
+        checkpoints.set(planId, { planId, seq, state: seed, feedback, claims: [...claims.values()], lastEvent: { kind, text } })
+      }
+    }
     const next = {
       ...current,
-      events: capEvents([...(current.events ?? []), ...appended], config.maxEventsPerProject),
+      // A checkpointed plan keeps only events beyond its high-water mark; the
+      // note cap applies after that (retained events, never the archive).
+      events: capEvents(events.filter(event => event.seq > (checkpoints.get(event.planId)?.seq ?? -Infinity)), config.maxEventsPerProject),
+      // The floor outlives the archived events, so no sequence number is reused.
+      sequenceFloor: Math.max(current.sequenceFloor ?? 0, lastSeq(events)),
       updatedAt: now(),
     }
+    if (checkpoints.size) next.checkpoints = [...checkpoints.values()]
     await table.put(projectId, next)
     return publish(projectId, viewOf(next, telemetry))
   }
@@ -381,8 +431,9 @@ export function createRoadmapService({
       const events = Array.isArray(record.events) ? record.events : []
       // A plan removed from ROADMAP.md but still held in the ledger may only be
       // released (by a human or the system) so its claim never pins a session.
-      const known = new Set(events.map((event) => event.planId))
+      const known = new Set([...events.map((event) => event.planId), ...(record.checkpoints ?? []).map((entry) => entry.planId)])
       const ctx = {
+        ...ledgerContext(record),
         planExists: (planId) => index.has(planId),
         dependsOf: (planId) => index.get(planId)?.depends ?? [],
         sessionExists: typeof sessionExists === 'function' ? sessionExists : undefined,
@@ -570,6 +621,7 @@ export function createRoadmapService({
       const validate = (sessionChecker) => applyCommand(events, {
         kind: 'feedback', planId, actor: 'human', text, at,
       }, {
+        ...ledgerContext(record),
         planExists: (id) => index.has(id),
         dependsOf: (id) => index.get(id)?.depends ?? [],
         sessionExists: sessionChecker,
@@ -577,7 +629,7 @@ export function createRoadmapService({
       // SPEC §7 order: record the feedback durably first, then deliver. The
       // agent is never messaged about feedback the ledger does not hold.
       const feedbackEvent = validate(sessionExists)
-      const claimant = fold(events).get(planId)?.claim?.sessionId ?? null
+      const claimant = fold(events, record.checkpoints).get(planId)?.claim?.sessionId ?? null
       let view = await persist(projectId, [feedbackEvent], telemetry)
 
       /** @type {{ ok: boolean, code?: string }} */
@@ -596,11 +648,13 @@ export function createRoadmapService({
       // SPEC §7 step 3: undeliverable → the plan (now in_progress after the
       // feedback) is released to todo by `system`; the text stays on the timeline.
       logger?.warn?.(`roadmap-board: feedback on ${planId} undeliverable (${String(delivery.code)}); plan released to todo`)
-      const recorded = requireRecord(projectId).events ?? []
+      const latest = requireRecord(projectId)
+      const recorded = latest.events ?? []
       const release = applyCommand(recorded, {
         kind: 'release', planId, actor: 'system',
         text: undeliverableMarker(text, String(delivery.code ?? 'unknown')), at: now(),
       }, {
+        ...ledgerContext(latest),
         planExists: (id) => index.has(id),
         dependsOf: (id) => index.get(id)?.depends ?? [],
       })
@@ -712,7 +766,14 @@ export function createRoadmapService({
       const plan = findPlan(next, planId).plan
       // Feedback travels with the claim (SPEC §7 step 3): a new claimant must
       // see everything the human said about this plan earlier.
-      return { view: next, plan, feedback: collectFeedback(fold(requireRecord(projectId).events).get(planId)) }
+      const stored = requireRecord(projectId)
+      const checkpoint = stored.checkpoints?.find((entry) => entry.planId === planId)
+      // Feedback archived with the prefix comes first, then the retained window.
+      return {
+        view: next,
+        plan,
+        feedback: [...(checkpoint?.feedback ?? []), ...collectFeedback(fold(stored.events, stored.checkpoints).get(planId), checkpoint?.lastEvent)],
+      }
     },
 
     note: (op) => agentWrite(op, 'note'),
@@ -769,7 +830,7 @@ export function createRoadmapService({
           const telemetry = await readRoadmap(record)
           const index = planIndex(telemetry.parsed)
           const events = Array.isArray(record.events) ? record.events : []
-          const states = fold(events)
+          const states = fold(events, record.checkpoints)
           // SPEC §5: a plan in `review` is never auto-released; the work is
           // submitted and waits for the human (who may Release it by hand).
           // Removed plans are included so their claims do not pin a session.
@@ -780,8 +841,8 @@ export function createRoadmapService({
           /** @type {LedgerEvent[]} */
           const appended = []
           for (const planId of targets) {
-            const event = { seq: lastSeq([...events, ...appended]) + 1, planId, kind: 'release', actor: 'system', text: `auto-release: ${reason}`, at: now() }
-            const after = fold([...events, ...appended, event]).get(planId)
+            const event = { seq: Math.max(lastSeq([...events, ...appended]), record.sequenceFloor ?? 0) + 1, planId, kind: 'release', actor: 'system', text: `auto-release: ${reason}`, at: now() }
+            const after = fold([...events, ...appended, event], record.checkpoints).get(planId)
             if (after?.status !== 'todo' || after.claim !== null) continue
             appended.push(event)
           }
