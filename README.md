@@ -88,12 +88,28 @@ or the `plugin_manager` tool with `action: install_bundle`, `target: /absolute/p
 | `toolResultMaxChars` | `6000` | Bound of every tool result |
 | `autoReleaseOnError` | `true` | Release a claim when its turn ends with an error |
 
+## Ledger retention and rollback
+
+On a ledger write, completed plans with more than 50 events keep their latest 50 in the active record (`dsh_roadmap_board`) and move older events to `dsh_roadmap_board_archive`. A checkpoint preserves the state needed to replay the retained events. Active plans are not compacted; the separate `maxEventsPerProject` soft cap can still trim notes from the active ledger. Archived events have no automatic expiry or cleanup, and the board does not expose an archive browser.
+
+Normal board loads open only the active domain and derive plan status from its checkpoints and retained events. They don't open or read the archive. Legacy project records without checkpoints still load without being rewritten on open.
+
+Back up both domains together before upgrading. To roll back to a release that cannot read checkpoints, stop the Host and restore the pre-compaction backup before starting the older release. Restoring that snapshot loses later changes unless you migrate them separately. To preserve post-backup history, first reconstruct the full ledger offline from a copy of both domains: for each project, merge retained events with archived events for that project's checkpointed plans up through each plan's checkpoint sequence (ignoring any later rows left by interrupted writes), deduplicate by sequence, and sort by sequence. Verify status and history, then replace the active records with the reconstructed ledger without checkpoint or sequence-floor fields. Don't downgrade directly against compacted records: the old release won't replay the archived prefix, and removing the archive won't restore it.
+
 ## Development
 
 ```bash
 npm run check   # syntax
 npm test        # node --test tests/unit tests/host
 ```
+
+For a cold-load measurement on the real DSH JSON backend, make the DSH storage packages and Zod available to Node (for example, via the profile's `node_modules` on `NODE_PATH`), then run:
+
+```bash
+ROADMAP_BENCHMARK_DSH=1 NODE_PATH="$HOME/.dsh/profiles/node_modules" node --test tests/host/ledger-compaction.test.mjs
+```
+
+The test reports elapsed time without enforcing a CI timing threshold. Without `ROADMAP_BENCHMARK_DSH=1`, the test uses a dependency-free JSON adapter for correctness coverage, not a real DSH timing measurement.
 
 Design: [SPEC.md](SPEC.md) · module contracts: [CONTRACTS.md](CONTRACTS.md) · verified DSH APIs: [docs/DSH-API.md](docs/DSH-API.md).
 
