@@ -1,9 +1,39 @@
 /**
- * Persistence adapter: table `projects`, key = projectId, value = ProjectRecord (SPEC §9).
- * Real handle comes from `ctx.storageDomain.open`; tests use `memoryTable()`.
+ * Persistence adapter (SPEC §9, P2.2 ledger compaction).
+ *
+ * Two storage domains:
+ * - `dsh_roadmap_board` (active): table `projects`, key = projectId, value =
+ *   ProjectRecord with the retained events and compact checkpoints.
+ * - `dsh_roadmap_board_archive`: table `archives`, key = a deterministic
+ *   encoding of `[projectId, planId, seq]`, value = the archived LedgerEvent.
+ *
+ * The archive is opened lazily, on the first write or explicit history read:
+ * DSH validates and loads every declared table of a domain at `open`, so an
+ * eagerly opened archive table would hold every archived event in memory on
+ * every normal load.
+ * Real handles come from `ctx.storageDomain.open`; tests use `memoryTable()`.
  */
 
 export const DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board', version: 1 })
+
+/** Archive domain identity (P2.2). */
+export const ARCHIVE_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_archive', version: 1 })
+
+/**
+ * Physical storage key of one archived event: a deterministic, reversible
+ * encoding of the JSON tuple `[projectId, planId, seq]`.
+ *
+ * The domain's logical key is that JSON tuple; this is the adapter's encoding
+ * for the physical medium. DSH's per-record JSON backend accepts only
+ * `/^[a-zA-Z0-9_-]+$/` record keys, so a literal JSON key would be rejected
+ * there; base64url of the tuple is injective on the byte level (so two tuples
+ * can never share a key) and valid on every backend.
+ * @param {string} projectId @param {string} planId @param {number} seq
+ * @returns {string}
+ */
+export function archiveKey(projectId, planId, seq) {
+  return `ev_${Buffer.from(JSON.stringify([projectId, planId, seq]), 'utf8').toString('base64url')}`
+}
 
 /** @returns a Map-backed table with the domain table API. */
 export function memoryTable() {
@@ -17,9 +47,83 @@ export function memoryTable() {
   }
 }
 
-/** @param {{ table: (name: string) => any, close?: () => Promise<void> }} domain */
-export function fromDomain(domain) {
-  return { table: domain.table('projects'), close: () => domain.close?.() }
+/**
+ * Wrap an opened archive domain as the service's key/value archive: the
+ * service hands the logical JSON-tuple key, the adapter writes its physical
+ * encoding. Writes are plain idempotent upserts, so retrying a compaction
+ * after an interrupted write overwrites identical rows and never duplicates.
+ * @param {{ table: (name: string) => any }} domain an opened domain handle
+ */
+export function archiveTable(domain) {
+  const table = domain.table('archives')
+  return {
+    get: (/** @type {string} */ key) => table.get(archiveKey(...JSON.parse(key))),
+    put: async (/** @type {string} */ key, /** @type {any} */ value) => {
+      const [projectId, planId, seq] = JSON.parse(key)
+      await table.put(archiveKey(projectId, planId, seq), value)
+    },
+    readPlan(projectId, planId, through) {
+      return Array.from(table.entries(), ([key, event]) =>
+        event.planId === planId && event.seq <= through && key === archiveKey(projectId, planId, event.seq)
+          ? event : null).filter(event => event !== null).sort((a, b) => a.seq - b.seq)
+    },
+    size: () => table.size,
+  }
+}
+
+/**
+ * @typedef {object} ArchiveOpener
+ * @property {() => any} spec archive domain spec factory (lazy: needs the DSH packages)
+ * @property {(spec: any) => Promise<any>} open opens the archive domain
+ */
+
+/**
+ * @param {{ table: (name: string) => any, close?: () => Promise<void> }} domain opened active domain
+ * @returns the active table plus the lazy archive binding; `close` closes both domains
+ * @param {ArchiveOpener} [archives] how to open the archive domain; omit for none
+ */
+export function fromDomain(domain, archives) {
+  const active = domain.table('projects')
+  /** @type {Promise<any> | null} */
+  let pending = null
+  let opened = null
+  /** @type {ReturnType<typeof archiveTable> | null} */
+  let archive = null
+
+  /** Open the archive domain on first use. A failed open is not cached, so a retry can succeed. */
+  function ensureArchive() {
+    if (archive !== null) return Promise.resolve(archive)
+    pending ??= Promise.resolve()
+      .then(() => archives.open(archives.spec()))
+      .then((handle) => {
+        opened = handle
+        archive = archiveTable(handle)
+        return archive
+      }, (error) => {
+        pending = null
+        throw error
+      })
+    return pending
+  }
+
+  return {
+    table: active,
+    archives: {
+      /** @param {string} key @param {any} value */
+      put: async (key, value) => (await ensureArchive()).put(key, value),
+      /** Explicit history access; a normal board load never calls this. */
+      readPlan: async (projectId, planId, through) => (await ensureArchive()).readPlan(projectId, planId, through),
+      /** Non-opening point lookup for diagnostics. */
+      get: (/** @type {string} */ key) => (archive === null ? undefined : archive.get(key)),
+      /** Whether the archive domain has been opened (diagnostics; opening is a read of the medium). */
+      isOpen: () => archive !== null,
+    },
+    close: async () => {
+      await pending?.catch(() => {})
+      await opened?.close?.()
+      await domain.close?.()
+    },
+  }
 }
 
 /** Build a fresh ProjectRecord. */

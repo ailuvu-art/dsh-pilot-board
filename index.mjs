@@ -37,7 +37,7 @@ export async function apply(ctx, rawConfig = {}) {
   // any other value ("Invalid effect"); resolve to undefined. Tests use installHost.
 }
 
-export function installHost(ctx, config) {
+export function installHost(ctx, config, domainSpecs) {
   const log = (m) => ctx.logger?.warn?.(m)
   const host = { config, service: null, api: null, ready: null, disposed: false }
   /** @type {null | { close?: () => Promise<void> }} */
@@ -56,11 +56,12 @@ export function installHost(ctx, config) {
     const [{ createRoadmapService }, { createTools }, lifecycle] = await Promise.all([
       import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/lifecycle.mjs'),
     ])
-    store = await openTable(ctx)
+    store = await openTable(ctx, domainSpecs)
     if (host.disposed) return
     const sessions = ctx.get('sessions')
     service = createRoadmapService({
       table: store.table,
+      archives: store.archives,
       config,
       // Live sessions only: reopen hands a plan back to a session that can act now.
       sessionExists: (id) => sessions?.get?.(id) !== undefined,
@@ -119,12 +120,19 @@ export async function cwdOfSession(ctx, sessionId) {
 /**
  * Memory only when no storage facility is mounted (tests). A facility that fails
  * (already-open, invalid-record) fails activation instead of silently starting
- * an empty, volatile ledger.
+ * an empty, volatile ledger. Only the *active* domain opens here: the archive
+ * domain opens lazily on the first compaction, so a normal load never reads it.
  */
-async function openTable(ctx) {
+async function openTable(ctx, domainSpecs) {
   const { memoryTable, fromDomain } = await import('./src/store.mjs')
   const facility = ctx.get('storageDomain')
-  if (facility === undefined) return { table: memoryTable() }
-  const { roadmapDomainSpec } = await import('./src/domain.mjs')
-  return fromDomain(await facility.open(roadmapDomainSpec()))
+  if (facility === undefined) {
+    const table = memoryTable()
+    return { table, archives: memoryTable() }
+  }
+  const { roadmapDomainSpec, roadmapArchiveDomainSpec } = domainSpecs ?? await import('./src/domain.mjs')
+  return fromDomain(await facility.open(roadmapDomainSpec()), {
+    spec: roadmapArchiveDomainSpec,
+    open: spec => facility.open(spec),
+  })
 }

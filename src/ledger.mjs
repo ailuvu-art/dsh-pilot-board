@@ -17,10 +17,18 @@
  * @typedef {{ status: Status, claim: Claim|null, lastSummary: string|null,
  *             lastFeedback: string|null, lastClaimant: string|null,
  *             updatedAt: number, events: LedgerEvent[] }} PlanState
+ * A compact checkpoint (P2.2): the folded state of one plan plus `seq`, the
+ * high-water mark of events already archived (never replayed), and the
+ * last raw claim metadata required by reopen. Other fields are legacy.
+ * @typedef {{ planId: string, seq: number, state: PlanState,
+ *             lastClaim?: ClaimMetadata, claims?: ClaimMetadata[],
+ *             feedback?: string[], lastEvent?: { kind: string, text?: string } }} Checkpoint
+ * @typedef {{ sessionId: string, worktree?: string, branch?: string }} ClaimMetadata
  * @typedef {{ kind: EventKind, planId: string, actor: Actor, sessionId?: string, worktree?: string,
  *             branch?: string, text?: string, at: number }} Command
  * @typedef {{ planExists?:(planId: string) => boolean, dependsOf?:(planId: string) => string[],
- *             sessionExists?:(sessionId: string) => boolean }} CommandContext
+ *             sessionExists?:(sessionId: string) => boolean, checkpoints?:Checkpoint[],
+ *             reopenClaim?: ClaimMetadata, sequenceFloor?:number }} CommandContext
  */
 
 import { fail } from './errors.mjs'
@@ -167,17 +175,31 @@ function step(prev, ev) {
   }
 }
 
-/** @param {LedgerEvent[]} events @returns {Map<string, PlanState>} */
-export function fold(events) {
+/**
+ * Replay a timeline on top of compact checkpoints. A plan with a checkpoint
+ * only replays events beyond its high-water mark, so an archived event that
+ * still sits in the retained window is never folded (and never listed) twice.
+ * @param {LedgerEvent[]} events @param {Checkpoint[]} [checkpoints] @returns {Map<string, PlanState>}
+ */
+export function fold(events, checkpoints = []) {
   const list = Array.isArray(events) ? events.slice() : []
   // CONTRACTS: events are ordered by seq. Sorting a copy also tolerates a
   // caller that hands over an unsorted timeline.
   list.sort((a, b) => (Number.isFinite(a?.seq) ? a.seq : 0) - (Number.isFinite(b?.seq) ? b.seq : 0))
 
   /** @type {Map<string, PlanState>} */
+  const marks = new Map()
   const states = new Map()
+  if (Array.isArray(checkpoints)) {
+    for (const checkpoint of checkpoints) {
+      if (!checkpoint || typeof checkpoint.planId !== 'string' || !checkpoint.planId || !checkpoint.state) continue
+      states.set(checkpoint.planId, { ...checkpoint.state, events: checkpoint.state.events ?? [] })
+      marks.set(checkpoint.planId, Number.isFinite(checkpoint.seq) ? checkpoint.seq : 0)
+    }
+  }
   for (const ev of list) {
     if (!ev || typeof ev.planId !== 'string' || !ev.planId) continue
+    if (Number.isFinite(ev.seq) && ev.seq <= (marks.get(ev.planId) ?? -Infinity)) continue
     const prev = states.get(ev.planId) ?? emptyState()
     const next = step(prev, ev)
     // Keep every event in the timeline, even one the state machine ignores.
@@ -202,8 +224,20 @@ function assertHolder(state, sessionId, planId) {
   }
 }
 
+/** Reopen searches raw claim events, not reopen events or only accepted transitions. */
+export function findRawClaim(events, claimant) {
+  return events.findLast(ev => ev.kind === 'claim' && ev.sessionId === claimant)
+}
+
+/** Claim metadata can come from either checkpoint shape. */
+export function checkpointClaim(checkpoint, claimant) {
+  if (checkpoint?.lastClaim?.sessionId === claimant) return checkpoint.lastClaim
+  return checkpoint?.claims?.find(claim => claim.sessionId === claimant)
+}
+
 /**
- * Validate one transition and return the event to append.
+ * Validate one transition and return the event to append. A reopen whose last
+ * claim is archived takes its worktree/branch from the checkpoint or an explicit archive lookup.
  *
  * @param {LedgerEvent[]} events @param {Command} cmd @param {CommandContext} [ctx]
  * @returns {LedgerEvent}
@@ -235,7 +269,8 @@ export function applyCommand(events, cmd, ctx = {}) {
   const planExists = typeof ctx.planExists === 'function' ? ctx.planExists : () => true
   if (!planExists(planId)) throw fail('unknown-plan', `unknown plan: ${planId}`)
 
-  const states = fold(list)
+  const { checkpoints } = ctx
+  const states = fold(list, checkpoints)
   const state = states.get(planId) ?? emptyState()
   const text = typeof command.text === 'string' ? command.text : undefined
 
@@ -319,7 +354,10 @@ export function applyCommand(events, cmd, ctx = {}) {
       )
       if (reassign) {
         sessionId = claimant
-        const lastClaim = [...state.events].reverse().find((ev) => ev.kind === 'claim' && ev.sessionId === claimant)
+        // The claim may be archived, so fall back to the checkpoint's claim record.
+        const lastClaim = findRawClaim(state.events, claimant)
+          ?? checkpointClaim(checkpoints?.find((entry) => entry.planId === planId), claimant)
+          ?? ctx.reopenClaim
         if (typeof lastClaim?.worktree === 'string') worktree = lastClaim.worktree
         if (typeof lastClaim?.branch === 'string') branch = lastClaim.branch
       }
@@ -328,7 +366,7 @@ export function applyCommand(events, cmd, ctx = {}) {
   }
 
   /** @type {LedgerEvent} */
-  const event = { seq: lastSeq(list) + 1, planId, kind, actor, at: command.at }
+  const event = { seq: Math.max(lastSeq(list), ctx.sequenceFloor ?? 0) + 1, planId, kind, actor, at: command.at }
   if (sessionId !== undefined) event.sessionId = sessionId
   if (worktree !== undefined) event.worktree = worktree
   if (branch !== undefined) event.branch = branch
@@ -336,7 +374,7 @@ export function applyCommand(events, cmd, ctx = {}) {
 
   // Check what the fold actually did with the candidate event ("folding then
   // comparing" per CONTRACTS.md).
-  const after = fold([...list, event]).get(planId) ?? emptyState()
+  const after = fold([...list, event], checkpoints).get(planId) ?? emptyState()
   const expectedStatus =
     kind === 'note'
       ? state.status

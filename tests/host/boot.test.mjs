@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { apply } from '../../index.mjs'
+import { apply, installHost, resolveConfig } from '../../index.mjs'
 
 function repo() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-boot-'))
@@ -67,4 +67,86 @@ test('host boot: tools in two worktrees share one board; HTTP approve; auto-rele
   await f.dispose()
   assert.equal(f.tools.size, 0)
   assert.equal(f.routes.length, 0)
+})
+
+/**
+ * A storage facility double shaped like DSH's DomainFacility: `open` records
+ * the domain name and loads every declared table of the spec (that is what
+ * makes an eagerly opened archive table expensive), and `table(name)` serves a
+ * memory-backed handle.
+ * @param {Map<string, Map<string, Map<string, unknown>>>} medium domain → table → records
+ */
+function fakeFacility(medium) {
+  const opens = []
+  const loads = []
+  /** @type {{ spec: any, handle: any } | null} last opened domain, so a test can reuse the Host's handle */
+  let last = null
+  const open = async (spec) => {
+    opens.push(spec.name)
+    const tables = Object.keys(spec.tables)
+    for (const name of tables) loads.push(`${spec.name}/${name}`)
+    const records = new Map(tables.map((name) => [name, medium.get(spec.name)?.get(name) ?? new Map()]))
+    medium.set(spec.name, records)
+    const handle = {
+      table: (name) => ({
+        get: (key) => records.get(name).get(key),
+        entries: () => records.get(name).entries(),
+        put: async (key, value) => { records.get(name).set(key, value) },
+      }),
+      close: async () => {},
+    }
+    last = { spec, handle }
+    return handle
+  }
+  return { open, opens, loads, last: () => last }
+}
+
+/**
+ * Minimal spec shapes: the Host only needs `name` and the table names, and a
+ * plain `{ parse: v => v }` stands in for a zod schema (the real schemas are
+ * exercised through DSH's own domain open, which the fake facility mirrors).
+ * @param {string} name @param {string[]} tables
+ */
+function fakeSpec(name, tables) {
+  const pass = { parse: (value) => value }
+  return { name, version: 1, layout: 'per-record', tables: Object.fromEntries(tables.map((table) => [table, { valueSchema: pass }])) }
+}
+
+test('boot: normal load opens only the active domain; the archive domain opens on the first compaction', async (t) => {
+  const r = repo()
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
+  const medium = new Map([['dsh_roadmap_board_archive', new Map([['archives', new Map()]])]])
+  const specs = {
+    roadmapDomainSpec: () => fakeSpec('dsh_roadmap_board', ['projects']),
+    roadmapArchiveDomainSpec: () => fakeSpec('dsh_roadmap_board_archive', ['archives']),
+  }
+  function start() {
+    const facility = fakeFacility(medium)
+    const f = fakeCtx({ s1: r.main })
+    const get = f.ctx.get
+    f.ctx.get = name => name === 'storageDomain' ? facility : get(name)
+    return { facility, f, host: installHost(f.ctx, resolveConfig(), specs) }
+  }
+  const { facility, f, host } = start()
+  await host.ready
+  const service = host.service
+  const id = await service.projectForCwd(r.main)
+  const op = { sessionId: 's1', cwd: r.main, planId: 'P1.1' }
+  await service.claim(op)
+  for (let i = 0; i < 51; i++) await service.note({ ...op, text: `note ${i}` })
+  await service.submit({ ...op, text: 'done' })
+  assert.deepEqual(facility.loads, ['dsh_roadmap_board/projects'])
+  await service.approve({ projectId: id, planId: op.planId })
+  assert.deepEqual(facility.loads, ['dsh_roadmap_board/projects', 'dsh_roadmap_board_archive/archives'])
+  const archived = medium.get('dsh_roadmap_board_archive').get('archives')
+  assert.equal(archived.size, 4)
+  await f.dispose()
+
+  const restart = start()
+  await restart.host.ready
+  const view = await restart.host.service.refresh(id, { force: true })
+  assert.equal(view.phases[0].plans[0].status, 'done')
+  assert.deepEqual(restart.facility.opens, ['dsh_roadmap_board'])
+  assert.deepEqual(restart.facility.loads, ['dsh_roadmap_board/projects'])
+  await restart.f.dispose()
 })

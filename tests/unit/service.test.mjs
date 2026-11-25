@@ -83,10 +83,10 @@ function fakeGit(options = {}) {
  * Build a service over a fresh memory table and fake git. The project record
  * is registered as a session's first tool call would: on first sight.
  * @param {{ config?: object, git?: ReturnType<typeof fakeGit>, now?: () => number,
- *           deliverFeedback?: Function, sessionExists?: Function, registered?: boolean }} [options]
+ *           deliverFeedback?: Function, sessionExists?: Function, registered?: boolean,
+ *           table?: ReturnType<typeof memoryTable>, archives?: { get: Function, put: Function } }} [options]
  */
-function setup({ config = {}, git = fakeGit(), now, deliverFeedback, sessionExists, registered = true } = {}) {
-  const table = memoryTable()
+function setup({ config = {}, git = fakeGit(), now, deliverFeedback, sessionExists, registered = true, table = memoryTable(), archives } = {}) {
   const resolved = resolveConfig(config)
   const record = newProjectRecord({ ...REPO, baseBranch: resolved.baseBranch, roadmapPath: resolved.roadmapPath }, 1)
   if (registered) table.put(REPO.projectId, record)
@@ -98,9 +98,42 @@ function setup({ config = {}, git = fakeGit(), now, deliverFeedback, sessionExis
     now: now ?? (() => 1_700_000_000_000),
     deliverFeedback,
     sessionExists,
+    archives,
     logger: { info() {}, warn: (message) => notices.push(String(message)) },
   })
   return { table, service, git, notices, projectId: REPO.projectId }
+}
+
+const COMPACT_ROADMAP = '# Roadmap: Flat\n\n## P1: A\n### P1.1: one\n### P1.2: two\n### P1.3: three\n### P1.4: four\n'
+/** @param {string} projectId @param {{ planId: string, seq: number }} at */
+function archiveKey(projectId, { planId, seq }) {
+  return JSON.stringify([projectId, planId, seq])
+}
+
+/**
+ * Archive table double: a memory table that records every read, can fail a
+ * write once (`failNext`), and can stage a write as applied-but-unacked.
+ * @param {{ failNext?: boolean }} [options]
+ */
+function archiveSpy(options = {}) {
+  const stored = memoryTable()
+  const archive = { reads: 0, writes: 0, stored, failNext: options.failNext === true }
+  archive.readPlan = async (projectId, planId, through) => {
+    archive.reads += 1
+    return [...stored.entries()].filter(([key]) => {
+      const [project, plan, seq] = JSON.parse(key)
+      return project === projectId && plan === planId && seq <= through
+    }).map(([, event]) => event).sort((a, b) => a.seq - b.seq)
+  }
+  archive.put = async (key, value) => {
+    archive.writes += 1
+    await stored.put(key, value)
+    if (archive.failNext) {
+      archive.failNext = false
+      throw new Error('archive medium unavailable')
+    }
+  }
+  return archive
 }
 
 const A = (sessionId = 'sess-a') => ({ sessionId, cwd: '/worktrees/demo-a' })
@@ -684,7 +717,7 @@ test('every mutation persists a capped ledger; seq never renumbers', async () =>
   assert.equal(plan(service.view(projectId), 'P1.1').timeline.length, record.events.length)
 })
 
-test('the plan timeline is bounded to the last 50 events', async () => {
+test('the plan timeline is bounded to the last timelineLimit events (default 50)', async () => {
   const { service, projectId } = setup()
   await service.claim({ ...A(), planId: 'P1.1' })
   for (let i = 0; i < 60; i += 1) await service.note({ ...A(), planId: 'P1.1', text: `n${i}` })
@@ -821,4 +854,104 @@ test('an open board checks the base head every pollIntervalMs and stops on last 
   } finally {
     t.mock.timers.reset()
   }
+})
+
+// ── ledger compaction ──────────────────────────────────────────────────────
+test('archive failure leaves the active record unchanged; retry preserves recent timeline and reopen metadata', async () => {
+  const archives = archiveSpy()
+  const git = fakeGit({ roadmap: COMPACT_ROADMAP })
+  const { service, table, projectId } = setup({ git, archives, deliverFeedback: async () => ({ ok: true }) })
+  const op = { ...A(), planId: 'P1.1' }
+  await service.claim(op)
+  await service.submit({ ...op, text: 'draft' })
+  await service.feedback({ projectId, planId: op.planId, text: 'first review' })
+  for (let i = 0; i < 60; i++) await service.note({ ...op, text: `note ${i}` })
+  await service.submit({ ...op, text: 'final' })
+  const before = structuredClone(table.get(projectId))
+  archives.failNext = true
+  const approve = () => service.approve({ projectId, planId: op.planId })
+  await assert.rejects(approve(), /archive medium unavailable/)
+  assert.deepEqual(table.get(projectId), before)
+  assert.equal(plan(await service.refresh(projectId, { force: true }), op.planId).status, 'review')
+  assert.equal(archives.writes, 1, 'the failed archive write is the only one that ran')
+  await approve()
+  const saved = table.get(projectId)
+  const approval = saved.events.at(-1)
+  const full = [...before.events, approval]
+  assert.equal(approval.kind, 'approve')
+  assert.deepEqual(saved.events, full.slice(-50))
+  assert.deepEqual([...archives.stored.entries()], full.slice(0, -50).map(event => [archiveKey(projectId, event), event]))
+  assert.equal(saved.checkpoints[0].state.events, undefined)
+  assert.equal(saved.sequenceFloor, approval.seq)
+  service.close()
+  const restarted = setup({ git, table, archives, registered: false, sessionExists: () => true }).service
+  // An overlapping archived prefix must not replay or appear in any timeline.
+  await table.put(projectId, { ...saved, events: [before.events[0], ...saved.events] })
+  const view = await restarted.refresh(projectId, { force: true })
+  assert.equal(plan(view, op.planId).status, 'done')
+  assert.equal(plan(view, op.planId).lastSummary, 'final')
+  assert.deepEqual(plan(view, op.planId).timeline, full.slice(-50))
+  const rv = await restarted.reopen({ projectId, planId: op.planId })
+  assert.deepEqual(plan(rv, op.planId).claim, {
+    sessionId: 'sess-a', worktree: '/worktrees/demo-a', branch: 'feat/a', at: 1_700_000_000_000,
+  })
+  await table.put(projectId, { ...table.get(projectId), sequenceFloor: 1000 })
+  git.state.roadmap = '# Roadmap: Flat\n\n## P1: A\n### P1.2: two\n'
+  assert.equal(await restarted.releaseSession('sess-a', 'session archived'), 1)
+  assert.equal(table.get(projectId).events.at(-1).seq, 1001)
+  assert.equal(restarted.view(projectId).removedPlans[0].status, 'todo')
+  git.state.roadmap = COMPACT_ROADMAP
+  const claimed = await restarted.claim({ ...B(), planId: op.planId })
+  assert.deepEqual(claimed.feedback, ['first review'])
+  assert.equal(archives.reads, 1)
+})
+
+test('repeated completion cycles bound the checkpoint and claim feedback crosses the archive boundary once', async () => {
+  const archives = archiveSpy()
+  const make = (storage) => setup({ git: fakeGit({ roadmap: COMPACT_ROADMAP }), archives: storage,
+    sessionExists: () => true, deliverFeedback: async () => ({ ok: false, code: 'missing' }) })
+  const compact = make(archives)
+  const reference = make()
+  const projectId = compact.projectId
+  const planId = 'P1.1'
+  const human = { projectId, planId }
+  const step = async (method, op) => {
+    const full = await reference.service[method](op)
+    const bounded = await compact.service[method](op)
+    if (method === 'claim') assert.deepEqual(bounded.feedback, full.feedback)
+    else {
+      const { timeline: _bounded, ...actual } = plan(compact.service.view(projectId), planId)
+      const { timeline: _full, ...expected } = plan(reference.service.view(projectId), planId)
+      assert.deepEqual(actual, expected)
+    }
+    return bounded
+  }
+  let checkpointBytes
+  for (let i = 0; i < 12; i++) {
+    const op = { ...A(`owner-${String(i).padStart(2, '0')}`), planId }
+    const next = { ...B(`finisher-${String(i).padStart(2, '0')}`), planId }
+    await step('claim', op)
+    await step('submit', { ...op, text: 'draft' })
+    await step('feedback', { ...human, text: `review ${i}: ${'x'.repeat(250)}` })
+    await step('claim', next)
+    for (let j = 0; j < 46; j++) await step('note', { ...next, text: 'progress' })
+    await step('submit', { ...next, text: 'final' })
+    await step('approve', human)
+    const saved = compact.table.get(projectId)
+    assert.equal(saved.events.length, 50)
+    assert.equal(saved.events[0].kind, 'release', 'first retained event is the boundary marker')
+    const bytes = JSON.stringify(saved.checkpoints[0]).length
+    checkpointBytes ??= bytes
+    assert.ok(bytes <= checkpointBytes + 15, `checkpoint grew from ${checkpointBytes} to ${bytes} bytes`)
+    const before = archives.reads
+    await compact.service.refresh(projectId, { force: true })
+    await step('reopen', human)
+    assert.equal(archives.reads, before, 'board refresh and ordinary reopen use no archive reads')
+    await step('release', human)
+  }
+  const checkpoint = compact.table.get(projectId).checkpoints[0]
+  await archives.put(JSON.stringify([projectId, planId, checkpoint.seq + 10_000]),
+    { seq: checkpoint.seq + 10_000, planId, kind: 'feedback', actor: 'human', text: 'unpublished', at: 0 })
+  const result = await step('claim', { ...A('final-claimant'), planId })
+  assert.deepEqual(result.feedback, Array.from({ length: 12 }, (_, i) => `review ${i}: ${'x'.repeat(250)}`))
 })

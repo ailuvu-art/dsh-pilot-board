@@ -1,14 +1,18 @@
-/** Storage domain spec (SPEC §9), built lazily so tests never need DSH packages. */
+/** Storage domain specs (SPEC §9, P2.2), built lazily so tests never need DSH packages. */
 import { createRequire } from 'node:module'
-import { DOMAIN_SPEC } from './store.mjs'
+import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC } from './store.mjs'
 
 const require = createRequire(import.meta.url)
 
-export function roadmapDomainSpec() {
-  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+/** @returns zod's `z` (the runtime module or its default export). */
+function zodModule() {
   const zod = require('zod')
-  const z = zod.z ?? zod
-  const ledgerEvent = z.object({
+  return zod.z ?? zod
+}
+
+/** The LedgerEvent shape, shared by the active record and the archive table. */
+function ledgerEventSchema(z) {
+  return z.object({
     seq: z.number().int(),
     planId: z.string(),
     kind: z.enum(['claim', 'note', 'submit', 'block', 'unblock', 'approve', 'feedback', 'release', 'reopen']),
@@ -19,6 +23,38 @@ export function roadmapDomainSpec() {
     text: z.string().optional(),
     at: z.number().int(),
   })
+}
+
+/**
+ * The active domain: project records. The checkpoint fields are optional, so
+ * a record written before them opens and validates unchanged (still version
+ * 1: no format break, so no version bump and no restamp on load).
+ */
+export function roadmapDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  const z = zodModule()
+  const ledgerEvent = ledgerEventSchema(z)
+  const planState = z.object({
+    status: z.enum(['todo', 'in_progress', 'blocked', 'review', 'done']),
+    claim: z.object({
+      sessionId: z.string(),
+      worktree: z.string().nullable(),
+      branch: z.string().nullable(),
+      at: z.number().int(),
+    }).nullable(),
+    lastSummary: z.string().nullable(),
+    lastFeedback: z.string().nullable(),
+    lastClaimant: z.string().nullable(),
+    updatedAt: z.number().int(),
+  })
+  const claimMetadata = z.object({ sessionId: z.string(), worktree: z.string().optional(), branch: z.string().optional() })
+  const checkpoint = z.object({
+    planId: z.string(), seq: z.number().int(), state: planState,
+    lastClaim: claimMetadata.optional(),
+    claims: z.array(claimMetadata).optional(),
+    feedback: z.array(z.string()).optional(),
+    lastEvent: z.object({ kind: z.string(), text: z.string().optional() }).optional(),
+  })
   const projectRecord = z.object({
     projectId: z.string(),
     commonDir: z.string(),
@@ -27,11 +63,30 @@ export function roadmapDomainSpec() {
     roadmapPath: z.string(),
     events: z.array(ledgerEvent),
     updatedAt: z.number().int(),
+    checkpoints: z.array(checkpoint).optional(),
+    sequenceFloor: z.number().int().optional(),
   })
   return storageDomain.defineDomain({
     name: DOMAIN_SPEC.name,
     version: DOMAIN_SPEC.version,
     layout: 'per-record',
     tables: { projects: storageDomain.domainTable(projectRecord) },
+  })
+}
+
+/**
+ * The archive domain: one record per archived event, keyed by the adapter's
+ * deterministic encoding of `[projectId, planId, seq]`. Opened only when the
+ * first event is archived or history is explicitly requested (see `store.mjs`),
+ * so a normal load never reads it.
+ */
+export function roadmapArchiveDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  const z = zodModule()
+  return storageDomain.defineDomain({
+    name: ARCHIVE_DOMAIN_SPEC.name,
+    version: ARCHIVE_DOMAIN_SPEC.version,
+    layout: 'per-record',
+    tables: { archives: storageDomain.domainTable(ledgerEventSchema(z)) },
   })
 }
