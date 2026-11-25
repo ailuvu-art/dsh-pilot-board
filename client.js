@@ -1003,7 +1003,7 @@ window.__ModuleLoader__.load({
 
     const STYLE_ID = 'dsh-roadmap-board-style'
     const CSS = `
-.rb-root{box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:12px;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+.rb-root{box-sizing:border-box;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow-y:auto;gap:10px;padding:12px;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
 .rb-muted{color:var(--dsw-alias-label-secondary)}
 .rb-caption{color:var(--dsw-alias-label-tertiary)}
 .rb-grow{flex:1 1 auto;min-width:0}

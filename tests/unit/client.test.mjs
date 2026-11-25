@@ -18,6 +18,13 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (path) => readFileSync(resolve(root, path), 'utf8')
 const clientSource = read('client.js')
 
+test('roadmap root can shrink and scroll inside the sidebar tab', () => {
+  const css = clientSource.match(/\.rb-root\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(css, /(?:^|;)flex:1 1 auto(?:;|$)/)
+  assert.match(css, /(?:^|;)min-height:0(?:;|$)/)
+  assert.match(css, /(?:^|;)overflow-y:auto(?:;|$)/)
+})
+
 /* ── the page, as far as the bundle can tell ──────────────────────────────── */
 // Deliberately NO `document.currentScript`: the bundle ships its dictionaries
 // inline (like dsh-working-note), so it must load without reading its own tag.
