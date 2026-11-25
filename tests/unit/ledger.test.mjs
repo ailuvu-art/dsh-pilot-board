@@ -423,6 +423,22 @@ describe('actor restrictions', () => {
 // --- fold ------------------------------------------------------------------
 
 describe('fold', () => {
+  test('replays a human reopen from a checkpoint without mutating it', () => {
+    const history = [...reviewed()]
+    history.push(applyCommand(history, cmd('approve', 'human')))
+    const planId = 'P1.1'
+    const checkpoints = [{ planId, state: { ...stateOf(history), events: [] } }]
+    const original = structuredClone(checkpoints)
+    const reopen = applyCommand(history, cmd('reopen', 'human'), ctx({}, ['agent-1']))
+    const full = stateOf([...history, reopen])
+
+    assert.deepEqual(fold([reopen], checkpoints).get(planId), {
+      ...full,
+      events: full.events.slice(history.length),
+    })
+    assert.deepEqual(checkpoints, original)
+  })
+
   test('groups by plan, keeps timeline order and records updatedAt', () => {
     const events = ledger([
       agentClaim('agent-1', 'P1.1'),
@@ -553,6 +569,16 @@ describe('fold', () => {
 // --- applyCommand sequencing ----------------------------------------------
 
 describe('applyCommand', () => {
+  test('reopens a checkpoint-only plan and honors the sequence floor', () => {
+    const checkpoints = [{ planId: 'P1.1', state: { ...stateOf(done()), events: [] } }]
+    const context = { ...ctx({}, ['agent-1']), checkpoints, sequenceFloor: 12 }
+    const reopen = applyCommand([], cmd('reopen', 'human'), context)
+    assert.equal(reopen.sessionId, 'agent-1')
+    assert.equal(reopen.seq, 13)
+    const submit = cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'revised' })
+    assert.equal(applyCommand([reopen], submit, context).seq, 14)
+  })
+
   test('seq = last seq + 1, or 1 for an empty ledger', () => {
     let events = []
     const first = applyCommand(events, agentClaim('agent-1'), ctx())

@@ -17,10 +17,12 @@
  * @typedef {{ status: Status, claim: Claim|null, lastSummary: string|null,
  *             lastFeedback: string|null, lastClaimant: string|null,
  *             updatedAt: number, events: LedgerEvent[] }} PlanState
+ * @typedef {{ planId: string, state: PlanState }} Checkpoint
  * @typedef {{ kind: EventKind, planId: string, actor: Actor, sessionId?: string, worktree?: string,
  *             branch?: string, text?: string, at: number }} Command
  * @typedef {{ planExists?:(planId: string) => boolean, dependsOf?:(planId: string) => string[],
- *             sessionExists?:(sessionId: string) => boolean }} CommandContext
+ *             sessionExists?:(sessionId: string) => boolean, checkpoints?:Checkpoint[],
+ *             sequenceFloor?:number }} CommandContext
  */
 
 import { fail } from './errors.mjs'
@@ -167,15 +169,15 @@ function step(prev, ev) {
   }
 }
 
-/** @param {LedgerEvent[]} events @returns {Map<string, PlanState>} */
-export function fold(events) {
+/** @param {LedgerEvent[]} events @param {Checkpoint[]} [checkpoints] @returns {Map<string, PlanState>} */
+export function fold(events, checkpoints = []) {
   const list = Array.isArray(events) ? events.slice() : []
   // CONTRACTS: events are ordered by seq. Sorting a copy also tolerates a
   // caller that hands over an unsorted timeline.
   list.sort((a, b) => (Number.isFinite(a?.seq) ? a.seq : 0) - (Number.isFinite(b?.seq) ? b.seq : 0))
 
   /** @type {Map<string, PlanState>} */
-  const states = new Map()
+  const states = new Map(checkpoints.map(({ planId, state }) => [planId, state]))
   for (const ev of list) {
     if (!ev || typeof ev.planId !== 'string' || !ev.planId) continue
     const prev = states.get(ev.planId) ?? emptyState()
@@ -235,7 +237,8 @@ export function applyCommand(events, cmd, ctx = {}) {
   const planExists = typeof ctx.planExists === 'function' ? ctx.planExists : () => true
   if (!planExists(planId)) throw fail('unknown-plan', `unknown plan: ${planId}`)
 
-  const states = fold(list)
+  const { checkpoints } = ctx
+  const states = fold(list, checkpoints)
   const state = states.get(planId) ?? emptyState()
   const text = typeof command.text === 'string' ? command.text : undefined
 
@@ -328,7 +331,7 @@ export function applyCommand(events, cmd, ctx = {}) {
   }
 
   /** @type {LedgerEvent} */
-  const event = { seq: lastSeq(list) + 1, planId, kind, actor, at: command.at }
+  const event = { seq: Math.max(lastSeq(list), ctx.sequenceFloor ?? 0) + 1, planId, kind, actor, at: command.at }
   if (sessionId !== undefined) event.sessionId = sessionId
   if (worktree !== undefined) event.worktree = worktree
   if (branch !== undefined) event.branch = branch
@@ -336,7 +339,7 @@ export function applyCommand(events, cmd, ctx = {}) {
 
   // Check what the fold actually did with the candidate event ("folding then
   // comparing" per CONTRACTS.md).
-  const after = fold([...list, event]).get(planId) ?? emptyState()
+  const after = fold([...list, event], checkpoints).get(planId) ?? emptyState()
   const expectedStatus =
     kind === 'note'
       ? state.status
