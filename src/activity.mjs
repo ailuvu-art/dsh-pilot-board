@@ -111,7 +111,7 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
   /**
    * @typedef {{ id: string, parent: string|null, createdAt: number, provider?: string, model?: string,
    *             effort?: string, preset?: string, label?: string, working: boolean,
-   *             live: Set<string>, hydrated: boolean, failedAt: number|null }} Node
+   *             live: Set<string>, hydrated: boolean, failedAt: number|null, logged: boolean }} Node
    */
   /** @type {Map<string, Node>} */
   const nodes = new Map()
@@ -153,7 +153,7 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
     let node = nodes.get(id)
     const created = node === undefined
     if (node === undefined) {
-      node = { id, parent: null, createdAt: Number(header.createdAt) || 0, working: false, live: new Set(), hydrated: false, failedAt: null }
+      node = { id, parent: null, createdAt: Number(header.createdAt) || 0, working: false, live: new Set(), hydrated: false, failedAt: null, logged: false }
       nodes.set(id, node)
     }
     const parent = header.origin === 'subagent' ? text(header.parentSession) : undefined
@@ -243,8 +243,8 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
     if (list === null) return
     roots.set(rootId, { state: 'running', at: now() })
     if (listing === null) {
-      // Only rebuilds started in this same synchronous pass (one board view)
-      // join: a later claimant needs a listing taken after it was tracked.
+      // Only rebuilds started in this same synchronous pass (e.g. one board
+      // view) join: a later claimant needs a listing taken after it was tracked.
       const run = Promise.resolve().then(list)
       listing = run
       void run.then(() => {}, () => {})

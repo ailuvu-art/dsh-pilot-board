@@ -199,6 +199,6 @@ export function withActivity(service, tracker, { intervalMs = 1000, now, setTime
 ```
 - `query()` is `ctx.get('sessionQuery')` (read per call): `filterSessions([])` (else `listSessions()`), then per session `inspectSession(id, read)` (else `readSession(id)`).
 - Only `origin: 'subagent'` sessions are children of their `parentSession`. Unrelated top-level sessions are never kept.
-- One corpus listing is shared by the rebuilds started in one synchronous pass (one board view). A failed log read is retried after 30 s on a later view and logged once per session. Sub-agent events whose parent is unknown are dropped (picked up on the next event, or by the claimant's rebuild).
+- One corpus listing is shared by the rebuilds started in one synchronous pass (e.g. one board view). A failed log read is retried after 30 s on a later view and logged once per session. Sub-agent events whose parent is unknown are dropped (picked up on the next event, or by the claimant's rebuild).
 - Live facts win over the log per group (model+provider+effort, preset, label, working). An open turn in a log is working only when `isLive(id)`.
 - `withActivity` decorates every BoardView-returning method and `subscribe`; a tracker change re-sends `service.view(projectId)` at most once per `intervalMs`, only when the activity signature changed; every check (changed or not) opens the window. Only the HTTP/SSE layer gets the wrapped service; the tools keep the plain one.
