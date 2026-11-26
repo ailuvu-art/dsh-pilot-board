@@ -39,7 +39,7 @@ Soft cap keeps every transition; add archiving of finished plan histories so a l
 Design: docs/superpowers/specs/2026-11-26-milestone-task-start-design.md
 
 ### P3.1: Milestone/Task rename and board reset
-Replace phase/plan with Milestone (`## M1:`) and Task (`### M1.1:`) consistently across parser, ledger, tools (`task_id`, `milestone_id`), HTTP API, UI, en/vi locales, SPEC, CONTRACTS, README, and tests. Old `P` headings report `legacy-id`. After install, reset this project's ledger (explicit human approval required) and rewrite this file in M-format with only remaining work.
+Replace phase/plan with Milestone (`## M1:`) and Task (`### M1.1:`) consistently across parser, ledger, tools (`task_id`, `milestone_id`), HTTP API, UI, en/vi locales, SPEC, CONTRACTS, README, and tests. Old `P` headings report `legacy-id`. Reset via new storage domain names (old data untouched, nothing deleted) and rewrite this file in M-format with only remaining work at cutover.
 - Done when: no "phase"/"plan" term remains in the plugin's user- or agent-facing surface; tests pass; this repo's board shows the M-format roadmap from a fresh ledger
 - Depends: P2.1
 

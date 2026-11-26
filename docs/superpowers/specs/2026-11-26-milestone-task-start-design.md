@@ -35,8 +35,9 @@ Rules:
 
 **Board reset for this repository (part of P3.1):**
 
-- After the rename is installed, delete this project's ledger records through the plugin's storage. This deletes records, so ask the human for explicit approval at that time.
-- In the same commit, rewrite `ROADMAP.md` in `M` format so that it lists only the remaining work: Start becomes `M1.1` and Publish becomes `M1.2`, or similar.
+- The persisted ledger schema stores `planId`, so renamed code cannot open the old records. The reset therefore uses new storage domain names, `dsh_roadmap_board_v2` and `dsh_roadmap_board_archive_v2`.
+- The new code starts with an empty board. The old domains are left untouched on disk and nothing is deleted.
+- In the same cutover commit, rewrite `ROADMAP.md` in `M` format so that it lists only the remaining work: Start becomes `M1.1` and Publish becomes `M1.2`.
 - Finished history stays in git, in the old `ROADMAP.md` and the docs.
 
 Ordering constraint: the installed parser accepts only `P` IDs. Until the rename is installed, `ROADMAP.md` on the base branch must stay in `P` format.
