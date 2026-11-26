@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { apply, installHost, resolveConfig } from '../../index.mjs'
+import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC } from '../../src/store.mjs'
 
 function repo() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-boot-'))
@@ -156,10 +157,10 @@ function fakeSpec(name, tables) {
 test('boot: normal load opens only the active domain; the archive domain opens on the first compaction', async (t) => {
   const r = repo()
   t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
-  const medium = new Map([['dsh_roadmap_board_archive', new Map([['archives', new Map()]])]])
+  const medium = new Map([[`${ARCHIVE_DOMAIN_SPEC.name}`, new Map([['archives', new Map()]])]])
   const specs = {
-    roadmapDomainSpec: () => fakeSpec('dsh_roadmap_board', ['projects']),
-    roadmapArchiveDomainSpec: () => fakeSpec('dsh_roadmap_board_archive', ['archives']),
+    roadmapDomainSpec: () => fakeSpec(`${DOMAIN_SPEC.name}`, ['projects']),
+    roadmapArchiveDomainSpec: () => fakeSpec(`${ARCHIVE_DOMAIN_SPEC.name}`, ['archives']),
   }
   function start() {
     const facility = fakeFacility(medium)
@@ -176,10 +177,10 @@ test('boot: normal load opens only the active domain; the archive domain opens o
   await service.claim(op)
   for (let i = 0; i < 51; i++) await service.note({ ...op, text: `note ${i}` })
   await service.submit({ ...op, text: 'done' })
-  assert.deepEqual(facility.loads, ['dsh_roadmap_board/projects'])
+  assert.deepEqual(facility.loads, [`${DOMAIN_SPEC.name}/projects`])
   await service.approve({ projectId: id, taskId: op.taskId })
-  assert.deepEqual(facility.loads, ['dsh_roadmap_board/projects', 'dsh_roadmap_board_archive/archives'])
-  const archived = medium.get('dsh_roadmap_board_archive').get('archives')
+  assert.deepEqual(facility.loads, [`${DOMAIN_SPEC.name}/projects`, `${ARCHIVE_DOMAIN_SPEC.name}/archives`])
+  const archived = medium.get(`${ARCHIVE_DOMAIN_SPEC.name}`).get('archives')
   assert.equal(archived.size, 4)
   await f.dispose()
 
@@ -187,7 +188,7 @@ test('boot: normal load opens only the active domain; the archive domain opens o
   await restart.host.ready
   const view = await restart.host.service.refresh(id, { force: true })
   assert.equal(view.milestones[0].tasks[0].status, 'done')
-  assert.deepEqual(restart.facility.opens, ['dsh_roadmap_board'])
-  assert.deepEqual(restart.facility.loads, ['dsh_roadmap_board/projects'])
+  assert.deepEqual(restart.facility.opens, [`${DOMAIN_SPEC.name}`])
+  assert.deepEqual(restart.facility.loads, [`${DOMAIN_SPEC.name}/projects`])
   await restart.f.dispose()
 })

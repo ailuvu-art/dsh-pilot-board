@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { archiveKey, memoryTable, newProjectRecord, fromDomain } from '../../src/store.mjs'
+import { archiveKey, memoryTable, newProjectRecord, fromDomain, DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC } from '../../src/store.mjs'
 
 test('memory table round-trips records', async () => {
   const t = memoryTable()
@@ -23,7 +23,7 @@ test('the archive domain opens lazily: never on load, once on the first put, wit
   const specs = []
   const opened = []
   const h = fromDomain({ table: () => memoryTable(), close: async () => {} }, {
-    spec: () => ({ name: 'dsh_roadmap_board_archive', marker: specs.length++ }),
+    spec: () => ({ name: `${ARCHIVE_DOMAIN_SPEC.name}`, marker: specs.length++ }),
     open: async (spec) => {
       opened.push(spec)
       return { table: (name) => { assert.equal(name, 'archives'); return archives }, close: async () => {} }
@@ -70,4 +70,9 @@ test('archiveKey is deterministic and injective on tuples', () => {
   ])
   assert.equal(keys.size, 7)
   for (const key of keys) assert.match(key, /^ev_[A-Za-z0-9_-]+$/)
+})
+
+test('Milestone/Task schema uses fresh v2 domains so old planId records are never opened', () => {
+  assert.equal(DOMAIN_SPEC.name, 'dsh_roadmap_board_v2')
+  assert.equal(ARCHIVE_DOMAIN_SPEC.name, 'dsh_roadmap_board_archive_v2')
 })

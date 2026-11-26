@@ -2,9 +2,9 @@
  * Persistence adapter (SPEC §9, P2.2 ledger compaction).
  *
  * Two storage domains:
- * - `dsh_roadmap_board` (active): table `projects`, key = projectId, value =
+ * - `dsh_roadmap_board_v2` (active): table `projects`, key = projectId, value =
  *   ProjectRecord with the retained events and compact checkpoints.
- * - `dsh_roadmap_board_archive`: table `archives`, key = a deterministic
+ * - `dsh_roadmap_board_archive_v2`: table `archives`, key = a deterministic
  *   encoding of `[projectId, taskId, seq]`, value = the archived LedgerEvent.
  *
  * The archive is opened lazily, on the first write or explicit history read:
@@ -14,10 +14,14 @@
  * Real handles come from `ctx.storageDomain.open`; tests use `memoryTable()`.
  */
 
-export const DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board', version: 1 })
-
-/** Archive domain identity (P2.2). */
-export const ARCHIVE_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_archive', version: 1 })
+/**
+ * Active domain identity. `_v2` since the Milestone/Task rename (P3.1): records
+ * now store `taskId`, so the old `dsh_roadmap_board` domain (with `planId`) is
+ * left untouched and never opened. A new name, not a version bump: no migration.
+ */
+export const DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_v2', version: 1 })
+/** Archive domain identity (P2.2); `_v2` for the same reason. */
+export const ARCHIVE_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_archive_v2', version: 1 })
 
 /**
  * Physical storage key of one archived event: a deterministic, reversible
