@@ -185,7 +185,7 @@ The follow-up is a user message in the session log, so it is reconstructable fro
 
 ## 9. Data model
 
-Storage domains `dsh_roadmap_board_v2` (active ledger) and `dsh_roadmap_board_archive_v2` (archived events), version 1.
+Storage domains `dsh_roadmap_board_v2` (active ledger) and `dsh_roadmap_board_archive_v2` (archived events), version 1. They start fresh at the Milestone/Task rename: the old `dsh_roadmap_board` and `dsh_roadmap_board_archive` domains are left untouched and never read, and rolling back to a pre-rename release reopens them as they were at the rename without the work recorded in v2.
 
 ```ts
 interface ProjectRecord {          // table: projects, key = projectId
