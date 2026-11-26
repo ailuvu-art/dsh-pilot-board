@@ -44,6 +44,8 @@ Ordering constraint: the installed parser accepts only `P` IDs. Until the rename
 
 ## 2. Start a task from the board (P3.2)
 
+> **Superseded** by `2026-11-26-start-and-activity-design.md` (M1.1 Start + Claim here, M1.2 agent activity). Kept for history.
+
 A **todo** task whose dependencies are all done shows a **Start ▾** button with two choices.
 
 ```mermaid
