@@ -36,10 +36,18 @@ Soft cap keeps every transition; add archiving of finished plan histories so a l
 - Depends: —
 
 ## P3: v2 features
-### P3.1: Start a session for a plan from the board
-- Done when: a "Start" button on a todo plan opens a new session in a new worktree with the plan claimed
+Design: docs/superpowers/specs/2026-11-26-milestone-task-start-design.md
+
+### P3.1: Milestone/Task rename and board reset
+Replace phase/plan with Milestone (`## M1:`) and Task (`### M1.1:`) consistently across parser, ledger, tools (`task_id`, `milestone_id`), HTTP API, UI, en/vi locales, SPEC, CONTRACTS, README, and tests. Old `P` headings report `legacy-id`. After install, reset this project's ledger (explicit human approval required) and rewrite this file in M-format with only remaining work.
+- Done when: no "phase"/"plan" term remains in the plugin's user- or agent-facing surface; tests pass; this repo's board shows the M-format roadmap from a fresh ledger
 - Depends: P2.1
 
-### P3.2: Publish package
+### P3.2: Start a task from the board
+A "Start ▾" button on a claimable todo task: "New session" creates a git worktree (branch `task/<id>-<slug>`, path `<repo>-worktrees/<id>`) and a session in it; "This session" uses the sidebar session. Both claim the task and send a kickoff message so the agent starts working. Nothing is deleted on failure.
+- Done when: both Start options work in the live GUI with the task claimed and the agent working; unit tests cover success, not-claimable, conflict, and post-worktree failure
+- Depends: P3.1
+
+### P3.3: Publish package
 - Done when: README screenshots added and the package installs from npm into a clean profile
-- Depends: P2.1
+- Depends: P3.2
