@@ -12,7 +12,7 @@ import { test } from 'node:test'
 
 import { resolveConfig } from '../../src/config.mjs'
 import { RoadmapError } from '../../src/errors.mjs'
-import { collectFeedback, createRoadmapService, feedbackMessage } from '../../src/service.mjs'
+import { approvalMessage, collectFeedback, createRoadmapService, feedbackMessage } from '../../src/service.mjs'
 import { memoryTable, newProjectRecord } from '../../src/store.mjs'
 
 const ROADMAP = `# Roadmap: Demo project
@@ -387,6 +387,26 @@ test('feedback delivery: claimant gets the SPEC §7 text as a follow-up and keep
   assert.equal(after.claim.sessionId, 'sess-a', 'the claim is kept')
   assert.deepEqual(after.timeline.map((event) => event.kind), ['claim', 'submit', 'feedback'])
   assert.equal(after.timeline.at(-1).actor, 'human')
+})
+
+test('approval is delivered to the claimant session after the plan is done', async () => {
+  const delivered = []
+  const { service, projectId } = setup({ deliverFeedback: async (sessionId, message) => { delivered.push({ sessionId, message }); return { ok: true } } })
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'ready' })
+  const view = await service.approve({ projectId, planId: 'P1.1' })
+
+  assert.equal(plan(view, 'P1.1').status, 'done')
+  assert.deepEqual(delivered, [{ sessionId: 'sess-a', message: approvalMessage({ id: 'P1.1', title: 'CI setup' }) }])
+  assert.match(delivered[0].message, /^\[Roadmap review\] Approved P1\.1 "CI setup"/)
+})
+
+test('undeliverable approval keeps the plan done', async () => {
+  const { service, projectId } = setup({ deliverFeedback: async () => { throw new Error('gone') } })
+  await service.claim({ ...A(), planId: 'P1.1' })
+  await service.submit({ ...A(), planId: 'P1.1', text: 'ready' })
+  const view = await service.approve({ projectId, planId: 'P1.1' })
+  assert.equal(plan(view, 'P1.1').status, 'done')
 })
 
 test('feedback on a plan that is not in review is refused and not delivered', async () => {

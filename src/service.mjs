@@ -93,6 +93,15 @@ export function feedbackMessage(plan, text) {
 }
 
 /**
+ * Text of the follow-up message delivered to the claimant when a human approves its plan.
+ * @param {{ id: string, title: string }} plan
+ * @returns {string}
+ */
+export function approvalMessage(plan) {
+  return `[Roadmap review] Approved ${plan.id} "${plan.title}": the plan is done and your claim is released. Do not change this plan further.`
+}
+
+/**
  * Every feedback text recorded on one plan, oldest first, including texts that
  * a failed delivery carried onto its system release (SPEC §7 step 3: the next
  * claimant receives them). Unknown text shapes are skipped, never thrown on.
@@ -828,9 +837,23 @@ export function createRoadmapService({
     },
 
     // ── human ops (board) ─────────────────────────────────────────────────
-    approve({ projectId, planId }) {
-      requireRecord(projectId)
-      return commit(projectId, [{ kind: 'approve', planId: String(planId ?? ''), actor: 'human' }])
+    async approve({ projectId, planId }) {
+      const record = requireRecord(projectId)
+      const id = String(planId ?? '')
+      // Approval clears the claim, so read the claimant before committing.
+      const claimant = fold(record.events ?? [], record.checkpoints).get(id)?.claim?.sessionId ?? null
+      const view = await commit(projectId, [{ kind: 'approve', planId: id, actor: 'human' }])
+      // Best effort: the approval is durable either way; a failed delivery is only logged.
+      if (claimant !== null && typeof deliverFeedback === 'function') {
+        const title = findPlan(view, id)?.plan?.title ?? id
+        try {
+          const result = await deliverFeedback(claimant, approvalMessage({ id, title }))
+          if (result?.ok !== true) logger?.warn?.(`roadmap-board: approval of ${id} not delivered (${String(result?.code ?? 'unknown')})`)
+        } catch (error) {
+          logger?.warn?.(`roadmap-board: approval of ${id} not delivered (${String(error?.message ?? error)})`)
+        }
+      }
+      return view
     },
 
     feedback({ projectId, planId, text }) {
