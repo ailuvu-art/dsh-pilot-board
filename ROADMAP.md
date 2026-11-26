@@ -16,35 +16,60 @@ Each claimed task card shows a live tree: the claimant agent and nested sub-agen
 - Depends: M1.1
 
 ### M1.3: Publish package
-- Done when: README screenshots added and the package installs from npm into a clean profile
+- Done when: README screenshots match the release; install the exact published npm package version in a clean profile without a local checkout link, open the board, and smoke-test Start on a disposable repo. Record the version, install command, and smoke-test result.
 - Depends: M1.2
 
 ## M2: Run tasks on the board
 Keep ideation and roadmap decisions in chat; do day-to-day task work on the board.
 
-### M2.1: Answer agent questions from the board
-Show open questions and blockers in a Needs your attention queue. Route replies to the correct task session and keep the exchange on the task.
-- Done when: in the live GUI, a user starts a task, finds an agent question, answers it, and verifies the agent receives the reply without opening chat; the question and answer remain visible after reopening the board; delivery failures are visible and retryable
+For M2–M5, before implementation the task owner, QA reviewer, and human decision-maker agree on scope, success/failure scenarios, and the evidence to collect. QA records each scenario's result and evidence; the human makes the final decision. Package publication is not a dependency for M2.
+
+### M2.1: Persist agent questions and route replies
+- Done when: with two task sessions open, a reply reaches only the session that asked the question; question, reply and delivery status survive a host restart; failed delivery is distinguishable from success and retry does not deliver the same reply twice. Evidence: integration results with task and session IDs.
 - Depends: M1.2
+
+### M2.2: Resolve questions in Needs your attention
+- Done when: in the live GUI, start a task, find an open question, answer it without opening chat, and see confirmation from the agent; a delivery failure can be retried on the board. Reloading preserves the exchange. Informational blockers are visibly distinct from questions requiring a reply. Evidence: GUI recording covering success and retry.
+- Depends: M2.1
 
 ## M3: Review versioned specs and plans
 
-### M3.1: Approve or request changes to specs and plans
-Agents submit reviewable revisions on the task. Reviewers can compare revisions, approve a revision, or request changes with a reason.
-- Done when: a reviewer approves spec v1, requests changes to plan v1, then approves plan v2 from the board; decisions remain attached to their exact revisions and new revisions never inherit approval
-- Depends: M2.1
+### M3.1: Submit immutable spec and plan revisions
+- Done when: an agent submits spec v1 and plan v1/v2; each is retrievable with its own ID, type, author and content; v1 is unchanged after v2 and a restart. Evidence: integration assertions on revision IDs and content.
+- Depends: M2.2
+
+### M3.2: Record human decisions against exact revisions
+- Done when: approving v1 never approves v2; a change request without a reason is rejected; a submission from a stale view cannot modify the decision on the newer revision. Evidence: service/API tests for authorized and rejected decisions.
+- Depends: M3.1
+
+### M3.3: Compare and review revisions on the board
+- Done when: in the GUI, approve spec v1, request changes to plan v1, compare plan v1/v2, and approve plan v2. After reload, all decisions and reasons are on the correct revisions. Evidence: recording with revision IDs.
+- Depends: M3.2
 
 ## M4: Review visual design artifacts
 
-### M4.1: Preview HTML mockups and technical diagrams
-Attach UI/UX HTML mockups and Mermaid diagrams for database models, sequences, and system architecture to the spec or plan revision they illustrate.
-- Done when: a reviewer opens both kinds of preview and leaves feedback tied to the revision being viewed; HTML previews are isolated from board data and privileges
-- Depends: M3.1
+### M4.1: Attach artifacts and feedback to a revision
+- Done when: an artifact and feedback on v1 remain visible on v1 after publishing v2 and reloading; neither is silently moved to v2. Evidence: integration assertions plus GUI captures of both revisions.
+- Depends: M3.3
+
+### M4.2: Preview isolated HTML mockups
+- Done when: a valid mockup opens from the revision, an unavailable artifact shows a clear error, and isolation tests confirm the preview cannot access board data or use board privileges. Evidence: GUI capture and isolation test results.
+- Depends: M4.1
+
+### M4.3: Preview technical diagrams
+- Done when: Mermaid examples for a data model, sequence and architecture render in the GUI; malformed input shows a local error without disrupting the board. Evidence: captures of all three examples and the error state.
+- Depends: M4.1
 
 ## M5: Verify QA and accept work with evidence
 
-### M5.1: Review evidence and accept a task on the board
-Report Pass, Fail, or Not checked per acceptance criterion, with supporting screenshots, logs, test results, or reproduction steps and the commit or build tested.
-- Done when: a reviewer can trace a result to its evidence, request a fix for a failure, and review a retest without losing history; evidence for an older build is not presented as verification of the new build
-- Done when: after agreeing on the roadmap in chat, a user takes a real task from Start through an agent question, spec and plan approval, visual review, QA evidence, and final acceptance without reopening chat
-- Depends: M4.1
+### M5.1: Report QA per criterion and tested commit or build
+- Done when: the reviewer can open supporting evidence from each Pass, Fail, or Not checked result and identify the tested commit/build. Reporting on build B does not overwrite build A or present its evidence as current. Evidence: two-build integration test and GUI captures.
+- Depends: M3.3
+
+### M5.2: Request a fix, review a retest, and accept work
+- Done when: a human sees build A fail, requests a fix, reviews the retest on build B without losing history, and accepts build B against its report. The service rejects acceptance based only on a stale report or by an agent. Evidence: timeline recording and rejected-case API tests.
+- Depends: M5.1
+
+### M5.3: Run an independent board-first acceptance trial
+- Done when: after agreeing on the roadmap in chat, a human uses the live board on a real task to start work, answer an agent question, review the spec/plan and both artifact types, inspect QA evidence, and accept the task. No chat or direct API workaround is needed; history remains visible after reload. Evidence: independent QA checklist and recording with task, session, revision and build IDs.
+- Depends: M4.2, M4.3, M5.2
