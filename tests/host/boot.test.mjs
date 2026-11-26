@@ -42,7 +42,9 @@ function fakeCtx(cwds) {
     }
   }
   const ctx = {
-    get: n => services[n], on: (n, f) => { handlers[n] = f }, effect, logger: { warn() {}, info() {} },
+    get: n => services[n], effect,
+    // Cordis keeps every listener of an event; handlers[n] fans out to all of them.
+    on: (n, f) => { const prev = handlers[n]; handlers[n] = prev === undefined ? f : (...a) => { prev(...a); f(...a) } }, logger: { warn() {}, info() {} },
     inject: (names, callback) => { waiting.push({ names, callback }); fire() },
   }
   const exec = id => ({ agent: { session: sess(id) } })
@@ -191,4 +193,22 @@ test('boot: normal load opens only the active domain; the archive domain opens o
   assert.deepEqual(restart.facility.opens, [`${DOMAIN_SPEC.name}`])
   assert.deepEqual(restart.facility.loads, [`${DOMAIN_SPEC.name}/projects`])
   await restart.f.dispose()
+})
+
+test('host boot: /capabilities reports start once a sessionController exists', async (t) => {
+  const r = repo()
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
+  const f = fakeCtx({ s1: r.main })
+  const get = f.ctx.get
+  let controller
+  f.ctx.get = name => name === 'sessionController' ? controller : get(name)
+  await apply(f.ctx, {})
+  const srv = http.createServer(f.routes[0].handler).listen(0)
+  await new Promise(res => srv.on('listening', res))
+  t.after(() => srv.close())
+  const url = `http://127.0.0.1:${srv.address().port}/api/roadmap-board/capabilities`
+  assert.deepEqual(await (await fetch(url)).json(), { start: false })
+  controller = { create: async () => ({ sessionId: 'S-new' }), resolveAgent: async () => ({ error: { code: 'session/not-found' } }) }
+  assert.deepEqual(await (await fetch(url)).json(), { start: true }, 'a sessionController provided later is noticed')
+  await f.dispose()
 })

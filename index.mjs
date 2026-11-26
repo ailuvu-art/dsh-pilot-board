@@ -53,8 +53,9 @@ export function installHost(ctx, config, domainSpecs) {
     await store?.close?.()
   }, 'roadmap-board: service')
   host.ready = (async () => {
-    const [{ createRoadmapService }, { createTools }, lifecycle] = await Promise.all([
+    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule] = await Promise.all([
       import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/lifecycle.mjs'),
+      import('./src/start.mjs'), import('./src/git.mjs'),
     ])
     store = await openTable(ctx, domainSpecs)
     if (host.disposed) return
@@ -69,7 +70,8 @@ export function installHost(ctx, config, domainSpecs) {
       logger: { info: m => ctx.logger?.info?.(m), warn: log },
     })
     host.service = service
-    lifecycle.wireLifecycle(ctx, { service, config, log })
+    const tracker = lifecycle.createTurnTracker()
+    lifecycle.wireLifecycle(ctx, { service, config, log, tracker })
 
     const { createApiHandler, BASE_PATH } = await import('./src/api.mjs')
     if (host.disposed) return
@@ -88,10 +90,18 @@ export function installHost(ctx, config, domainSpecs) {
     whenAvailable(ctx, ['webServer', 'connection'], (scope) => {
       const webServer = scope.get('webServer')
       const connection = scope.get('connection')
+      // Always built: sessionController may appear later, so availability is
+      // read per request (`startAvailable`) and start() itself refuses with
+      // start-unavailable while the controller is missing.
+      const deliver = lifecycle.createFeedbackDelivery(ctx, log)
+      const sessionsPort = lifecycle.createSessionsPort(ctx, { tracker, deliver, cwdOf: (id) => cwdOfSession(ctx, id) })
+      const starter = createStarter({ service, git: gitModule, sessions: sessionsPort, gitOptions: { timeoutMs: config.gitTimeoutMs } })
       const handler = createApiHandler({
         service,
         rejection: (req) => connection.requestRejection?.(req),
         cwdOfSession: (sessionId) => cwdOfSession(ctx, sessionId),
+        starter,
+        startAvailable: () => sessionsPort.available(),
       })
       host.api = handler
       scope.effect(() => {

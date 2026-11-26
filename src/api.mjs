@@ -58,10 +58,12 @@ const releaseChannel = (channels, projectId, channel) => {
  *   service: import('./service.mjs').RoadmapService,
  *   rejection?: (req: import('node:http').IncomingMessage) => 401 | 403 | undefined,
  *   cwdOfSession?: (sessionId: string) => string | undefined | Promise<string | undefined>,
+ *   starter?: { start: (input: { projectId: string, taskId: string, mode: string, sessionId?: string }) => Promise<object> } | null,
+ *   startAvailable?: () => boolean,
  * }} options
  * @returns {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>) & { close: () => void }}
  */
-export function createApiHandler({ service, rejection, cwdOfSession } = {}) {
+export function createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable } = {}) {
   if (service === undefined || service === null) throw new TypeError('createApiHandler needs a service')
   /** @type {Map<string, { listeners: Set<(view: object) => void>, unsubscribe?: () => void }>} */
   const channels = new Map()
@@ -298,6 +300,22 @@ export function createApiHandler({ service, rejection, cwdOfSession } = {}) {
         if (value !== undefined && value.trim() === '') throw badRequest(`"${field}" must not be empty.`)
       }
       return sendJson(res, 200, await service.setProjectSettings(projectId, patch))
+    }
+
+    if (rest === '/capabilities') {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      return sendJson(res, 200, { start: startAvailable?.() ?? Boolean(starter) })
+    }
+    const startRoute = /^\/tasks\/([^/]+)\/start$/.exec(rest)
+    if (startRoute !== null) {
+      if (method !== 'POST') return methodNotAllowed('POST')
+      if (starter === undefined || starter === null) throw new RoadmapError('start-unavailable', 'Starting a session is not available on this Host.', 503)
+      const taskId = pathParam(startRoute[1])
+      const body = await readBody(req)
+      const projectId = requiredString(body, 'projectId')
+      const mode = requiredString(body, 'mode')
+      const sessionId = optionalString(body, 'sessionId')
+      return sendJson(res, 200, await starter.start({ projectId, taskId, mode, sessionId }))
     }
 
     const task = /^\/tasks\/([^/]+)\/(approve|feedback|release|reopen)$/.exec(rest)
