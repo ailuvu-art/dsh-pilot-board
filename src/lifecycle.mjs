@@ -47,12 +47,58 @@ export function createFeedbackDelivery(ctx, log) {
   }
 }
 
+/** Sessions with a running turn, from `turn/start` / `turn/end` (best effort: unknown after a restart = idle). */
+export function createTurnTracker() {
+  const running = new Set()
+  return {
+    onEvent(session, event) {
+      const id = session?.header?.id ?? session?.id
+      if (typeof id !== 'string') return
+      if (event?.type === 'turn/start') running.add(id)
+      else if (event?.type === 'turn/end') running.delete(id)
+    },
+    isBusy: (id) => running.has(id),
+  }
+}
+
+/**
+ * The sessions port for src/start.mjs, built from DSH services (docs/DSH-API.md).
+ * A new session joins the workspace of the repository root (created or reused,
+ * so it is listed with the project), then moves into the task worktree.
+ */
+export function createSessionsPort(ctx, { tracker, deliver, cwdOf }) {
+  const controller = () => ctx.get?.('sessionController')
+  return {
+    // workingDirectory.set is required too: without it a new session could be
+    // created but never moved into the worktree (an orphan).
+    available: () => typeof controller()?.create === 'function' && typeof controller()?.resolveAgent === 'function'
+      && typeof ctx.get?.('workingDirectory')?.set === 'function',
+    async create(root) {
+      const registry = ctx.get?.('workspaceRegistry')
+      const workspace = typeof registry?.create === 'function' ? await registry.create(root) : undefined
+      const created = await controller().create(workspace === undefined ? { cwd: root } : { workspaceId: workspace.id })
+      return created.sessionId
+    },
+    async setCwd(sessionId, dir) {
+      const found = await controller().resolveAgent(sessionId)
+      if (found === undefined || 'error' in found) throw new Error(`cannot resolve session ${sessionId}: ${String(found?.error?.code ?? 'session/not-found')}`)
+      const wd = ctx.get?.('workingDirectory')
+      if (typeof wd?.set !== 'function') throw new Error('the workingDirectory service is unavailable')
+      await wd.set(found.agent, dir)
+    },
+    isArchived: (id) => [...(ctx.get?.('workspaceRegistry')?.archivedSessionIds ?? [])].includes(id),
+    isBusy: (id) => tracker.isBusy(id),
+    cwdOf,
+    deliver,
+  }
+}
+
 /**
  * Wire DSH events to the service.
  * @param {object} ctx
- * @param {{ service: object, config: object, log: (m: string) => void }} deps
+ * @param {{ service: object, config: object, log: (m: string) => void, tracker?: ReturnType<typeof createTurnTracker> }} deps
  */
-export function wireLifecycle(ctx, { service, config, log }) {
+export function wireLifecycle(ctx, { service, config, log, tracker }) {
   if (config.autoReleaseOnError) {
     ctx.on('session/event', (session, event) => {
       const cause = releaseCauseForTurnEnd(event)
@@ -62,6 +108,7 @@ export function wireLifecycle(ctx, { service, config, log }) {
       service.releaseSession(sessionId, cause).catch(e => log(`roadmap-board: auto-release failed: ${String(e)}`))
     }, { global: true })
   }
+  if (tracker !== undefined) ctx.on('session/event', (session, event) => tracker.onEvent(session, event), { global: true })
   ctx.on('workspace/session-archived', ({ sessionId }) => {
     service.releaseSession(sessionId, 'session archived').catch(e => log(`roadmap-board: archive release failed: ${String(e)}`))
   })

@@ -610,6 +610,29 @@ export function createRoadmapService({
   }
 
   /**
+   * Upfront claim checks on a view (SPEC §5); `sessionId` optional.
+   * @param {BoardView} view @param {string} taskId @param {string} [sessionId] @returns {TaskView}
+   */
+  function assertClaimable(view, taskId, sessionId) {
+    const target = findTask(view, taskId)
+    if (target.task.status !== 'todo' || target.task.claim !== null) {
+      throw fail('already-claimed', `task ${taskId} is already claimed${target.task.claim ? ` by session ${target.task.claim.sessionId}` : ''} (${target.task.status})`)
+    }
+    // A dependency that names no task can never be done, so it is open
+    // (SPEC §4 ignores an unknown dependency id; the call fails with
+    // `dependencies-open`, not "unknown task").
+    const open = target.task.depends.filter((dep) => findDependency(view, dep) !== 'done')
+    if (open.length) throw fail('dependencies-open', `task ${taskId} has open dependencies: ${open.join(', ')}`)
+    // SPEC §5: at most one active claim per session; `review` counts, so a
+    // session waiting for review cannot take another task.
+    if (typeof sessionId === 'string') {
+      const own = ownTaskOf(view, sessionId)
+      if (own !== null) throw fail('session-has-claim', `session ${sessionId} already holds a claim on ${own}`)
+    }
+    return target.task
+  }
+
+  /**
    * The session's active claim from the derived view (no extra fold), in any
    * of the ledger's active states — `in_progress`, `blocked`, or `review`.
    * @param {BoardView} view @param {string} sessionId @returns {string|null}
@@ -779,19 +802,7 @@ export function createRoadmapService({
       // Cheap precondition on the view we just read, so an impossible claim
       // fails without waiting for the write slot; `applyCommand` re-checks
       // everything inside it against the latest ledger.
-      const target = findTask(view, taskId)
-      if (target.task.status !== 'todo' || target.task.claim !== null) {
-        throw fail('already-claimed', `task ${taskId} is already claimed${target.task.claim ? ` by session ${target.task.claim.sessionId}` : ''} (${target.task.status})`)
-      }
-      // A dependency that names no task can never be done, so it is open
-      // (SPEC §4 ignores an unknown dependency id; the call fails with
-      // `dependencies-open`, not "unknown task").
-      const open = target.task.depends.filter((dep) => findDependency(view, dep) !== 'done')
-      if (open.length) throw fail('dependencies-open', `task ${taskId} has open dependencies: ${open.join(', ')}`)
-      // SPEC §5: at most one active claim per session; `review` counts, so a
-      // session waiting for review cannot take another task.
-      const own = ownTaskOf(view, op.sessionId)
-      if (own !== null) throw fail('session-has-claim', `session ${op.sessionId} already holds a claim on ${own}`)
+      assertClaimable(view, taskId, op.sessionId)
 
       const caller = await probeCaller(op.cwd)
       /** @type {object} */
@@ -814,6 +825,19 @@ export function createRoadmapService({
         }
       })
       return { view: next, task: findTask(next, taskId).task, feedback }
+    },
+
+    /**
+     * The upfront `claim` checks for the board's Start control, without
+     * claiming: forces a head check, then throws what `claim` would throw.
+     * @param {{ projectId: string, taskId: string, sessionId?: string }} op
+     * @returns {Promise<{ task: TaskView, record: { commonDir: string, repoName: string, baseBranch: string } }>}
+     */
+    async checkClaimable({ projectId, taskId, sessionId }) {
+      const record = requireRecord(projectId)
+      const view = await refresh(projectId, { force: true })
+      const task = assertClaimable(view, String(taskId ?? ''), sessionId)
+      return { task, record: { commonDir: record.commonDir, repoName: record.repoName, baseBranch: record.baseBranch } }
     },
 
     note: (op) => agentWrite(op, 'note'),

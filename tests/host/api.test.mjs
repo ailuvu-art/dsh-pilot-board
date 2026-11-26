@@ -13,7 +13,7 @@ import http from 'node:http'
 import { afterEach, mock, test } from 'node:test'
 
 import { BASE_PATH, MAX_BODY_BYTES, createApiHandler } from '../../src/api.mjs'
-import { fail } from '../../src/errors.mjs'
+import { RoadmapError, fail } from '../../src/errors.mjs'
 
 const view = (projectId, revision = 0) => ({
   v: 1,
@@ -116,9 +116,9 @@ function fakeService() {
 }
 
 /** Start a real server for one handler; returns helpers and closes it after the test. */
-async function startServer({ rejection, cwdOfSession = () => '/work/proj-a' } = {}) {
+async function startServer({ rejection, cwdOfSession = () => '/work/proj-a', starter, startAvailable } = {}) {
   const service = fakeService()
-  const handler = createApiHandler({ service, rejection, cwdOfSession })
+  const handler = createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable })
   /** Live sockets, so a hung SSE response cannot keep a test file open. */
   const sockets = new Set()
   const server = http.createServer(handler)
@@ -691,4 +691,80 @@ test('an open stream sends a : ping every 15 seconds', async (t) => {
   } finally {
     live.reader.close()
   }
+})
+
+test('GET /capabilities reports whether starting a task is available', async () => {
+  const withStarter = await server({ starter: { start: async () => ({}) } })
+  const on = await request(withStarter.origin, 'GET', '/capabilities')
+  assert.equal(on.status, 200)
+  assert.deepEqual(on.body, { start: true })
+
+  const without = await server()
+  assert.deepEqual((await request(without.origin, 'GET', '/capabilities')).body, { start: false })
+
+  let available = false
+  const lazy = await server({ starter: { start: async () => ({}) }, startAvailable: () => available })
+  assert.deepEqual((await request(lazy.origin, 'GET', '/capabilities')).body, { start: false })
+  available = true
+  assert.deepEqual((await request(lazy.origin, 'GET', '/capabilities')).body, { start: true }, 'availability is read per request')
+
+  assert.equal((await request(without.origin, 'POST', '/capabilities', {})).status, 405)
+})
+
+test('POST /tasks/:id/start passes the request to the starter and answers 200', async () => {
+  const calls = []
+  const result = { sessionId: 'S-new', worktree: '/r-worktrees/m1-1', branch: 'task/m1-1', kickoff: { ok: true } }
+  const { origin } = await server({ starter: { start: async (input) => { calls.push(input); return result } } })
+  const response = await request(origin, 'POST', '/tasks/M1.1/start', { projectId: 'p', mode: 'new' })
+  assert.equal(response.status, 200)
+  assert.deepEqual(response.body, result)
+  assert.deepEqual(calls, [{ projectId: 'p', taskId: 'M1.1', mode: 'new', sessionId: undefined }])
+
+  await request(origin, 'POST', '/tasks/M1.1/start', { projectId: 'p', mode: 'current', sessionId: 'S1' })
+  assert.deepEqual(calls[1], { projectId: 'p', taskId: 'M1.1', mode: 'current', sessionId: 'S1' })
+
+  const noMode = await request(origin, 'POST', '/tasks/M1.1/start', { projectId: 'p' })
+  assert.equal(noMode.status, 400)
+  assert.equal(calls.length, 2, 'a bad body never reaches the starter')
+})
+
+test('POST /tasks/:id/start keeps a starter RoadmapError status and code', async () => {
+  const { origin } = await server({ starter: { start: async () => { throw new RoadmapError('worktree-exists', 'Worktree exists.', 409) } } })
+  const response = await request(origin, 'POST', '/tasks/M1.1/start', { projectId: 'p', mode: 'new' })
+  assert.equal(response.status, 409)
+  assert.equal(response.body.code, 'worktree-exists')
+})
+
+test('POST /tasks/:id/start without a starter is 503 start-unavailable', async () => {
+  const { origin } = await server()
+  const response = await request(origin, 'POST', '/tasks/M1.1/start', { projectId: 'p', mode: 'new' })
+  assert.equal(response.status, 503)
+  assert.equal(response.body.code, 'start-unavailable')
+})
+
+test('GET on the start route is 405', async () => {
+  const { origin } = await server({ starter: { start: async () => ({}) } })
+  const response = await request(origin, 'GET', '/tasks/M1.1/start')
+  assert.equal(response.status, 405)
+  assert.equal(response.headers.get('allow'), 'POST')
+})
+
+test('rejection() blocks the capabilities and start routes with 401', async () => {
+  const calls = []
+  const { origin } = await server({ rejection: () => 401, starter: { start: async (input) => { calls.push(input); return {} } } })
+  const caps = await request(origin, 'GET', '/capabilities')
+  assert.equal(caps.status, 401)
+  assert.equal(caps.body, undefined)
+  const start = await request(origin, 'POST', '/tasks/M1.1/start', { projectId: 'p', mode: 'new' })
+  assert.equal(start.status, 401)
+  assert.equal(start.body, undefined)
+  assert.deepEqual(calls, [], 'a rejected start never reaches the starter')
+})
+
+test('an encoded task id on the start route is decoded before the starter', async () => {
+  const calls = []
+  const { origin } = await server({ starter: { start: async (input) => { calls.push(input); return {} } } })
+  const response = await request(origin, 'POST', '/tasks/M1%2F1/start', { projectId: 'p', mode: 'new' })
+  assert.equal(response.status, 200)
+  assert.equal(calls[0].taskId, 'M1/1')
 })

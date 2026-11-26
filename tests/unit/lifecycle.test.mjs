@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { releaseCauseForTurnEnd, feedbackMessage, createFeedbackDelivery, wireLifecycle } from '../../src/lifecycle.mjs'
+import { releaseCauseForTurnEnd, feedbackMessage, createFeedbackDelivery, wireLifecycle, createSessionsPort, createTurnTracker } from '../../src/lifecycle.mjs'
 
 const turnEnd = reason => ({ type: 'turn/end', data: { turn: 1, reason } })
 
@@ -45,4 +45,65 @@ test('wireLifecycle releases on error turn and archive', async () => {
   handlers['workspace/session-archived']({ sessionId: 's3' })
   await new Promise(r => setImmediate(r))
   assert.deepEqual(calls.map(c => c[0]), ['s1', 's3'])
+})
+
+test('turn tracker: busy between turn/start and turn/end', () => {
+  const tracker = createTurnTracker()
+  const session = { header: { id: 'S1' } }
+  assert.equal(tracker.isBusy('S1'), false)
+  tracker.onEvent(session, { type: 'turn/start', data: {} })
+  assert.equal(tracker.isBusy('S1'), true)
+  tracker.onEvent(session, { type: 'turn/end', data: { reason: { kind: 'completed' } } })
+  assert.equal(tracker.isBusy('S1'), false)
+})
+
+test('wireLifecycle feeds session events to the tracker even without auto-release', () => {
+  const handlers = {}
+  const ctx = { on: (name, fn) => { handlers[name] = fn } }
+  const tracker = createTurnTracker()
+  wireLifecycle(ctx, { service: { releaseSession: async () => 0 }, config: { autoReleaseOnError: false }, log: () => {}, tracker })
+  handlers['session/event']({ header: { id: 'S1' } }, { type: 'turn/start', data: {} })
+  assert.equal(tracker.isBusy('S1'), true)
+})
+
+test('sessions port: create in the workspace of the repo root, cd through workingDirectory', async () => {
+  const calls = []
+  const agent = { id: 'S-new' }
+  const ctx = {
+    get: (name) => ({
+      sessionController: {
+        create: async (request) => { calls.push(['create', request]); return { sessionId: 'S-new' } },
+        resolveAgent: async (id) => { calls.push(['resolve', id]); return { agent } },
+      },
+      workspaceRegistry: {
+        archivedSessionIds: ['S-old'],
+        create: async (dir) => { calls.push(['workspace', dir]); return { id: 'W1' } },
+      },
+      workingDirectory: { set: async (a, dir) => { calls.push(['cd', a.id, dir]); return dir } },
+    })[name],
+  }
+  const port = createSessionsPort(ctx, { tracker: createTurnTracker(), deliver: async () => ({ ok: true }), cwdOf: async () => '/repo' })
+  assert.equal(port.available(), true)
+  assert.equal(await port.create('/repo'), 'S-new')
+  await port.setCwd('S-new', '/repo-worktrees/m1-1')
+  assert.deepEqual(calls, [
+    ['workspace', '/repo'], ['create', { workspaceId: 'W1' }], ['resolve', 'S-new'], ['cd', 'S-new', '/repo-worktrees/m1-1'],
+  ])
+  assert.equal(port.isArchived('S-old'), true)
+  assert.equal(port.isArchived('S-new'), false)
+})
+
+test('sessions port: unavailable without sessionController', () => {
+  const port = createSessionsPort({ get: () => undefined }, { tracker: createTurnTracker(), deliver: async () => ({ ok: true }), cwdOf: async () => undefined })
+  assert.equal(port.available(), false)
+})
+
+test('sessions port: unavailable without workingDirectory.set (a start would orphan the session)', () => {
+  const services = { sessionController: { create: async () => ({ sessionId: 'S' }), resolveAgent: async () => ({ agent: {} }) } }
+  const port = createSessionsPort({ get: n => services[n] }, { tracker: createTurnTracker(), deliver: async () => ({ ok: true }), cwdOf: async () => undefined })
+  assert.equal(port.available(), false)
+  services.workingDirectory = { get: () => '/x' }
+  assert.equal(port.available(), false)
+  services.workingDirectory.set = async (a, dir) => dir
+  assert.equal(port.available(), true)
 })

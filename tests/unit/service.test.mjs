@@ -328,6 +328,39 @@ test('unknown task ids are rejected with unknown-task', async () => {
   await rejectsWith(() => service.claim({ ...A(), taskId: 'M9.9' }), 'unknown-task')
 })
 
+test('checkClaimable returns a claimable todo task and the project record fields', async () => {
+  const { service, git, projectId } = setup()
+  const before = git.state.headCalls
+  const result = await service.checkClaimable({ projectId, taskId: 'M1.1' })
+  assert.equal(result.task.id, 'M1.1')
+  assert.equal(result.task.status, 'todo')
+  assert.equal(result.task.title, 'CI setup')
+  assert.deepEqual(result.record, { commonDir: '/repos/demo/.git', repoName: 'demo', baseBranch: 'main' })
+  assert.ok(git.state.headCalls > before, 'checkClaimable forces a head check')
+})
+
+test('checkClaimable rejects an already-claimed task with the claim message', async () => {
+  const { service, projectId } = setup()
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  await assert.rejects(() => service.checkClaimable({ projectId, taskId: 'M1.1' }), (error) => {
+    assert.ok(error instanceof RoadmapError)
+    assert.equal(error.code, 'already-claimed')
+    assert.equal(error.message, 'task M1.1 is already claimed by session sess-a (in_progress)')
+    return true
+  })
+  await rejectsWith(() => service.checkClaimable({ projectId, taskId: 'M1.2' }), 'dependencies-open')
+})
+
+test('checkClaimable checks session-has-claim only when a sessionId is given', async () => {
+  const { service, projectId } = setup({ git: fakeGit({ roadmap: COMPACT_ROADMAP }) })
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  const free = await service.checkClaimable({ projectId, taskId: 'M1.2' })
+  assert.equal(free.task.id, 'M1.2')
+  await rejectsWith(() => service.checkClaimable({ projectId, taskId: 'M1.2', sessionId: 'sess-a' }), 'session-has-claim')
+  const other = await service.checkClaimable({ projectId, taskId: 'M1.2', sessionId: 'sess-b' })
+  assert.equal(other.task.id, 'M1.2')
+})
+
 // ── review flow ────────────────────────────────────────────────────────────
 
 test('submit -> approve -> done; an agent can never reach done itself', async () => {

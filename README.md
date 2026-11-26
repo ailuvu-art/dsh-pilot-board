@@ -68,6 +68,15 @@ stateDiagram-v2
 
 The project is resolved from the session's working directory, so start each agent session inside a worktree of the repository.
 
+## Start a task
+
+A `todo` task whose dependencies are done shows two controls:
+
+- **Start** creates the worktree `../<repo>-worktrees/<id>` on a new branch `task/<id>-<slug>` from the base branch, opens a new session in it, claims the task, and sends the agent a kickoff message. The board then opens the new session.
+- **Claim here** claims the task for the sidebar's current session and sends it the kickoff. It shows only for that session's own project and is disabled while the session already holds a claim.
+
+Start never deletes anything: if the branch or path already exists it stops with `worktree-exists`, and a later failure keeps the worktree and session and names them in the error. Both controls need the DSH session controller and working-directory service; without them `GET /api/roadmap-board/capabilities` reports `start: false` and the controls are hidden.
+
 ## Install (web profile)
 
 ```bash

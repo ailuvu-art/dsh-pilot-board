@@ -1258,3 +1258,334 @@ test('a project picked from the header loads and streams on first attach', async
     h.detachStore(store)
   })
 })
+
+/* ── Start / Claim here ───────────────────────────────────────────────────── */
+
+/** M1.0 done; M1.1 todo with its dependency done; M1.2 in progress; M1.3 waits on M1.2. */
+function startView(claimSessionId = 'sess-other') {
+  const task = (id, status, depends, claim = null) => ({
+    id, title: `Task ${id}`, description: '', doneWhen: null, depends, status, claim, lastSummary: null, timeline: [],
+  })
+  return {
+    v: 1,
+    project: { projectId: 'p1', repoName: 'repo', baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abcdef12' },
+    title: 'Demo',
+    errors: [],
+    milestones: [{
+      id: 'M1', title: 'Foundation', progress: { done: 1, total: 4 },
+      tasks: [
+        task('M1.0', 'done', [], { sessionId: 'sess-done', worktree: '/repo', branch: 'main', at: 1 }),
+        task('M1.1', 'todo', ['M1.0']),
+        task('M1.2', 'in_progress', [], { sessionId: claimSessionId, worktree: '/repo/w', branch: 'task/m1-2', at: 2 }),
+        task('M1.3', 'todo', ['M1.2']),
+        task('M1.4', 'todo', ['MX.9']),
+        task('M1.5', 'todo', [], { sessionId: 'sess-odd', worktree: '/repo', branch: 'main', at: 4 }),
+      ],
+    }],
+    removedTasks: [],
+    updatedAt: 3,
+  }
+}
+
+/**
+ * The rendered TaskCard of `taskId` (its element tree), for a board seeded
+ * through renderSnapshot with `capabilities`, in `dict`'s language.
+ */
+function startCard(taskId, {
+  capabilities = { start: true }, claimSessionId, dict = locales.en, sessionId = 'render-session',
+  view = startView(claimSessionId), picked = null,
+} = {}) {
+  const tr = translate(dict)
+  const slots = applyWith({ locale: { register: () => () => {}, bind: () => tr } })
+  hooks.renderSnapshot(view, tr, sessionId, null, undefined, capabilities)
+  let board = slots[0].component({ sessionId })
+  if (picked !== null) {
+    // The header picked another store: seed it, then open the board on it.
+    hooks.seedView(hooks.pickedStore(picked.projectId), picked.view)
+    board = hooks.board({ sessionId, openSession: (id) => id, t: tr, initialProjectId: picked.projectId })
+  }
+  const row = findComponent(board, 'MilestoneRow')
+  assert.ok(row !== undefined, 'the milestone row renders')
+  const card = walk(row.type({ ...row.props, open: true })).find(node => node.type?.name === 'TaskCard' && node.props.task.id === taskId)
+  assert.ok(card !== undefined, `the ${taskId} card renders`)
+  return card.type(card.props)
+}
+
+const buttonsOf = (tree) => walk(tree).filter(node => node.type === 'button')
+const buttonNamed = (tree, label) => buttonsOf(tree).find(node => textOf(node) === label)
+
+test('a claimable task shows Start and Claim here when the Host can start sessions', () => {
+  const tree = startCard('M1.1')
+  const start = buttonNamed(tree, 'Start')
+  assert.ok(start !== undefined, 'Start renders')
+  assert.match(start.props.className, /\brb-btn-primary\b/)
+  assert.equal(start.props.title, 'New session in a new worktree, task claimed')
+  const claim = buttonNamed(tree, 'Claim here')
+  assert.ok(claim !== undefined, 'Claim here renders')
+  assert.match(claim.props.className, /\brb-btn-link\b/)
+  assert.equal(claim.props.disabled, false)
+  assert.equal(claim.props.title, 'Claim in this session and start the agent')
+})
+
+test('without the start capability no Start or Claim here renders', () => {
+  const tree = startCard('M1.1', { capabilities: { start: false } })
+  assert.equal(buttonNamed(tree, 'Start'), undefined)
+  assert.equal(buttonNamed(tree, 'Claim here'), undefined)
+})
+
+test('Claim here is disabled while this session holds another claim', () => {
+  const tree = startCard('M1.1', { claimSessionId: 'render-session' })
+  const claim = buttonNamed(tree, 'Claim here')
+  assert.ok(claim !== undefined)
+  assert.equal(claim.props.disabled, true)
+  assert.equal(claim.props.title, 'This session already holds M1.2')
+  assert.equal(buttonNamed(tree, 'Start').props.disabled, false, 'Start opens a new session, so it stays available')
+})
+
+test('a todo task with an open dependency has no start controls', () => {
+  const tree = startCard('M1.3')
+  assert.equal(buttonNamed(tree, 'Start'), undefined)
+  assert.equal(buttonNamed(tree, 'Claim here'), undefined)
+})
+
+test('a dependency that names no task, or a todo task that has a claim, gets no start controls', () => {
+  for (const id of ['M1.4', 'M1.5']) {
+    const tree = startCard(id)
+    assert.equal(buttonNamed(tree, 'Start'), undefined, id)
+    assert.equal(buttonNamed(tree, 'Claim here'), undefined, id)
+  }
+})
+
+/** startView for project `projectId`, M1.2 claimed by `claimSessionId`. */
+const startViewOf = (projectId, claimSessionId) => {
+  const view = startView(claimSessionId)
+  return { ...view, project: { ...view.project, projectId } }
+}
+
+test('a picked project other than the Session\'s offers Start but not Claim here', () => {
+  const tree = startCard('M1.1', { picked: { projectId: 'p2', view: startViewOf('p2', 'sess-other') } })
+  assert.ok(buttonNamed(tree, 'Start') !== undefined, 'Start renders on the picked project')
+  assert.equal(buttonNamed(tree, 'Claim here'), undefined, 'Claim here binds the sidebar Session, so not on another project')
+})
+
+test('Claim here on a picked store of the Session\'s own project reads the claim from the Session store', () => {
+  // The Session store's view says render-session holds M1.2; the picked copy does not.
+  const tree = startCard('M1.1', {
+    view: startViewOf('p1', 'render-session'),
+    picked: { projectId: 'p1', view: startViewOf('p1', 'sess-other') },
+  })
+  const claim = buttonNamed(tree, 'Claim here')
+  assert.ok(claim !== undefined, 'same project: Claim here renders')
+  assert.equal(claim.props.disabled, true)
+  assert.equal(claim.props.title, 'This session already holds M1.2')
+})
+
+test('a removed task does not count as the Session\'s claim', () => {
+  const view = startView('sess-other')
+  view.removedTasks = [{
+    id: 'M9.9', title: 'Old', description: '', doneWhen: null, depends: [], status: 'in_progress',
+    claim: { sessionId: 'render-session', worktree: '/repo', branch: 'x', at: 1 }, lastSummary: null, timeline: [],
+  }]
+  const claim = buttonNamed(startCard('M1.1', { view }), 'Claim here')
+  assert.equal(claim.props.disabled, false)
+})
+
+test('the start notice names the task and session, or the kickoff failure code', () => {
+  const tr = translate(locales.en)
+  const params = []
+  hooks.startNotice((key, value) => { params.push([key, value]); return '' }, 'M1.1', { sessionId: 's-new', kickoff: { ok: true } })
+  assert.equal(params[0][0], 'task.started')
+  assert.equal(params[0][1].id, 'M1.1')
+  assert.match(String(params[0][1].session), /^s-new/)
+  assert.equal(hooks.startNotice(tr, 'M1.1', { sessionId: 's-new', kickoff: { ok: false, code: 'session-busy' } }),
+    'Claimed, but the kickoff message was not delivered (session-busy)')
+  assert.equal(hooks.startNotice(tr, 'M1.1', { sessionId: 's-new', kickoff: { ok: false } }),
+    'Claimed, but the kickoff message was not delivered (error)')
+})
+
+test('the vi board labels the controls in Vietnamese', () => {
+  const tree = startCard('M1.1', { dict: locales.vi })
+  assert.ok(buttonNamed(tree, 'Bắt đầu') !== undefined)
+  assert.ok(buttonNamed(tree, 'Nhận tại đây') !== undefined)
+})
+
+test('start POSTs { projectId, mode } to /tasks/:id/start', async () => {
+  const hooksNow = face.testHooks()
+  hooksNow.reset()
+  await hooksNow.requests.view('p1')
+  requests.length = 0
+  globalThis.fetch = async (url, init = {}) => {
+    requests.push({ url, method: init.method ?? 'GET', body: init.body, headers: init.headers ?? {}, credentials: init.credentials })
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ sessionId: 's-new', kickoff: { ok: true } }) }
+  }
+  try {
+    const result = await hooksNow.requests.start('M1.1', { mode: 'new' }, 's1')
+    assert.deepEqual(result, { sessionId: 's-new', kickoff: { ok: true } })
+    await hooksNow.requests.start('M1.1', { mode: 'current', sessionId: 's1' }, 's1')
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+  assert.deepEqual(requests.map(entry => `${entry.method} ${entry.url}`), [
+    'POST /api/roadmap-board/tasks/M1.1/start',
+    'POST /api/roadmap-board/tasks/M1.1/start',
+  ])
+  assert.equal(requests[0].headers['content-type'], 'application/json')
+  assert.equal(requests[0].credentials, 'same-origin')
+  assert.deepEqual(JSON.parse(requests[0].body), { projectId: 'p1', mode: 'new' })
+  assert.deepEqual(JSON.parse(requests[1].body), { projectId: 'p1', mode: 'current', sessionId: 's1' })
+  hooksNow.reset()
+})
+
+test('start reports its work like the other task requests', async () => {
+  const hooksNow = face.testHooks()
+  hooksNow.reset()
+  await hooksNow.requests.view('p1')
+  const seen = []
+  const stop = hooksNow.watchWork((_store, busy) => seen.push(busy))
+  globalThis.fetch = async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => ({ sessionId: 's-new', kickoff: { ok: true } }) })
+  try {
+    await hooksNow.requests.start('M1.1', { mode: 'new' }, 's1')
+  } finally {
+    globalThis.fetch = defaultFetch
+    stop()
+  }
+  assert.deepEqual(seen, [true, false])
+  hooksNow.reset()
+})
+
+test('a start error keeps the Host code, and every start code has copy', async () => {
+  const hooksNow = face.testHooks()
+  hooksNow.reset()
+  await hooksNow.requests.view('p1')
+  globalThis.fetch = failingFetch(() => true, {
+    ok: false, status: 409, statusText: 'Conflict',
+    json: async () => ({ code: 'worktree-exists', message: 'exists' }),
+  })
+  try {
+    const outcome = await settled(hooksNow.requests.start('M1.1', { mode: 'new' }, 's1'))
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.error.code, 'worktree-exists')
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+  for (const code of ['worktree-exists', 'session-busy', 'session-archived', 'start-unavailable', 'unknown-session', 'start-failed', 'not-a-project']) {
+    for (const locale of ['en', 'vi']) assert.equal(typeof locales[locale][`error.${code}`], 'string', `${locale} error.${code}`)
+  }
+  assert.equal(locales.en['error.start-failed'], 'Starting failed; any created worktree or session was kept.')
+  assert.equal(locales.vi['error.start-failed'], 'Bắt đầu thất bại; worktree hoặc phiên đã tạo vẫn được giữ.')
+  hooksNow.reset()
+})
+
+/** A fetch answering GET /capabilities with `payload` (or failing), recording into `requests`. */
+const capabilitiesFetch = (payload) => async (url, init = {}) => {
+  requests.push({ url, method: init.method ?? 'GET' })
+  if (payload === null) return { ok: false, status: 500, statusText: 'Error', json: async () => ({}) }
+  return { ok: true, status: 200, statusText: 'OK', json: async () => payload }
+}
+
+test('a yes from /capabilities is cached for the page load', async () => {
+  const hooksNow = face.testHooks()
+  requests.length = 0
+  globalThis.fetch = capabilitiesFetch({ start: true })
+  try {
+    assert.deepEqual(await hooksNow.requests.capabilities({ refresh: true }), { start: true })
+    assert.deepEqual(await hooksNow.requests.capabilities(), { start: true })
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+  assert.deepEqual(requests.map(entry => `${entry.method} ${entry.url}`), ['GET /api/roadmap-board/capabilities'], 'asked once')
+})
+
+test('a no or a failure from /capabilities is asked again next time', async () => {
+  const hooksNow = face.testHooks()
+  for (const first of [{ start: false }, null]) {
+    requests.length = 0
+    try {
+      globalThis.fetch = capabilitiesFetch(first)
+      assert.deepEqual(await hooksNow.requests.capabilities({ refresh: true }), { start: false })
+      globalThis.fetch = capabilitiesFetch({ start: true })
+      assert.deepEqual(await hooksNow.requests.capabilities(), { start: true }, 'not answered from a cache')
+    } finally {
+      globalThis.fetch = defaultFetch
+    }
+    assert.equal(requests.length, 2, JSON.stringify(first))
+  }
+})
+
+test('unloading the plugin forgets the cached capabilities', async () => {
+  const disposers = []
+  applyWith({ effect: (fn) => { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose); return () => {} } })
+  hooks.renderSnapshot(startView(), t, 'render-session', null, undefined, { start: true })
+  for (const dispose of disposers) dispose()
+  requests.length = 0
+  globalThis.fetch = capabilitiesFetch({ start: false })
+  try {
+    assert.deepEqual(await hooks.requests.capabilities(), { start: false })
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+  assert.equal(requests.length, 1, 'the cache was dropped, so the Host is asked')
+})
+
+test('a cancelled retry makes no further openSession call', async () => {
+  let cancelled = false
+  let calls = 0
+  const waits = []
+  const never = async () => { calls += 1; return { ok: false, code: 'unknown' } }
+  const result = await hooks.openWithRetry(never, 's-new', {
+    wait: async (ms) => { waits.push(ms); cancelled = true },
+    isCancelled: () => cancelled,
+  })
+  assert.equal(calls, 1, 'only the attempt before the cancel')
+  assert.deepEqual(result, { ok: false, code: 'cancelled' })
+})
+
+test('opening the started session retries while the client does not list it yet', async () => {
+  const hooksNow = face.testHooks()
+  const waits = []
+  const wait = async (ms) => { waits.push(ms) }
+  let calls = 0
+  const late = async () => (++calls < 3 ? { ok: false, code: 'unknown' } : { ok: true })
+  assert.deepEqual(await hooksNow.openWithRetry(late, 's-new', { wait }), { ok: true })
+  assert.equal(calls, 3)
+  assert.deepEqual(waits, [400, 400])
+  calls = 0
+  waits.length = 0
+  const never = async () => { calls += 1; return { ok: false, code: 'unknown' } }
+  assert.deepEqual(await hooksNow.openWithRetry(never, 's-new', { wait }), { ok: false, code: 'unknown' })
+  assert.equal(calls, 5, 'five attempts in all')
+  assert.deepEqual(waits, [400, 400, 400, 400])
+})
+
+test('Start opens the new session; Claim here claims in this session without navigating', async () => {
+  const opened = []
+  const tr = translate(locales.en)
+  const slots = applyWith({
+    locale: { register: () => () => {}, bind: () => tr },
+    get: (name) => (name === 'uiWorkspace' ? { openSession: (target) => { opened.push(target) } } : undefined),
+  })
+  hooks.renderSnapshot(startView(), tr, 'render-session', null, undefined, { start: true })
+  const row = findComponent(slots[0].component({ sessionId: 'render-session' }), 'MilestoneRow')
+  const card = walk(row.type({ ...row.props, open: true })).find(node => node.type?.name === 'TaskCard' && node.props.task.id === 'M1.1')
+  const tree = card.type(card.props)
+  requests.length = 0
+  globalThis.fetch = async (url, init = {}) => {
+    requests.push({ url, method: init.method ?? 'GET', body: init.body })
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ sessionId: 's-new', kickoff: { ok: true } }) }
+  }
+  try {
+    buttonNamed(tree, 'Start').props.onClick()
+    for (let i = 0; i < 10; i += 1) await flush()
+    assert.deepEqual(opened, ['s-new'], 'the started session is opened')
+    buttonNamed(tree, 'Claim here').props.onClick()
+    for (let i = 0; i < 10; i += 1) await flush()
+    assert.deepEqual(opened, ['s-new'], 'Claim here does not navigate')
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+  const starts = requests.filter(entry => entry.url.endsWith('/start'))
+  assert.deepEqual(starts.map(entry => JSON.parse(entry.body)), [
+    { projectId: 'p1', mode: 'new' },
+    { projectId: 'p1', mode: 'current', sessionId: 'render-session' },
+  ])
+})

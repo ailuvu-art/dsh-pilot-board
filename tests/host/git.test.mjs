@@ -14,7 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, describe, test } from 'node:test'
 
-import { baseHead, currentBranch, readBaseFile, resolveProject } from '../../src/git.mjs'
+import { addWorktree, baseHead, currentBranch, readBaseFile, resolveProject, worktreeTarget } from '../../src/git.mjs'
 
 const ROADMAP = '# Roadmap: Fixture\n\n## M1: Foundation\n### M1.1: CI setup\n- Depends: —\n'
 const OPTIONS = { timeoutMs: 10_000 }
@@ -249,6 +249,83 @@ describe('src/git.mjs', { concurrency: 1 }, () => {
         env: { ...process.env, PATH: path.join(root, 'no-bin') },
       }).trim()
       assert.equal(out, 'expected-error')
+    })
+  })
+
+  describe('worktreeTarget', () => {
+    test('branch and path from id and title', () => {
+      const target = worktreeTarget({ commonDir: '/repos/demo/.git', repoName: 'demo', taskId: 'M1.1', title: 'Start a task from the board!' })
+      assert.deepEqual(target, {
+        root: '/repos/demo',
+        branch: 'task/m1-1-start-a-task-from-the-board',
+        path: '/repos/demo-worktrees/m1-1',
+      })
+    })
+    test('slug is cut to 40 characters without a trailing dash', () => {
+      const { branch } = worktreeTarget({ commonDir: '/r/x/.git', repoName: 'x', taskId: 'M2.10', title: 'a'.repeat(39) + ' bbbb' })
+      assert.equal(branch, `task/m2-10-${'a'.repeat(39)}`)
+    })
+    test('non-ascii characters become dashes; a title with nothing left gives a bare id branch', () => {
+      assert.equal(worktreeTarget({ commonDir: '/r/x/.git', repoName: 'x', taskId: 'M1.2', title: 'Nhiệm vụ' }).branch, 'task/m1-2-nhi-m-v')
+      assert.equal(worktreeTarget({ commonDir: '/r/x/.git', repoName: 'x', taskId: 'M1.2', title: '!!!' }).branch, 'task/m1-2')
+    })
+  })
+
+  describe('addWorktree', () => {
+    test('creates the branch from the base and checks it out at the path', async () => {
+      const dir = initRepo(path.join(root, 'wt-main'))
+      await commitFile(dir, 'ROADMAP.md', ROADMAP, 'init')
+      const target = { root: dir, branch: 'task/m1-1-x', path: path.join(root, 'wt-main-worktrees', 'm1-1'), baseBranch: 'main' }
+      assert.deepEqual(await addWorktree(target, OPTIONS), { branch: 'task/m1-1-x', path: target.path })
+      assert.equal(git(target.path, 'symbolic-ref', '--short', 'HEAD'), 'task/m1-1-x')
+      assert.equal(git(target.path, 'rev-parse', 'HEAD'), git(dir, 'rev-parse', 'main'))
+    })
+    test('existing branch or path → worktree-exists, nothing created', async () => {
+      const dir = initRepo(path.join(root, 'wt-exists'))
+      await commitFile(dir, 'ROADMAP.md', ROADMAP, 'init')
+      git(dir, 'branch', 'task/m1-1-x')
+      const wtPath = path.join(root, 'wt-exists-worktrees', 'm1-1')
+      await assert.rejects(addWorktree({ root: dir, branch: 'task/m1-1-x', path: wtPath, baseBranch: 'main' }, OPTIONS), { code: 'worktree-exists' })
+      await assert.rejects(fs.stat(wtPath))
+      mkdirSync(path.join(root, 'wt-exists-worktrees', 'm1-2'), { recursive: true })
+      await assert.rejects(addWorktree({ root: dir, branch: 'task/m1-2-y', path: path.join(root, 'wt-exists-worktrees', 'm1-2'), baseBranch: 'main' }, OPTIONS), { code: 'worktree-exists' })
+      assert.equal(git(dir, 'branch', '--list', 'task/m1-2-y'), '')
+    })
+    test('invalid branch or base → TypeError', async () => {
+      const dir = initRepo(path.join(root, 'wt-invalid'))
+      await commitFile(dir, 'ROADMAP.md', ROADMAP, 'init')
+      const wtPath = path.join(root, 'wt-invalid-worktrees', 'm1-1')
+      for (const branch of ['-x', 'a..b']) {
+        await assert.rejects(addWorktree({ root: dir, branch, path: wtPath, baseBranch: 'main' }, OPTIONS), TypeError)
+      }
+      await assert.rejects(addWorktree({ root: dir, branch: 'task/m1-1-x', path: wtPath, baseBranch: '-main' }, OPTIONS), TypeError)
+      await assert.rejects(fs.lstat(wtPath))
+    })
+    test('missing base branch → throws, no branch and no path', async () => {
+      const dir = initRepo(path.join(root, 'wt-nobase'))
+      await commitFile(dir, 'ROADMAP.md', ROADMAP, 'init')
+      const wtPath = path.join(root, 'wt-nobase-worktrees', 'm1-1')
+      await assert.rejects(addWorktree({ root: dir, branch: 'task/m1-1-x', path: wtPath, baseBranch: 'nope' }, OPTIONS))
+      assert.equal(git(dir, 'branch', '--list', 'task/m1-1-x'), '')
+      await assert.rejects(fs.lstat(wtPath))
+    })
+    test('registered but missing worktree path → worktree-exists, no new branch', async () => {
+      const dir = initRepo(path.join(root, 'wt-registered'))
+      await commitFile(dir, 'ROADMAP.md', ROADMAP, 'init')
+      const wtPath = path.join(root, 'wt-registered-worktrees', 'm1-1')
+      await addWorktree({ root: dir, branch: 'task/m1-1-x', path: wtPath, baseBranch: 'main' }, OPTIONS)
+      await fs.rm(wtPath, { recursive: true, force: true })
+      await assert.rejects(addWorktree({ root: dir, branch: 'task/m1-1-y', path: wtPath, baseBranch: 'main' }, OPTIONS), { code: 'worktree-exists' })
+      assert.equal(git(dir, 'branch', '--list', 'task/m1-1-y'), '')
+    })
+    test('broken symlink at the path → worktree-exists', async () => {
+      const dir = initRepo(path.join(root, 'wt-symlink'))
+      await commitFile(dir, 'ROADMAP.md', ROADMAP, 'init')
+      const wtPath = path.join(root, 'wt-symlink-worktrees', 'm1-1')
+      mkdirSync(path.dirname(wtPath), { recursive: true })
+      await fs.symlink(path.join(root, 'does-not-exist'), wtPath)
+      await assert.rejects(addWorktree({ root: dir, branch: 'task/m1-1-x', path: wtPath, baseBranch: 'main' }, OPTIONS), { code: 'worktree-exists' })
+      assert.equal(git(dir, 'branch', '--list', 'task/m1-1-x'), '')
     })
   })
 })

@@ -57,7 +57,13 @@ export async function resolveProject(cwd, opts) → { projectId, commonDir, repo
 export async function readBaseFile(commonDirOrCwd, baseBranch, path, opts) → { commit: string, text: string } | null  // null = branch or file missing
 export async function baseHead(cwdOrCommonDir, baseBranch, opts) → string | null
 export async function currentBranch(cwd, opts) → string   // 'HEAD@<sha7>' when detached
+/** Pure. Branch `task/<id>-<slug>` (`task/<id>` when the slug is empty); path `<parent of main worktree>/<repoName>-worktrees/<id>`. */
+export function worktreeTarget({ commonDir, repoName, taskId, title }) → { root, branch, path }
+/** `git worktree add -b <branch> -- <path> refs/heads/<baseBranch>` from `root`. Never overwrites, never prunes. */
+export async function addWorktree({ root, branch, path, baseBranch }, opts) → { branch, path }
 ```
+- `<id>` is the task ID lower-cased with `.` → `-`; the slug is the lower-cased title, non-alphanumerics → `-`, at most 40 chars.
+- `addWorktree` throws `fail('worktree-exists')` and creates nothing when the branch exists, the path exists (`lstat`, so a broken symlink counts), or the path is already a registered worktree.
 - projectId = first 16 hex of sha256(realpath(git rev-parse --path-format=absolute --git-common-dir)).
 - repoName = basename of the main worktree (dirname of commonDir when it ends in `.git`).
 - Tests: `tests/host/git.test.mjs` create temp repos with `git init -b main`, a second worktree, detached HEAD.
@@ -144,3 +150,34 @@ Routes exactly SPEC §10 plus `PUT /projects/:projectId/settings {baseBranch?, r
 Tab per SPEC §8 and docs/DSH-API.md §7. Talks only to the HTTP API above; renders BoardView. Opens claimant session via `ctx.uiWorkspace?.openSession?.(id)` (guarded).
 
 ## src/lifecycle.mjs + index.mjs wiring  (lead)
+
+```js
+/** Sessions with a running turn, from session/event `turn/start` / `turn/end`. */
+export function createTurnTracker() → { onEvent(session, event), isBusy(sessionId): boolean }
+/** The sessions port for src/start.mjs, built from DSH services. */
+export function createSessionsPort(ctx, { tracker, deliver, cwdOf }) → {
+  available(): boolean,                        // sessionController.create + resolveAgent and workingDirectory.set
+  create(root): Promise<sessionId>,            // in the workspace of `root` (workspaceRegistry.create), else { cwd: root }
+  setCwd(sessionId, dir): Promise<void>,       // resolveAgent → workingDirectory.set
+  isArchived(sessionId): boolean, isBusy(sessionId): boolean,
+  cwdOf(sessionId), deliver(sessionId, message) // deliver = createFeedbackDelivery(ctx, log)
+}
+```
+- The tracker is best-effort: a turn still running across a Host restart counts as idle.
+
+## src/start.mjs  (lead)
+
+```js
+export function kickoffMessage(task, feedback = []) → string   // task id + title, description, done criteria, earlier review feedback (if any), the AGENTS.md gate
+export function createStarter({ service, git, sessions, gitOptions }) → {
+  start({ projectId, taskId, mode: 'new'|'current', sessionId? }):
+    Promise<{ sessionId, worktree?, branch?, kickoff: { ok: true } | { ok: false, code } }>
+}
+// service: { checkClaimable({ projectId, taskId, sessionId? }) → { task, record }, claim(op) }
+// git: { resolveProject, worktreeTarget, addWorktree }; sessions: createSessionsPort(...)
+```
+- Step order and error codes: SPEC §10.1 and §6. `start-unavailable` when `sessions.available()` is false; `bad-request` for a bad `mode` or a missing `sessionId` in mode `current`.
+- Never deletes. A failure after the worktree exists keeps a `RoadmapError`'s code (anything else → `start-failed`/500) and appends the kept worktree and session to the message.
+- The kickoff carries the `feedback` that `service.claim` returns, as `roadmap_claim` does: after "Done when:", a block `Earlier review feedback on this task (<n>) — address all of it:` with numbered items, each clamped to 400 characters with a trailing "…". With no feedback the block is omitted.
+- Kickoff delivery never throws: a failure becomes `kickoff: { ok: false, code }` and the claim stays.
+- `createApiHandler` also takes `starter` and `startAvailable()` for `GET /capabilities` and `POST /tasks/:taskId/start`; without `starter` the start route answers `start-unavailable`.

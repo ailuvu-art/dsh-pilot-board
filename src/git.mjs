@@ -22,6 +22,8 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import { fail } from './errors.mjs'
+
 const execFileAsync = promisify(execFile)
 
 /** Default per-command timeout; matches config `gitTimeoutMs` (SPEC §11). */
@@ -129,6 +131,88 @@ export async function currentBranch(cwd, opts = {}) {
 }
 
 /**
+ * Branch and path for a task's worktree (spec §1): `task/<id>-<slug>` at
+ * `<parent of main worktree>/<repoName>-worktrees/<id>`. Pure.
+ * @param {{ commonDir: string, repoName: string, taskId: string, title: string }} input
+ * @returns {{ root: string, branch: string, path: string }}
+ */
+export function worktreeTarget({ commonDir, repoName, taskId, title }) {
+  const root = path.basename(commonDir) === '.git' ? path.dirname(commonDir) : commonDir
+  const id = String(taskId).toLowerCase().replace(/\./g, '-')
+  const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/g, '')
+  return {
+    root,
+    branch: slug === '' ? `task/${id}` : `task/${id}-${slug}`,
+    path: path.join(path.dirname(root), `${repoName}-worktrees`, id),
+  }
+}
+
+/**
+ * Create a worktree on a new branch from the base branch. Never overwrites:
+ * an existing branch or path is `worktree-exists` and nothing is created.
+ * @param {{ root: string, branch: string, path: string, baseBranch: string }} target
+ * @param {GitOptions} [opts]
+ * @returns {Promise<{ branch: string, path: string }>}
+ */
+export async function addWorktree({ root, branch, path: dir, baseBranch }, opts = {}) {
+  assertDirectory(root, 'root')
+  assertDirectory(dir, 'path')
+  await assertBaseBranch(baseBranch, root, opts)
+  if (typeof branch !== 'string' || branch === '' || branch.startsWith('-')) {
+    throw new TypeError(`dsh-roadmap-board: invalid branch: ${JSON.stringify(branch)}`)
+  }
+  const check = await git(root, ['check-ref-format', '--branch', branch], opts)
+  if (!check.ok || check.stdout.trim() !== branch) throw new TypeError(`dsh-roadmap-board: invalid branch: ${JSON.stringify(branch)}`)
+  const exists = await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], opts)
+  if (exists.ok) throw fail('worktree-exists', `Branch ${branch} already exists; nothing was created.`)
+  // lstat: a broken symlink still occupies the path.
+  const present = await fs.lstat(dir).then(() => true, () => false)
+  if (present) throw fail('worktree-exists', `Path ${dir} already exists; nothing was created.`)
+  // A registered worktree whose directory was deleted (not pruned) would make
+  // `worktree add -b` create the branch and then fail. Never prune here.
+  const list = await git(root, ['worktree', 'list', '--porcelain'], opts)
+  if (!list.ok) throw new Error(`dsh-roadmap-board: git worktree list failed: ${firstLine(list.stderr)}`)
+  const target = await canonicalPath(dir)
+  for (const line of list.stdout.split('\n')) {
+    if (!line.startsWith('worktree ')) continue
+    if ((await canonicalPath(line.slice('worktree '.length))) === target) {
+      throw fail('worktree-exists', `Path ${dir} is already a registered worktree; nothing was created.`)
+    }
+  }
+  // git creates the leading directories of the worktree path itself.
+  const added = await git(root, ['worktree', 'add', '-b', branch, '--', dir, `refs/heads/${baseBranch}`], { ...opts, extraExitCodes: [255] })
+  if (!added.ok) {
+    if (/already exists|already registered|cannot lock ref/.test(added.stderr)) {
+      throw fail('worktree-exists', `git worktree add refused: ${firstLine(added.stderr)}`)
+    }
+    throw new Error(`dsh-roadmap-board: git worktree add failed: ${firstLine(added.stderr)}`)
+  }
+  return { branch, path: dir }
+}
+
+/**
+ * Absolute path with symlinks resolved as far as it exists: the longest
+ * existing prefix goes through `realpath`, the missing rest is appended.
+ * @param {string} p
+ * @returns {Promise<string>}
+ */
+async function canonicalPath(p) {
+  const resolved = path.resolve(p)
+  const missing = []
+  let current = resolved
+  for (;;) {
+    try {
+      return path.join(await fs.realpath(current), ...missing)
+    } catch {
+      const parent = path.dirname(current)
+      if (parent === current) return resolved
+      missing.unshift(path.basename(current))
+      current = parent
+    }
+  }
+}
+
+/**
  * Full commit sha of a local branch, or `null` when it does not exist.
  * @param {string} cwd
  * @param {string} baseBranch - a plain branch name, validated by the callers above.
@@ -145,7 +229,7 @@ async function refCommit(cwd, baseBranch, opts) {
  * Run one git command. Never resolves for a killed or timed-out process.
  * @param {string} cwd
  * @param {string[]} args - arguments after `git`; each is one argv entry.
- * @param {GitOptions & { maxBuffer?: number }} opts
+ * @param {GitOptions & { maxBuffer?: number, extraExitCodes?: number[] }} opts - `extraExitCodes`: more exit codes reported as `ok: false` for this call only.
  * @returns {Promise<{ ok: boolean, stdout: string, stderr: string }>}
  * @throws {Error} on timeout, or when git could not run or died from a signal.
  */
@@ -164,7 +248,7 @@ async function git(cwd, args, opts) {
     if (err?.killed === true || err?.signal != null || err?.code === 'ETIMEDOUT') {
       throw new Error(`dsh-roadmap-board: git ${args[0]} timed out after ${timeout}ms`)
     }
-    if (typeof err?.code === 'number' && EXPECTED_EXIT_CODES.has(err.code)) {
+    if (typeof err?.code === 'number' && (EXPECTED_EXIT_CODES.has(err.code) || opts.extraExitCodes?.includes(err.code))) {
       return { ok: false, stdout: String(err.stdout ?? ''), stderr: String(err.stderr ?? '') }
     }
     throw new Error(`dsh-roadmap-board: git ${args[0]} failed: ${err?.message ?? String(err)}`)
