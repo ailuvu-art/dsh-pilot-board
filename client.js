@@ -170,7 +170,7 @@ window.__ModuleLoader__.load({
         'error.unknown-project': 'The project is no longer known to the board.',
         'error.missing-session': 'This tab needs a Session to resolve its project.',
         'error.unknown-session': 'The Host has no working directory for this Session.',
-        'error.open-failed': 'That claimant session could not be opened; it may no longer exist.',
+        'error.open-failed': 'That session could not be opened; it may no longer exist.',
         'error.worktree-exists': 'A worktree or branch for this task already exists.',
         'error.session-busy': 'This session is running; try again when it is idle.',
         'error.session-archived': 'This session is archived.',
@@ -306,7 +306,7 @@ window.__ModuleLoader__.load({
         'error.unknown-project': 'Bảng không còn biết dự án này.',
         'error.missing-session': 'Thẻ này cần một phiên để xác định dự án.',
         'error.unknown-session': 'Host không có thư mục làm việc cho phiên này.',
-        'error.open-failed': 'Không mở được phiên người nhận việc; có thể phiên đã không còn.',
+        'error.open-failed': 'Không mở được phiên này; có thể phiên đã không còn.',
         'error.worktree-exists': 'Worktree hoặc nhánh cho nhiệm vụ này đã tồn tại.',
         'error.session-busy': 'Phiên này đang chạy; thử lại khi phiên rảnh.',
         'error.session-archived': 'Phiên này đã được lưu trữ.',
@@ -1877,7 +1877,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         run: (kind, id) => {
           perform(() => taskRequest(store, id, kind, {}, projectId)).catch(() => {}) // the error is rendered from actionError
         },
-        onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The claimant session could not be opened.')),
+        onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The session could not be opened.')),
         ownTaskId: null,
         startingId,
       }

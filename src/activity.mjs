@@ -25,13 +25,21 @@ const text = value => (typeof value === 'string' && value !== '' ? value : undef
 /**
  * Fold one session's events into its latest activity facts. Unknown or
  * malformed events are skipped.
+ * The label is read only from the session's own events (at or after
+ * `ownFrom`): a forked child must not show its parent's descriptor label.
  * @param {readonly unknown[]} events
+ * @param {{ ownFrom?: number }} [options]
  * @returns {{ provider?: string, model?: string, effort?: string, preset?: string, label?: string, working: boolean }}
  */
-export function foldActivity(events) {
+export function foldActivity(events, { ownFrom = 0 } = {}) {
   /** @type {Record<string, unknown>} */
   const out = { working: false }
-  for (const event of Array.isArray(events) ? events : []) applyFact(out, event)
+  const list = Array.isArray(events) ? events : []
+  const from = Number.isInteger(ownFrom) && ownFrom > 0 ? ownFrom : 0
+  for (let i = 0; i < list.length; i += 1) {
+    if (i < from && list[i]?.type === 'subagent/descriptor') continue
+    applyFact(out, list[i])
+  }
   for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key]
   return /** @type {any} */ (out)
 }
@@ -50,6 +58,17 @@ function applyFact(facts, event) {
       facts.provider = text(data.provider)
       facts.model = text(data.model)
       facts.effort = text(data.reasoningEffort)
+      return 'model'
+    }
+    case 'request/header': {
+      // The route a request actually used: the only record of a default-route
+      // session's model (DSH appends model/selection only on an explicit select).
+      const config = isRecord(data.header) && isRecord(data.header.config) ? data.header.config : null
+      if (config === null || text(config.model) === undefined) return null
+      const defaulted = isRecord(data.header.adapterDefaults) && data.header.adapterDefaults.reasoningEffort === true
+      facts.provider = text(config.provider)
+      facts.model = text(config.model)
+      facts.effort = defaulted ? undefined : text(config.reasoningEffort)
       return 'model'
     }
     case 'agent-preset/selected':
@@ -92,7 +111,7 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
   /**
    * @typedef {{ id: string, parent: string|null, createdAt: number, provider?: string, model?: string,
    *             effort?: string, preset?: string, label?: string, working: boolean,
-   *             live: Set<string>, hydrated: boolean }} Node
+   *             live: Set<string>, hydrated: boolean, failedAt: number|null }} Node
    */
   /** @type {Map<string, Node>} */
   const nodes = new Map()
@@ -104,6 +123,8 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
   const listeners = new Set()
   /** @type {Set<Promise<void>>} */
   const pending = new Set()
+  /** One corpus listing shared by the rebuilds that start while it runs. */
+  let listing = null
 
   function emit() {
     for (const fn of [...listeners]) {
@@ -132,7 +153,7 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
     let node = nodes.get(id)
     const created = node === undefined
     if (node === undefined) {
-      node = { id, parent: null, createdAt: Number(header.createdAt) || 0, working: false, live: new Set(), hydrated: false }
+      node = { id, parent: null, createdAt: Number(header.createdAt) || 0, working: false, live: new Set(), hydrated: false, failedAt: null }
       nodes.set(id, node)
     }
     const parent = header.origin === 'subagent' ? text(header.parentSession) : undefined
@@ -177,23 +198,31 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
   /** Read one session's facts: inspectSession (no clone) or readSession. @param {any} q @param {string} id */
   async function readFacts(q, id) {
     if (typeof q.inspectSession === 'function') {
-      return q.inspectSession(id, (session) => foldActivity(typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : []))
+      return q.inspectSession(id, (session) => foldActivity(
+        typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : [],
+        { ownFrom: session?.inheritedEventCount },
+      ))
     }
-    if (typeof q.readSession === 'function') return foldActivity((await q.readSession(id))?.events)
+    if (typeof q.readSession === 'function') {
+      const read = await q.readSession(id)
+      return foldActivity(read?.events, { ownFrom: read?.inheritedEventCount })
+    }
     return null
   }
 
-  /** Fill a node from its stored log once. @param {Node} node */
+  /** Fill a node from its stored log once; a failed read is retried after a pause. @param {Node} node */
   function hydrate(node) {
-    if (node.hydrated) return
+    if (node.hydrated && (node.failedAt === null || now() - node.failedAt < RETRY_MS)) return
     const q = query()
     if (typeof q?.inspectSession !== 'function' && typeof q?.readSession !== 'function') return
     node.hydrated = true
+    node.failedAt = null
     track(async () => {
       let folded
       try {
         folded = await readFacts(q, node.id)
       } catch (error) {
+        node.failedAt = now()
         log(`roadmap-board: activity: cannot read session ${node.id}: ${String(error?.message ?? error)}`)
         return
       }
@@ -211,10 +240,16 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
       : (typeof q?.listSessions === 'function' ? () => q.listSessions() : null)
     if (list === null) return
     roots.set(rootId, { state: 'running', at: now() })
+    if (listing === null) {
+      const run = Promise.resolve().then(list)
+      listing = run
+      void run.then(() => {}, () => {}).finally(() => { if (listing === run) listing = null })
+    }
+    const shared = listing
     track(async () => {
       let records
       try {
-        records = await list()
+        records = await shared
       } catch (error) {
         roots.set(rootId, { state: 'failed', at: now() })
         throw new Error(`cannot list sessions for ${rootId}: ${String(error?.message ?? error)}`)
@@ -253,6 +288,7 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
    */
   function render(id, hidden, path, isRoot) {
     const node = nodes.get(id)
+    if (node !== undefined) hydrate(node)
     /** @type {Activity} */
     const out = { sessionId: id, name: isRoot ? 'main' : (node?.label ?? id.slice(0, 8)) }
     for (const field of ['provider', 'model', 'effort', 'preset']) if (node?.[field] !== undefined) out[field] = node[field]
@@ -275,8 +311,14 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
     onEvent(session, event) {
       const header = isRecord(session?.header) ? session.header : (typeof session?.id === 'string' ? { id: session.id } : undefined)
       if (typeof header?.id !== 'string' || header.id === '') return
-      // Unrelated top-level sessions are not kept in memory.
-      if (!nodes.has(header.id) && !roots.has(header.id) && header.origin !== 'subagent') return
+      // Unrelated sessions are not kept in memory: a top-level session that is
+      // no claimant, or a sub-agent whose parent is not known (a later rebuild
+      // finds it in the session listing).
+      if (!nodes.has(header.id) && !roots.has(header.id)) {
+        if (header.origin !== 'subagent') return
+        const parent = text(header.parentSession)
+        if (parent === undefined || (!nodes.has(parent) && !roots.has(parent))) return
+      }
       const [node, created] = nodeFor(header)
       const before = JSON.stringify([node.provider, node.model, node.effort, node.preset, node.label, node.working])
       const group = applyFact(node, event)
@@ -319,6 +361,9 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
 
     /** Announce a change from outside the event feed (archive / unarchive). */
     touch: emit,
+
+    /** Number of sessions held in memory (tests, diagnostics). */
+    size: () => nodes.size,
 
     /** Resolve once every rebuild and log read in flight has finished (tests, diagnostics). */
     async settled() {
@@ -392,6 +437,10 @@ export function withActivity(service, tracker, { intervalMs = 1000, now = Date.n
       } catch {
         return
       }
+      // A check opens the window even when nothing here changed: tracker
+      // changes are global, so a busy tree elsewhere must not re-render this
+      // project on every event.
+      lastPush = now()
       if (signature(view) !== last) send(view)
     }
     const offTracker = tracker.subscribe(() => {

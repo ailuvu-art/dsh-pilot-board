@@ -384,6 +384,8 @@ test('activity changes push the view at most once per second per project, and on
   timers.advance(1000)
   assert.equal(got.length, 4)
   tracker.onEvent(s1, turnEnd())
+  assert.equal(got.length, 4, 'the empty check opened a window too')
+  timers.advance(1000)
   assert.equal(got.length, 5)
   tracker.onEvent(s1, turnStart())
   assert.equal(timers.pending(), 1)
@@ -403,4 +405,125 @@ test('a tracker push for an unknown project is dropped quietly', () => {
   tracker.activityOf('S1')
   tracker.onEvent(session(header('S1')), turnStart())
   assert.equal(got.length, 0)
+})
+
+/* ── review fixes ─────────────────────────────────────────────────────────── */
+
+const requestHeader = (provider, model, reasoningEffort, adapterDefaults) => ev('request/header', {
+  header: { config: { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) }, ...(adapterDefaults ? { adapterDefaults } : {}) },
+})
+
+test('the model of a default-route session comes from its request headers', () => {
+  assert.deepEqual(foldActivity([requestHeader('omni', 'claude', 'high')]), { provider: 'omni', model: 'claude', effort: 'high', working: false })
+  // An effort the adapter defaulted is not the session's choice.
+  assert.deepEqual(foldActivity([requestHeader('omni', 'claude', 'high', { reasoningEffort: true })]), { provider: 'omni', model: 'claude', working: false })
+  // The latest of a selection and a request wins.
+  assert.equal(foldActivity([requestHeader('a', 'm1'), model('b', 'm2')]).model, 'm2')
+  assert.equal(foldActivity([model('b', 'm2'), requestHeader('a', 'm1')]).model, 'm1')
+  assert.deepEqual(foldActivity([ev('request/header', { header: null })]), { working: false })
+})
+
+test('a live request header sets the model, and a repeated one is not a change', () => {
+  const tracker = createActivityTracker()
+  let changes = 0
+  tracker.subscribe(() => { changes += 1 })
+  tracker.activityOf('S1')
+  const s = session(header('S1'))
+  tracker.onEvent(s, requestHeader('omni', 'claude', 'max'))
+  tracker.onEvent(s, requestHeader('omni', 'claude', 'max'))
+  assert.equal(changes, 1)
+  assert.equal(tracker.activityOf('S1').model, 'claude')
+  assert.equal(tracker.activityOf('S1').effort, 'max')
+})
+
+test('a forked child is named by its own descriptor, never an inherited one', () => {
+  const events = [descriptor('parent-label'), ev('session/end-seed', { inherited: true }), ev('subagent/descriptor', { version: 3, mode: 'one-shot', provider: 'fork' })]
+  assert.equal(foldActivity(events, { ownFrom: 2 }).label, undefined)
+  assert.equal(foldActivity(events).label, 'parent-label')
+})
+
+test('the rebuild folds a seeded session from its own events for the label', async () => {
+  const records = [record(header('S1'), true), record(childHeader('F1', 'S1'), true)]
+  const logs = { S1: [], F1: [descriptor('parent-label'), requestHeader('p', 'm'), ev('subagent/descriptor', { version: 3, mode: 'one-shot', provider: 'fork' })] }
+  for (const inspect of [true, false]) {
+    const query = fakeQuery(records, logs, { inspect })
+    if (inspect) {
+      const read = query.inspectSession
+      query.inspectSession = (id, fn) => read(id, s => fn({ ...s, inheritedEventCount: id === 'F1' ? 2 : 0 }))
+    } else {
+      const read = query.readSession
+      query.readSession = async id => ({ ...(await read(id)), inheritedEventCount: id === 'F1' ? 2 : 0 })
+    }
+    const tracker = createActivityTracker({ query: () => query })
+    tracker.activityOf('S1')
+    await tracker.settled()
+    assert.deepEqual(tracker.activityOf('S1').children[0], { sessionId: 'F1', name: 'F1', provider: 'p', model: 'm', state: 'idle', children: [] })
+  }
+})
+
+test('sub-agents of untracked sessions are not kept in memory', () => {
+  const tracker = createActivityTracker()
+  tracker.onEvent(session(childHeader('C1', 'ELSEWHERE')), turnStart())
+  tracker.activityOf('ELSEWHERE')
+  assert.deepEqual(tracker.activityOf('ELSEWHERE').children, [], 'the dropped child is found again by a rebuild, not kept')
+  assert.equal(tracker.size(), 1)
+})
+
+test('rebuilds of several claimants share one session listing', async () => {
+  const { records, logs } = corpus()
+  const query = fakeQuery(records, logs)
+  const tracker = createActivityTracker({ query: () => query })
+  tracker.activityOf('S1')
+  tracker.activityOf('OTHER')
+  await tracker.settled()
+  assert.equal(query.calls.filter, 1)
+  assert.equal(tracker.activityOf('OTHER').children.length, 1)
+})
+
+test('a failed log read is retried on a later view after a pause', async () => {
+  let clock = 0
+  const { records, logs } = corpus()
+  const query = fakeQuery(records, logs)
+  const read = query.inspectSession
+  let fail = true
+  query.inspectSession = (id, fn) => (fail && id === 'C2' ? Promise.reject(new Error('busy')) : read(id, fn))
+  const tracker = createActivityTracker({ query: () => query, now: () => clock })
+  tracker.activityOf('S1')
+  await tracker.settled()
+  assert.equal(tracker.activityOf('S1').children[1].name, 'C2')
+  fail = false
+  tracker.activityOf('S1')
+  await tracker.settled()
+  assert.equal(tracker.activityOf('S1').children[1].name, 'C2', 'not retried at once')
+  clock = 60_000
+  tracker.activityOf('S1')
+  await tracker.settled()
+  assert.equal(tracker.activityOf('S1').children[1].name, 'review-2')
+})
+
+test('a tracker change that leaves a project unchanged still counts toward its window', () => {
+  const timers = fakeTimers()
+  const tracker = createActivityTracker()
+  const service = fakeService(boardView())
+  let views = 0
+  const realView = service.view
+  service.view = (...a) => { views += 1; return realView(...a) }
+  const wrapped = withActivity(service, tracker, timers)
+  wrapped.subscribe('p1', () => {})
+  wrapped.view('p1')
+  views = 0
+  const other = session(header('UNRELATED-ROOT'))
+  tracker.activityOf('UNRELATED-ROOT')
+  tracker.onEvent(other, turnStart())
+  tracker.onEvent(other, turnEnd())
+  tracker.onEvent(other, turnStart())
+  assert.equal(views, 1, 'one check per window, not one per event')
+  timers.advance(1000)
+  assert.equal(views, 2)
+  timers.advance(5000)
+  // Nothing on this board changes, but each check still opens a window.
+  tracker.onEvent(other, turnEnd())
+  tracker.onEvent(other, turnStart())
+  tracker.onEvent(other, turnEnd())
+  assert.equal(views, 3)
 })

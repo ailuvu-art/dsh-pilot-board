@@ -123,9 +123,14 @@ export function wireLifecycle(ctx, { service, config, log, tracker, activity }) 
     ctx.on('workspace/session-unarchiving', ({ sessionId } = {}) => {
       let tries = 0
       const check = () => {
-        const ids = ctx.get?.('workspaceRegistry')?.archivedSessionIds
-        if (ids === undefined || ![...ids].includes(sessionId) || ++tries >= 50) activity.touch()
-        else setTimeout(check, 100).unref?.()
+        try {
+          const ids = ctx.get?.('workspaceRegistry')?.archivedSessionIds
+          if (ids === undefined || ![...ids].includes(sessionId) || ++tries >= 50) activity.touch()
+          else setTimeout(check, 100).unref?.()
+        } catch (error) {
+          // The registry can be unloading; the next event refreshes the tree.
+          log(`roadmap-board: activity unarchive check failed: ${String(error?.message ?? error)}`)
+        }
       }
       setTimeout(check, 0).unref?.()
     })

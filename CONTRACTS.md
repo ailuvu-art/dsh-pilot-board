@@ -185,7 +185,7 @@ export function createStarter({ service, git, sessions, gitOptions }) → {
 ## src/activity.mjs  (lead)
 
 ```js
-export function foldActivity(events) → { provider?, model?, effort?, preset?, label?, working: boolean }
+export function foldActivity(events, { ownFrom = 0 }) →   // label only from events[ownFrom..]; model from request/header or model/selection, latest wins; { provider?, model?, effort?, preset?, label?, working: boolean }
 export function createActivityTracker({ query, isLive, archived, log, now }) → {
   onEvent(session, event),          // global session/event feed
   activityOf(claimantSessionId): Activity,   // SPEC §9; the first call starts a rebuild from sessionQuery
@@ -198,5 +198,6 @@ export function withActivity(service, tracker, { intervalMs = 1000, now, setTime
 ```
 - `query()` is `ctx.get('sessionQuery')` (read per call): `filterSessions([])` (else `listSessions()`), then per session `inspectSession(id, read)` (else `readSession(id)`).
 - Only `origin: 'subagent'` sessions are children of their `parentSession`. Unrelated top-level sessions are never kept.
+- One corpus listing is shared by rebuilds that start while it runs. A failed log read is retried after 30 s on a later view. Sub-agent events whose parent is unknown are dropped (a rebuild finds them).
 - Live facts win over the log per group (model+provider+effort, preset, label, working). An open turn in a log is working only when `isLive(id)`.
-- `withActivity` decorates every BoardView-returning method and `subscribe`; a tracker change re-sends `service.view(projectId)` at most once per `intervalMs`, only when the activity signature changed. Only the HTTP/SSE layer gets the wrapped service; the tools keep the plain one.
+- `withActivity` decorates every BoardView-returning method and `subscribe`; a tracker change re-sends `service.view(projectId)` at most once per `intervalMs`, only when the activity signature changed; every check (changed or not) opens the window. Only the HTTP/SSE layer gets the wrapped service; the tools keep the plain one.

@@ -115,7 +115,7 @@
   "error.unknown-project": "The project is no longer known to the board.",
   "error.missing-session": "This tab needs a Session to resolve its project.",
   "error.unknown-session": "The Host has no working directory for this Session.",
-  "error.open-failed": "That claimant session could not be opened; it may no longer exist.",
+  "error.open-failed": "That session could not be opened; it may no longer exist.",
   "error.worktree-exists": "A worktree or branch for this task already exists.",
   "error.session-busy": "This session is running; try again when it is idle.",
   "error.session-archived": "This session is archived.",
