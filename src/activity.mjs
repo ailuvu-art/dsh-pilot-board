@@ -223,7 +223,9 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
         folded = await readFacts(q, node.id)
       } catch (error) {
         node.failedAt = now()
-        log(`roadmap-board: activity: cannot read session ${node.id}: ${String(error?.message ?? error)}`)
+        // Retried after a pause while viewed; logged once per session.
+        if (!node.logged) log(`roadmap-board: activity: cannot read session ${node.id}: ${String(error?.message ?? error)}`)
+        node.logged = true
         return
       }
       if (folded === null || folded === undefined) return
@@ -241,9 +243,12 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
     if (list === null) return
     roots.set(rootId, { state: 'running', at: now() })
     if (listing === null) {
+      // Only rebuilds started in this same synchronous pass (one board view)
+      // join: a later claimant needs a listing taken after it was tracked.
       const run = Promise.resolve().then(list)
       listing = run
-      void run.then(() => {}, () => {}).finally(() => { if (listing === run) listing = null })
+      void run.then(() => {}, () => {})
+      queueMicrotask(() => { if (listing === run) listing = null })
     }
     const shared = listing
     track(async () => {
@@ -312,8 +317,8 @@ export function createActivityTracker({ query = () => undefined, isLive = () => 
       const header = isRecord(session?.header) ? session.header : (typeof session?.id === 'string' ? { id: session.id } : undefined)
       if (typeof header?.id !== 'string' || header.id === '') return
       // Unrelated sessions are not kept in memory: a top-level session that is
-      // no claimant, or a sub-agent whose parent is not known (a later rebuild
-      // finds it in the session listing).
+      // no claimant, or a sub-agent whose parent is not known (it is picked up
+      // on its next event, or by its claimant's rebuild).
       if (!nodes.has(header.id) && !roots.has(header.id)) {
         if (header.origin !== 'subagent') return
         const parent = text(header.parentSession)
@@ -431,16 +436,16 @@ export function withActivity(service, tracker, { intervalMs = 1000, now = Date.n
     const offService = service.subscribe(projectId, view => send(decorate(view)))
     const push = () => {
       timer = null
+      // A check opens the window even when nothing here changed (or the view
+      // cannot be read): tracker changes are global, so a busy tree elsewhere
+      // must not re-render this project on every event.
+      lastPush = now()
       let view
       try {
         view = decorate(service.view(projectId))
       } catch {
         return
       }
-      // A check opens the window even when nothing here changed: tracker
-      // changes are global, so a busy tree elsewhere must not re-render this
-      // project on every event.
-      lastPush = now()
       if (signature(view) !== last) send(view)
     }
     const offTracker = tracker.subscribe(() => {

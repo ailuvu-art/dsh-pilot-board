@@ -527,3 +527,44 @@ test('a tracker change that leaves a project unchanged still counts toward its w
   tracker.onEvent(other, turnEnd())
   assert.equal(views, 3)
 })
+
+test('a failing view read still opens the throttle window', () => {
+  const timers = fakeTimers()
+  const tracker = createActivityTracker()
+  const service = fakeService(boardView())
+  let calls = 0
+  service.view = () => { calls += 1; throw new Error('unknown project') }
+  const wrapped = withActivity(service, tracker, timers)
+  wrapped.subscribe('p1', () => {})
+  tracker.activityOf('S1')
+  const s = session(header('S1'))
+  tracker.onEvent(s, turnStart())
+  tracker.onEvent(s, turnEnd())
+  tracker.onEvent(s, turnStart())
+  assert.equal(calls, 1)
+})
+
+test('a read that keeps failing is logged once per session', async () => {
+  let clock = 0
+  const lines = []
+  const { records, logs } = corpus()
+  delete logs.C2
+  const tracker = createActivityTracker({ query: () => fakeQuery(records, logs), now: () => clock, log: m => lines.push(m) })
+  for (let i = 0; i < 3; i += 1) {
+    tracker.activityOf('S1')
+    await tracker.settled()
+    clock += 60_000
+  }
+  assert.equal(lines.filter(line => line.includes('C2')).length, 1)
+})
+
+test('a rebuild started later does not join an older listing', async () => {
+  const { records, logs } = corpus()
+  const query = fakeQuery(records, logs)
+  const tracker = createActivityTracker({ query: () => query })
+  tracker.activityOf('S1')
+  await Promise.resolve()
+  tracker.activityOf('OTHER')
+  await tracker.settled()
+  assert.equal(query.calls.filter, 2)
+})
