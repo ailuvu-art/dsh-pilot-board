@@ -185,7 +185,8 @@ export function createStarter({ service, git, sessions, gitOptions }) → {
 ## src/activity.mjs  (lead)
 
 ```js
-export function foldActivity(events, { ownFrom = 0 }) →   // label only from events[ownFrom..]; model from request/header or model/selection, latest wins; { provider?, model?, effort?, preset?, label?, working: boolean }
+export function foldActivity(events, { ownFrom = 0 }) → { provider?, model?, effort?, preset?, label?, working: boolean }
+// label only from events[ownFrom..]; model from request/header or model/selection, latest wins
 export function createActivityTracker({ query, isLive, archived, log, now }) → {
   onEvent(session, event),          // global session/event feed
   activityOf(claimantSessionId): Activity,   // SPEC §9; the first call starts a rebuild from sessionQuery
