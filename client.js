@@ -7,15 +7,15 @@
  *    overall progress bar, Reload, and a settings popover for `baseBranch` /
  *    `roadmapPath` (PUT /projects/:projectId/settings),
  *  - validation errors from ROADMAP.md, with line numbers,
- *  - expandable phase rows with a done/total bar and in-progress / review /
+ *  - expandable milestone rows with a done/total bar and in-progress / review /
  *    blocked counts,
- *  - plan cards — status badge, branch + worktree, claimant link into the
+ *  - task cards — status badge, branch + worktree, claimant link into the
  *    workspace, relative "updated" age, dependency chips (grey until done),
- *    a collapsible plain-text description, done criteria, per-plan timeline,
+ *    a collapsible plain-text description, done criteria, per-task timeline,
  *    an actions menu (Release / Reopen) and, for `review`, the agent's
  *    summary with Approve and Feedback,
- *  - "Removed plans" (ledger state for IDs ROADMAP.md dropped),
- *  - a project-wide timeline, newest first, filterable by phase.
+ *  - "Removed tasks" (ledger state for IDs ROADMAP.md dropped),
+ *  - a project-wide timeline, newest first, filterable by milestone.
  *
  * Data flow: GET `/projects` and GET `/view?sessionId=` resolve the current
  * project once, then `GET /stream?projectId=` pushes every BoardView as an SSE
@@ -60,7 +60,7 @@ window.__ModuleLoader__.load({
       return {
         'tab.title': 'Roadmap',
         'tab.guide': 'Roadmap board',
-        'tab.guideDescription': 'Phases, plans, claims, and review of this project’s ROADMAP.md',
+        'tab.guideDescription': 'Milestones, tasks, claims, and review of this project’s ROADMAP.md',
         'loading': 'Loading the board…',
         'retry': 'Try again',
         'reload': 'Reload',
@@ -75,7 +75,7 @@ window.__ModuleLoader__.load({
         'header.commit': 'Commit {commit}',
         'header.noCommit': 'No base commit',
         'header.overall': 'Overall progress',
-        'header.phases': '{done} of {total} plans done',
+        'header.milestones': '{done} of {total} tasks done',
         'header.settings': 'Roadmap settings',
         'header.settingsTitle': 'Roadmap settings',
         'header.settingsHint': 'Where the board reads this project’s ROADMAP.md.',
@@ -86,34 +86,34 @@ window.__ModuleLoader__.load({
         'header.projectOption': '{repo} · {id}',
         'errors.title': 'Roadmap problems',
         'errors.line': 'line {line}',
-        'phases.empty': 'No phases in ROADMAP.md yet.',
-        'phases.expand': 'Expand phase {id}',
-        'phases.collapse': 'Collapse phase {id}',
-        'phases.progress': '{done} of {total} done',
-        'phases.plans': '{count} plans',
-        'phases.noPlans': 'No plans in this phase.',
+        'milestones.empty': 'No milestones in ROADMAP.md yet.',
+        'milestones.expand': 'Expand milestone {id}',
+        'milestones.collapse': 'Collapse milestone {id}',
+        'milestones.progress': '{done} of {total} done',
+        'milestones.tasks': '{count} tasks',
+        'milestones.noTasks': 'No tasks in this milestone.',
         'status.todo': 'To do',
         'status.in_progress': 'In progress',
         'status.blocked': 'Blocked',
         'status.review': 'In review',
         'status.done': 'Done',
-        'plan.updated': 'updated {time}',
-        'plan.branch': 'Branch {branch}',
-        'plan.worktree': 'Worktree {path}',
-        'plan.noBranch': 'No branch recorded',
-        'plan.claimant': 'Claimed by {id}',
-        'plan.claimantOpen': 'Open session {id}',
-        'plan.depends': 'Depends on',
-        'plan.blocks': 'Blocks',
-        'plan.doneWhen': 'Done when',
-        'plan.descriptionShow': 'Show description',
-        'plan.descriptionHide': 'Hide description',
-        'plan.timelineShow': 'Show timeline ({count})',
-        'plan.timelineHide': 'Hide timeline ({count})',
-        'plan.actions': 'Actions for {id}',
-        'plan.release': 'Release',
-        'plan.reopen': 'Reopen',
-        'plan.notes': 'Notes',
+        'task.updated': 'updated {time}',
+        'task.branch': 'Branch {branch}',
+        'task.worktree': 'Worktree {path}',
+        'task.noBranch': 'No branch recorded',
+        'task.claimant': 'Claimed by {id}',
+        'task.claimantOpen': 'Open session {id}',
+        'task.depends': 'Depends on',
+        'task.blocks': 'Blocks',
+        'task.doneWhen': 'Done when',
+        'task.descriptionShow': 'Show description',
+        'task.descriptionHide': 'Hide description',
+        'task.timelineShow': 'Show timeline ({count})',
+        'task.timelineHide': 'Hide timeline ({count})',
+        'task.actions': 'Actions for {id}',
+        'task.release': 'Release',
+        'task.reopen': 'Reopen',
+        'task.notes': 'Notes',
         'review.summary': 'Summary from the agent',
         'review.approve': 'Approve',
         'review.approving': 'Approving…',
@@ -123,13 +123,13 @@ window.__ModuleLoader__.load({
         'review.feedbackSending': 'Sending…',
         'review.feedbackSent': 'Feedback sent',
         'review.empty': 'Write what needs to change.',
-        'removed.title': 'Removed plans',
-        'removed.hint': 'Plans the ledger still tracks but ROADMAP.md no longer lists.',
-        'removed.release': 'Release plan {id}',
+        'removed.title': 'Removed tasks',
+        'removed.hint': 'Tasks the ledger still tracks but ROADMAP.md no longer lists.',
+        'removed.release': 'Release task {id}',
         'timeline.title': 'Project timeline',
         'timeline.empty': 'Nothing has happened yet.',
-        'timeline.filter': 'Filter by phase',
-        'timeline.all': 'All phases',
+        'timeline.filter': 'Filter by milestone',
+        'timeline.all': 'All milestones',
         'timeline.count': '{count} events',
         'timeline.show': 'Show timeline ({count})',
         'timeline.hide': 'Hide timeline ({count})',
@@ -159,8 +159,8 @@ window.__ModuleLoader__.load({
         'error.unknown-session': 'The Host has no working directory for this Session.',
         'error.open-failed': 'That claimant session could not be opened; it may no longer exist.',
         'error.roadmap-invalid': 'ROADMAP.md has problems; see the list above.',
-        'error.unknown-plan': 'That plan is not in the roadmap.',
-        'error.already-claimed': 'This plan is already claimed.',
+        'error.unknown-task': 'That task is not in the roadmap.',
+        'error.already-claimed': 'This task is already claimed.',
         'error.dependencies-open': 'Dependencies are not done yet.',
         'error.session-has-claim': 'That session already holds another claim.',
         'error.not-claim-holder': 'Only the claimant can do this.',
@@ -193,7 +193,7 @@ window.__ModuleLoader__.load({
         'header.commit': 'Commit {commit}',
         'header.noCommit': 'Chưa có commit gốc',
         'header.overall': 'Tiến độ tổng',
-        'header.phases': '{done}/{total} kế hoạch đã xong',
+        'header.milestones': '{done}/{total} kế hoạch đã xong',
         'header.settings': 'Cài đặt lộ trình',
         'header.settingsTitle': 'Cài đặt lộ trình',
         'header.settingsHint': 'Nơi bảng đọc ROADMAP.md của dự án này.',
@@ -204,34 +204,34 @@ window.__ModuleLoader__.load({
         'header.projectOption': '{repo} · {id}',
         'errors.title': 'Lỗi lộ trình',
         'errors.line': 'dòng {line}',
-        'phases.empty': 'ROADMAP.md chưa có pha nào.',
-        'phases.expand': 'Mở rộng pha {id}',
-        'phases.collapse': 'Thu gọn pha {id}',
-        'phases.progress': '{done}/{total} đã xong',
-        'phases.plans': '{count} kế hoạch',
-        'phases.noPlans': 'Pha này chưa có kế hoạch.',
+        'milestones.empty': 'ROADMAP.md chưa có pha nào.',
+        'milestones.expand': 'Mở rộng pha {id}',
+        'milestones.collapse': 'Thu gọn pha {id}',
+        'milestones.progress': '{done}/{total} đã xong',
+        'milestones.tasks': '{count} kế hoạch',
+        'milestones.noTasks': 'Pha này chưa có kế hoạch.',
         'status.todo': 'Cần làm',
         'status.in_progress': 'Đang làm',
         'status.blocked': 'Bị chặn',
         'status.review': 'Chờ duyệt',
         'status.done': 'Hoàn thành',
-        'plan.updated': 'cập nhật {time}',
-        'plan.branch': 'Nhánh {branch}',
-        'plan.worktree': 'Worktree {path}',
-        'plan.noBranch': 'Không ghi nhận nhánh',
-        'plan.claimant': 'Người nhận: {id}',
-        'plan.claimantOpen': 'Mở phiên {id}',
-        'plan.depends': 'Phụ thuộc',
-        'plan.blocks': 'Chặn',
-        'plan.doneWhen': 'Hoàn thành khi',
-        'plan.descriptionShow': 'Hiện mô tả',
-        'plan.descriptionHide': 'Ẩn mô tả',
-        'plan.timelineShow': 'Hiện dòng thời gian ({count})',
-        'plan.timelineHide': 'Ẩn dòng thời gian ({count})',
-        'plan.actions': 'Thao tác cho {id}',
-        'plan.release': 'Thu hồi',
-        'plan.reopen': 'Mở lại',
-        'plan.notes': 'Ghi chú',
+        'task.updated': 'cập nhật {time}',
+        'task.branch': 'Nhánh {branch}',
+        'task.worktree': 'Worktree {path}',
+        'task.noBranch': 'Không ghi nhận nhánh',
+        'task.claimant': 'Người nhận: {id}',
+        'task.claimantOpen': 'Mở phiên {id}',
+        'task.depends': 'Phụ thuộc',
+        'task.blocks': 'Chặn',
+        'task.doneWhen': 'Hoàn thành khi',
+        'task.descriptionShow': 'Hiện mô tả',
+        'task.descriptionHide': 'Ẩn mô tả',
+        'task.timelineShow': 'Hiện dòng thời gian ({count})',
+        'task.timelineHide': 'Ẩn dòng thời gian ({count})',
+        'task.actions': 'Thao tác cho {id}',
+        'task.release': 'Thu hồi',
+        'task.reopen': 'Mở lại',
+        'task.notes': 'Ghi chú',
         'review.summary': 'Tóm tắt từ agent',
         'review.approve': 'Duyệt',
         'review.approving': 'Đang duyệt…',
@@ -279,7 +279,7 @@ window.__ModuleLoader__.load({
         'error.missing-project': 'Chưa chọn dự án.',
         'error.missing-session': 'Thẻ này cần một phiên để xác định dự án.',
         'error.roadmap-invalid': 'ROADMAP.md có lỗi; xem danh sách phía trên.',
-        'error.unknown-plan': 'Kế hoạch này không có trong lộ trình.',
+        'error.unknown-task': 'Kế hoạch này không có trong lộ trình.',
         'error.already-claimed': 'Kế hoạch này đã có người nhận.',
         'error.dependencies-open': 'Các kế hoạch phụ thuộc chưa xong.',
         'error.session-has-claim': 'Phiên đó đang giữ một lượt nhận việc khác.',
@@ -352,54 +352,54 @@ window.__ModuleLoader__.load({
 
     /* ── pure helpers ─────────────────────────────────────────────────────── */
 
-    /** Every plan by ID (with its phase), then the removed ones. */
-    function planIndex(view) {
+    /** Every task by ID (with its milestone), then the removed ones. */
+    function taskIndex(view) {
       const index = new Map()
       if (view === null || typeof view !== 'object') return index
-      for (const phase of Array.isArray(view.phases) ? view.phases : []) {
-        for (const plan of Array.isArray(phase?.plans) ? phase.plans : []) {
-          if (plan !== null && typeof plan === 'object' && typeof plan.id === 'string') {
-            index.set(plan.id, { ...plan, phaseId: phase.id ?? null, phaseTitle: phase.title ?? null })
+      for (const milestone of Array.isArray(view.milestones) ? view.milestones : []) {
+        for (const task of Array.isArray(milestone?.tasks) ? milestone.tasks : []) {
+          if (task !== null && typeof task === 'object' && typeof task.id === 'string') {
+            index.set(task.id, { ...task, milestoneId: milestone.id ?? null, milestoneTitle: milestone.title ?? null })
           }
         }
       }
-      for (const plan of Array.isArray(view.removedPlans) ? view.removedPlans : []) {
-        if (plan !== null && typeof plan === 'object' && typeof plan.id === 'string' && !index.has(plan.id)) {
-          index.set(plan.id, { ...plan, phaseId: null, phaseTitle: null, removed: true })
+      for (const task of Array.isArray(view.removedTasks) ? view.removedTasks : []) {
+        if (task !== null && typeof task === 'object' && typeof task.id === 'string' && !index.has(task.id)) {
+          index.set(task.id, { ...task, milestoneId: null, milestoneTitle: null, removed: true })
         }
       }
       return index
     }
 
-    /** Phases that can be rendered: an object with a string id. */
-    function usablePhases(view) {
-      return (Array.isArray(view?.phases) ? view.phases : []).filter(phase => (
-        phase !== null && typeof phase === 'object' && typeof phase.id === 'string' && phase.id !== ''
+    /** Milestones that can be rendered: an object with a string id. */
+    function usableMilestones(view) {
+      return (Array.isArray(view?.milestones) ? view.milestones : []).filter(milestone => (
+        milestone !== null && typeof milestone === 'object' && typeof milestone.id === 'string' && milestone.id !== ''
       ))
     }
 
-    /** Phase id + title in file order, for the timeline filter. */
-    function phaseChoices(view) {
-      return usablePhases(view).map(phase => ({ id: phase.id, title: String(phase.title ?? '') }))
+    /** Milestone id + title in file order, for the timeline filter. */
+    function milestoneChoices(view) {
+      return usableMilestones(view).map(milestone => ({ id: milestone.id, title: String(milestone.title ?? '') }))
     }
 
-    /** Header bar: every phase's done ÷ every plan. */
+    /** Header bar: every milestone's done ÷ every task. */
     function overallProgress(view) {
       let done = 0
       let total = 0
-      for (const phase of Array.isArray(view?.phases) ? view.phases : []) {
-        done += Number(phase?.progress?.done ?? 0)
-        total += Number(phase?.progress?.total ?? 0)
+      for (const milestone of Array.isArray(view?.milestones) ? view.milestones : []) {
+        done += Number(milestone?.progress?.done ?? 0)
+        total += Number(milestone?.progress?.total ?? 0)
       }
       return { done, total, percent: total === 0 ? 0 : Math.round((done / total) * 100) }
     }
 
-    /** Status counts of one phase's plans. */
-    function statusCounts(plans) {
+    /** Status counts of one milestone's tasks. */
+    function statusCounts(tasks) {
       const counts = { todo: 0, in_progress: 0, blocked: 0, review: 0, done: 0 }
-      for (const plan of Array.isArray(plans) ? plans : []) {
-        if (plan !== null && typeof plan === 'object' && Object.prototype.hasOwnProperty.call(counts, plan.status)) {
-          counts[plan.status] += 1
+      for (const task of Array.isArray(tasks) ? tasks : []) {
+        if (task !== null && typeof task === 'object' && Object.prototype.hasOwnProperty.call(counts, task.status)) {
+          counts[task.status] += 1
         }
       }
       return counts
@@ -472,19 +472,19 @@ window.__ModuleLoader__.load({
         .trim()
     }
 
-    /** PlanView timeline is newest LAST; the card reads newest first. */
-    function timelineOfPlan(plan) {
-      const list = Array.isArray(plan?.timeline) ? plan.timeline : []
+    /** TaskView timeline is newest LAST; the card reads newest first. */
+    function timelineOfTask(task) {
+      const list = Array.isArray(task?.timeline) ? task.timeline : []
       return [...list].reverse()
     }
 
-    /** Every event on the board, newest first, optionally one phase. */
-    function projectTimeline(index, phaseId) {
+    /** Every event on the board, newest first, optionally one milestone. */
+    function projectTimeline(index, milestoneId) {
       const rows = []
-      for (const plan of index.values()) {
-        if (phaseId !== null && phaseId !== '' && plan.phaseId !== phaseId) continue
-        for (const event of Array.isArray(plan.timeline) ? plan.timeline : []) {
-          if (event !== null && typeof event === 'object') rows.push({ event, plan })
+      for (const task of index.values()) {
+        if (milestoneId !== null && milestoneId !== '' && task.milestoneId !== milestoneId) continue
+        for (const event of Array.isArray(task.timeline) ? task.timeline : []) {
+          if (event !== null && typeof event === 'object') rows.push({ event, task })
         }
       }
       rows.sort((a, b) => {
@@ -494,12 +494,12 @@ window.__ModuleLoader__.load({
       return rows
     }
 
-    /** A plan's "updated" stamp: its newest event, else its claim time. */
-    function updatedAtOf(plan) {
-      const timeline = Array.isArray(plan?.timeline) ? plan.timeline : []
+    /** A task's "updated" stamp: its newest event, else its claim time. */
+    function updatedAtOf(task) {
+      const timeline = Array.isArray(task?.timeline) ? task.timeline : []
       const last = timeline[timeline.length - 1]
       if (last !== undefined && typeof last.at === 'number') return last.at
-      if (typeof plan?.claim?.at === 'number') return plan.claim.at
+      if (typeof task?.claim?.at === 'number') return task.claim.at
       return undefined
     }
 
@@ -512,7 +512,7 @@ window.__ModuleLoader__.load({
       done: ['reopen'],
     }
 
-    /** The kinds an actions menu offers for one plan. */
+    /** The kinds an actions menu offers for one task. */
     function actionsAllowed(status) {
       return ACTIONS_FOR[status] ?? []
     }
@@ -950,9 +950,9 @@ window.__ModuleLoader__.load({
       return state
     }
 
-    /** POST a plan action and adopt the returned view (the stream confirms it). */
-    function planRequest(store, planId, action, body, projectId) {
-      return mutate(store, projectId, `/plans/${encodeURIComponent(planId)}/${action}`, {
+    /** POST a task action and adopt the returned view (the stream confirms it). */
+    function taskRequest(store, taskId, action, body, projectId) {
+      return mutate(store, projectId, `/tasks/${encodeURIComponent(taskId)}/${action}`, {
         body: { projectId, ...body },
       })
     }
@@ -1016,7 +1016,7 @@ window.__ModuleLoader__.load({
 .rb-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:24px;padding:0 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
 .rb-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
 .rb-btn:disabled{cursor:not-allowed;opacity:.45}
-.rb-btn:focus-visible,.rb-phase-head:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
+.rb-btn:focus-visible,.rb-milestone-head:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
 .rb-btn-primary{background:var(--dsw-alias-button-primary-fill);border-color:transparent;color:var(--dsw-alias-label-primary-foreground);padding:0 10px}
 .rb-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}
 .rb-btn-link{height:auto;padding:0;border:0;background:transparent;color:var(--dsw-alias-link);max-width:100%;overflow:hidden;text-overflow:ellipsis;justify-content:flex-start}
@@ -1044,17 +1044,17 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-count{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
 .rb-chip{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-tertiary);font-size:10px;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .rb-chip-done{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-secondary)}
-.rb-phase{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
-.rb-phase-head{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:8px 10px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.rb-phase-head:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.rb-phase-body{display:flex;flex-direction:column;gap:8px;padding:0 10px 10px}
+.rb-milestone{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.rb-milestone-head{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:8px 10px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.rb-milestone-head:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.rb-milestone-body{display:flex;flex-direction:column;gap:8px;padding:0 10px 10px}
 .rb-caret{display:inline-block;width:10px;flex:none;color:var(--dsw-alias-label-secondary)}
 .rb-caret-open{transform:rotate(90deg)}
-.rb-plan{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);padding:8px 9px}
-.rb-plan-review{border-color:var(--dsw-alias-state-warn-secondary)}
-.rb-plan-head{display:flex;align-items:flex-start;gap:6px}
-.rb-plan-title{font-weight:600;min-width:0}
-.rb-plan-meta{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:3px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.rb-task{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);padding:8px 9px}
+.rb-task-review{border-color:var(--dsw-alias-state-warn-secondary)}
+.rb-task-head{display:flex;align-items:flex-start;gap:6px}
+.rb-task-title{font-weight:600;min-width:0}
+.rb-task-meta{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:3px;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .rb-desc{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:4px}
 .rb-review{margin-top:8px;padding:7px 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-state-warn-secondary);background:var(--dsw-alias-bg-layer-1);display:flex;flex-direction:column;gap:6px}
 .rb-pre{margin:0;max-height:200px;overflow:auto;white-space:pre-wrap;font:inherit;font-size:12px}
@@ -1135,9 +1135,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h('span', { className: `rb-badge rb-st-${known}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`status.${known}`))
     }
 
-    /** in_progress / review / blocked counts next to a phase bar. */
-    function Counts({ plans, t }) {
-      const counts = statusCounts(plans)
+    /** in_progress / review / blocked counts next to a milestone bar. */
+    function Counts({ tasks, t }) {
+      const counts = statusCounts(tasks)
       return h('span', { className: 'rb-counts' }, ['in_progress', 'review', 'blocked'].map(status => h('span', {
         key: status, className: `rb-count rb-st-${status}`, title: t(`status.${status}`),
       },
@@ -1200,7 +1200,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** One event line of a timeline (newest first). */
-    function TimelineRow({ event, plan, t, showPlan }) {
+    function TimelineRow({ event, task, t, showTask }) {
       const kind = hasCopy(t, `event.${event.kind}`) ? String(event.kind) : 'note'
       const actor = hasCopy(t, `actor.${event.actor}`) ? String(event.actor) : 'system'
       const text = typeof event.text === 'string' && event.text.trim() !== '' ? event.text : null
@@ -1208,18 +1208,18 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h('li', { className: 'rb-timeline-row' },
         h('span', { className: 'rb-mono rb-caption', title: new Date(Number(event.at)).toISOString?.() ?? clockTime(event.at) }, clockTime(event.at)),
         h('span', { className: 'rb-muted' },
-          showPlan === true ? h('span', null, h('span', { className: 'rb-mono' }, String(plan?.id ?? '')), ' · ') : null,
+          showTask === true ? h('span', null, h('span', { className: 'rb-mono' }, String(task?.id ?? '')), ' · ') : null,
           `${t(`actor.${actor}`)} ${t(`event.${kind}`)}`),
         where === null ? h('span') : h('span', { className: 'rb-caption rb-mono', title: where }, where.split('/').filter(Boolean).slice(-2).join('/')),
         text === null ? null : h('span', { className: 'rb-timeline-text' }, text))
     }
 
-    /** Release / Reopen for one plan, shown only where SPEC §5 allows it. */
-    function PlanActions({ plan, disabled, run, t }) {
+    /** Release / Reopen for one task, shown only where SPEC §5 allows it. */
+    function TaskActions({ task, disabled, run, t }) {
       const [open, setOpen] = useState(false)
-      const kinds = actionsAllowed(plan.status)
+      const kinds = actionsAllowed(task.status)
       if (kinds.length === 0 || typeof run !== 'function') return null
-      const label = t('plan.actions', { id: plan.id })
+      const label = t('task.actions', { id: task.id })
       return h('div', { className: 'rb-actions' },
         h('button', {
           type: 'button', className: 'rb-btn rb-btn-icon', 'aria-haspopup': 'menu', 'aria-expanded': open,
@@ -1231,29 +1231,29 @@ textarea.rb-input{min-height:54px;resize:vertical}
           className: `rb-menu-item${kind === 'release' ? ' rb-menu-item-danger' : ''}`,
           onClick: () => {
             setOpen(false)
-            run(kind, plan.id)
+            run(kind, task.id)
           },
-        }, t(`plan.${kind}`)))) : null)
+        }, t(`task.${kind}`)))) : null)
     }
 
     /** Review block: the agent's summary, Approve, and a feedback box. */
-    function ReviewBox({ plan, disabled, onApprove, onFeedback, t }) {
+    function ReviewBox({ task, disabled, onApprove, onFeedback, t }) {
       const [feedback, setFeedback] = useState('')
       const [busy, setBusy] = useState(null)
       const [notice, setNotice] = useState(null)
       const locked = disabled === true || busy !== null
-      const summary = plainText(plan.lastSummary)
+      const summary = plainText(task.lastSummary)
       const approve = () => {
         setNotice(null)
         setBusy('approve')
-        onApprove(plan.id).then(() => setNotice(t('review.approved')), () => setNotice(null)).finally(() => setBusy(null))
+        onApprove(task.id).then(() => setNotice(t('review.approved')), () => setNotice(null)).finally(() => setBusy(null))
       }
       const send = () => {
         const text = feedback.trim()
         if (text === '') return
         setNotice(null)
         setBusy('feedback')
-        onFeedback(plan.id, text).then(() => {
+        onFeedback(task.id, text).then(() => {
           setFeedback('')
           setNotice(t('review.feedbackSent'))
         }, () => setNotice(null)).finally(() => setBusy(null))
@@ -1278,40 +1278,40 @@ textarea.rb-input{min-height:54px;resize:vertical}
           }, busy === 'feedback' ? t('review.feedbackSending') : t('review.feedbackSend'))))
     }
 
-    /** One plan: ID, title, badge, claim facts, dependencies, text, timeline. */
-    function PlanCard({ plan, index, now, disabled, handlers, t }) {
+    /** One task: ID, title, badge, claim facts, dependencies, text, timeline. */
+    function TaskCard({ task, index, now, disabled, handlers, t }) {
       const [showDescription, setShowDescription] = useState(false)
       const [showTimeline, setShowTimeline] = useState(false)
-      const description = plainText(plan.description)
-      const depends = (Array.isArray(plan.depends) ? plan.depends : []).filter(id => typeof id === 'string')
-      const claimant = typeof plan.claim?.sessionId === 'string' && plan.claim.sessionId !== '' ? plan.claim.sessionId : null
-      const timeline = timelineOfPlan(plan)
-      const updated = updatedAtOf(plan)
-      const worktree = typeof plan.claim?.worktree === 'string' && plan.claim.worktree !== '' ? plan.claim.worktree : null
-      const branch = typeof plan.claim?.branch === 'string' && plan.claim.branch !== '' ? plan.claim.branch : null
-      const doneWhen = typeof plan.doneWhen === 'string' && plan.doneWhen.trim() !== '' ? plainText(plan.doneWhen) : null
-      const title = String(plan.title ?? '')
+      const description = plainText(task.description)
+      const depends = (Array.isArray(task.depends) ? task.depends : []).filter(id => typeof id === 'string')
+      const claimant = typeof task.claim?.sessionId === 'string' && task.claim.sessionId !== '' ? task.claim.sessionId : null
+      const timeline = timelineOfTask(task)
+      const updated = updatedAtOf(task)
+      const worktree = typeof task.claim?.worktree === 'string' && task.claim.worktree !== '' ? task.claim.worktree : null
+      const branch = typeof task.claim?.branch === 'string' && task.claim.branch !== '' ? task.claim.branch : null
+      const doneWhen = typeof task.doneWhen === 'string' && task.doneWhen.trim() !== '' ? plainText(task.doneWhen) : null
+      const title = String(task.title ?? '')
       const canOpen = typeof handlers?.openSession === 'function' && claimant !== null
       const children = []
 
-      children.push(h('div', { key: 'head', className: 'rb-plan-head' },
+      children.push(h('div', { key: 'head', className: 'rb-task-head' },
         h('div', { className: 'rb-grow' },
           h('div', { className: 'rb-row rb-wrap' },
-            h('span', { className: 'rb-mono rb-caption' }, String(plan.id)),
-            h('span', { className: 'rb-plan-title' }, title),
+            h('span', { className: 'rb-mono rb-caption' }, String(task.id)),
+            h('span', { className: 'rb-task-title' }, title),
             h('span', { className: 'rb-grow' }),
-            h(StatusBadge, { status: plan.status, t })),
-          h('div', { className: 'rb-plan-meta' },
+            h(StatusBadge, { status: task.status, t })),
+          h('div', { className: 'rb-task-meta' },
             branch === null
-              ? h('span', { className: 'rb-caption' }, t('plan.noBranch'))
-              : h('span', { className: 'rb-mono', title: t('plan.branch', { branch }) }, `⎇ ${branch}`),
+              ? h('span', { className: 'rb-caption' }, t('task.noBranch'))
+              : h('span', { className: 'rb-mono', title: t('task.branch', { branch }) }, `⎇ ${branch}`),
             worktree === null ? null : h('span', {
-              className: 'rb-mono rb-caption', title: t('plan.worktree', { path: worktree }),
+              className: 'rb-mono rb-caption', title: t('task.worktree', { path: worktree }),
             }, worktree.split('/').filter(Boolean).slice(-2).join('/')),
             claimant === null ? null : (canOpen
               ? h('button', {
                   type: 'button', className: 'rb-btn rb-btn-link rb-mono',
-                  title: t('plan.claimantOpen', { id: claimant }),
+                  title: t('task.claimantOpen', { id: claimant }),
                   onClick: () => {
                     // Closed (deleted, or another device's session): say so inline.
                     void Promise.resolve(handlers.openSession(claimant)).then((result) => {
@@ -1320,12 +1320,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
                   },
                 }, shortSession(claimant))
               : h('span', { className: 'rb-mono', title: claimant }, shortSession(claimant))),
-            h('span', { className: 'rb-caption' }, t('plan.updated', { time: relativeTime(updated, now, t) })))),
-        h(PlanActions, { plan, disabled, run: handlers?.run, t })))
+            h('span', { className: 'rb-caption' }, t('task.updated', { time: relativeTime(updated, now, t) })))),
+        h(TaskActions, { task, disabled, run: handlers?.run, t })))
 
       if (depends.length > 0) {
         children.push(h('div', { key: 'depends', className: 'rb-row rb-wrap', style: { marginTop: '4px' } },
-          h('span', { className: 'rb-caption' }, `${t('plan.depends')}:`),
+          h('span', { className: 'rb-caption' }, `${t('task.depends')}:`),
           depends.map((id) => {
             const target = index instanceof Map ? index.get(id) : undefined
             const done = target?.status === 'done'
@@ -1343,13 +1343,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('button', {
             type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': showDescription,
             onClick: () => setShowDescription(value => !value),
-          }, showDescription ? t('plan.descriptionHide') : t('plan.descriptionShow')),
+          }, showDescription ? t('task.descriptionHide') : t('task.descriptionShow')),
           showDescription ? h('pre', { className: 'rb-pre', style: { color: 'inherit' } }, description) : null))
       }
 
       if (doneWhen !== null) {
-        children.push(h('div', { key: 'done-when', className: 'rb-plan-meta' },
-          h('span', { className: 'rb-caption' }, `${t('plan.doneWhen')}:`),
+        children.push(h('div', { key: 'done-when', className: 'rb-task-meta' },
+          h('span', { className: 'rb-caption' }, `${t('task.doneWhen')}:`),
           h('span', null, doneWhen)))
       }
 
@@ -1358,8 +1358,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': showTimeline,
           onClick: () => setShowTimeline(value => !value),
         }, showTimeline
-          ? t('plan.timelineHide', { count: timeline.length })
-          : t('plan.timelineShow', { count: timeline.length })),
+          ? t('task.timelineHide', { count: timeline.length })
+          : t('task.timelineShow', { count: timeline.length })),
         showTimeline
           ? (timeline.length === 0
               ? h('p', { className: 'rb-notice', style: { marginTop: '6px' } }, t('timeline.empty'))
@@ -1368,47 +1368,47 @@ textarea.rb-input{min-height:54px;resize:vertical}
                 }))))
           : null))
 
-      if (plan.status === 'review') {
+      if (task.status === 'review') {
         children.push(h(ReviewBox, {
-          key: 'review', plan, disabled, t,
+          key: 'review', task, disabled, t,
           onApprove: (id) => handlers.approve(id),
           onFeedback: (id, text) => handlers.feedback(id, text),
         }))
       }
 
       return h('article', {
-        className: `rb-plan${plan.status === 'review' ? ' rb-plan-review' : ''}`,
-        'aria-label': `${plan.id}: ${title}`,
+        className: `rb-task${task.status === 'review' ? ' rb-task-review' : ''}`,
+        'aria-label': `${task.id}: ${title}`,
       }, children)
     }
 
-    /** An expandable phase row. */
-    function PhaseRow({ phase, index, now, open, disabled, onToggle, handlers, t }) {
-      const plans = Array.isArray(phase.plans) ? phase.plans : []
-      const done = Number(phase.progress?.done ?? statusCounts(plans).done)
-      const total = Number(phase.progress?.total ?? plans.length)
-      const label = open ? t('phases.collapse', { id: phase.id }) : t('phases.expand', { id: phase.id })
-      const bodyId = `rb-phase-${String(phase.id).replace(/[^\w-]/g, '_')}`
-      return h('section', { className: 'rb-phase' },
+    /** An expandable milestone row. */
+    function MilestoneRow({ milestone, index, now, open, disabled, onToggle, handlers, t }) {
+      const tasks = Array.isArray(milestone.tasks) ? milestone.tasks : []
+      const done = Number(milestone.progress?.done ?? statusCounts(tasks).done)
+      const total = Number(milestone.progress?.total ?? tasks.length)
+      const label = open ? t('milestones.collapse', { id: milestone.id }) : t('milestones.expand', { id: milestone.id })
+      const bodyId = `rb-milestone-${String(milestone.id).replace(/[^\w-]/g, '_')}`
+      return h('section', { className: 'rb-milestone' },
         h('button', {
-          type: 'button', className: 'rb-phase-head', 'aria-expanded': open, 'aria-controls': bodyId,
-          'aria-label': label, title: label, onClick: () => onToggle(phase.id),
+          type: 'button', className: 'rb-milestone-head', 'aria-expanded': open, 'aria-controls': bodyId,
+          'aria-label': label, title: label, onClick: () => onToggle(milestone.id),
         },
         h('span', { className: `rb-caret${open ? ' rb-caret-open' : ''}`, 'aria-hidden': 'true' }, '▸'),
         h('span', { className: 'rb-grow' },
           h('span', { className: 'rb-row rb-wrap' },
-            h('span', { className: 'rb-mono rb-caption' }, String(phase.id)),
-            h('span', { className: 'rb-plan-title' }, String(phase.title ?? ''))),
+            h('span', { className: 'rb-mono rb-caption' }, String(milestone.id)),
+            h('span', { className: 'rb-task-title' }, String(milestone.title ?? ''))),
           h('span', { className: 'rb-row', style: { marginTop: '4px' } },
-            h(ProgressBar, { done, total, small: true, label: t('phases.progress', { done, total }) }),
-            h('span', { className: 'rb-caption' }, t('phases.progress', { done, total })),
-            h(Counts, { plans, t }))),
-        h('span', { className: 'rb-caption' }, t('phases.plans', { count: plans.length }))),
+            h(ProgressBar, { done, total, small: true, label: t('milestones.progress', { done, total }) }),
+            h('span', { className: 'rb-caption' }, t('milestones.progress', { done, total })),
+            h(Counts, { tasks, t }))),
+        h('span', { className: 'rb-caption' }, t('milestones.tasks', { count: tasks.length }))),
         open
-          ? h('div', { className: 'rb-phase-body', id: bodyId },
-              plans.length === 0
-                ? h('p', { className: 'rb-notice' }, t('phases.noPlans'))
-                : plans.map(plan => h(PlanCard, { key: plan.id, plan, index, now, disabled, handlers, t })))
+          ? h('div', { className: 'rb-milestone-body', id: bodyId },
+              tasks.length === 0
+                ? h('p', { className: 'rb-notice' }, t('milestones.noTasks'))
+                : tasks.map(task => h(TaskCard, { key: task.id, task, index, now, disabled, handlers, t })))
           : null)
     }
 
@@ -1426,10 +1426,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('span', null, ` — ${String(error?.message ?? '')}`)))))
     }
 
-    /** Ledger state for plan IDs ROADMAP.md no longer lists (`orphan-state`). */
-    function RemovedPlans({ plans, now, disabled, handlers, t }) {
+    /** Ledger state for task IDs ROADMAP.md no longer lists (`orphan-state`). */
+    function RemovedTasks({ tasks, now, disabled, handlers, t }) {
       const [open, setOpen] = useState(false)
-      const list = Array.isArray(plans) ? plans : []
+      const list = Array.isArray(tasks) ? tasks : []
       if (list.length === 0) return null
       return h('section', { className: 'rb-card' },
         h('div', { className: 'rb-row rb-wrap' },
@@ -1442,26 +1442,26 @@ textarea.rb-input{min-height:54px;resize:vertical}
           }, t('removed.hint'))),
         open
           ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' } },
-              list.map(plan => h('div', { key: plan.id, className: 'rb-plan' },
+              list.map(task => h('div', { key: task.id, className: 'rb-task' },
                 h('div', { className: 'rb-row rb-wrap' },
-                  h('span', { className: 'rb-mono rb-caption' }, String(plan.id)),
-                  h('span', { className: 'rb-plan-title' }, String(plan.title ?? '')),
+                  h('span', { className: 'rb-mono rb-caption' }, String(task.id)),
+                  h('span', { className: 'rb-task-title' }, String(task.title ?? '')),
                   h('span', { className: 'rb-grow' }),
-                  h(StatusBadge, { status: plan.status, t }),
-                  h(PlanActions, { plan, disabled, run: handlers?.run, t })),
-                h('div', { className: 'rb-plan-meta' },
-                  typeof plan.claim?.sessionId === 'string'
-                    ? h('span', { className: 'rb-mono', title: plan.claim.sessionId }, shortSession(plan.claim.sessionId))
+                  h(StatusBadge, { status: task.status, t }),
+                  h(TaskActions, { task, disabled, run: handlers?.run, t })),
+                h('div', { className: 'rb-task-meta' },
+                  typeof task.claim?.sessionId === 'string'
+                    ? h('span', { className: 'rb-mono', title: task.claim.sessionId }, shortSession(task.claim.sessionId))
                     : null,
-                  h('span', { className: 'rb-caption' }, t('plan.updated', { time: relativeTime(updatedAtOf(plan), now, t) }))))))
+                  h('span', { className: 'rb-caption' }, t('task.updated', { time: relativeTime(updatedAtOf(task), now, t) }))))))
           : null)
     }
 
-    /** Project-wide timeline: newest first, filter by phase. */
-    function ProjectTimeline({ index, phases, t }) {
-      const [phaseId, setPhaseId] = useState('')
+    /** Project-wide timeline: newest first, filter by milestone. */
+    function ProjectTimeline({ index, milestones, t }) {
+      const [milestoneId, setMilestoneId] = useState('')
       const [open, setOpen] = useState(false)
-      const rows = projectTimeline(index, phaseId)
+      const rows = projectTimeline(index, milestoneId)
       return h('section', { className: 'rb-card' },
         h('div', { className: 'rb-row rb-wrap' },
           h('h3', { className: 'rb-section-title' }, t('timeline.title')),
@@ -1475,15 +1475,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
           ? h('div', { style: { marginTop: '6px' } },
               h('label', { className: 'rb-label', style: { maxWidth: '220px' } }, t('timeline.filter'),
                 h('select', {
-                  className: 'rb-select', value: phaseId, 'aria-label': t('timeline.filter'),
-                  onChange: (event) => setPhaseId(String(event.target.value ?? '')),
+                  className: 'rb-select', value: milestoneId, 'aria-label': t('timeline.filter'),
+                  onChange: (event) => setMilestoneId(String(event.target.value ?? '')),
                 },
                 h('option', { value: '' }, t('timeline.all')),
-                phases.map(phase => h('option', { key: phase.id, value: phase.id }, `${phase.id}: ${phase.title}`)))),
+                milestones.map(milestone => h('option', { key: milestone.id, value: milestone.id }, `${milestone.id}: ${milestone.title}`)))),
               rows.length === 0
                 ? h('p', { className: 'rb-notice', style: { marginTop: '6px' } }, t('timeline.empty'))
                 : h('ul', { className: 'rb-timeline' }, rows.map(row => h(TimelineRow, {
-                    key: `${row.plan.id}-${row.event.seq}`, event: row.event, plan: row.plan, t, showPlan: true,
+                    key: `${row.task.id}-${row.event.seq}`, event: row.event, task: row.task, t, showTask: true,
                   }))))
           : null)
     }
@@ -1530,7 +1530,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('span', { className: 'rb-mono rb-caption', title: String(view?.project?.baseCommit ?? '') },
             commit === null ? t('header.noCommit') : t('header.commit', { commit })),
           h('span', { className: 'rb-grow' }),
-          h('span', { className: 'rb-caption' }, t('header.phases', { done: overall.done, total: overall.total }))),
+          h('span', { className: 'rb-caption' }, t('header.milestones', { done: overall.done, total: overall.total }))),
         view === null ? null : h('div', { className: 'rb-row', style: { marginTop: '6px' } },
           h(ProgressBar, { done: overall.done, total: overall.total, label: t('header.overall') }),
           h('span', { className: 'rb-caption rb-mono' }, `${overall.percent}%`)),
@@ -1559,7 +1559,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [notice, setNotice] = useState(null)
       const [actionError, setActionError] = useState(null)
       const [settingsOpen, setSettingsOpen] = useState(false)
-      const [openPhases, setOpenPhases] = useState({})
+      const [openMilestones, setOpenMilestones] = useState({})
       const [now, setNow] = useState(() => Date.now())
       const projectId = state.projectId
 
@@ -1608,15 +1608,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }, [])
 
       const view = state.view
-      const index = planIndex(view)
-      const phases = usablePhases(view)
+      const index = taskIndex(view)
+      const milestones = usableMilestones(view)
       const canOpen = typeof openSession === 'function'
       const handlers = {
         openSession: canOpen ? (id) => openSession(id) : undefined,
-        approve: (id) => perform(() => planRequest(store, id, 'approve', {}, projectId)).then(() => setNotice(t('review.approved'))),
-        feedback: (id, text) => perform(() => planRequest(store, id, 'feedback', { text }, projectId)),
+        approve: (id) => perform(() => taskRequest(store, id, 'approve', {}, projectId)).then(() => setNotice(t('review.approved'))),
+        feedback: (id, text) => perform(() => taskRequest(store, id, 'feedback', { text }, projectId)),
         run: (kind, id) => {
-          perform(() => planRequest(store, id, kind, {}, projectId)).catch(() => {}) // the error is rendered from actionError
+          perform(() => taskRequest(store, id, kind, {}, projectId)).catch(() => {}) // the error is rendered from actionError
         },
         onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The claimant session could not be opened.')),
       }
@@ -1678,16 +1678,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
             state.reconnectDelayMs === null ? t('connection.reconnecting')
               : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
           h(ErrorsBlock, { key: 'errors', errors: view.errors, t }),
-          phases.length === 0
-            ? h('p', { key: 'empty', className: 'rb-notice' }, t('phases.empty'))
-            : h('div', { key: 'phases', style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, phases.map(phase => h(PhaseRow, {
-                key: phase.id, phase, index, now, handlers, t,
-                open: openPhases[phase.id] === true,
+          milestones.length === 0
+            ? h('p', { key: 'empty', className: 'rb-notice' }, t('milestones.empty'))
+            : h('div', { key: 'milestones', style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, milestones.map(milestone => h(MilestoneRow, {
+                key: milestone.id, milestone, index, now, handlers, t,
+                open: openMilestones[milestone.id] === true,
                 disabled: busy,
-                onToggle: (id) => setOpenPhases(current => ({ ...current, [id]: current[id] !== true })),
+                onToggle: (id) => setOpenMilestones(current => ({ ...current, [id]: current[id] !== true })),
               }))),
-          h(RemovedPlans, { key: 'removed', plans: view.removedPlans, now, disabled: busy, handlers, t }),
-          h(ProjectTimeline, { key: 'timeline', index, phases: phaseChoices(view), t }),
+          h(RemovedTasks, { key: 'removed', tasks: view.removedTasks, now, disabled: busy, handlers, t }),
+          h(ProjectTimeline, { key: 'timeline', index, milestones: milestoneChoices(view), t }),
       ]
 
       return h('div', { className: 'rb-root', 'data-roadmap-board': '' }, header, body)
@@ -1891,12 +1891,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return {
         renderSnapshot: (view, t, sessionId, loadError, openSession) => renderSnapshot(view, t, sessionId, loadError, openSession),
         plainText: (source) => plainText(source),
-        planIndex: (view) => planIndex(view),
+        taskIndex: (view) => taskIndex(view),
         overallProgress: (view) => overallProgress(view),
-        projectTimeline: (index, phaseId) => projectTimeline(index, phaseId),
+        projectTimeline: (index, milestoneId) => projectTimeline(index, milestoneId),
         actionsAllowed: (status) => actionsAllowed(status),
         relativeTime: (at, now, t) => relativeTime(at, now, t),
-        timelineOfPlan: (plan) => timelineOfPlan(plan),
+        timelineOfTask: (task) => timelineOfTask(task),
         /** One Session's store, as the surfaces see it. */
         store: (sessionId) => storeFor(sessionId),
         /** The store a header pick creates (no Session). */
@@ -1912,9 +1912,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
           retry: (sessionId = 's1') => retry(storeFor(sessionId)),
           view: (projectId, sessionId = 's1') => selectProject(storeFor(sessionId), projectId),
           reload: (sessionId = 's1') => reloadProject(storeFor(sessionId), storeFor(sessionId).projectId),
-          plan: (planId, action, body, sessionId = 's1') => {
+          task: (taskId, action, body, sessionId = 's1') => {
             const store = storeFor(sessionId)
-            return planRequest(store, planId, action, body ?? {}, store.projectId)
+            return taskRequest(store, taskId, action, body ?? {}, store.projectId)
           },
           settings: (projectId, patch, sessionId = 's1') => saveSettings(storeFor(sessionId), projectId, patch),
         },

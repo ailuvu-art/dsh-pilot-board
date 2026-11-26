@@ -1,7 +1,7 @@
 {
   "name": "dsh-roadmap-board",
   "version": "0.1.0",
-  "description": "One board for a project's ROADMAP.md phases and plans: agents in any git worktree claim, note, and submit plans; a human approves or sends feedback.",
+  "description": "One board for a project's ROADMAP.md milestones and tasks: agents in any git worktree claim, note, and submit tasks; a human approves or sends feedback.",
   "type": "module",
   "license": "MIT",
   "exports": {

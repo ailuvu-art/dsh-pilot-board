@@ -14,7 +14,7 @@ function zodModule() {
 function ledgerEventSchema(z) {
   return z.object({
     seq: z.number().int(),
-    planId: z.string(),
+    taskId: z.string(),
     kind: z.enum(['claim', 'note', 'submit', 'block', 'unblock', 'approve', 'feedback', 'release', 'reopen']),
     actor: z.enum(['agent', 'human', 'system']),
     sessionId: z.string().optional(),
@@ -34,7 +34,7 @@ export function roadmapDomainSpec() {
   const storageDomain = require('@deepseek-ai/dsh-storage-domain')
   const z = zodModule()
   const ledgerEvent = ledgerEventSchema(z)
-  const planState = z.object({
+  const taskState = z.object({
     status: z.enum(['todo', 'in_progress', 'blocked', 'review', 'done']),
     claim: z.object({
       sessionId: z.string(),
@@ -49,7 +49,7 @@ export function roadmapDomainSpec() {
   })
   const claimMetadata = z.object({ sessionId: z.string(), worktree: z.string().optional(), branch: z.string().optional() })
   const checkpoint = z.object({
-    planId: z.string(), seq: z.number().int(), state: planState,
+    taskId: z.string(), seq: z.number().int(), state: taskState,
     lastClaim: claimMetadata.optional(),
     claims: z.array(claimMetadata).optional(),
     feedback: z.array(z.string()).optional(),
@@ -76,7 +76,7 @@ export function roadmapDomainSpec() {
 
 /**
  * The archive domain: one record per archived event, keyed by the adapter's
- * deterministic encoding of `[projectId, planId, seq]`. Opened only when the
+ * deterministic encoding of `[projectId, taskId, seq]`. Opened only when the
  * first event is archived or history is explicitly requested (see `store.mjs`),
  * so a normal load never reads it.
  */

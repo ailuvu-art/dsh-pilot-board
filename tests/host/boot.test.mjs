@@ -82,26 +82,26 @@ test('host boot: tools in two worktrees share one board; HTTP approve; auto-rele
   assert.equal(await apply(f.ctx, {}), undefined, 'Cordis rejects non-function apply results')
   assert.deepEqual([...f.tools.keys()].sort(), ['roadmap_block', 'roadmap_claim', 'roadmap_note', 'roadmap_status', 'roadmap_submit', 'roadmap_unblock'])
   const call = (name, args, id) => f.tools.get(name).execute(args, f.exec(id))
-  assert.match(await call('roadmap_claim', { plan_id: 'P1.1' }, 's1'), /^Claimed P1\.1/)
-  assert.match(await call('roadmap_claim', { plan_id: 'P1.1' }, 's2'), /already-claimed/)
-  assert.match(await call('roadmap_submit', { plan_id: 'P1.1', summary: 'ci ok' }, 's1'), /review/)
+  assert.match(await call('roadmap_claim', { task_id: 'M1.1' }, 's1'), /^Claimed M1\.1/)
+  assert.match(await call('roadmap_claim', { task_id: 'M1.1' }, 's2'), /already-claimed/)
+  assert.match(await call('roadmap_submit', { task_id: 'M1.1', summary: 'ci ok' }, 's1'), /review/)
 
   const srv = http.createServer(f.routes[0].handler).listen(0)
   await new Promise(res => srv.on('listening', res))
   t.after(() => srv.close())
   const base = `http://127.0.0.1:${srv.address().port}/api/roadmap-board`
   const view = await (await fetch(`${base}/view?sessionId=s2`)).json()
-  assert.equal(view.phases[0].plans[0].status, 'review')
-  const approved = await (await fetch(`${base}/plans/P1.1/approve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: view.project.projectId }) })).json()
-  assert.deepEqual(approved.phases[0].progress, { done: 1, total: 2 })
+  assert.equal(view.milestones[0].tasks[0].status, 'review')
+  const approved = await (await fetch(`${base}/tasks/M1.1/approve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: view.project.projectId }) })).json()
+  assert.deepEqual(approved.milestones[0].progress, { done: 1, total: 2 })
 
-  assert.match(await call('roadmap_claim', { plan_id: 'P1.2' }, 's2'), /^Claimed P1\.2/)
+  assert.match(await call('roadmap_claim', { task_id: 'M1.2' }, 's2'), /^Claimed M1\.2/)
   f.handlers['session/event']({ header: { id: 's2' } }, { type: 'turn/end', data: { reason: { kind: 'error', error: { message: 'boom' } } } })
   let status
   for (let i = 0; i < 100 && status !== 'todo'; i++) {
     await new Promise(res => setTimeout(res, 20))
     const after = await (await fetch(`${base}/view?projectId=${view.project.projectId}`)).json()
-    status = after.phases[0].plans[1].status
+    status = after.milestones[0].tasks[1].status
   }
   assert.equal(status, 'todo')
 
@@ -172,12 +172,12 @@ test('boot: normal load opens only the active domain; the archive domain opens o
   await host.ready
   const service = host.service
   const id = await service.projectForCwd(r.main)
-  const op = { sessionId: 's1', cwd: r.main, planId: 'P1.1' }
+  const op = { sessionId: 's1', cwd: r.main, taskId: 'M1.1' }
   await service.claim(op)
   for (let i = 0; i < 51; i++) await service.note({ ...op, text: `note ${i}` })
   await service.submit({ ...op, text: 'done' })
   assert.deepEqual(facility.loads, ['dsh_roadmap_board/projects'])
-  await service.approve({ projectId: id, planId: op.planId })
+  await service.approve({ projectId: id, taskId: op.taskId })
   assert.deepEqual(facility.loads, ['dsh_roadmap_board/projects', 'dsh_roadmap_board_archive/archives'])
   const archived = medium.get('dsh_roadmap_board_archive').get('archives')
   assert.equal(archived.size, 4)
@@ -186,7 +186,7 @@ test('boot: normal load opens only the active domain; the archive domain opens o
   const restart = start()
   await restart.host.ready
   const view = await restart.host.service.refresh(id, { force: true })
-  assert.equal(view.phases[0].plans[0].status, 'done')
+  assert.equal(view.milestones[0].tasks[0].status, 'done')
   assert.deepEqual(restart.facility.opens, ['dsh_roadmap_board'])
   assert.deepEqual(restart.facility.loads, ['dsh_roadmap_board/projects'])
   await restart.f.dispose()

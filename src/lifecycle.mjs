@@ -13,8 +13,8 @@ export function releaseCauseForTurnEnd(event) {
 }
 
 /** SPEC §7 follow-up text. */
-export function feedbackMessage(plan, text) {
-  return `[Roadmap review] Feedback on ${plan.id} "${plan.title}":\n${text}\nAddress it, then call roadmap_submit again.`
+export function feedbackMessage(task, text) {
+  return `[Roadmap review] Feedback on ${task.id} "${task.title}":\n${text}\nAddress it, then call roadmap_submit again.`
 }
 
 /**

@@ -96,8 +96,8 @@ const defaultFetch = async (url, init = {}) => {
       project: { projectId: 'p1', repoName: 'repo', baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abcdef1234' },
       title: 'Demo',
       errors: [],
-      phases: [{ id: 'P1', title: 'Foundation', description: '', progress: { done: 0, total: 0 }, plans: [] }],
-      removedPlans: [],
+      milestones: [{ id: 'M1', title: 'Foundation', description: '', progress: { done: 0, total: 0 }, tasks: [] }],
+      removedTasks: [],
       updatedAt: 1,
     }),
   }
@@ -109,7 +109,7 @@ globalThis.fetch = defaultFetch
 /**
  * The browser fires a 0 ms timer on the next turn, before pending immediates;
  * Node would run it after every `setImmediate`. A test Host must not depend on
- * that difference, so main-phase 0 ms timers run on the next microtask.
+ * that difference, so main-milestone 0 ms timers run on the next microtask.
  */
 const nodeSetTimeout = globalThis.setTimeout
 globalThis.setTimeout = (handler, delay = 0, ...rest) => {
@@ -348,26 +348,26 @@ const CLAIMANT_VIEW = {
   project: { projectId: 'p1', repoName: 'repo', baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abcdef12' },
   title: 'Demo',
   errors: [],
-  phases: [{
-    id: 'P1', title: 'Foundation', progress: { done: 0, total: 1 },
-    plans: [{
-      id: 'P1.1', title: 'CI setup', description: '', doneWhen: null, depends: [],
+  milestones: [{
+    id: 'M1', title: 'Foundation', progress: { done: 0, total: 1 },
+    tasks: [{
+      id: 'M1.1', title: 'CI setup', description: '', doneWhen: null, depends: [],
       status: 'review',
       claim: { sessionId: 'sess-claimant-1', worktree: '/repo', branch: 'main', at: 1 },
       lastSummary: 'done', timeline: [],
     }],
   }],
-  removedPlans: [],
+  removedTasks: [],
   updatedAt: 2,
 }
 
-/** The PlanCard of the first phase of a CLAIMANT_VIEW board, rendered open. */
+/** The TaskCard of the first milestone of a CLAIMANT_VIEW board, rendered open. */
 function claimantCard(slots, sessionId) {
   face.testHooks().renderSnapshot(CLAIMANT_VIEW, (key) => key, sessionId)
-  const row = findComponent(slots[0].component({ sessionId }), 'PhaseRow')
-  assert.ok(row !== undefined, 'the phase row renders')
-  const card = findComponent(row.type({ ...row.props, open: true }), 'PlanCard')
-  assert.ok(card !== undefined, 'the plan card renders when the phase is open')
+  const row = findComponent(slots[0].component({ sessionId }), 'MilestoneRow')
+  assert.ok(row !== undefined, 'the milestone row renders')
+  const card = findComponent(row.type({ ...row.props, open: true }), 'TaskCard')
+  assert.ok(card !== undefined, 'the task card renders when the milestone is open')
   return card
 }
 
@@ -572,16 +572,16 @@ test('every mutation sends a JSON object and survives a no-content answer', asyn
   await hooksNow.requests.view('p1')
   const view = await hooksNow.requests.reload()
   assert.equal(view.title, 'Demo')
-  await hooksNow.requests.plan('P1.1', 'approve', {})
-  await hooksNow.requests.plan('P1.1', 'feedback', { text: 'please fix' })
-  await hooksNow.requests.plan('P1.1', 'release', {})
+  await hooksNow.requests.task('M1.1', 'approve', {})
+  await hooksNow.requests.task('M1.1', 'feedback', { text: 'please fix' })
+  await hooksNow.requests.task('M1.1', 'release', {})
   await hooksNow.requests.settings('p1', { baseBranch: 'trunk' })
   const mutations = requests.filter(entry => entry.method !== 'GET')
   assert.deepEqual(mutations.map(entry => `${entry.method} ${entry.url.replace(/^\/api\/roadmap-board/, '')}`), [
     'POST /reload',
-    'POST /plans/P1.1/approve',
-    'POST /plans/P1.1/feedback',
-    'POST /plans/P1.1/release',
+    'POST /tasks/M1.1/approve',
+    'POST /tasks/M1.1/feedback',
+    'POST /tasks/M1.1/release',
     'PUT /projects/p1/settings',
   ])
   for (const entry of mutations) {
@@ -602,15 +602,15 @@ test('a { code, message } error body becomes an inline error code', async () => 
   const hooksNow = face.testHooks()
   hooksNow.reset()
   await hooksNow.requests.view('p1')
-  globalThis.fetch = failingFetch((url) => url.includes('/plans/'), {
+  globalThis.fetch = failingFetch((url) => url.includes('/tasks/'), {
     ok: false, status: 409, statusText: 'Conflict',
-    json: async () => ({ code: 'invalid-transition', message: 'Plan P1.1 cannot be approved from todo.' }),
+    json: async () => ({ code: 'invalid-transition', message: 'Task M1.1 cannot be approved from todo.' }),
   })
   try {
-    const outcome = await settled(hooksNow.requests.plan('P1.1', 'approve', {}))
+    const outcome = await settled(hooksNow.requests.task('M1.1', 'approve', {}))
     assert.equal(outcome.ok, false)
     assert.equal(outcome.error.code, 'invalid-transition', 'the Host code is kept')
-    assert.equal(outcome.error.message, 'Plan P1.1 cannot be approved from todo.')
+    assert.equal(outcome.error.message, 'Task M1.1 cannot be approved from todo.')
     assert.equal(outcome.error.status, 409)
   } finally {
     globalThis.fetch = defaultFetch
@@ -652,59 +652,59 @@ const VIEW = {
   },
   title: 'Demo project',
   errors: [
-    { code: 'duplicate-id', message: 'P1.2 is defined twice', line: 12 },
-    { code: 'orphan-state', message: 'P9.9 has state but no roadmap entry' },
+    { code: 'duplicate-id', message: 'M1.2 is defined twice', line: 12 },
+    { code: 'orphan-state', message: 'M9.9 has state but no roadmap entry' },
   ],
-  phases: [
+  milestones: [
     {
-      id: 'P1', title: 'Foundation', description: '**Goal:** get the basics in place.',
+      id: 'M1', title: 'Foundation', description: '**Goal:** get the basics in place.',
       progress: { done: 1, total: 2 },
-      plans: [
+      tasks: [
         {
-          id: 'P1.1', title: 'CI setup',
+          id: 'M1.1', title: 'CI setup',
           description: '# Pipeline\nRun on every PR.\n- Depends: —',
           doneWhen: 'pipeline green on PR', depends: [],
           status: 'done',
           claim: { sessionId: 'sess-aaaaaaaaaaaaaaaaaaaaaaaa', worktree: '/repo/.worktrees/ci', branch: 'feat/ci', at: 1_000 },
           lastSummary: 'Added the workflow.',
           timeline: [
-            { seq: 1, planId: 'P1.1', kind: 'claim', actor: 'agent', sessionId: 'sess-a', worktree: '/repo/.worktrees/ci', branch: 'feat/ci', at: 1_000 },
-            { seq: 2, planId: 'P1.1', kind: 'submit', actor: 'agent', sessionId: 'sess-a', text: 'Added the workflow.', at: 2_000 },
-            { seq: 3, planId: 'P1.1', kind: 'approve', actor: 'human', at: 3_000 },
+            { seq: 1, taskId: 'M1.1', kind: 'claim', actor: 'agent', sessionId: 'sess-a', worktree: '/repo/.worktrees/ci', branch: 'feat/ci', at: 1_000 },
+            { seq: 2, taskId: 'M1.1', kind: 'submit', actor: 'agent', sessionId: 'sess-a', text: 'Added the workflow.', at: 2_000 },
+            { seq: 3, taskId: 'M1.1', kind: 'approve', actor: 'human', at: 3_000 },
           ],
         },
         {
-          id: 'P1.2', title: 'Database schema', description: '', doneWhen: null, depends: ['P1.1'],
+          id: 'M1.2', title: 'Database schema', description: '', doneWhen: null, depends: ['M1.1'],
           status: 'review',
           claim: { sessionId: 'sess-bbbbbbbbbbbbbbbbbbbb', worktree: '/repo/.worktrees/db', branch: 'feat/db', at: 4_000 },
           lastSummary: 'Migration plus seed data.\nWaiting for a look.',
           timeline: [
-            { seq: 4, planId: 'P1.2', kind: 'claim', actor: 'agent', sessionId: 'sess-b', at: 4_000 },
-            { seq: 5, planId: 'P1.2', kind: 'block', actor: 'agent', sessionId: 'sess-b', text: 'Needs the CI cache', at: 5_000 },
-            { seq: 6, planId: 'P1.2', kind: 'unblock', actor: 'agent', sessionId: 'sess-b', at: 6_000 },
-            { seq: 7, planId: 'P1.2', kind: 'feedback', actor: 'human', text: 'Please add index', at: 7_000 },
-            { seq: 8, planId: 'P1.2', kind: 'submit', actor: 'agent', sessionId: 'sess-b', text: 'Migration plus seed data.', at: 8_000 },
+            { seq: 4, taskId: 'M1.2', kind: 'claim', actor: 'agent', sessionId: 'sess-b', at: 4_000 },
+            { seq: 5, taskId: 'M1.2', kind: 'block', actor: 'agent', sessionId: 'sess-b', text: 'Needs the CI cache', at: 5_000 },
+            { seq: 6, taskId: 'M1.2', kind: 'unblock', actor: 'agent', sessionId: 'sess-b', at: 6_000 },
+            { seq: 7, taskId: 'M1.2', kind: 'feedback', actor: 'human', text: 'Please add index', at: 7_000 },
+            { seq: 8, taskId: 'M1.2', kind: 'submit', actor: 'agent', sessionId: 'sess-b', text: 'Migration plus seed data.', at: 8_000 },
           ],
         },
       ],
     },
     {
-      id: 'P2', title: 'Core features', description: '', progress: { done: 0, total: 1 },
-      plans: [
+      id: 'M2', title: 'Core features', description: '', progress: { done: 0, total: 1 },
+      tasks: [
         {
-          id: 'P2.1', title: 'Login', description: 'Not started.', doneWhen: null, depends: ['P1.2', 'P1.1', 'P0.9'],
+          id: 'M2.1', title: 'Login', description: 'Not started.', doneWhen: null, depends: ['M1.2', 'M1.1', 'M0.9'],
           status: 'todo', claim: null, lastSummary: null, timeline: [],
         },
       ],
     },
   ],
-  removedPlans: [
+  removedTasks: [
     {
-      id: 'P9.9', title: 'Old idea', description: '', doneWhen: null, depends: [],
+      id: 'M9.9', title: 'Old idea', description: '', doneWhen: null, depends: [],
       status: 'blocked',
       claim: { sessionId: 'sess-c', worktree: '/repo', branch: 'HEAD@abc1234', at: 9_000 },
       lastSummary: null,
-      timeline: [{ seq: 9, planId: 'P9.9', kind: 'block', actor: 'system', text: 'auto-released', at: 9_500 }],
+      timeline: [{ seq: 9, taskId: 'M9.9', kind: 'block', actor: 'system', text: 'auto-released', at: 9_500 }],
     },
   ],
   updatedAt: 9_500,
@@ -724,15 +724,15 @@ test('pure helpers describe the board', () => {
   assert.deepEqual({ ...hooks.overallProgress(VIEW) }, { done: 1, total: 3, percent: 33 })
   assert.deepEqual({ ...hooks.overallProgress(null) }, { done: 0, total: 0, percent: 0 })
 
-  const index = hooks.planIndex(VIEW)
-  assert.deepEqual([...index.keys()], ['P1.1', 'P1.2', 'P2.1', 'P9.9'])
-  assert.equal(index.get('P1.1').phaseId, 'P1')
-  assert.equal(index.get('P9.9').removed, true)
+  const index = hooks.taskIndex(VIEW)
+  assert.deepEqual([...index.keys()], ['M1.1', 'M1.2', 'M2.1', 'M9.9'])
+  assert.equal(index.get('M1.1').milestoneId, 'M1')
+  assert.equal(index.get('M9.9').removed, true)
 
-  // Newest first, one phase optional.
+  // Newest first, one milestone optional.
   assert.deepEqual(hooks.projectTimeline(index, '').map(row => row.event.seq), [9, 8, 7, 6, 5, 4, 3, 2, 1])
-  assert.deepEqual(hooks.projectTimeline(index, 'P2').map(row => row.event.seq), [])
-  assert.deepEqual(hooks.projectTimeline(index, 'P1').map(row => row.event.seq), [8, 7, 6, 5, 4, 3, 2, 1])
+  assert.deepEqual(hooks.projectTimeline(index, 'M2').map(row => row.event.seq), [])
+  assert.deepEqual(hooks.projectTimeline(index, 'M1').map(row => row.event.seq), [8, 7, 6, 5, 4, 3, 2, 1])
 
   // Release / Reopen follow SPEC §5.
   assert.deepEqual(hooks.actionsAllowed('todo'), [])
@@ -747,8 +747,8 @@ test('pure helpers describe the board', () => {
   assert.equal(hooks.relativeTime(0, 86_400_000 * 3, t), '3d ago')
   assert.equal(hooks.relativeTime(undefined, Date.now(), t), '')
 
-  // PlanView timelines arrive oldest first; the card shows newest first.
-  assert.deepEqual(hooks.timelineOfPlan(VIEW.phases[0].plans[0]).map(event => event.seq), [3, 2, 1])
+  // TaskView timelines arrive oldest first; the card shows newest first.
+  assert.deepEqual(hooks.timelineOfTask(VIEW.milestones[0].tasks[0]).map(event => event.seq), [3, 2, 1])
 })
 
 test('the board renders a full BoardView without throwing, in every locale', () => {
@@ -762,23 +762,23 @@ test('the board renders a full BoardView without throwing, in every locale', () 
 test('the board renders every degraded frame shape', () => {
   const shapes = [
     ['null view', null],
-    ['empty roadmap', { ...VIEW, title: null, phases: [], removedPlans: [], errors: [] }],
+    ['empty roadmap', { ...VIEW, title: null, milestones: [], removedTasks: [], errors: [] }],
     ['no project block', { ...VIEW, project: undefined }],
-    ['plan without claim or timeline', {
+    ['task without claim or timeline', {
       ...VIEW,
-      phases: [{ id: 'P1', title: 'Only', description: '', progress: undefined, plans: [{ id: 'P1.1', title: 'Bare', status: 'todo' }] }],
-      removedPlans: undefined,
+      milestones: [{ id: 'M1', title: 'Only', description: '', progress: undefined, tasks: [{ id: 'M1.1', title: 'Bare', status: 'todo' }] }],
+      removedTasks: undefined,
       errors: undefined,
     }],
     ['unknown status, kind, and actor', {
       ...VIEW,
-      phases: [{
-        ...VIEW.phases[0],
-        plans: [{ ...VIEW.phases[0].plans[0], status: 'mystery', timeline: [{ seq: 1, kind: 'mystery', actor: 'mystery', at: 1 }] }],
+      milestones: [{
+        ...VIEW.milestones[0],
+        tasks: [{ ...VIEW.milestones[0].tasks[0], status: 'mystery', timeline: [{ seq: 1, kind: 'mystery', actor: 'mystery', at: 1 }] }],
       }],
     }],
-    ['phase with no plans', { ...VIEW, phases: [{ id: 'P3', title: 'Later', progress: { done: 0, total: 0 } }], removedPlans: [] }],
-    ['malformed lists', { ...VIEW, phases: [null, { id: 'P4' }], removedPlans: [null, { title: 'no id' }], errors: [null] }],
+    ['milestone with no tasks', { ...VIEW, milestones: [{ id: 'M3', title: 'Later', progress: { done: 0, total: 0 } }], removedTasks: [] }],
+    ['malformed lists', { ...VIEW, milestones: [null, { id: 'M4' }], removedTasks: [null, { title: 'no id' }], errors: [null] }],
   ]
   for (const [label, view] of shapes) {
     assert.doesNotThrow(() => hooks.renderSnapshot(view, t, 'render-shapes'), label)
@@ -835,8 +835,8 @@ function viewFor(projectId, { title = projectId } = {}) {
     project: { projectId, repoName: `repo-${projectId}`, baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abcdef12' },
     title,
     errors: [],
-    phases: [{ id: 'P1', title: 'Foundation', description: '', progress: { done: 0, total: 0 }, plans: [] }],
-    removedPlans: [],
+    milestones: [{ id: 'M1', title: 'Foundation', description: '', progress: { done: 0, total: 0 }, tasks: [] }],
+    removedTasks: [],
     updatedAt: 1,
   }
 }
@@ -897,7 +897,7 @@ async function withHost(route, work) {
 
 test('a late answer never overwrites a newer project', async () => {
   await withHost((entry) => {
-    if (entry.url.includes('/plans/')) return { deferred: true }
+    if (entry.url.includes('/tasks/')) return { deferred: true }
     return { view: viewFor('p1', { title: 'Old title' }) }
   }, async (host) => {
     const h = face.testHooks()
@@ -907,7 +907,7 @@ test('a late answer never overwrites a newer project', async () => {
     await h.requests.view('p1', 's-stale')
     assert.equal(store.snapshot.projectId, 'p1')
     // Start an action on p1, hold its answer.
-    const pending = h.requests.plan('P1.1', 'approve', {}, 's-stale')
+    const pending = h.requests.task('M1.1', 'approve', {}, 's-stale')
     await flush()
     // Meanwhile the user picks another project: new generation, new project.
     globalThis.fetch = async () => respond({ view: viewFor('p2', { title: 'New title' }) })
@@ -924,13 +924,13 @@ test('a late answer never overwrites a newer project', async () => {
 })
 
 test('a late answer from another project id is ignored even at the same generation', async () => {
-  await withHost((entry) => (entry.url.includes('/plans/') ? { deferred: true } : { view: viewFor('p1') }), async (host) => {
+  await withHost((entry) => (entry.url.includes('/tasks/') ? { deferred: true } : { view: viewFor('p1') }), async (host) => {
     const h = face.testHooks()
     h.reset('s-guard')
     h.attach('s-guard')
     const store = h.store('s-guard')
     await h.requests.view('p1', 's-guard')
-    const pending = h.requests.plan('P1.1', 'approve', {}, 's-guard')
+    const pending = h.requests.task('M1.1', 'approve', {}, 's-guard')
     await flush()
     // The Host answers about a different project (a bug or a rename): refuse it.
     host.release(0, { ok: true, view: viewFor('p9', { title: 'Not mine' }) })
@@ -1052,8 +1052,8 @@ test('uiWorkspace is only found through ctx.get, never rejects', async () => {
   })
   const view = CLAIMANT_VIEW
   face.testHooks().renderSnapshot(view, t, 's-get')
-  const row = findComponent(slots[0].component({ sessionId: 's-get' }), 'PhaseRow')
-  const card = findComponent(row.type({ ...row.props, open: true }), 'PlanCard')
+  const row = findComponent(slots[0].component({ sessionId: 's-get' }), 'MilestoneRow')
+  const card = findComponent(row.type({ ...row.props, open: true }), 'TaskCard')
   const result = await card.props.handlers.openSession('sess-claimant-1')
   assert.deepEqual(result, { ok: false, code: 'no-workspace' })
   face.testHooks().reset('s-get')

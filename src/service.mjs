@@ -2,7 +2,7 @@
  * RoadmapService: the one implementation of the board (SPEC §2, §3, §5–§7, §9;
  * CONTRACTS.md `src/service.mjs`).
  *
- * - Structure (phases, plans, dependencies) comes from the base-branch
+ * - Structure (milestones, tasks, dependencies) comes from the base-branch
  *   `ROADMAP.md` through the parser; status and claims come from the ledger and
  *   are **always derived** by folding it — nothing here stores a status.
  * - The `BoardView` is the single payload for REST, SSE, and the agent tools.
@@ -12,23 +12,23 @@
  *   memory, keyed by project id; the ledger in the table is the source of truth.
  *
  * @typedef {import('./ledger.mjs').LedgerEvent} LedgerEvent
- * @typedef {import('./ledger.mjs').PlanState} PlanState
+ * @typedef {import('./ledger.mjs').TaskState} TaskState
  * @typedef {import('./ledger.mjs').Claim} Claim
  * @typedef {'todo'|'in_progress'|'blocked'|'review'|'done'} Status
  * @typedef {{ id: string, title: string, description: string, doneWhen: string|null, depends: string[],
- *             status: Status, claim: Claim|null, lastSummary: string|null, timeline: LedgerEvent[] }} PlanView
+ *             status: Status, claim: Claim|null, lastSummary: string|null, timeline: LedgerEvent[] }} TaskView
  * @typedef {{ id: string, title: string, description: string, progress: { done: number, total: number },
- *             plans: PlanView[] }} PhaseView
+ *             tasks: TaskView[] }} MilestoneView
  * @typedef {{ code: string, message: string, line?: number }} ViewError
  * @typedef {{ projectId: string, repoName: string, baseBranch: string, roadmapPath: string,
  *             baseCommit: string|null }} ProjectView
- * @typedef {{ v: 1, project: ProjectView, title: string|null, errors: ViewError[], phases: PhaseView[],
- *             removedPlans: PlanView[], updatedAt: number }} BoardView
+ * @typedef {{ v: 1, project: ProjectView, title: string|null, errors: ViewError[], milestones: MilestoneView[],
+ *             removedTasks: TaskView[], updatedAt: number }} BoardView
  * @typedef {{ projectId: string, commonDir: string, repoName: string, baseBranch: string, roadmapPath: string,
  *             events: LedgerEvent[], updatedAt: number, sequenceFloor?: number,
  *             checkpoints?: import('./ledger.mjs').Checkpoint[] }} ProjectRecord
  * @typedef {{ put: (key: string, value: LedgerEvent) => Promise<void>,
- *             readPlan: (projectId: string, planId: string, through: number) => Promise<LedgerEvent[]> }} ArchiveTable
+ *             readTask: (projectId: string, taskId: string, through: number) => Promise<LedgerEvent[]> }} ArchiveTable
  * @typedef {{ get: (key: string) => ProjectRecord|undefined, entries: () => IterableIterator<[string, ProjectRecord]>,
  *             put: (key: string, value: ProjectRecord) => Promise<void> }} Table
  * @typedef {typeof import('./git.mjs')} GitModule
@@ -39,19 +39,19 @@
 import { fail } from './errors.mjs'
 import * as gitModule from './git.mjs'
 import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
-import { parseRoadmap, planIndex } from './parser.mjs'
+import { parseRoadmap, taskIndex } from './parser.mjs'
 import { newProjectRecord } from './store.mjs'
 
 /** SPEC §9: payload version, bumped only on a breaking shape change. */
 const VIEW_VERSION = 1
 
-/** CONTRACTS: a plan timeline is bounded to its last N events. */
+/** CONTRACTS: a task timeline is bounded to its last N events. */
 const TIMELINE_LIMIT = 50
 
 /**
  * States that hold an active claim (SPEC §5), the ledger's own notion (see
- * `activeClaimOf`): the plan is not claimable by anybody, and its session may
- * not claim another plan — a submitted plan in `review` still belongs to the
+ * `activeClaimOf`): the task is not claimable by anybody, and its session may
+ * not claim another task — a submitted task in `review` still belongs to the
  * agent until the human approves it or sends feedback.
  */
 const ACTIVE = new Set(['in_progress', 'blocked', 'review'])
@@ -59,7 +59,7 @@ const ACTIVE = new Set(['in_progress', 'blocked', 'review'])
 /**
  * Text of the `system` release recorded right after a `feedback` that could
  * not be delivered (SPEC §7 step 3). It names the failure so the board shows
- * why the plan returned to `todo`, and quotes the feedback so the text is
+ * why the task returned to `todo`, and quotes the feedback so the text is
  * still in the timeline even if the ledger cap later trims the feedback event.
  * @param {string} text the undeliverable feedback
  * @param {string} code delivery failure code
@@ -85,27 +85,27 @@ function markedFeedback(marker) {
 
 /**
  * Text of the SPEC §7 follow-up message delivered to a claimant session.
- * @param {{ id: string, title: string }} plan @param {string} text human feedback
+ * @param {{ id: string, title: string }} task @param {string} text human feedback
  * @returns {string}
  */
-export function feedbackMessage(plan, text) {
-  return `[Roadmap review] Feedback on ${plan.id} "${plan.title}":\n${text}\nAddress it, then call roadmap_submit again.`
+export function feedbackMessage(task, text) {
+  return `[Roadmap review] Feedback on ${task.id} "${task.title}":\n${text}\nAddress it, then call roadmap_submit again.`
 }
 
 /**
- * Text of the follow-up message delivered to the claimant when a human approves its plan.
- * @param {{ id: string, title: string }} plan
+ * Text of the follow-up message delivered to the claimant when a human approves its task.
+ * @param {{ id: string, title: string }} task
  * @returns {string}
  */
-export function approvalMessage(plan) {
-  return `[Roadmap review] Approved ${plan.id} "${plan.title}": the plan is done and your claim is released. Do not change this plan further.`
+export function approvalMessage(task) {
+  return `[Roadmap review] Approved ${task.id} "${task.title}": the task is done and your claim is released. Do not change this task further.`
 }
 
 /**
- * Every feedback text recorded on one plan, oldest first, including texts that
+ * Every feedback text recorded on one task, oldest first, including texts that
  * a failed delivery carried onto its system release (SPEC §7 step 3: the next
  * claimant receives them). Unknown text shapes are skipped, never thrown on.
- * @param {PlanState|undefined} state
+ * @param {TaskState|undefined} state
  * @returns {string[]}
  */
 export function collectFeedback(state, precedingEvent) {
@@ -136,7 +136,7 @@ function claimMetadata(claim) {
 
 /** @returns {ReturnType<import('./parser.mjs').parseRoadmap>} */
 function blankRoadmap() {
-  return { title: null, phases: [], errors: [] }
+  return { title: null, milestones: [], errors: [] }
 }
 
 /** @param {LedgerEvent[]} events @returns {number} next observable seq */
@@ -165,17 +165,17 @@ function isPlainString(id) {
  */
 function deriveView(parsed, record) {
   const states = fold(record.events, record.checkpoints)
-  const index = planIndex(parsed)
+  const index = taskIndex(parsed)
 
-  /** @param {{ id: string, title: string, description: string, doneWhen?: string|null, depends?: string[] }} plan */
-  const planView = (plan) => {
-    const state = states.get(plan.id)
+  /** @param {{ id: string, title: string, description: string, doneWhen?: string|null, depends?: string[] }} task */
+  const taskView = (task) => {
+    const state = states.get(task.id)
     return {
-      id: plan.id,
-      title: plan.title,
-      description: plan.description,
-      doneWhen: plan.doneWhen ?? null,
-      depends: [...(plan.depends ?? [])],
+      id: task.id,
+      title: task.title,
+      description: task.description,
+      doneWhen: task.doneWhen ?? null,
+      depends: [...(task.depends ?? [])],
       status: state?.status ?? 'todo',
       claim: state?.claim ? { ...state.claim } : null,
       lastSummary: state?.lastSummary ?? null,
@@ -183,31 +183,31 @@ function deriveView(parsed, record) {
     }
   }
 
-  /** @type {PhaseView[]} */
-  const phases = parsed.phases.map((phase) => {
-    const plans = phase.plans.map(planView)
+  /** @type {MilestoneView[]} */
+  const milestones = parsed.milestones.map((milestone) => {
+    const tasks = milestone.tasks.map(taskView)
     return {
-      id: phase.id,
-      title: phase.title,
-      description: phase.description,
-      progress: { done: plans.filter((plan) => plan.status === 'done').length, total: plans.length },
-      plans,
+      id: milestone.id,
+      title: milestone.title,
+      description: milestone.description,
+      progress: { done: tasks.filter((task) => task.status === 'done').length, total: tasks.length },
+      tasks,
     }
   })
 
   /** @type {ViewError[]} */
   const errors = parsed.errors.map((error) => viewError(error.code, error.message, error.line))
-  /** @type {PlanView[]} */
-  const removedPlans = []
-  for (const planId of [...states.keys()].filter((id) => !index.has(id)).sort()) {
-    const state = states.get(planId)
+  /** @type {TaskView[]} */
+  const removedTasks = []
+  for (const taskId of [...states.keys()].filter((id) => !index.has(id)).sort()) {
+    const state = states.get(taskId)
     errors.push(viewError(
       'orphan-state',
-      `Plan ${planId} is no longer in ${record.roadmapPath}; its ${state?.status ?? 'todo'} status and timeline are kept under removed plans.`,
+      `Task ${taskId} is no longer in ${record.roadmapPath}; its ${state?.status ?? 'todo'} status and timeline are kept under removed tasks.`,
     ))
-    removedPlans.push({
-      id: planId,
-      title: planId,
+    removedTasks.push({
+      id: taskId,
+      title: taskId,
       description: '',
       doneWhen: null,
       depends: [],
@@ -229,8 +229,8 @@ function deriveView(parsed, record) {
     },
     title: parsed.title,
     errors,
-    phases,
-    removedPlans,
+    milestones,
+    removedTasks,
     updatedAt: record.updatedAt,
   }
 }
@@ -239,7 +239,7 @@ function deriveView(parsed, record) {
  * Create the roadmap service.
  * @param {object} options
  * @param {Table} options.table store table (`memoryTable()` in tests)
- * @param {ArchiveTable} [options.archives] archive table for compacted events; without it no plan is compacted
+ * @param {ArchiveTable} [options.archives] archive table for compacted events; without it no task is compacted
  * @param {ReturnType<import('./config.mjs').resolveConfig>} options.config
  * @param {GitModule} [options.git] injectable git module (tests pass a fake)
  * @param {() => number} [options.now] clock, epoch ms
@@ -263,7 +263,7 @@ export function createRoadmapService({
 
   const gitOptions = { timeoutMs: config.gitTimeoutMs }
   /** Compaction needs somewhere to put archived events; without it the ledger is only note-capped. */
-  const archive = archives !== undefined && archives !== null && typeof archives.put === 'function' && typeof archives.readPlan === 'function' ? archives : null
+  const archive = archives !== undefined && archives !== null && typeof archives.put === 'function' && typeof archives.readTask === 'function' ? archives : null
 
   /**
    * @typedef {object} LiveState
@@ -294,8 +294,8 @@ export function createRoadmapService({
       project: { projectId: '', repoName: '', baseBranch, roadmapPath, baseCommit: null },
       title: null,
       errors: [],
-      phases: [],
-      removedPlans: [],
+      milestones: [],
+      removedTasks: [],
       updatedAt: 0,
     }
   }
@@ -351,7 +351,7 @@ export function createRoadmapService({
     view.project.baseCommit = telemetry.commit
     if (telemetry.missing) {
       view.errors.unshift(viewError('roadmap-missing', `No ${record.roadmapPath} on branch ${record.baseBranch}.`))
-      view.phases = []
+      view.milestones = []
     }
     return view
   }
@@ -381,13 +381,13 @@ export function createRoadmapService({
   }
 
   /**
-   * Append events to the ledger and compact completed plans, then recompute
+   * Append events to the ledger and compact completed tasks, then recompute
    * the view (status is derived by the fold) and publish. Runs inside a
    * write slot, so archives and the record write as one serialized step.
    *
-   * A completed plan holding more than the timeline window (`TIMELINE_LIMIT`)
+   * A completed task holding more than the timeline window (`TIMELINE_LIMIT`)
    * of events archives its oldest events first — one `put` per event under the
-   * deterministic key `JSON.stringify([projectId, planId, seq])` — and only
+   * deterministic key `JSON.stringify([projectId, taskId, seq])` — and only
    * then writes the record with its checkpoint. If an archive write fails, the
    * record is left exactly as it was and the same transition can be retried.
    *
@@ -397,37 +397,37 @@ export function createRoadmapService({
   async function persist(projectId, appended, telemetry) {
     const current = requireRecord(projectId)
     const events = [...current.events, ...appended]
-    const checkpoints = new Map((current.checkpoints ?? []).map(entry => [entry.planId, entry]))
+    const checkpoints = new Map((current.checkpoints ?? []).map(entry => [entry.taskId, entry]))
     if (archive) {
-      for (const [planId, state] of fold(events, current.checkpoints)) {
-        // Active plans keep their full history; only a completed plan is compacted.
+      for (const [taskId, state] of fold(events, current.checkpoints)) {
+        // Active tasks keep their full history; only a completed task is compacted.
         if (state.status !== 'done' || state.events.length <= TIMELINE_LIMIT) continue
         const prefix = state.events.slice(0, -TIMELINE_LIMIT)
-        const previous = checkpoints.get(planId)
+        const previous = checkpoints.get(taskId)
         // Fold the removed prefix on top of the previous checkpoint; its state
         // fields survive, its events do not (they are archived).
-        const { events: removed, ...seed } = fold(prefix, previous ? [previous] : []).get(planId)
+        const { events: removed, ...seed } = fold(prefix, previous ? [previous] : []).get(taskId)
         const lastClaim = claimMetadata(findRawClaim(removed, seed.lastClaimant) ?? checkpointClaim(previous, seed.lastClaimant))
         for (const event of removed) {
-          await archive.put(JSON.stringify([projectId, event.planId, event.seq]), event)
+          await archive.put(JSON.stringify([projectId, event.taskId, event.seq]), event)
         }
-        checkpoints.set(planId, { planId, seq: removed.at(-1).seq, state: seed, lastClaim })
+        checkpoints.set(taskId, { taskId, seq: removed.at(-1).seq, state: seed, lastClaim })
       }
     }
     const next = {
       ...current,
-      // A checkpointed plan keeps only events beyond its high-water mark; the
+      // A checkpointed task keeps only events beyond its high-water mark; the
       // note cap applies after that (retained events, never the archive).
-      events: capEvents(events.filter(event => event.seq > (checkpoints.get(event.planId)?.seq ?? -Infinity)), config.maxEventsPerProject),
+      events: capEvents(events.filter(event => event.seq > (checkpoints.get(event.taskId)?.seq ?? -Infinity)), config.maxEventsPerProject),
       // The floor outlives the archived events, so no sequence number is reused.
       sequenceFloor: Math.max(current.sequenceFloor ?? 0, lastSeq(events)),
       updatedAt: now(),
     }
     if (checkpoints.size) next.checkpoints = [...checkpoints.values()].map(checkpoint => {
-      if (!archive?.readPlan) return checkpoint
+      if (!archive?.readTask) return checkpoint
       // Normalize old checkpoints on ledger writes. Their prefix is already in the archive.
-      const { planId, seq, state } = checkpoint
-      return { planId, seq, state, lastClaim: claimMetadata(checkpointClaim(checkpoint, state.lastClaimant)) }
+      const { taskId, seq, state } = checkpoint
+      return { taskId, seq, state, lastClaim: claimMetadata(checkpointClaim(checkpoint, state.lastClaimant)) }
     })
     await table.put(projectId, next)
     return publish(projectId, viewOf(next, telemetry))
@@ -437,7 +437,7 @@ export function createRoadmapService({
    * Validate `commands` in order against the current ledger, then record them.
    * It runs inside a write slot of its own; nothing else may write meanwhile.
    * @param {string} projectId
-   * @param {{ kind: string, planId: string, actor: string, sessionId?: string, worktree?: string,
+   * @param {{ kind: string, taskId: string, actor: string, sessionId?: string, worktree?: string,
    *           branch?: string, text?: string }[]} commands
    * @returns {Promise<BoardView>}
    */
@@ -445,19 +445,19 @@ export function createRoadmapService({
     return serialize(projectId, async () => {
       const record = requireRecord(projectId)
       const telemetry = await readRoadmap(record)
-      const index = planIndex(telemetry.parsed)
+      const index = taskIndex(telemetry.parsed)
       const events = Array.isArray(record.events) ? record.events : []
-      // A plan removed from ROADMAP.md but still held in the ledger may only be
+      // A task removed from ROADMAP.md but still held in the ledger may only be
       // released (by a human or the system) so its claim never pins a session.
-      const known = new Set([...events.map((event) => event.planId), ...(record.checkpoints ?? []).map((entry) => entry.planId)])
+      const known = new Set([...events.map((event) => event.taskId), ...(record.checkpoints ?? []).map((entry) => entry.taskId)])
       const ctx = {
         ...ledgerContext(record),
-        planExists: (planId) => index.has(planId),
-        dependsOf: (planId) => index.get(planId)?.depends ?? [],
+        taskExists: (taskId) => index.has(taskId),
+        dependsOf: (taskId) => index.get(taskId)?.depends ?? [],
         sessionExists: typeof sessionExists === 'function' ? sessionExists : undefined,
       }
-      const ctxFor = (command) => command.kind === 'release' && !index.has(command.planId) && known.has(command.planId)
-        ? { ...ctx, planExists: () => true }
+      const ctxFor = (command) => command.kind === 'release' && !index.has(command.taskId) && known.has(command.taskId)
+        ? { ...ctx, taskExists: () => true }
         : ctx
       const at = now()
       /** @type {LedgerEvent[]} */
@@ -466,13 +466,13 @@ export function createRoadmapService({
         const candidateEvents = [...events, ...appended]
         let context = ctxFor(command)
         const event = applyCommand(candidateEvents, { ...command, at }, context)
-        if (event.kind === 'reopen' && event.sessionId && archive?.readPlan) {
-          const checkpoint = record.checkpoints?.find(entry => entry.planId === event.planId)
-          const state = fold(candidateEvents, record.checkpoints).get(event.planId)
+        if (event.kind === 'reopen' && event.sessionId && archive?.readTask) {
+          const checkpoint = record.checkpoints?.find(entry => entry.taskId === event.taskId)
+          const state = fold(candidateEvents, record.checkpoints).get(event.taskId)
           // A hand-written ledger can legally fold a reopen to a different session.
           // Its raw claim may be archived but not be the checkpoint's cached one.
           if (checkpoint && !findRawClaim(state.events, event.sessionId) && !checkpointClaim(checkpoint, event.sessionId)) {
-            const prefix = await archive.readPlan(projectId, event.planId, checkpoint.seq)
+            const prefix = await archive.readTask(projectId, event.taskId, checkpoint.seq)
             context = { ...context, reopenClaim: findRawClaim(prefix, event.sessionId) }
             appended.push(applyCommand(candidateEvents, { ...command, at }, context))
             continue
@@ -577,33 +577,33 @@ export function createRoadmapService({
   }
 
   /**
-   * @param {BoardView} view @param {string} planId @returns {{ plan: PlanView, phase: PhaseView|null }}
+   * @param {BoardView} view @param {string} taskId @returns {{ task: TaskView, milestone: MilestoneView|null }}
    */
-  function findPlan(view, planId) {
-    for (const phase of view.phases) {
-      for (const plan of phase.plans) if (plan.id === planId) return { plan, phase }
+  function findTask(view, taskId) {
+    for (const milestone of view.milestones) {
+      for (const task of milestone.tasks) if (task.id === taskId) return { task, milestone }
     }
-    for (const plan of view.removedPlans) if (plan.id === planId) return { plan, phase: null }
-    throw fail('unknown-plan', `unknown plan: ${String(planId)}. Call roadmap_status for the plan ids.`)
+    for (const task of view.removedTasks) if (task.id === taskId) return { task, milestone: null }
+    throw fail('unknown-task', `unknown task: ${String(taskId)}. Call roadmap_status for the task ids.`)
   }
 
   /**
-   * Plan ids the session may claim now: `todo` plans with every dependency
+   * Task ids the session may claim now: `todo` tasks with every dependency
    * `done` (SPEC §5). Empty when the session already holds an active claim.
    * @param {BoardView} view @param {string} sessionId @returns {string[]}
    */
   function claimableOf(view, sessionId) {
     /** @type {Map<string, Status>} */
     const status = new Map()
-    for (const phase of view.phases) for (const plan of phase.plans) status.set(plan.id, plan.status)
-    const busy = ownPlanOf(view, sessionId) !== null
+    for (const milestone of view.milestones) for (const task of milestone.tasks) status.set(task.id, task.status)
+    const busy = ownTaskOf(view, sessionId) !== null
     /** @type {string[]} */
     const out = []
     if (busy) return out
-    for (const phase of view.phases) {
-      for (const plan of phase.plans) {
-        if (plan.status !== 'todo') continue
-        if (plan.depends.every((dep) => status.get(dep) === 'done')) out.push(plan.id)
+    for (const milestone of view.milestones) {
+      for (const task of milestone.tasks) {
+        if (task.status !== 'todo') continue
+        if (task.depends.every((dep) => status.get(dep) === 'done')) out.push(task.id)
       }
     }
     return out
@@ -614,10 +614,10 @@ export function createRoadmapService({
    * of the ledger's active states — `in_progress`, `blocked`, or `review`.
    * @param {BoardView} view @param {string} sessionId @returns {string|null}
    */
-  function ownPlanOf(view, sessionId) {
-    for (const phase of view.phases) {
-      for (const plan of phase.plans) {
-        if (plan.claim?.sessionId === sessionId && ACTIVE.has(plan.status)) return plan.id
+  function ownTaskOf(view, sessionId) {
+    for (const milestone of view.milestones) {
+      for (const task of milestone.tasks) {
+        if (task.claim?.sessionId === sessionId && ACTIVE.has(task.status)) return task.id
       }
     }
     return null
@@ -625,55 +625,55 @@ export function createRoadmapService({
 
   /**
    * One agent write (note/submit/block/unblock).
-   * @param {Caller & { planId?: string, text?: string }} op
+   * @param {Caller & { taskId?: string, text?: string }} op
    * @param {'note'|'submit'|'block'|'unblock'} kind
    */
   async function agentWrite(op, kind) {
     const { projectId, view } = await prepare(op)
-    const planId = String(op.planId ?? '')
-    findPlan(view, planId)
+    const taskId = String(op.taskId ?? '')
+    findTask(view, taskId)
     const caller = await probeCaller(op.cwd)
     /** @type {object} */
-    const base = { kind, planId, actor: 'agent', sessionId: op.sessionId }
+    const base = { kind, taskId, actor: 'agent', sessionId: op.sessionId }
     if (caller.worktree !== null) base.worktree = caller.worktree
     if (caller.branch !== null) base.branch = caller.branch
     if (typeof op.text === 'string') base.text = op.text
     const next = await commit(projectId, [base])
-    return { view: next, plan: findPlan(next, planId).plan }
+    return { view: next, task: findTask(next, taskId).task }
   }
 
   /**
    * Record human feedback and deliver it to the claimant (SPEC §7).
-   * @param {string} projectId @param {string} planId @param {string} text
+   * @param {string} projectId @param {string} taskId @param {string} text
    * @returns {Promise<BoardView>}
    */
-  async function feedbackOp(projectId, planId, text) {
+  async function feedbackOp(projectId, taskId, text) {
     return serialize(projectId, async () => {
       const record = requireRecord(projectId)
       const telemetry = await readRoadmap(record)
-      const index = planIndex(telemetry.parsed)
+      const index = taskIndex(telemetry.parsed)
       const events = Array.isArray(record.events) ? record.events : []
       const at = now()
       const validate = (sessionChecker) => applyCommand(events, {
-        kind: 'feedback', planId, actor: 'human', text, at,
+        kind: 'feedback', taskId, actor: 'human', text, at,
       }, {
         ...ledgerContext(record),
-        planExists: (id) => index.has(id),
+        taskExists: (id) => index.has(id),
         dependsOf: (id) => index.get(id)?.depends ?? [],
         sessionExists: sessionChecker,
       })
       // SPEC §7 order: record the feedback durably first, then deliver. The
       // agent is never messaged about feedback the ledger does not hold.
       const feedbackEvent = validate(sessionExists)
-      const claimant = fold(events, record.checkpoints).get(planId)?.claim?.sessionId ?? null
+      const claimant = fold(events, record.checkpoints).get(taskId)?.claim?.sessionId ?? null
       let view = await persist(projectId, [feedbackEvent], telemetry)
 
       /** @type {{ ok: boolean, code?: string }} */
       let delivery = { ok: false, code: claimant === null ? 'no-claimant' : 'not-deliverable' }
       if (claimant !== null && typeof deliverFeedback === 'function') {
         try {
-          const meta = index.get(planId)
-          const result = await deliverFeedback(claimant, feedbackMessage({ id: planId, title: meta?.title ?? planId }, text))
+          const meta = index.get(taskId)
+          const result = await deliverFeedback(claimant, feedbackMessage({ id: taskId, title: meta?.title ?? taskId }, text))
           delivery = result?.ok === true ? { ok: true } : { ok: false, code: String(result?.code ?? 'unknown') }
         } catch (error) {
           delivery = { ok: false, code: String(error?.code ?? error?.message ?? 'delivery-error') }
@@ -681,17 +681,17 @@ export function createRoadmapService({
       }
       if (delivery.ok) return view
 
-      // SPEC §7 step 3: undeliverable → the plan (now in_progress after the
+      // SPEC §7 step 3: undeliverable → the task (now in_progress after the
       // feedback) is released to todo by `system`; the text stays on the timeline.
-      logger?.warn?.(`roadmap-board: feedback on ${planId} undeliverable (${String(delivery.code)}); plan released to todo`)
+      logger?.warn?.(`roadmap-board: feedback on ${taskId} undeliverable (${String(delivery.code)}); task released to todo`)
       const latest = requireRecord(projectId)
       const recorded = latest.events ?? []
       const release = applyCommand(recorded, {
-        kind: 'release', planId, actor: 'system',
+        kind: 'release', taskId, actor: 'system',
         text: undeliverableMarker(text, String(delivery.code ?? 'unknown')), at: now(),
       }, {
         ...ledgerContext(latest),
-        planExists: (id) => index.has(id),
+        taskExists: (id) => index.has(id),
         dependsOf: (id) => index.get(id)?.depends ?? [],
       })
       view = await persist(projectId, [release], telemetry)
@@ -775,45 +775,45 @@ export function createRoadmapService({
     // ── agent ops ─────────────────────────────────────────────────────────
     async claim(op) {
       const { projectId, view } = await prepare(op)
-      const planId = String(op.planId ?? '')
+      const taskId = String(op.taskId ?? '')
       // Cheap precondition on the view we just read, so an impossible claim
       // fails without waiting for the write slot; `applyCommand` re-checks
       // everything inside it against the latest ledger.
-      const target = findPlan(view, planId)
-      if (target.plan.status !== 'todo' || target.plan.claim !== null) {
-        throw fail('already-claimed', `plan ${planId} is already claimed${target.plan.claim ? ` by session ${target.plan.claim.sessionId}` : ''} (${target.plan.status})`)
+      const target = findTask(view, taskId)
+      if (target.task.status !== 'todo' || target.task.claim !== null) {
+        throw fail('already-claimed', `task ${taskId} is already claimed${target.task.claim ? ` by session ${target.task.claim.sessionId}` : ''} (${target.task.status})`)
       }
-      // A dependency that names no plan can never be done, so it is open
+      // A dependency that names no task can never be done, so it is open
       // (SPEC §4 ignores an unknown dependency id; the call fails with
-      // `dependencies-open`, not "unknown plan").
-      const open = target.plan.depends.filter((dep) => findDependency(view, dep) !== 'done')
-      if (open.length) throw fail('dependencies-open', `plan ${planId} has open dependencies: ${open.join(', ')}`)
+      // `dependencies-open`, not "unknown task").
+      const open = target.task.depends.filter((dep) => findDependency(view, dep) !== 'done')
+      if (open.length) throw fail('dependencies-open', `task ${taskId} has open dependencies: ${open.join(', ')}`)
       // SPEC §5: at most one active claim per session; `review` counts, so a
-      // session waiting for review cannot take another plan.
-      const own = ownPlanOf(view, op.sessionId)
+      // session waiting for review cannot take another task.
+      const own = ownTaskOf(view, op.sessionId)
       if (own !== null) throw fail('session-has-claim', `session ${op.sessionId} already holds a claim on ${own}`)
 
       const caller = await probeCaller(op.cwd)
       /** @type {object} */
-      const command = { kind: 'claim', planId, actor: 'agent', sessionId: op.sessionId }
+      const command = { kind: 'claim', taskId, actor: 'agent', sessionId: op.sessionId }
       if (caller.worktree !== null) command.worktree = caller.worktree
       if (caller.branch !== null) command.branch = caller.branch
       let feedback
       const next = await commit(projectId, [command], async record => {
-        const checkpoint = record.checkpoints?.find(entry => entry.planId === planId)
-        const state = fold(record.events, record.checkpoints).get(planId)
+        const checkpoint = record.checkpoints?.find(entry => entry.taskId === taskId)
+        const state = fold(record.events, record.checkpoints).get(taskId)
         // Read under the write lock and before claiming: an archive error must
         // not leave the session holding a claim it was told failed.
         if (Array.isArray(checkpoint?.feedback)) {
           feedback = [...checkpoint.feedback, ...collectFeedback(state, checkpoint.lastEvent)]
         } else if (checkpoint) {
-          const prefix = await archive.readPlan(projectId, planId, checkpoint.seq)
+          const prefix = await archive.readTask(projectId, taskId, checkpoint.seq)
           feedback = collectFeedback({ events: [...prefix, ...state.events] })
         } else {
           feedback = collectFeedback(state)
         }
       })
-      return { view: next, plan: findPlan(next, planId).plan, feedback }
+      return { view: next, task: findTask(next, taskId).task, feedback }
     },
 
     note: (op) => agentWrite(op, 'note'),
@@ -826,26 +826,26 @@ export function createRoadmapService({
       // The re-read *is* the board content for a read-only call: publish it so
       // an open board picks up a moved base branch, which is one notification.
       const current = publish(projectId, view)
-      const ownPlanId = ownPlanOf(current, op.sessionId)
+      const ownTaskId = ownTaskOf(current, op.sessionId)
       const missing = current.errors.some((error) => error.code === 'roadmap-missing')
       return {
         view: current,
-        ownPlanId,
-        claimable: missing || ownPlanId !== null ? [] : claimableOf(current, op.sessionId),
-        phaseId: typeof op.phaseId === 'string' && op.phaseId.trim() !== '' ? op.phaseId.trim() : null,
+        ownTaskId,
+        claimable: missing || ownTaskId !== null ? [] : claimableOf(current, op.sessionId),
+        milestoneId: typeof op.milestoneId === 'string' && op.milestoneId.trim() !== '' ? op.milestoneId.trim() : null,
       }
     },
 
     // ── human ops (board) ─────────────────────────────────────────────────
-    async approve({ projectId, planId }) {
+    async approve({ projectId, taskId }) {
       const record = requireRecord(projectId)
-      const id = String(planId ?? '')
+      const id = String(taskId ?? '')
       // Approval clears the claim, so read the claimant before committing.
       const claimant = fold(record.events ?? [], record.checkpoints).get(id)?.claim?.sessionId ?? null
-      const view = await commit(projectId, [{ kind: 'approve', planId: id, actor: 'human' }])
+      const view = await commit(projectId, [{ kind: 'approve', taskId: id, actor: 'human' }])
       // Best effort: the approval is durable either way; a failed delivery is only logged.
       if (claimant !== null && typeof deliverFeedback === 'function') {
-        const title = findPlan(view, id)?.plan?.title ?? id
+        const title = findTask(view, id)?.task?.title ?? id
         try {
           const result = await deliverFeedback(claimant, approvalMessage({ id, title }))
           if (result?.ok !== true) logger?.warn?.(`roadmap-board: approval of ${id} not delivered (${String(result?.code ?? 'unknown')})`)
@@ -856,21 +856,21 @@ export function createRoadmapService({
       return view
     },
 
-    feedback({ projectId, planId, text }) {
-      return feedbackOp(String(projectId ?? ''), String(planId ?? ''), String(text ?? ''))
+    feedback({ projectId, taskId, text }) {
+      return feedbackOp(String(projectId ?? ''), String(taskId ?? ''), String(text ?? ''))
     },
 
-    release({ projectId, planId, text }) {
+    release({ projectId, taskId, text }) {
       requireRecord(projectId)
       /** @type {object} */
-      const command = { kind: 'release', planId: String(planId ?? ''), actor: 'human' }
+      const command = { kind: 'release', taskId: String(taskId ?? ''), actor: 'human' }
       if (typeof text === 'string' && text.trim() !== '') command.text = text
       return commit(projectId, [command])
     },
 
-    reopen({ projectId, planId }) {
+    reopen({ projectId, taskId }) {
       requireRecord(projectId)
-      return commit(projectId, [{ kind: 'reopen', planId: String(planId ?? ''), actor: 'human' }])
+      return commit(projectId, [{ kind: 'reopen', taskId: String(taskId ?? ''), actor: 'human' }])
     },
 
     // ── system ────────────────────────────────────────────────────────────
@@ -882,21 +882,21 @@ export function createRoadmapService({
         count += await serialize(projectId, async () => {
           const record = requireRecord(projectId)
           const telemetry = await readRoadmap(record)
-          const index = planIndex(telemetry.parsed)
+          const index = taskIndex(telemetry.parsed)
           const events = Array.isArray(record.events) ? record.events : []
           const states = fold(events, record.checkpoints)
-          // SPEC §5: a plan in `review` is never auto-released; the work is
+          // SPEC §5: a task in `review` is never auto-released; the work is
           // submitted and waits for the human (who may Release it by hand).
-          // Removed plans are included so their claims do not pin a session.
+          // Removed tasks are included so their claims do not pin a session.
           const targets = [...states.entries()]
             .filter(([, state]) => state.claim?.sessionId === sessionId && (state.status === 'in_progress' || state.status === 'blocked'))
-            .map(([planId]) => planId)
+            .map(([taskId]) => taskId)
           if (targets.length === 0) return 0
           /** @type {LedgerEvent[]} */
           const appended = []
-          for (const planId of targets) {
-            const event = { seq: Math.max(lastSeq([...events, ...appended]), record.sequenceFloor ?? 0) + 1, planId, kind: 'release', actor: 'system', text: `auto-release: ${reason}`, at: now() }
-            const after = fold([...events, ...appended, event], record.checkpoints).get(planId)
+          for (const taskId of targets) {
+            const event = { seq: Math.max(lastSeq([...events, ...appended]), record.sequenceFloor ?? 0) + 1, taskId, kind: 'release', actor: 'system', text: `auto-release: ${reason}`, at: now() }
+            const after = fold([...events, ...appended, event], record.checkpoints).get(taskId)
             if (after?.status !== 'todo' || after.claim !== null) continue
             appended.push(event)
           }
@@ -920,12 +920,12 @@ export function createRoadmapService({
   }
 
   /**
-   * Status of a dependency, searched in phases then removed plans.
-   * @param {BoardView} view @param {string} planId @returns {Status|undefined}
+   * Status of a dependency, searched in milestones then removed tasks.
+   * @param {BoardView} view @param {string} taskId @returns {Status|undefined}
    */
-  function findDependency(view, planId) {
-    for (const phase of view.phases) for (const plan of phase.plans) if (plan.id === planId) return plan.status
-    for (const plan of view.removedPlans) if (plan.id === planId) return plan.status
+  function findDependency(view, taskId) {
+    for (const milestone of view.milestones) for (const task of milestone.tasks) if (task.id === taskId) return task.status
+    for (const task of view.removedTasks) if (task.id === taskId) return task.status
     return undefined
   }
 
@@ -935,18 +935,18 @@ export function createRoadmapService({
 /**
  * @typedef {object} ClaimOpResult
  * @property {BoardView} view
- * @property {PlanView} plan
- * @property {string[]} feedback all feedback texts recorded on the plan, oldest first
+ * @property {TaskView} task
+ * @property {string[]} feedback all feedback texts recorded on the task, oldest first
  *
  * @typedef {object} WriteOpResult
  * @property {BoardView} view
- * @property {PlanView} plan
+ * @property {TaskView} task
  *
  * @typedef {object} StatusOpResult
  * @property {BoardView} view
- * @property {string|null} ownPlanId the session's active claim, or null
- * @property {string[]} claimable plan ids the session may claim now; empty when it already holds a claim
- * @property {string|null} phaseId echo of the requested phase filter
+ * @property {string|null} ownTaskId the session's active claim, or null
+ * @property {string[]} claimable task ids the session may claim now; empty when it already holds a claim
+ * @property {string|null} milestoneId echo of the requested milestone filter
  *
  * @typedef {object} RoadmapService
  * @property {(cwd: string) => Promise<string>} projectForCwd
@@ -955,16 +955,16 @@ export function createRoadmapService({
  * @property {() => { projectId: string, repoName: string }[]} listProjects
  * @property {(projectId: string, fn: (view: BoardView) => void) => (() => void)} subscribe
  * @property {(projectId: string, settings: { baseBranch?: string, roadmapPath?: string }) => Promise<BoardView>} setProjectSettings
- * @property {(op: Caller & { planId: string }) => Promise<ClaimOpResult>} claim
- * @property {(op: Caller & { planId: string, text: string }) => Promise<WriteOpResult>} note
- * @property {(op: Caller & { planId: string, text: string }) => Promise<WriteOpResult>} submit
- * @property {(op: Caller & { planId: string, text: string }) => Promise<WriteOpResult>} block
- * @property {(op: Caller & { planId: string, text?: string }) => Promise<WriteOpResult>} unblock
- * @property {(op: Caller & { phaseId?: string }) => Promise<StatusOpResult>} status
- * @property {(op: { projectId: string, planId: string }) => Promise<BoardView>} approve
- * @property {(op: { projectId: string, planId: string, text: string }) => Promise<BoardView>} feedback
- * @property {(op: { projectId: string, planId: string, text?: string }) => Promise<BoardView>} release
- * @property {(op: { projectId: string, planId: string }) => Promise<BoardView>} reopen
+ * @property {(op: Caller & { taskId: string }) => Promise<ClaimOpResult>} claim
+ * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} note
+ * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} submit
+ * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} block
+ * @property {(op: Caller & { taskId: string, text?: string }) => Promise<WriteOpResult>} unblock
+ * @property {(op: Caller & { milestoneId?: string }) => Promise<StatusOpResult>} status
+ * @property {(op: { projectId: string, taskId: string }) => Promise<BoardView>} approve
+ * @property {(op: { projectId: string, taskId: string, text: string }) => Promise<BoardView>} feedback
+ * @property {(op: { projectId: string, taskId: string, text?: string }) => Promise<BoardView>} release
+ * @property {(op: { projectId: string, taskId: string }) => Promise<BoardView>} reopen
  * @property {(sessionId: string, cause: string) => Promise<number>} releaseSession
  * @property {() => void} close
  */

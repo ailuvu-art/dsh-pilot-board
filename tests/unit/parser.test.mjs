@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-import { parseRoadmap, planIndex } from '../../src/parser.mjs'
+import { parseRoadmap, taskIndex } from '../../src/parser.mjs'
 
 const FIXTURE = readFileSync(fileURLToPath(new URL('../fixtures/ROADMAP.md', import.meta.url)), 'utf8')
 
@@ -11,153 +11,153 @@ const FIXTURE = readFileSync(fileURLToPath(new URL('../fixtures/ROADMAP.md', imp
 const codes = (parsed) => parsed.errors.map((error) => error.code)
 
 /** @param {ReturnType<typeof parseRoadmap>} parsed */
-const planById = (parsed, id) => planIndex(parsed).get(id)
+const taskById = (parsed, id) => taskIndex(parsed).get(id)
 
-test('fixture: title, phases, plans, lines', () => {
+test('fixture: title, milestones, tasks, lines', () => {
   const parsed = parseRoadmap(FIXTURE)
   assert.equal(parsed.title, 'Demo project')
   assert.deepEqual(parsed.errors, [])
   assert.deepEqual(
-    parsed.phases.map((phase) => [phase.id, phase.title, phase.line]),
+    parsed.milestones.map((milestone) => [milestone.id, milestone.title, milestone.line]),
     [
-      ['P1', 'Foundation', 3],
-      ['P2', 'Core features', 14],
+      ['M1', 'Foundation', 3],
+      ['M2', 'Core features', 14],
     ],
   )
-  assert.equal(parsed.phases[0].description, 'Goal: get the basics in place.')
-  assert.equal(parsed.phases[1].description, '')
+  assert.equal(parsed.milestones[0].description, 'Goal: get the basics in place.')
+  assert.equal(parsed.milestones[1].description, '')
   assert.deepEqual(
-    parsed.phases[0].plans.map((plan) => [plan.id, plan.title, plan.line, plan.depends]),
+    parsed.milestones[0].tasks.map((task) => [task.id, task.title, task.line, task.depends]),
     [
-      ['P1.1', 'CI setup', 6, []],
-      ['P1.2', 'Database schema', 11, ['P1.1']],
+      ['M1.1', 'CI setup', 6, []],
+      ['M1.2', 'Database schema', 11, ['M1.1']],
     ],
   )
-  assert.deepEqual(parsed.phases[1].plans.map((plan) => plan.id), ['P2.1'])
+  assert.deepEqual(parsed.milestones[1].tasks.map((task) => task.id), ['M2.1'])
 })
 
-test('fixture: plan fields', () => {
+test('fixture: task fields', () => {
   const parsed = parseRoadmap(FIXTURE)
-  const ci = planById(parsed, 'P1.1')
+  const ci = taskById(parsed, 'M1.1')
   assert.deepEqual(ci, {
-    id: 'P1.1',
+    id: 'M1.1',
     title: 'CI setup',
     description: 'Set up the pipeline.',
     doneWhen: 'pipeline green on PR',
     depends: [],
     line: 6,
-    phaseId: 'P1',
+    milestoneId: 'M1',
   })
-  const login = planById(parsed, 'P2.1')
-  assert.deepEqual(login.depends, ['P1.2', 'P1.1'])
+  const login = taskById(parsed, 'M2.1')
+  assert.deepEqual(login.depends, ['M1.2', 'M1.1'])
   assert.equal(login.doneWhen, null)
-  assert.equal(login.phaseId, 'P2')
+  assert.equal(login.milestoneId, 'M2')
 })
 
-test('planIndex maps every plan with its phaseId', () => {
+test('taskIndex maps every task with its milestoneId', () => {
   const parsed = parseRoadmap(FIXTURE)
-  const index = planIndex(parsed)
+  const index = taskIndex(parsed)
   assert.ok(index instanceof Map)
-  assert.deepEqual([...index.keys()], ['P1.1', 'P1.2', 'P2.1'])
-  assert.equal(index.get('P1.2').phaseId, 'P1')
-  assert.equal(index.get('P2.1').phaseId, 'P2')
+  assert.deepEqual([...index.keys()], ['M1.1', 'M1.2', 'M2.1'])
+  assert.equal(index.get('M1.2').milestoneId, 'M1')
+  assert.equal(index.get('M2.1').milestoneId, 'M2')
 })
 
 test('empty input yields an empty roadmap', () => {
-  assert.deepEqual(parseRoadmap(''), { title: null, phases: [], errors: [] })
-  assert.deepEqual(parseRoadmap(), { title: null, phases: [], errors: [] })
-  assert.deepEqual(parseRoadmap(null), { title: null, phases: [], errors: [] })
+  assert.deepEqual(parseRoadmap(''), { title: null, milestones: [], errors: [] })
+  assert.deepEqual(parseRoadmap(), { title: null, milestones: [], errors: [] })
+  assert.deepEqual(parseRoadmap(null), { title: null, milestones: [], errors: [] })
 })
 
 test('title: only the first heading is used and the Roadmap: prefix is stripped', () => {
-  const parsed = parseRoadmap('# Roadmap:  My project  \n\n# Second title\n\n## P1: A\n')
+  const parsed = parseRoadmap('# Roadmap:  My project  \n\n# Second title\n\n## M1: A\n')
   assert.equal(parsed.title, 'My project')
 })
 
 test('title: plain heading without prefix, and missing title', () => {
-  assert.equal(parseRoadmap('# Just a name\n\n## P1: A\n').title, 'Just a name')
-  assert.equal(parseRoadmap('## P1: A\n').title, null)
+  assert.equal(parseRoadmap('# Just a name\n\n## M1: A\n').title, 'Just a name')
+  assert.equal(parseRoadmap('## M1: A\n').title, null)
   assert.equal(parseRoadmap('no headings here').title, null)
 })
 
 test('extra whitespace in headings and bullets is tolerated', () => {
   const parsed = parseRoadmap(
-    '#   Roadmap:   Spaced   \n\n##   P1 :   Phase one   \n###   P1.1 : Plan one   ##\n  -   Done when :  all green  \n  -  Depends  :   —  \n',
+    '#   Roadmap:   Spaced   \n\n##   M1 :   Milestone one   \n###   M1.1 : Task one   ##\n  -   Done when :  all green  \n  -  Depends  :   —  \n',
   )
   assert.equal(parsed.title, 'Spaced')
-  assert.equal(parsed.phases[0].id, 'P1')
-  assert.equal(parsed.phases[0].title, 'Phase one')
-  const plan = parsed.phases[0].plans[0]
-  assert.equal(plan.id, 'P1.1')
-  assert.equal(plan.title, 'Plan one')
-  assert.equal(plan.doneWhen, 'all green')
-  assert.deepEqual(plan.depends, [])
+  assert.equal(parsed.milestones[0].id, 'M1')
+  assert.equal(parsed.milestones[0].title, 'Milestone one')
+  const task = parsed.milestones[0].tasks[0]
+  assert.equal(task.id, 'M1.1')
+  assert.equal(task.title, 'Task one')
+  assert.equal(task.doneWhen, 'all green')
+  assert.deepEqual(task.depends, [])
   assert.deepEqual(parsed.errors, [])
 })
 
 test('CRLF line endings keep 1-based line numbers and clean text', () => {
-  const crlf = '﻿# Roadmap: Windows\r\n\r\n## P1: Phase\r\n### P1.1: Plan\r\nDo it.\r\n- Done when: done\r\n- Depends: —\r\n'
+  const crlf = '﻿# Roadmap: Windows\r\n\r\n## M1: Milestone\r\n### M1.1: Task\r\nDo it.\r\n- Done when: done\r\n- Depends: —\r\n'
   const parsed = parseRoadmap(crlf)
   assert.equal(parsed.title, 'Windows')
-  assert.equal(parsed.phases[0].line, 3)
-  assert.equal(parsed.phases[0].plans[0].line, 4)
-  assert.equal(parsed.phases[0].plans[0].description, 'Do it.')
-  assert.equal(parsed.phases[0].plans[0].doneWhen, 'done')
-  assert.deepEqual(parsed.phases[0].plans[0].depends, [])
+  assert.equal(parsed.milestones[0].line, 3)
+  assert.equal(parsed.milestones[0].tasks[0].line, 4)
+  assert.equal(parsed.milestones[0].tasks[0].description, 'Do it.')
+  assert.equal(parsed.milestones[0].tasks[0].doneWhen, 'done')
+  assert.deepEqual(parsed.milestones[0].tasks[0].depends, [])
   assert.deepEqual(parsed.errors, [])
 })
 
 test('depends variants: placeholder forms mean no dependencies', () => {
   const forms = ['—', '-', 'none', 'None', '', '  ']
   for (const form of forms) {
-    const parsed = parseRoadmap(`## P1: A\n### P1.1: X\n- Depends: ${form}\n`)
-    assert.deepEqual(parsed.phases[0].plans[0].depends, [], `form ${JSON.stringify(form)}`)
+    const parsed = parseRoadmap(`## M1: A\n### M1.1: X\n- Depends: ${form}\n`)
+    assert.deepEqual(parsed.milestones[0].tasks[0].depends, [], `form ${JSON.stringify(form)}`)
     assert.deepEqual(parsed.errors, [], `form ${JSON.stringify(form)}`)
   }
 })
 
 test('depends variants: comma and space separated lists', () => {
   const doc = [
-    '## P1: A',
-    '### P1.1: One',
-    '### P1.2: Two',
-    '### P1.3: Three',
-    '### P1.4: Comma list',
-    '- Depends: P1.1, P1.2',
-    '### P1.5: Space list',
-    '- Depends: P1.1 P1.2',
-    '### P1.6: Mixed list',
-    '- Depends: P1.1,P1.2   P1.3,',
-    '### P1.7: Backticks and emphasis',
-    '- **Depends:** `P1.1`, P1.2',
+    '## M1: A',
+    '### M1.1: One',
+    '### M1.2: Two',
+    '### M1.3: Three',
+    '### M1.4: Comma list',
+    '- Depends: M1.1, M1.2',
+    '### M1.5: Space list',
+    '- Depends: M1.1 M1.2',
+    '### M1.6: Mixed list',
+    '- Depends: M1.1,M1.2   M1.3,',
+    '### M1.7: Backticks and emphasis',
+    '- **Depends:** `M1.1`, M1.2',
     '',
   ].join('\n')
   const parsed = parseRoadmap(doc)
   assert.deepEqual(parsed.errors, [])
-  const index = planIndex(parsed)
-  assert.deepEqual(index.get('P1.4').depends, ['P1.1', 'P1.2'])
-  assert.deepEqual(index.get('P1.5').depends, ['P1.1', 'P1.2'])
-  assert.deepEqual(index.get('P1.6').depends, ['P1.1', 'P1.2', 'P1.3'])
-  assert.deepEqual(index.get('P1.7').depends, ['P1.1', 'P1.2'])
-  assert.deepEqual(index.get('P1.1').depends, [])
+  const index = taskIndex(parsed)
+  assert.deepEqual(index.get('M1.4').depends, ['M1.1', 'M1.2'])
+  assert.deepEqual(index.get('M1.5').depends, ['M1.1', 'M1.2'])
+  assert.deepEqual(index.get('M1.6').depends, ['M1.1', 'M1.2', 'M1.3'])
+  assert.deepEqual(index.get('M1.7').depends, ['M1.1', 'M1.2'])
+  assert.deepEqual(index.get('M1.1').depends, [])
 })
 
-test('depends: dependencies may point to plans in another phase', () => {
-  const parsed = parseRoadmap('## P1: A\n### P1.1: One\n## P2: B\n### P2.1: Two\n- Depends: P1.1\n')
+test('depends: dependencies may point to tasks in another milestone', () => {
+  const parsed = parseRoadmap('## M1: A\n### M1.1: One\n## M2: B\n### M2.1: Two\n- Depends: M1.1\n')
   assert.deepEqual(parsed.errors, [])
-  assert.deepEqual(planIndex(parsed).get('P2.1').depends, ['P1.1'])
+  assert.deepEqual(taskIndex(parsed).get('M2.1').depends, ['M1.1'])
 })
 
-test('descriptions: markdown under phase and plan, metadata bullets excluded', () => {
+test('descriptions: markdown under milestone and task, metadata bullets excluded', () => {
   const doc = [
     '# Roadmap: T',
     '',
-    '## P1: Phase',
-    'Phase paragraph with **bold**.',
+    '## M1: Milestone',
+    'Milestone paragraph with **bold**.',
     '',
-    '- Phase bullet',
+    '- Milestone bullet',
     '',
-    '### P1.1: Plan',
+    '### M1.1: Task',
     'Line one.',
     'Line two.',
     '',
@@ -171,121 +171,121 @@ test('descriptions: markdown under phase and plan, metadata bullets excluded', (
   ].join('\n')
   const parsed = parseRoadmap(doc)
   assert.deepEqual(parsed.errors, [])
-  assert.equal(parsed.phases[0].description, 'Phase paragraph with **bold**.\n\n- Phase bullet')
-  const plan = parsed.phases[0].plans[0]
-  assert.equal(plan.description, 'Line one.\nLine two.\n\n#### Detail heading\n```\ncode block stays in description\n```')
-  assert.equal(plan.doneWhen, 'check both')
-  assert.deepEqual(plan.depends, [])
+  assert.equal(parsed.milestones[0].description, 'Milestone paragraph with **bold**.\n\n- Milestone bullet')
+  const task = parsed.milestones[0].tasks[0]
+  assert.equal(task.description, 'Line one.\nLine two.\n\n#### Detail heading\n```\ncode block stays in description\n```')
+  assert.equal(task.doneWhen, 'check both')
+  assert.deepEqual(task.depends, [])
 })
 
-test('descriptions: stray bullets naming depends outside a plan are content', () => {
-  const parsed = parseRoadmap('## P1: A\n- Depends: P9.9\n### P1.1: X\n')
-  assert.equal(parsed.phases[0].description, '- Depends: P9.9')
-  assert.deepEqual(parsed.phases[0].plans[0].depends, [])
+test('descriptions: stray bullets naming depends outside a task are content', () => {
+  const parsed = parseRoadmap('## M1: A\n- Depends: M9.9\n### M1.1: X\n')
+  assert.equal(parsed.milestones[0].description, '- Depends: M9.9')
+  assert.deepEqual(parsed.milestones[0].tasks[0].depends, [])
   assert.deepEqual(parsed.errors, [])
 })
 
 test('done when: first bullet wins, empty value becomes null', () => {
-  const parsed = parseRoadmap('## P1: A\n### P1.1: X\n- Done when: first\n- Done when: second\n### P1.2: Y\n')
-  assert.equal(parsed.phases[0].plans[0].doneWhen, 'first')
-  assert.equal(parsed.phases[0].plans[1].doneWhen, null)
+  const parsed = parseRoadmap('## M1: A\n### M1.1: X\n- Done when: first\n- Done when: second\n### M1.2: Y\n')
+  assert.equal(parsed.milestones[0].tasks[0].doneWhen, 'first')
+  assert.equal(parsed.milestones[0].tasks[1].doneWhen, null)
 })
 
 test('code fences: headings inside fences are ignored, fences keep content', () => {
   const doc = [
-    '## P1: Real phase',
+    '## M1: Real milestone',
     '```md',
-    '## P9: Fake phase',
-    '### P9.1: Fake plan',
-    '- Depends: P9.2',
+    '## M9: Fake milestone',
+    '### M9.1: Fake task',
+    '- Depends: M9.2',
     '```',
-    '### P1.1: Real plan',
+    '### M1.1: Real task',
     '~~~',
-    '### P1.9: Fake nested',
+    '### M1.9: Fake nested',
     '~~~',
-    '## P2: Second phase',
+    '## M2: Second milestone',
     '',
   ].join('\n')
   const parsed = parseRoadmap(doc)
-  assert.deepEqual(parsed.phases.map((phase) => phase.id), ['P1', 'P2'])
-  assert.deepEqual(parsed.phases[0].plans.map((plan) => plan.id), ['P1.1'])
+  assert.deepEqual(parsed.milestones.map((milestone) => milestone.id), ['M1', 'M2'])
+  assert.deepEqual(parsed.milestones[0].tasks.map((task) => task.id), ['M1.1'])
   assert.deepEqual(parsed.errors, [])
-  const description = parsed.phases[0].plans[0].description
-  assert.match(description, /### P1\.9: Fake nested/)
+  const description = parsed.milestones[0].tasks[0].description
+  assert.match(description, /### M1\.9: Fake nested/)
   assert.match(description, /~~~/)
-  assert.match(parsed.phases[0].description, /## P9: Fake phase/)
+  assert.match(parsed.milestones[0].description, /## M9: Fake milestone/)
 })
 
 test('code fences: metadata bullets inside a fence are description text', () => {
-  const doc = '## P1: A\n### P1.1: X\n```\n- Depends: P1.2\n- Done when: nope\n```\n### P1.2: Y\n'
+  const doc = '## M1: A\n### M1.1: X\n```\n- Depends: M1.2\n- Done when: nope\n```\n### M1.2: Y\n'
   const parsed = parseRoadmap(doc)
-  const plan = parsed.phases[0].plans[0]
-  assert.deepEqual(plan.depends, [])
-  assert.equal(plan.doneWhen, null)
-  assert.equal(plan.description, '```\n- Depends: P1.2\n- Done when: nope\n```')
+  const task = parsed.milestones[0].tasks[0]
+  assert.deepEqual(task.depends, [])
+  assert.equal(task.doneWhen, null)
+  assert.equal(task.description, '```\n- Depends: M1.2\n- Done when: nope\n```')
   assert.deepEqual(parsed.errors, [])
 })
 
-test('plans before any phase are reported as plan-outside-phase', () => {
-  const parsed = parseRoadmap('# Roadmap: T\n\n### P1.1: Early\nText\n\n- Depends: P1.2\n\n## P1: Phase\n### P1.2: Inside\n')
-  assert.equal(parsed.phases.length, 1)
-  assert.deepEqual(parsed.phases[0].plans.map((plan) => plan.id), ['P1.2'])
+test('tasks before any milestone are reported as task-outside-milestone', () => {
+  const parsed = parseRoadmap('# Roadmap: T\n\n### M1.1: Early\nText\n\n- Depends: M1.2\n\n## M1: Milestone\n### M1.2: Inside\n')
+  assert.equal(parsed.milestones.length, 1)
+  assert.deepEqual(parsed.milestones[0].tasks.map((task) => task.id), ['M1.2'])
   assert.equal(parsed.errors.length, 1)
-  assert.equal(parsed.errors[0].code, 'plan-outside-phase')
+  assert.equal(parsed.errors[0].code, 'task-outside-milestone')
   assert.equal(parsed.errors[0].line, 3)
-  assert.match(parsed.errors[0].message, /P1\.1/)
-  assert.equal(planIndex(parsed).has('P1.1'), false)
+  assert.match(parsed.errors[0].message, /M1\.1/)
+  assert.equal(taskIndex(parsed).has('M1.1'), false)
 })
 
-test('plan-outside-phase: plan id under a different phase', () => {
-  const parsed = parseRoadmap('## P1: A\n### P2.1: Misplaced\n## P2: B\n')
-  assert.deepEqual(codes(parsed), ['plan-outside-phase'])
+test('task-outside-milestone: task id under a different milestone', () => {
+  const parsed = parseRoadmap('## M1: A\n### M2.1: Misplaced\n## M2: B\n')
+  assert.deepEqual(codes(parsed), ['task-outside-milestone'])
   assert.equal(parsed.errors[0].line, 2)
-  assert.deepEqual(parsed.phases[0].plans.map((plan) => plan.id), ['P2.1'])
-  assert.equal(planIndex(parsed).get('P2.1').phaseId, 'P1')
+  assert.deepEqual(parsed.milestones[0].tasks.map((task) => task.id), ['M2.1'])
+  assert.equal(taskIndex(parsed).get('M2.1').milestoneId, 'M1')
 })
 
-test('duplicate-id: repeated plan id keeps the first and reports the second', () => {
-  const parsed = parseRoadmap('## P1: A\n### P1.1: First\nText\n### P1.1: Second\n')
+test('duplicate-id: repeated task id keeps the first and reports the second', () => {
+  const parsed = parseRoadmap('## M1: A\n### M1.1: First\nText\n### M1.1: Second\n')
   assert.deepEqual(codes(parsed), ['duplicate-id'])
   assert.equal(parsed.errors[0].line, 4)
-  assert.match(parsed.errors[0].message, /P1\.1/)
-  assert.deepEqual(parsed.phases[0].plans.map((plan) => plan.title), ['First'])
+  assert.match(parsed.errors[0].message, /M1\.1/)
+  assert.deepEqual(parsed.milestones[0].tasks.map((task) => task.title), ['First'])
 })
 
-test('duplicate-id: repeated phase id keeps the first, later plans are not added twice', () => {
-  const parsed = parseRoadmap('## P1: First\n### P1.1: X\n## P1: Second\nContent\n')
+test('duplicate-id: repeated milestone id keeps the first, later tasks are not added twice', () => {
+  const parsed = parseRoadmap('## M1: First\n### M1.1: X\n## M1: Second\nContent\n')
   assert.deepEqual(codes(parsed), ['duplicate-id'])
   assert.equal(parsed.errors[0].line, 3)
-  assert.equal(parsed.phases.length, 1)
-  assert.equal(parsed.phases[0].title, 'First')
+  assert.equal(parsed.milestones.length, 1)
+  assert.equal(parsed.milestones[0].title, 'First')
 })
 
-test('unknown-dependency: missing plan id', () => {
-  const parsed = parseRoadmap('## P1: A\n### P1.1: X\nText here\n- Depends: P1.2, P9.9\n### P1.2: Y\n')
+test('unknown-dependency: missing task id', () => {
+  const parsed = parseRoadmap('## M1: A\n### M1.1: X\nText here\n- Depends: M1.2, M9.9\n### M1.2: Y\n')
   assert.deepEqual(codes(parsed), ['unknown-dependency'])
   assert.equal(parsed.errors[0].line, 4, 'points at the Depends bullet')
-  assert.match(parsed.errors[0].message, /P9\.9/)
-  assert.deepEqual(planIndex(parsed).get('P1.1').depends, ['P1.2', 'P9.9'])
+  assert.match(parsed.errors[0].message, /M9\.9/)
+  assert.deepEqual(taskIndex(parsed).get('M1.1').depends, ['M1.2', 'M9.9'])
 })
 
-test('unknown-dependency: phase id is not a plan', () => {
-  const parsed = parseRoadmap('## P1: A\n### P1.1: X\n- Depends: P1\n')
+test('unknown-dependency: milestone id is not a task', () => {
+  const parsed = parseRoadmap('## M1: A\n### M1.1: X\n- Depends: M1\n')
   assert.deepEqual(codes(parsed), ['unknown-dependency'])
 })
 
 test('dependency-cycle: two-node cycle is reported once', () => {
   const parsed = parseRoadmap(
-    '## P1: A\n### P1.1: X\n- Depends: P1.2\n### P1.2: Y\n- Depends: P1.1\n',
+    '## M1: A\n### M1.1: X\n- Depends: M1.2\n### M1.2: Y\n- Depends: M1.1\n',
   )
   assert.deepEqual(codes(parsed), ['dependency-cycle'])
   assert.equal(parsed.errors.length, 1)
-  assert.match(parsed.errors[0].message, /P1\.1/)
-  assert.match(parsed.errors[0].message, /P1\.2/)
+  assert.match(parsed.errors[0].message, /M1\.1/)
+  assert.match(parsed.errors[0].message, /M1\.2/)
 })
 
 test('dependency-cycle: self-dependency', () => {
-  const parsed = parseRoadmap('## P1: A\n### P1.1: X\n- Depends: P1.1\n')
+  const parsed = parseRoadmap('## M1: A\n### M1.1: X\n- Depends: M1.1\n')
   assert.deepEqual(codes(parsed), ['dependency-cycle'])
   assert.equal(parsed.errors[0].line, 2)
 })
@@ -293,15 +293,15 @@ test('dependency-cycle: self-dependency', () => {
 test('dependency-cycle: three-node cycle plus dependent is reported once', () => {
   const parsed = parseRoadmap(
     [
-      '## P1: A',
-      '### P1.1: X',
-      '- Depends: P1.2',
-      '### P1.2: Y',
-      '- Depends: P1.3',
-      '### P1.3: Z',
-      '- Depends: P1.1',
-      '### P1.4: W',
-      '- Depends: P1.1',
+      '## M1: A',
+      '### M1.1: X',
+      '- Depends: M1.2',
+      '### M1.2: Y',
+      '- Depends: M1.3',
+      '### M1.3: Z',
+      '- Depends: M1.1',
+      '### M1.4: W',
+      '- Depends: M1.1',
       '',
     ].join('\n'),
   )
@@ -310,23 +310,23 @@ test('dependency-cycle: three-node cycle plus dependent is reported once', () =>
 
 test('dependency-cycle: two independent cycles are both reported', () => {
   const parsed = parseRoadmap(
-    '## P1: A\n### P1.1: X\n- Depends: P1.2\n### P1.2: Y\n- Depends: P1.1\n### P1.3: Z\n- Depends: P1.4\n### P1.4: W\n- Depends: P1.3\n',
+    '## M1: A\n### M1.1: X\n- Depends: M1.2\n### M1.2: Y\n- Depends: M1.1\n### M1.3: Z\n- Depends: M1.4\n### M1.4: W\n- Depends: M1.3\n',
   )
   assert.deepEqual(codes(parsed), ['dependency-cycle', 'dependency-cycle'])
 })
 
-test('acyclic diamonds and cross-phase chains are not cycles', () => {
+test('acyclic diamonds and cross-milestone chains are not cycles', () => {
   const parsed = parseRoadmap(
     [
-      '## P1: A',
-      '### P1.1: Root',
-      '### P1.2: Left',
-      '- Depends: P1.1',
-      '### P1.3: Right',
-      '- Depends: P1.1',
-      '## P2: B',
-      '### P2.1: Join',
-      '- Depends: P1.2, P1.3',
+      '## M1: A',
+      '### M1.1: Root',
+      '### M1.2: Left',
+      '- Depends: M1.1',
+      '### M1.3: Right',
+      '- Depends: M1.1',
+      '## M2: B',
+      '### M2.1: Join',
+      '- Depends: M1.2, M1.3',
       '',
     ].join('\n'),
   )
@@ -336,14 +336,14 @@ test('acyclic diamonds and cross-phase chains are not cycles', () => {
 test('errors are sorted by line and carry no line when not meaningful', () => {
   const parsed = parseRoadmap(
     [
-      '### P1.9: Orphan',
-      '## P1: A',
-      '### P1.1: X',
-      '- Depends: P7.7',
-      '### P1.2: Y',
-      '- Depends: P7.7, P1.3',
-      '### P1.3: Z',
-      '- Depends: P1.2, P7.7',
+      '### M1.9: Orphan',
+      '## M1: A',
+      '### M1.1: X',
+      '- Depends: M7.7',
+      '### M1.2: Y',
+      '- Depends: M7.7, M1.3',
+      '### M1.3: Z',
+      '- Depends: M1.2, M7.7',
       '',
     ].join('\n'),
   )
@@ -351,7 +351,7 @@ test('errors are sorted by line and carry no line when not meaningful', () => {
   assert.deepEqual(lines, [...lines].sort((a, b) => a - b))
   assert.deepEqual([...codes(parsed)].sort(), [
     'dependency-cycle',
-    'plan-outside-phase',
+    'task-outside-milestone',
     'unknown-dependency',
     'unknown-dependency',
     'unknown-dependency',
@@ -369,147 +369,147 @@ test('content outside the rules is ignored', () => {
     'Intro paragraph.',
     '',
     '## Other section',
-    '### P9.1: Not in a phase',
+    '### M9.1: Not in a milestone',
     '',
     '---',
     '',
     '| table | row |',
     '|---|---|',
     '',
-    '#### P1.1.1: deeper heading outside',
+    '#### M1.1.1: deeper heading outside',
     '',
-    '## P1: Phase',
+    '## M1: Milestone',
     '> quote',
     '',
-    '## P2',
-    '### P2.1 Bare heading without colon',
-    '## P3 : Spaced colon',
-    '### P3.1: Valid',
+    '## M2',
+    '### M2.1 Bare heading without colon',
+    '## M3 : Spaced colon',
+    '### M3.1: Valid',
     '',
   ].join('\n')
   const parsed = parseRoadmap(doc)
   assert.equal(parsed.title, 'T')
-  assert.deepEqual(parsed.phases.map((phase) => phase.id), ['P1', 'P3'])
-  assert.equal(parsed.phases[0].description, '> quote')
-  assert.deepEqual(parsed.phases[1].plans.map((plan) => plan.id), ['P3.1'])
-  assert.deepEqual(codes(parsed), ['plan-outside-phase'])
+  assert.deepEqual(parsed.milestones.map((milestone) => milestone.id), ['M1', 'M3'])
+  assert.equal(parsed.milestones[0].description, '> quote')
+  assert.deepEqual(parsed.milestones[1].tasks.map((task) => task.id), ['M3.1'])
+  assert.deepEqual(codes(parsed), ['task-outside-milestone'])
 })
 
-test('a plan heading closes the previous plan; a phase heading closes the previous phase', () => {
-  const parsed = parseRoadmap('## P1: A\n### P1.1: X\nx1\n### P1.2: Y\ny1\n## P2: B\nz\n')
-  assert.equal(parsed.phases[0].plans[0].description, 'x1')
-  assert.equal(parsed.phases[0].plans[1].description, 'y1')
-  assert.equal(parsed.phases[1].description, 'z')
-  assert.equal(parsed.phases[0].description, '')
+test('a task heading closes the previous task; a milestone heading closes the previous milestone', () => {
+  const parsed = parseRoadmap('## M1: A\n### M1.1: X\nx1\n### M1.2: Y\ny1\n## M2: B\nz\n')
+  assert.equal(parsed.milestones[0].tasks[0].description, 'x1')
+  assert.equal(parsed.milestones[0].tasks[1].description, 'y1')
+  assert.equal(parsed.milestones[1].description, 'z')
+  assert.equal(parsed.milestones[0].description, '')
 })
 
 test('never throws on odd input', () => {
-  for (const input of ['', '\n\n\n', '###', '##:', '#', '```\n```', '## P1: A\n### P1.1:\n- Depends:\n', '### P1.1: X']) {
+  for (const input of ['', '\n\n\n', '###', '##:', '#', '```\n```', '## M1: A\n### M1.1:\n- Depends:\n', '### M1.1: X']) {
     assert.doesNotThrow(() => parseRoadmap(input))
   }
-  assert.deepEqual(planIndex({}), new Map())
-  assert.deepEqual(planIndex(null), new Map())
-  assert.deepEqual(planIndex({ phases: [{ id: 'P1', plans: null }] }), new Map())
+  assert.deepEqual(taskIndex({}), new Map())
+  assert.deepEqual(taskIndex(null), new Map())
+  assert.deepEqual(taskIndex({ milestones: [{ id: 'M1', tasks: null }] }), new Map())
 })
 
 test('indented code: 4+-space indented headings after a blank line stay description', () => {
   const doc = [
-    '## P1: A',
-    '### P1.1: Real plan',
+    '## M1: A',
+    '### M1.1: Real task',
     'Example:',
     '',
-    '    ### P1.2: example plan',
+    '    ### M1.2: example task',
     '    text in code',
     '',
-    '### P1.3: Another real plan',
+    '### M1.3: Another real task',
     '',
   ].join('\n')
   const parsed = parseRoadmap(doc)
-  assert.deepEqual(parsed.phases[0].plans.map((plan) => plan.id), ['P1.1', 'P1.3'])
-  assert.equal(parsed.phases[0].plans[0].description, 'Example:\n\n    ### P1.2: example plan\n    text in code')
+  assert.deepEqual(parsed.milestones[0].tasks.map((task) => task.id), ['M1.1', 'M1.3'])
+  assert.equal(parsed.milestones[0].tasks[0].description, 'Example:\n\n    ### M1.2: example task\n    text in code')
   assert.deepEqual(parsed.errors, [])
 })
 
 test('indented code: tab-indented headings and metadata are literal text', () => {
   const doc = [
-    '## P1: A',
-    '### P1.1: Real plan',
+    '## M1: A',
+    '### M1.1: Real task',
     '',
-    '\t### P1.9: tab plan',
-    '\t- Depends: P9.9',
+    '\t### M1.9: tab task',
+    '\t- Depends: M9.9',
     '',
-    '### P1.2: Second real plan',
+    '### M1.2: Second real task',
     '',
   ].join('\n')
   const parsed = parseRoadmap(doc)
-  assert.deepEqual(parsed.phases[0].plans.map((plan) => plan.id), ['P1.1', 'P1.2'])
-  const plan = parsed.phases[0].plans[0]
-  assert.deepEqual(plan.depends, [])
-  assert.equal(plan.description, '\t### P1.9: tab plan\n\t- Depends: P9.9')
+  assert.deepEqual(parsed.milestones[0].tasks.map((task) => task.id), ['M1.1', 'M1.2'])
+  const task = parsed.milestones[0].tasks[0]
+  assert.deepEqual(task.depends, [])
+  assert.equal(task.description, '\t### M1.9: tab task\n\t- Depends: M9.9')
   assert.deepEqual(parsed.errors, [])
 })
 
 test('indented code: indented Depends / Done when are not metadata', () => {
-  const doc = '## P1: A\n### P1.1: X\n\n    - Depends: P1.2\n    - Done when: indented\n\n'
+  const doc = '## M1: A\n### M1.1: X\n\n    - Depends: M1.2\n    - Done when: indented\n\n'
   const parsed = parseRoadmap(doc)
-  const plan = parsed.phases[0].plans[0]
-  assert.deepEqual(plan.depends, [])
-  assert.equal(plan.doneWhen, null)
-  assert.equal(plan.description, '    - Depends: P1.2\n    - Done when: indented')
+  const task = parsed.milestones[0].tasks[0]
+  assert.deepEqual(task.depends, [])
+  assert.equal(task.doneWhen, null)
+  assert.equal(task.description, '    - Depends: M1.2\n    - Done when: indented')
   assert.deepEqual(parsed.errors, [])
 })
 
-test('indented code: a file that starts with an indented heading has no plan', () => {
-  const parsed = parseRoadmap('    ### P1.1: example\n    - Depends: P1.9\n')
-  assert.deepEqual(parsed.phases, [])
+test('indented code: a file that starts with an indented heading has no task', () => {
+  const parsed = parseRoadmap('    ### M1.1: example\n    - Depends: M1.9\n')
+  assert.deepEqual(parsed.milestones, [])
   assert.deepEqual(parsed.errors, [])
 })
 
 test('headings and metadata are recognized with up to 3 leading spaces', () => {
-  const doc = '   ## P1: A\n  ### P1.1: X\n   - Depends: —\n   - Done when: bullet with 3 spaces\n'
+  const doc = '   ## M1: A\n  ### M1.1: X\n   - Depends: —\n   - Done when: bullet with 3 spaces\n'
   const parsed = parseRoadmap(doc)
-  assert.equal(parsed.phases[0].id, 'P1')
-  const plan = parsed.phases[0].plans[0]
-  assert.equal(plan.id, 'P1.1')
-  assert.deepEqual(plan.depends, [])
-  assert.equal(plan.doneWhen, 'bullet with 3 spaces')
-  assert.equal(plan.description, '')
+  assert.equal(parsed.milestones[0].id, 'M1')
+  const task = parsed.milestones[0].tasks[0]
+  assert.equal(task.id, 'M1.1')
+  assert.deepEqual(task.depends, [])
+  assert.equal(task.doneWhen, 'bullet with 3 spaces')
+  assert.equal(task.description, '')
   assert.deepEqual(parsed.errors, [])
 })
 
 test('indented code: an indented fence does not open a block', () => {
-  const doc = '## P1: A\n### P1.1: X\n\n    ```\n### P1.2: after indented fence\n'
+  const doc = '## M1: A\n### M1.1: X\n\n    ```\n### M1.2: after indented fence\n'
   const parsed = parseRoadmap(doc)
-  assert.deepEqual(parsed.phases[0].plans.map((plan) => plan.id), ['P1.1', 'P1.2'])
-  assert.equal(parsed.phases[0].plans[0].description, '    ```')
+  assert.deepEqual(parsed.milestones[0].tasks.map((task) => task.id), ['M1.1', 'M1.2'])
+  assert.equal(parsed.milestones[0].tasks[0].description, '    ```')
 })
 
 test('metadata value keeps inline emphasis verbatim', () => {
   const doc = [
-    '## P1: A',
-    '### P1.1: X',
+    '## M1: A',
+    '### M1.1: X',
     '- Done when: preserve **bold** and __under__ and _it_',
     '- Depends: —',
-    '### P1.2: Y',
+    '### M1.2: Y',
     '',
   ].join('\n')
   const parsed = parseRoadmap(doc)
-  assert.equal(parsed.phases[0].plans[0].doneWhen, 'preserve **bold** and __under__ and _it_')
+  assert.equal(parsed.milestones[0].tasks[0].doneWhen, 'preserve **bold** and __under__ and _it_')
   assert.deepEqual(parsed.errors, [])
 })
 
 test('metadata label emphasis is tolerated and does not leak into the value', () => {
   const doc = [
-    '## P1: A',
-    '### P1.1: X',
+    '## M1: A',
+    '### M1.1: X',
     '- **Done when:** value with **bold**',
-    '- **Depends:** P1.2',
-    '### P1.2: Y',
+    '- **Depends:** M1.2',
+    '### M1.2: Y',
     '',
   ].join('\n')
   const parsed = parseRoadmap(doc)
-  const plan = parsed.phases[0].plans[0]
-  assert.equal(plan.doneWhen, 'value with **bold**')
-  assert.deepEqual(plan.depends, ['P1.2'])
+  const task = parsed.milestones[0].tasks[0]
+  assert.equal(task.doneWhen, 'value with **bold**')
+  assert.deepEqual(task.depends, ['M1.2'])
   assert.deepEqual(parsed.errors, [])
 })

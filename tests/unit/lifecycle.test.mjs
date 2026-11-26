@@ -13,8 +13,8 @@ test('only error turn ends release', () => {
 })
 
 test('feedback message matches SPEC §7', () => {
-  assert.equal(feedbackMessage({ id: 'P1.2', title: 'Database schema' }, 'fix it'),
-    '[Roadmap review] Feedback on P1.2 "Database schema":\nfix it\nAddress it, then call roadmap_submit again.')
+  assert.equal(feedbackMessage({ id: 'M1.2', title: 'Database schema' }, 'fix it'),
+    '[Roadmap review] Feedback on M1.2 "Database schema":\nfix it\nAddress it, then call roadmap_submit again.')
 })
 
 test('delivery: no controller, archived, not found, ok', async () => {

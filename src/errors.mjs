@@ -12,7 +12,7 @@ export class RoadmapError extends Error {
 export const STATUS_BY_CODE = Object.freeze({
   'not-a-project': 400,
   'roadmap-invalid': 422,
-  'unknown-plan': 404,
+  'unknown-task': 404,
   'unknown-project': 404,
   'already-claimed': 409,
   'dependencies-open': 409,

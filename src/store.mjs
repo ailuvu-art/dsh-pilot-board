@@ -5,7 +5,7 @@
  * - `dsh_roadmap_board` (active): table `projects`, key = projectId, value =
  *   ProjectRecord with the retained events and compact checkpoints.
  * - `dsh_roadmap_board_archive`: table `archives`, key = a deterministic
- *   encoding of `[projectId, planId, seq]`, value = the archived LedgerEvent.
+ *   encoding of `[projectId, taskId, seq]`, value = the archived LedgerEvent.
  *
  * The archive is opened lazily, on the first write or explicit history read:
  * DSH validates and loads every declared table of a domain at `open`, so an
@@ -21,18 +21,18 @@ export const ARCHIVE_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_arch
 
 /**
  * Physical storage key of one archived event: a deterministic, reversible
- * encoding of the JSON tuple `[projectId, planId, seq]`.
+ * encoding of the JSON tuple `[projectId, taskId, seq]`.
  *
  * The domain's logical key is that JSON tuple; this is the adapter's encoding
  * for the physical medium. DSH's per-record JSON backend accepts only
  * `/^[a-zA-Z0-9_-]+$/` record keys, so a literal JSON key would be rejected
  * there; base64url of the tuple is injective on the byte level (so two tuples
  * can never share a key) and valid on every backend.
- * @param {string} projectId @param {string} planId @param {number} seq
+ * @param {string} projectId @param {string} taskId @param {number} seq
  * @returns {string}
  */
-export function archiveKey(projectId, planId, seq) {
-  return `ev_${Buffer.from(JSON.stringify([projectId, planId, seq]), 'utf8').toString('base64url')}`
+export function archiveKey(projectId, taskId, seq) {
+  return `ev_${Buffer.from(JSON.stringify([projectId, taskId, seq]), 'utf8').toString('base64url')}`
 }
 
 /** @returns a Map-backed table with the domain table API. */
@@ -59,12 +59,12 @@ export function archiveTable(domain) {
   return {
     get: (/** @type {string} */ key) => table.get(archiveKey(...JSON.parse(key))),
     put: async (/** @type {string} */ key, /** @type {any} */ value) => {
-      const [projectId, planId, seq] = JSON.parse(key)
-      await table.put(archiveKey(projectId, planId, seq), value)
+      const [projectId, taskId, seq] = JSON.parse(key)
+      await table.put(archiveKey(projectId, taskId, seq), value)
     },
-    readPlan(projectId, planId, through) {
+    readTask(projectId, taskId, through) {
       return Array.from(table.entries(), ([key, event]) =>
-        event.planId === planId && event.seq <= through && key === archiveKey(projectId, planId, event.seq)
+        event.taskId === taskId && event.seq <= through && key === archiveKey(projectId, taskId, event.seq)
           ? event : null).filter(event => event !== null).sort((a, b) => a.seq - b.seq)
     },
     size: () => table.size,
@@ -112,7 +112,7 @@ export function fromDomain(domain, archives) {
       /** @param {string} key @param {any} value */
       put: async (key, value) => (await ensureArchive()).put(key, value),
       /** Explicit history access; a normal board load never calls this. */
-      readPlan: async (projectId, planId, through) => (await ensureArchive()).readPlan(projectId, planId, through),
+      readTask: async (projectId, taskId, through) => (await ensureArchive()).readTask(projectId, taskId, through),
       /** Non-opening point lookup for diagnostics. */
       get: (/** @type {string} */ key) => (archive === null ? undefined : archive.get(key)),
       /** Whether the archive domain has been opened (diagnostics; opening is a read of the medium). */

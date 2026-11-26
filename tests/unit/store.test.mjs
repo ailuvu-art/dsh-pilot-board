@@ -33,15 +33,15 @@ test('the archive domain opens lazily: never on load, once on the first put, wit
   assert.deepEqual(opened, [], 'opening/wrapping the active domain never opens the archive')
   assert.equal(h.archives.isOpen(), false)
 
-  const event = { seq: 7, planId: 'P1.1', kind: 'note', actor: 'agent', text: 'x', at: 1 }
-  const logical = JSON.stringify(['p1', 'P1.1', 7])
+  const event = { seq: 7, taskId: 'M1.1', kind: 'note', actor: 'agent', text: 'x', at: 1 }
+  const logical = JSON.stringify(['p1', 'M1.1', 7])
   await h.archives.put(logical, event)
   assert.equal(opened.length, 1, 'the first put opens the archive domain')
   await h.archives.put(logical, event)
   assert.equal(opened.length, 1, 'later puts reuse the open domain')
   const [[physical]] = [...archives.entries()]
   assert.match(physical, /^ev_[A-Za-z0-9_-]+$/, 'physical key is valid on every DSH backend')
-  assert.deepEqual(JSON.parse(Buffer.from(physical.slice(3), 'base64url').toString('utf8')), ['p1', 'P1.1', 7])
+  assert.deepEqual(JSON.parse(Buffer.from(physical.slice(3), 'base64url').toString('utf8')), ['p1', 'M1.1', 7])
   assert.deepEqual(h.archives.get(logical), event)
   assert.equal(h.archives.isOpen(), true)
 })
@@ -56,15 +56,15 @@ test('a failed archive open is not cached; the next put retries it', async () =>
       return { table: () => memoryTable(), close: async () => {} }
     },
   })
-  await assert.rejects(h.archives.put('["p","P1.1",1]', {}), /already-open/)
-  await h.archives.put('["p","P1.1",1]', {})
+  await assert.rejects(h.archives.put('["p","M1.1",1]', {}), /already-open/)
+  await h.archives.put('["p","M1.1",1]', {})
   assert.equal(attempts, 2)
 })
 
 test('archiveKey is deterministic and injective on tuples', () => {
-  assert.equal(archiveKey('p', 'P1.1', 1), archiveKey('p', 'P1.1', 1))
+  assert.equal(archiveKey('p', 'M1.1', 1), archiveKey('p', 'M1.1', 1))
   const keys = new Set([
-    archiveKey('p', 'P1.1', 1), archiveKey('p', 'P1.1', 2), archiveKey('p', 'P1.2', 1), archiveKey('q', 'P1.1', 1),
+    archiveKey('p', 'M1.1', 1), archiveKey('p', 'M1.1', 2), archiveKey('p', 'M1.2', 1), archiveKey('q', 'M1.1', 1),
     // Tuple-boundary confusions must not collide.
     archiveKey('a","b', 'c', 1), archiveKey('a', 'b","c', 1), archiveKey('a', 'b', 1),
   ])

@@ -11,22 +11,22 @@
  * @typedef {'todo'|'in_progress'|'blocked'|'review'|'done'} Status
  * @typedef {'claim'|'note'|'submit'|'block'|'unblock'|'approve'|'feedback'|'release'|'reopen'} EventKind
  * @typedef {'agent'|'human'|'system'} Actor
- * @typedef {{ seq: number, planId: string, kind: EventKind, actor: Actor, sessionId?: string,
+ * @typedef {{ seq: number, taskId: string, kind: EventKind, actor: Actor, sessionId?: string,
  *             worktree?: string, branch?: string, text?: string, at: number }} LedgerEvent
  * @typedef {{ sessionId: string, worktree: string|null, branch: string|null, at: number }} Claim
  * @typedef {{ status: Status, claim: Claim|null, lastSummary: string|null,
  *             lastFeedback: string|null, lastClaimant: string|null,
- *             updatedAt: number, events: LedgerEvent[] }} PlanState
- * A compact checkpoint (P2.2): the folded state of one plan plus `seq`, the
+ *             updatedAt: number, events: LedgerEvent[] }} TaskState
+ * A compact checkpoint (P2.2): the folded state of one task plus `seq`, the
  * high-water mark of events already archived (never replayed), and the
  * last raw claim metadata required by reopen. Other fields are legacy.
- * @typedef {{ planId: string, seq: number, state: PlanState,
+ * @typedef {{ taskId: string, seq: number, state: TaskState,
  *             lastClaim?: ClaimMetadata, claims?: ClaimMetadata[],
  *             feedback?: string[], lastEvent?: { kind: string, text?: string } }} Checkpoint
  * @typedef {{ sessionId: string, worktree?: string, branch?: string }} ClaimMetadata
- * @typedef {{ kind: EventKind, planId: string, actor: Actor, sessionId?: string, worktree?: string,
+ * @typedef {{ kind: EventKind, taskId: string, actor: Actor, sessionId?: string, worktree?: string,
  *             branch?: string, text?: string, at: number }} Command
- * @typedef {{ planExists?:(planId: string) => boolean, dependsOf?:(planId: string) => string[],
+ * @typedef {{ taskExists?:(taskId: string) => boolean, dependsOf?:(taskId: string) => string[],
  *             sessionExists?:(sessionId: string) => boolean, checkpoints?:Checkpoint[],
  *             reopenClaim?: ClaimMetadata, sequenceFloor?:number }} CommandContext
  */
@@ -61,7 +61,7 @@ const HUMAN_KINDS = new Set(['approve', 'feedback', 'release', 'reopen'])
 const SYSTEM_KINDS = new Set(['release'])
 const KINDS_BY_ACTOR = Object.freeze({ agent: AGENT_KINDS, human: HUMAN_KINDS, system: SYSTEM_KINDS })
 
-/** @returns {PlanState} */
+/** @returns {TaskState} */
 function emptyState() {
   return {
     status: 'todo',
@@ -79,7 +79,7 @@ function claimFrom(ev) {
   return { sessionId: ev.sessionId, worktree: ev.worktree ?? null, branch: ev.branch ?? null, at: ev.at }
 }
 
-/** @param {PlanState} prev @param {LedgerEvent} ev @param {Partial<PlanState>} patch @returns {PlanState} */
+/** @param {TaskState} prev @param {LedgerEvent} ev @param {Partial<TaskState>} patch @returns {TaskState} */
 function applied(prev, ev, patch) {
   return {
     ...prev,
@@ -89,9 +89,9 @@ function applied(prev, ev, patch) {
   }
 }
 
-/** @param {LedgerEvent} ev @param {string} planId @returns {boolean} */
-function isHolderEvent(ev, planId) {
-  return typeof ev.sessionId === 'string' && ev.sessionId.trim() !== '' && ev.planId === planId
+/** @param {LedgerEvent} ev @param {string} taskId @returns {boolean} */
+function isHolderEvent(ev, taskId) {
+  return typeof ev.sessionId === 'string' && ev.sessionId.trim() !== '' && ev.taskId === taskId
 }
 
 /** Agent events that operate on a claim that must already exist. */
@@ -107,25 +107,25 @@ const HOLDER_KINDS = new Set(['note', 'submit', 'block', 'unblock'])
  * - `note`/`submit`/`block`/`unblock` must come from the session that holds
  *   the claim.
  *
- * @param {PlanState} prev @param {LedgerEvent} ev @returns {boolean}
+ * @param {TaskState} prev @param {LedgerEvent} ev @returns {boolean}
  */
 function permits(prev, ev) {
   const kinds = KINDS_BY_ACTOR[ev.actor]
   if (!kinds || !kinds.has(ev.kind)) return false
   if (ev.actor === 'system' && prev.status === 'review') return false
   if (ev.actor !== 'agent') return true
-  if (!isHolderEvent(ev, ev.planId)) return false
+  if (!isHolderEvent(ev, ev.taskId)) return false
   if (HOLDER_KINDS.has(ev.kind)) return prev.claim?.sessionId === ev.sessionId
   return true
 }
 
 /**
- * Apply one event to one plan state. Returns `null` when the event is not
+ * Apply one event to one task state. Returns `null` when the event is not
  * permitted or does not apply to the current state; `fold` keeps such events
  * in the timeline without letting them change the status (a legacy or
  * hand-written ledger can contain one).
  *
- * @param {PlanState} prev @param {LedgerEvent} ev @returns {PlanState|null}
+ * @param {TaskState} prev @param {LedgerEvent} ev @returns {TaskState|null}
  */
 function step(prev, ev) {
   if (!permits(prev, ev)) return null
@@ -176,10 +176,10 @@ function step(prev, ev) {
 }
 
 /**
- * Replay a timeline on top of compact checkpoints. A plan with a checkpoint
+ * Replay a timeline on top of compact checkpoints. A task with a checkpoint
  * only replays events beyond its high-water mark, so an archived event that
  * still sits in the retained window is never folded (and never listed) twice.
- * @param {LedgerEvent[]} events @param {Checkpoint[]} [checkpoints] @returns {Map<string, PlanState>}
+ * @param {LedgerEvent[]} events @param {Checkpoint[]} [checkpoints] @returns {Map<string, TaskState>}
  */
 export function fold(events, checkpoints = []) {
   const list = Array.isArray(events) ? events.slice() : []
@@ -187,23 +187,23 @@ export function fold(events, checkpoints = []) {
   // caller that hands over an unsorted timeline.
   list.sort((a, b) => (Number.isFinite(a?.seq) ? a.seq : 0) - (Number.isFinite(b?.seq) ? b.seq : 0))
 
-  /** @type {Map<string, PlanState>} */
+  /** @type {Map<string, TaskState>} */
   const marks = new Map()
   const states = new Map()
   if (Array.isArray(checkpoints)) {
     for (const checkpoint of checkpoints) {
-      if (!checkpoint || typeof checkpoint.planId !== 'string' || !checkpoint.planId || !checkpoint.state) continue
-      states.set(checkpoint.planId, { ...checkpoint.state, events: checkpoint.state.events ?? [] })
-      marks.set(checkpoint.planId, Number.isFinite(checkpoint.seq) ? checkpoint.seq : 0)
+      if (!checkpoint || typeof checkpoint.taskId !== 'string' || !checkpoint.taskId || !checkpoint.state) continue
+      states.set(checkpoint.taskId, { ...checkpoint.state, events: checkpoint.state.events ?? [] })
+      marks.set(checkpoint.taskId, Number.isFinite(checkpoint.seq) ? checkpoint.seq : 0)
     }
   }
   for (const ev of list) {
-    if (!ev || typeof ev.planId !== 'string' || !ev.planId) continue
-    if (Number.isFinite(ev.seq) && ev.seq <= (marks.get(ev.planId) ?? -Infinity)) continue
-    const prev = states.get(ev.planId) ?? emptyState()
+    if (!ev || typeof ev.taskId !== 'string' || !ev.taskId) continue
+    if (Number.isFinite(ev.seq) && ev.seq <= (marks.get(ev.taskId) ?? -Infinity)) continue
+    const prev = states.get(ev.taskId) ?? emptyState()
     const next = step(prev, ev)
     // Keep every event in the timeline, even one the state machine ignores.
-    states.set(ev.planId, next ?? { ...prev, events: [...prev.events, ev] })
+    states.set(ev.taskId, next ?? { ...prev, events: [...prev.events, ev] })
   }
   return states
 }
@@ -217,10 +217,10 @@ function lastSeq(events) {
   return max
 }
 
-/** @param {PlanState} state @param {string} sessionId @param {string} planId */
-function assertHolder(state, sessionId, planId) {
+/** @param {TaskState} state @param {string} sessionId @param {string} taskId */
+function assertHolder(state, sessionId, taskId) {
   if (!state.claim || state.claim.sessionId !== sessionId) {
-    throw fail('not-claim-holder', `session ${sessionId} does not hold the claim on ${planId}`)
+    throw fail('not-claim-holder', `session ${sessionId} does not hold the claim on ${taskId}`)
   }
 }
 
@@ -245,7 +245,7 @@ export function checkpointClaim(checkpoint, claimant) {
 export function applyCommand(events, cmd, ctx = {}) {
   const list = Array.isArray(events) ? events : []
   const command = cmd && typeof cmd === 'object' ? cmd : {}
-  const { kind, actor, planId } = command
+  const { kind, actor, taskId } = command
 
   if (typeof kind !== 'string' || !TRANSITIONS[kind]) {
     throw fail('invalid-transition', `unknown command kind: ${String(kind)}`)
@@ -256,8 +256,8 @@ export function applyCommand(events, cmd, ctx = {}) {
   if (!KINDS_BY_ACTOR[actor].has(kind)) {
     throw fail('invalid-transition', `${actor} cannot ${kind}`)
   }
-  if (typeof planId !== 'string' || !planId.trim()) {
-    throw fail('unknown-plan', 'command has no planId')
+  if (typeof taskId !== 'string' || !taskId.trim()) {
+    throw fail('unknown-task', 'command has no taskId')
   }
   if (!Number.isFinite(command.at)) {
     throw fail('invalid-transition', 'command.at must be a finite epoch ms')
@@ -266,12 +266,12 @@ export function applyCommand(events, cmd, ctx = {}) {
     throw fail('invalid-transition', `agent ${kind} requires a sessionId`)
   }
 
-  const planExists = typeof ctx.planExists === 'function' ? ctx.planExists : () => true
-  if (!planExists(planId)) throw fail('unknown-plan', `unknown plan: ${planId}`)
+  const taskExists = typeof ctx.taskExists === 'function' ? ctx.taskExists : () => true
+  if (!taskExists(taskId)) throw fail('unknown-task', `unknown task: ${taskId}`)
 
   const { checkpoints } = ctx
   const states = fold(list, checkpoints)
-  const state = states.get(planId) ?? emptyState()
+  const state = states.get(taskId) ?? emptyState()
   const text = typeof command.text === 'string' ? command.text : undefined
 
   /** @param {string} what @returns {string} */
@@ -280,14 +280,14 @@ export function applyCommand(events, cmd, ctx = {}) {
     return text
   }
 
-  // A plan already in an active state is "claimed"; a done plan needs reopen.
+  // A task already in an active state is "claimed"; a done task needs reopen.
   if (kind === 'claim' && (state.claim || ACTIVE.has(state.status))) {
     const by = state.claim ? ` by session ${state.claim.sessionId}` : ''
-    throw fail('already-claimed', `plan ${planId} is already claimed${by} (${state.status})`)
+    throw fail('already-claimed', `task ${taskId} is already claimed${by} (${state.status})`)
   }
 
   if (!TRANSITIONS[kind].from.includes(state.status)) {
-    throw fail('invalid-transition', `cannot ${kind} plan ${planId} in state ${state.status}`)
+    throw fail('invalid-transition', `cannot ${kind} task ${taskId} in state ${state.status}`)
   }
 
   /** @type {string|undefined} */
@@ -301,9 +301,9 @@ export function applyCommand(events, cmd, ctx = {}) {
 
   switch (kind) {
     case 'claim': {
-      const deps = typeof ctx.dependsOf === 'function' ? ctx.dependsOf(planId) : []
+      const deps = typeof ctx.dependsOf === 'function' ? ctx.dependsOf(taskId) : []
       const open = (Array.isArray(deps) ? deps : []).filter((dep) => states.get(dep)?.status !== 'done')
-      if (open.length) throw fail('dependencies-open', `plan ${planId} has open dependencies: ${open.join(', ')}`)
+      if (open.length) throw fail('dependencies-open', `task ${taskId} has open dependencies: ${open.join(', ')}`)
       const held = activeClaimOf(states, command.sessionId)
       if (held) throw fail('session-has-claim', `session ${command.sessionId} already holds a claim on ${held}`)
       sessionId = command.sessionId
@@ -315,7 +315,7 @@ export function applyCommand(events, cmd, ctx = {}) {
     case 'submit':
     case 'block':
     case 'unblock': {
-      assertHolder(state, command.sessionId, planId)
+      assertHolder(state, command.sessionId, taskId)
       if (kind === 'submit') outText = requireText('submit summary')
       else if (kind === 'block') outText = requireText('block reason')
       else if (text !== undefined) outText = text
@@ -334,9 +334,9 @@ export function applyCommand(events, cmd, ctx = {}) {
     }
     case 'release': {
       if (actor === 'system') {
-        // SPEC §5: a plan in review is never auto-released; the cause is required.
+        // SPEC §5: a task in review is never auto-released; the cause is required.
         if (state.status === 'review') {
-          throw fail('invalid-transition', `system cannot release plan ${planId} in review`)
+          throw fail('invalid-transition', `system cannot release task ${taskId} in review`)
         }
         outText = requireText('system release cause')
       } else if (text !== undefined) {
@@ -356,7 +356,7 @@ export function applyCommand(events, cmd, ctx = {}) {
         sessionId = claimant
         // The claim may be archived, so fall back to the checkpoint's claim record.
         const lastClaim = findRawClaim(state.events, claimant)
-          ?? checkpointClaim(checkpoints?.find((entry) => entry.planId === planId), claimant)
+          ?? checkpointClaim(checkpoints?.find((entry) => entry.taskId === taskId), claimant)
           ?? ctx.reopenClaim
         if (typeof lastClaim?.worktree === 'string') worktree = lastClaim.worktree
         if (typeof lastClaim?.branch === 'string') branch = lastClaim.branch
@@ -366,7 +366,7 @@ export function applyCommand(events, cmd, ctx = {}) {
   }
 
   /** @type {LedgerEvent} */
-  const event = { seq: Math.max(lastSeq(list), ctx.sequenceFloor ?? 0) + 1, planId, kind, actor, at: command.at }
+  const event = { seq: Math.max(lastSeq(list), ctx.sequenceFloor ?? 0) + 1, taskId, kind, actor, at: command.at }
   if (sessionId !== undefined) event.sessionId = sessionId
   if (worktree !== undefined) event.worktree = worktree
   if (branch !== undefined) event.branch = branch
@@ -374,7 +374,7 @@ export function applyCommand(events, cmd, ctx = {}) {
 
   // Check what the fold actually did with the candidate event ("folding then
   // comparing" per CONTRACTS.md).
-  const after = fold([...list, event], checkpoints).get(planId) ?? emptyState()
+  const after = fold([...list, event], checkpoints).get(taskId) ?? emptyState()
   const expectedStatus =
     kind === 'note'
       ? state.status
@@ -384,33 +384,33 @@ export function applyCommand(events, cmd, ctx = {}) {
           : 'todo'
         : TRANSITIONS[kind].to
   if (after.status !== expectedStatus) {
-    throw fail('invalid-transition', `state machine rejected ${kind} on ${planId} (${state.status} -> ${after.status})`)
+    throw fail('invalid-transition', `state machine rejected ${kind} on ${taskId} (${state.status} -> ${after.status})`)
   }
   if (kind === 'claim' && after.claim?.sessionId !== command.sessionId) {
-    throw fail('invalid-transition', `state machine did not record the claim on ${planId}`)
+    throw fail('invalid-transition', `state machine did not record the claim on ${taskId}`)
   }
   if (kind === 'reopen') {
     if (event.sessionId && after.claim?.sessionId !== event.sessionId) {
-      throw fail('invalid-transition', `state machine did not restore the claim on ${planId}`)
+      throw fail('invalid-transition', `state machine did not restore the claim on ${taskId}`)
     }
     if (!event.sessionId && after.claim !== null) {
-      throw fail('invalid-transition', `state machine did not clear the claim on ${planId}`)
+      throw fail('invalid-transition', `state machine did not clear the claim on ${taskId}`)
     }
   }
   if ((kind === 'approve' || kind === 'release') && after.claim !== null) {
-    throw fail('invalid-transition', `state machine did not clear the claim on ${planId}`)
+    throw fail('invalid-transition', `state machine did not clear the claim on ${taskId}`)
   }
   if (kind === 'submit' && after.lastSummary !== event.text) {
-    throw fail('invalid-transition', `state machine did not record the summary on ${planId}`)
+    throw fail('invalid-transition', `state machine did not record the summary on ${taskId}`)
   }
   if (kind === 'feedback' && after.lastFeedback !== event.text) {
-    throw fail('invalid-transition', `state machine did not record the feedback on ${planId}`)
+    throw fail('invalid-transition', `state machine did not record the feedback on ${taskId}`)
   }
   if (actor === 'agent' && (after.events.at(-1) !== event || after.claim?.sessionId !== command.sessionId)) {
-    throw fail('invalid-transition', `state machine did not apply agent ${kind} to ${planId}`)
+    throw fail('invalid-transition', `state machine did not apply agent ${kind} to ${taskId}`)
   }
   if (after.updatedAt !== event.at) {
-    throw fail('invalid-transition', `state machine did not apply ${kind} to ${planId}`)
+    throw fail('invalid-transition', `state machine did not apply ${kind} to ${taskId}`)
   }
 
   return event
@@ -441,13 +441,13 @@ export function capEvents(events, max) {
 /**
  * The session's active claim (`in_progress` | `blocked` | `review`), or null.
  *
- * @param {Map<string, PlanState>} state folded ledger @param {string} sessionId
+ * @param {Map<string, TaskState>} state folded ledger @param {string} sessionId
  * @returns {string|null}
  */
 export function activeClaimOf(state, sessionId) {
   if (!state || typeof state.forEach !== 'function' || typeof sessionId !== 'string') return null
-  for (const [planId, plan] of state) {
-    if (ACTIVE.has(plan?.status) && plan.claim?.sessionId === sessionId) return planId
+  for (const [taskId, task] of state) {
+    if (ACTIVE.has(task?.status) && task.claim?.sessionId === sessionId) return taskId
   }
   return null
 }

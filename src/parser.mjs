@@ -1,16 +1,16 @@
 /**
- * ROADMAP.md parser (SPEC §4) and plan index helper.
+ * ROADMAP.md parser (SPEC §4) and task index helper.
  *
  * The parser is deliberately forgiving: content that does not follow the
  * documented rules is ignored instead of throwing, and structural problems are
  * reported through the returned `errors` array so the board can keep rendering.
  *
  * @typedef {object} ParseError
- * @property {'duplicate-id'|'plan-outside-phase'|'unknown-dependency'|'dependency-cycle'} code
+ * @property {'duplicate-id'|'task-outside-milestone'|'unknown-dependency'|'dependency-cycle'} code
  * @property {string} message
  * @property {number} [line] 1-based line in the source text
  *
- * @typedef {object} ParsedPlan
+ * @typedef {object} ParsedTask
  * @property {string} id
  * @property {string} title
  * @property {string} description
@@ -18,27 +18,27 @@
  * @property {string[]} depends
  * @property {number} line
  *
- * @typedef {object} ParsedPhase
+ * @typedef {object} ParsedMilestone
  * @property {string} id
  * @property {string} title
  * @property {string} description
  * @property {number} line
- * @property {ParsedPlan[]} plans
+ * @property {ParsedTask[]} tasks
  *
  * @typedef {object} ParsedRoadmap
  * @property {string|null} title
- * @property {ParsedPhase[]} phases
+ * @property {ParsedMilestone[]} milestones
  * @property {ParseError[]} errors
  */
 
 /** Placeholder values accepted for `Depends:` (SPEC §4). */
 const DEPENDENCY_PLACEHOLDERS = new Set(['—', '–', '-', 'none'])
 
-/** `## P1: Title` — the phase id is `P` plus digits. */
-const PHASE_HEADING = /^(P\d+)\s*:\s*(.*)$/
+/** `## M1: Title` — the milestone id is `M` plus digits. */
+const MILESTONE_HEADING = /^(M\d+)\s*:\s*(.*)$/
 
-/** `### P1.2: Title` — the plan id is `<phase id>.<digits>`. */
-const PLAN_HEADING = /^(P\d+\.\d+)\s*:\s*(.*)$/
+/** `### M1.2: Title` — the task id is `<milestone id>.<digits>`. */
+const TASK_HEADING = /^(M\d+\.\d+)\s*:\s*(.*)$/
 
 /** Any ATX heading; recognized with at most 3 leading spaces (CommonMark). */
 const ATX_HEADING = /^ {0,3}(#{1,6})[ \t]+(.*)$/
@@ -119,7 +119,7 @@ function matchMetaBullet(line) {
 }
 
 /**
- * Parse a `Depends:` value into plan ids. Accepts `,` and/or whitespace
+ * Parse a `Depends:` value into task ids. Accepts `,` and/or whitespace
  * separators, backticks around ids, and the documented placeholders.
  * @param {string} value
  * @returns {string[]}
@@ -224,7 +224,7 @@ function detectCycles(byId, errors) {
 }
 
 /**
- * Parse `ROADMAP.md` content into phases, plans, and validation errors.
+ * Parse `ROADMAP.md` content into milestones, tasks, and validation errors.
  *
  * Never throws: non-string input returns an empty roadmap; malformed headings,
  * stray content, and unknown structures are ignored or reported in `errors`.
@@ -234,25 +234,25 @@ function detectCycles(byId, errors) {
  */
 export function parseRoadmap(text) {
   /** @type {ParsedRoadmap} */
-  const empty = { title: null, phases: [], errors: [] }
+  const empty = { title: null, milestones: [], errors: [] }
   if (typeof text !== 'string') return empty
 
   const lines = normalizeText(text).split('\n')
   /** @type {ParseError[]} */
   const errors = []
 
-  /** @type {{ id: string, title: string, line: number, lines: string[], plans: { id: string, title: string, line: number, lines: string[], doneWhen: string|null, doneWhenSeen: boolean, depends: string[], dependsLine: number|null }[] }[]} */
-  const phases = []
-  /** @type {Map<string, (typeof phases)[number]>} */
-  const phaseById = new Map()
-  /** Phase and plan ids share one namespace so a phase cannot reuse a plan id. */
+  /** @type {{ id: string, title: string, line: number, lines: string[], tasks: { id: string, title: string, line: number, lines: string[], doneWhen: string|null, doneWhenSeen: boolean, depends: string[], dependsLine: number|null }[] }[]} */
+  const milestones = []
+  /** @type {Map<string, (typeof milestones)[number]>} */
+  const milestoneById = new Map()
+  /** Milestone and task ids share one namespace so a milestone cannot reuse a task id. */
   const seenIds = new Set()
 
   let title = null
   let titleSeen = false
-  /** @type {(typeof phases)[number] | null} */
-  let currentPhase = null
-  /** @type {{ kind: 'phase', node: (typeof phases)[number] } | { kind: 'plan', node: (typeof phases)[number]['plans'][number] } | null} */
+  /** @type {(typeof milestones)[number] | null} */
+  let currentMilestone = null
+  /** @type {{ kind: 'milestone', node: (typeof milestones)[number] } | { kind: 'task', node: (typeof milestones)[number]['tasks'][number] } | null} */
   let target = null
   /** @type {{ ch: string, len: number } | null} */
   let fence = null
@@ -261,14 +261,14 @@ export function parseRoadmap(text) {
 
   /** @param {string} line */
   const addContent = (line) => {
-    if (target?.kind === 'plan') target.node.lines.push(line)
-    else if (target?.kind === 'phase') target.node.lines.push(line)
+    if (target?.kind === 'task') target.node.lines.push(line)
+    else if (target?.kind === 'milestone') target.node.lines.push(line)
   }
 
-  /** Schedule description lines of a duplicate phase after the original ones. */
-  const appendPhaseSeparator = (phase) => {
-    const last = phase.lines[phase.lines.length - 1]
-    if (phase.lines.length > 0 && last !== undefined && last.trim() !== '') phase.lines.push('')
+  /** Schedule description lines of a duplicate milestone after the original ones. */
+  const appendMilestoneSeparator = (milestone) => {
+    const last = milestone.lines[milestone.lines.length - 1]
+    if (milestone.lines.length > 0 && last !== undefined && last.trim() !== '') milestone.lines.push('')
   }
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -306,7 +306,7 @@ export function parseRoadmap(text) {
 
     const heading = indented ? null : ATX_HEADING.exec(line)
     if (indented || !heading) {
-      const meta = indented ? null : target?.kind === 'plan' ? matchMetaBullet(line) : null
+      const meta = indented ? null : target?.kind === 'task' ? matchMetaBullet(line) : null
       if (meta) {
         const value = meta.value.trim()
         if (meta.label === 'done when') {
@@ -335,81 +335,81 @@ export function parseRoadmap(text) {
         const stripped = headingText.replace(/^roadmap\s*:\s*/i, '').trim()
         title = stripped || null
       }
-      currentPhase = null
+      currentMilestone = null
       target = null
       continue
     }
 
     if (level === 2) {
       target = null
-      const phaseHeading = PHASE_HEADING.exec(headingText)
-      if (!phaseHeading) {
-        // A non-phase level-2 heading closes the current phase; its content is
+      const milestoneHeading = MILESTONE_HEADING.exec(headingText)
+      if (!milestoneHeading) {
+        // A non-milestone level-2 heading closes the current milestone; its content is
         // outside the format and is ignored.
-        currentPhase = null
+        currentMilestone = null
         continue
       }
-      const id = phaseHeading[1]
-      const phaseTitle = phaseHeading[2].trim()
+      const id = milestoneHeading[1]
+      const milestoneTitle = milestoneHeading[2].trim()
 
       if (seenIds.has(id)) {
-        errors.push({ code: 'duplicate-id', message: `Duplicate phase id ${id}.`, line: lineNo })
-        const existing = phaseById.get(id)
+        errors.push({ code: 'duplicate-id', message: `Duplicate milestone id ${id}.`, line: lineNo })
+        const existing = milestoneById.get(id)
         if (existing) {
-          appendPhaseSeparator(existing)
-          currentPhase = existing
-          target = { kind: 'phase', node: existing }
+          appendMilestoneSeparator(existing)
+          currentMilestone = existing
+          target = { kind: 'milestone', node: existing }
         }
         continue
       }
 
-      const phase = { id, title: phaseTitle, line: lineNo, lines: [], plans: [] }
+      const milestone = { id, title: milestoneTitle, line: lineNo, lines: [], tasks: [] }
       seenIds.add(id)
-      phases.push(phase)
-      phaseById.set(id, phase)
-      currentPhase = phase
-      target = { kind: 'phase', node: phase }
+      milestones.push(milestone)
+      milestoneById.set(id, milestone)
+      currentMilestone = milestone
+      target = { kind: 'milestone', node: milestone }
       continue
     }
 
     if (level === 3) {
-      const planHeading = PLAN_HEADING.exec(headingText)
-      if (!planHeading) {
+      const taskHeading = TASK_HEADING.exec(headingText)
+      if (!taskHeading) {
         // A descriptive subheading stays part of the surrounding description.
         addContent(line)
         continue
       }
-      const id = planHeading[1]
-      const planTitle = planHeading[2].trim()
+      const id = taskHeading[1]
+      const taskTitle = taskHeading[2].trim()
       target = null
 
       if (seenIds.has(id)) {
-        errors.push({ code: 'duplicate-id', message: `Duplicate plan id ${id}.`, line: lineNo })
+        errors.push({ code: 'duplicate-id', message: `Duplicate task id ${id}.`, line: lineNo })
         continue
       }
 
-      if (!currentPhase) {
+      if (!currentMilestone) {
         errors.push({
-          code: 'plan-outside-phase',
-          message: `Plan ${id} does not appear under a phase heading.`,
+          code: 'task-outside-milestone',
+          message: `Task ${id} does not appear under a milestone heading.`,
           line: lineNo,
         })
         continue
       }
 
-      if (!id.startsWith(`${currentPhase.id}.`)) {
+      if (!id.startsWith(`${currentMilestone.id}.`)) {
         errors.push({
-          code: 'plan-outside-phase',
-          message: `Plan ${id} does not belong to phase ${currentPhase.id}.`,
+          code: 'task-outside-milestone',
+          message: `Task ${id} does not belong to milestone ${currentMilestone.id}.`,
           line: lineNo,
         })
-        // Keep the plan under the phase it physically sits in so its content
+        // Keep the task under the milestone it physically sits in so its content
         // stays readable; the error explains the mismatch.
       }
 
-      const plan = {
+      const task = {
         id,
-        title: planTitle,
+        title: taskTitle,
         line: lineNo,
         lines: [],
         doneWhen: null,
@@ -417,9 +417,9 @@ export function parseRoadmap(text) {
         depends: [],
         dependsLine: /** @type {number|null} */ (null),
       }
-      currentPhase.plans.push(plan)
+      currentMilestone.tasks.push(task)
       seenIds.add(id)
-      target = { kind: 'plan', node: plan }
+      target = { kind: 'task', node: task }
       continue
     }
 
@@ -427,21 +427,21 @@ export function parseRoadmap(text) {
     addContent(line)
   }
 
-  /** @type {Map<string, (typeof phases)[number]['plans'][number]>} */
+  /** @type {Map<string, (typeof milestones)[number]['tasks'][number]>} */
   const byId = new Map()
-  for (const phase of phases) {
-    for (const plan of phase.plans) {
-      if (!byId.has(plan.id)) byId.set(plan.id, plan)
+  for (const milestone of milestones) {
+    for (const task of milestone.tasks) {
+      if (!byId.has(task.id)) byId.set(task.id, task)
     }
   }
 
-  for (const plan of byId.values()) {
-    for (const dep of plan.depends) {
+  for (const task of byId.values()) {
+    for (const dep of task.depends) {
       if (!byId.has(dep)) {
         errors.push({
           code: 'unknown-dependency',
-          message: `Plan ${plan.id} depends on unknown plan ${dep}.`,
-          line: plan.dependsLine ?? plan.line,
+          message: `Task ${task.id} depends on unknown task ${dep}.`,
+          line: task.dependsLine ?? task.line,
         })
       }
     }
@@ -453,18 +453,18 @@ export function parseRoadmap(text) {
 
   return {
     title,
-    phases: phases.map((phase) => ({
-      id: phase.id,
-      title: phase.title,
-      description: finalizeDescription(phase.lines),
-      line: phase.line,
-      plans: phase.plans.map((plan) => ({
-        id: plan.id,
-        title: plan.title,
-        description: finalizeDescription(plan.lines),
-        doneWhen: plan.doneWhen,
-        depends: plan.depends,
-        line: plan.line,
+    milestones: milestones.map((milestone) => ({
+      id: milestone.id,
+      title: milestone.title,
+      description: finalizeDescription(milestone.lines),
+      line: milestone.line,
+      tasks: milestone.tasks.map((task) => ({
+        id: task.id,
+        title: task.title,
+        description: finalizeDescription(task.lines),
+        doneWhen: task.doneWhen,
+        depends: task.depends,
+        line: task.line,
       })),
     })),
     errors,
@@ -472,21 +472,21 @@ export function parseRoadmap(text) {
 }
 
 /**
- * Index every parsed plan by id, adding the id of its enclosing phase.
+ * Index every parsed task by id, adding the id of its enclosing milestone.
  * Defensive: a malformed `parsed` value yields an empty Map.
  *
  * @param {ParsedRoadmap} parsed result of {@link parseRoadmap}
- * @returns {Map<string, ParsedPlan & { phaseId: string }>}
+ * @returns {Map<string, ParsedTask & { milestoneId: string }>}
  */
-export function planIndex(parsed) {
-  /** @type {Map<string, ParsedPlan & { phaseId: string }>} */
+export function taskIndex(parsed) {
+  /** @type {Map<string, ParsedTask & { milestoneId: string }>} */
   const index = new Map()
-  const phases = Array.isArray(parsed?.phases) ? parsed.phases : []
-  for (const phase of phases) {
-    if (!phase || typeof phase.id !== 'string' || !Array.isArray(phase.plans)) continue
-    for (const plan of phase.plans) {
-      if (!plan || typeof plan.id !== 'string') continue
-      index.set(plan.id, { ...plan, phaseId: phase.id })
+  const milestones = Array.isArray(parsed?.milestones) ? parsed.milestones : []
+  for (const milestone of milestones) {
+    if (!milestone || typeof milestone.id !== 'string' || !Array.isArray(milestone.tasks)) continue
+    for (const task of milestone.tasks) {
+      if (!task || typeof task.id !== 'string') continue
+      index.set(task.id, { ...task, milestoneId: milestone.id })
     }
   }
   return index
