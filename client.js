@@ -298,8 +298,8 @@ window.__ModuleLoader__.load({
         'error.unknown-session': 'Host không có thư mục làm việc cho phiên này.',
         'error.open-failed': 'Không mở được phiên người nhận việc; có thể phiên đã không còn.',
         'error.worktree-exists': 'Worktree hoặc nhánh cho nhiệm vụ này đã tồn tại.',
-        'error.session-busy': 'Phiên này đang chạy; thử lại khi rảnh.',
-        'error.session-archived': 'Phiên này đã lưu trữ.',
+        'error.session-busy': 'Phiên này đang chạy; thử lại khi phiên rảnh.',
+        'error.session-archived': 'Phiên này đã được lưu trữ.',
         'error.start-unavailable': 'Host này không hỗ trợ bắt đầu phiên.',
         'error.start-failed': 'Bắt đầu thất bại; worktree hoặc phiên đã tạo vẫn được giữ.',
         'error.missing-project': 'Chưa chọn dự án.',
@@ -397,13 +397,40 @@ window.__ModuleLoader__.load({
       return index
     }
 
-    /** The task this Session holds an open claim on (in progress, blocked or in review), or null. */
-    function ownTaskOf(index, sessionId) {
-      if (typeof sessionId !== 'string' || sessionId === '' || !(index instanceof Map)) return null
-      for (const task of index.values()) {
-        if (task.claim?.sessionId === sessionId && ['in_progress', 'blocked', 'review'].includes(task.status)) return task.id
+    /**
+     * The roadmap task this Session holds an open claim on (in progress,
+     * blocked or in review), or null. Milestone tasks only, as the Host counts
+     * it: removed tasks do not hold the Session's one claim.
+     */
+    function ownTaskOf(view, sessionId) {
+      if (typeof sessionId !== 'string' || sessionId === '') return null
+      for (const milestone of usableMilestones(view)) {
+        for (const task of Array.isArray(milestone.tasks) ? milestone.tasks : []) {
+          if (task?.claim?.sessionId === sessionId && ['in_progress', 'blocked', 'review'].includes(task.status)) return String(task.id)
+        }
       }
       return null
+    }
+
+    /**
+     * Whether Claim here applies to the rendered store, and what this Session
+     * already holds. Claim here binds the sidebar Session, so it is offered only
+     * on that Session's own project (its store, or a picked store of the same
+     * project); the held claim is read from the Session store's view.
+     */
+    function claimScope(sessionStore, store, sessionId) {
+      if (sessionStore === null || sessionStore === undefined || typeof sessionId !== 'string' || sessionId === '') {
+        return { allowed: false, ownTaskId: null }
+      }
+      const ownProject = sessionStore.snapshot?.projectId ?? null
+      const allowed = store === sessionStore || (ownProject !== null && store?.snapshot?.projectId === ownProject)
+      return { allowed, ownTaskId: ownTaskOf(sessionStore.snapshot?.view, sessionId) }
+    }
+
+    /** The notice after a successful start: kickoff delivered or not. */
+    function startNotice(t, id, result) {
+      if (result?.kickoff?.ok === false) return t('task.kickoffFailed', { code: String(result.kickoff.code ?? 'error') })
+      return t('task.started', { id, session: shortSession(typeof result?.sessionId === 'string' ? result.sessionId : '') })
     }
 
     /** Milestones that can be rendered: an object with a string id. */
@@ -1011,19 +1038,24 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** `{ start }` from GET /capabilities, once per page load; a failure is not cached. */
+    /**
+     * `{ start: true }` from GET /capabilities, kept for the page load. Only a
+     * yes is cached: a no or a failure is asked again on the next mount.
+     */
     let CAPABILITIES = null
 
     /** @param {{ refresh?: boolean }} [options] @returns {Promise<{ start: boolean }>} */
     async function loadCapabilities({ refresh = false } = {}) {
       if (CAPABILITIES !== null && !refresh) return CAPABILITIES
+      let start = false
       try {
         const payload = await request('/capabilities')
-        CAPABILITIES = { start: payload?.start === true }
+        start = payload?.start === true
       } catch {
-        if (refresh) CAPABILITIES = null
+        start = false
       }
-      return CAPABILITIES ?? { start: false }
+      CAPABILITIES = start ? { start: true } : null
+      return { start }
     }
 
     const START_OPEN_ATTEMPTS = 5
@@ -1033,13 +1065,16 @@ window.__ModuleLoader__.load({
     /**
      * Open a session the Host just created: the client may not list it yet, so
      * `{ ok: false }` is retried up to five attempts, 400 ms apart. Never rejects.
+     * Once `isCancelled()` is true no further attempt is made, and the answer is
+     * `{ ok: false, code: 'cancelled' }`, which callers do not report.
      * @param {(sessionId: string) => Promise<{ ok: boolean, code?: string }>} openSession
      * @param {string} sessionId
-     * @param {{ wait?: (ms: number) => Promise<unknown> }} [options]
+     * @param {{ wait?: (ms: number) => Promise<unknown>, isCancelled?: () => boolean }} [options]
      */
-    async function openWithRetry(openSession, sessionId, { wait = sleep } = {}) {
+    async function openWithRetry(openSession, sessionId, { wait = sleep, isCancelled = () => false } = {}) {
       let result = { ok: false, code: 'open-failed' }
       for (let attempt = 1; attempt <= START_OPEN_ATTEMPTS; attempt += 1) {
+        if (isCancelled()) return { ok: false, code: 'cancelled' }
         try {
           result = await openSession(sessionId)
         } catch (error) {
@@ -1660,11 +1695,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
      *   t: (key: string, params?: Record<string, unknown>) => string,
      * }} props
      */
-    function RoadmapBoard({ sessionId, openSession, t }) {
+    function RoadmapBoard({ sessionId, openSession, t, initialProjectId }) {
       // One store per Session (attach/detach rides useBoard's effect); a project
       // picked from the header lives in its own project-keyed store, remembered here.
       const sessionStore = typeof sessionId === 'string' && sessionId !== '' ? storeFor(sessionId) : null
-      const [pickedStore, setPickedStore] = useState(null)
+      const [pickedStore, setPickedStore] = useState(() => (
+        typeof initialProjectId === 'string' && initialProjectId !== '' ? storeForProject(initialProjectId) : null))
       const store = pickedStore ?? sessionStore
       const state = store === null ? NO_STORE : useBoard(store)
       const [projects, setProjects] = useState([])
@@ -1676,7 +1712,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [now, setNow] = useState(() => Date.now())
       const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
       const [startingId, setStartingId] = useState(null)
+      // The navigation retry of the latest Start; cancelled by the next Start or on unmount.
+      const startRun = useRef({ cancelled: false })
       const projectId = state.projectId
+
+      useEffect(() => () => {
+        startRun.current.cancelled = true
+      }, [])
 
       // Whether this Host can start sessions: asked once per mount, cached per page load.
       useEffect(() => {
@@ -1745,32 +1787,34 @@ textarea.rb-input{min-height:54px;resize:vertical}
           perform(() => taskRequest(store, id, kind, {}, projectId)).catch(() => {}) // the error is rendered from actionError
         },
         onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The claimant session could not be opened.')),
-        ownTaskId: ownTaskOf(index, sessionId),
+        ownTaskId: null,
         startingId,
       }
+      const scope = claimScope(sessionStore, store, sessionId)
       if (capabilities?.start === true) {
         /** Start (new session) or Claim here (this session); errors render from actionError. */
         const begin = (id, body) => {
           setStartingId(id)
           const running = perform(() => startRequest(store, id, body, projectId)).then((result) => {
-            const session = typeof result?.sessionId === 'string' ? result.sessionId : ''
-            setNotice(result?.kickoff?.ok === false
-              ? t('task.kickoffFailed', { code: String(result.kickoff.code ?? 'error') })
-              : t('task.started', { id, session: shortSession(session) }))
-            return session
+            setNotice(startNotice(t, id, result))
+            return typeof result?.sessionId === 'string' ? result.sessionId : ''
           })
           running.catch(() => {}).finally(() => setStartingId(null))
           return running
         }
         handlers.start = (id) => {
+          startRun.current.cancelled = true
+          const run = { cancelled: false }
+          startRun.current = run
           begin(id, { mode: 'new' }).then((session) => {
-            if (!canOpen || session === '') return
-            void openWithRetry(openSession, session).then((result) => {
-              if (result?.ok === false) handlers.onFailure(result)
+            if (!canOpen || session === '' || run.cancelled) return
+            void openWithRetry(openSession, session, { isCancelled: () => run.cancelled }).then((result) => {
+              if (result?.ok === false && result.code !== 'cancelled') handlers.onFailure(result)
             })
           }, () => {})
         }
-        if (typeof sessionId === 'string' && sessionId !== '') {
+        if (scope.allowed) {
+          handlers.ownTaskId = scope.ownTaskId
           handlers.claimHere = (id) => {
             begin(id, { mode: 'current', sessionId }).catch(() => {})
           }
@@ -1946,6 +1990,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }
         STORES.clear()
         workHandler = null
+        CAPABILITIES = null
       }, 'roadmap-board: stores')
 
       // A Host that was unreachable (fetch throws, streams never open) recovers
@@ -1998,7 +2043,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * @returns {number} how many elements were rendered
      */
     function renderSnapshot(view, t, sessionId = 'render-session', loadError = null, openSession = (id) => id, capabilities = { start: true }) {
-      CAPABILITIES = { start: capabilities?.start === true }
+      CAPABILITIES = capabilities?.start === true ? { start: true } : null
       const store = storeFor(sessionId)
       if (view === null) {
         store.view = null
@@ -2051,6 +2096,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
         renderSnapshot: (view, t, sessionId, loadError, openSession, capabilities) => renderSnapshot(view, t, sessionId, loadError, openSession, capabilities),
         /** Open a just-started session, retrying while the client does not list it; `wait` replaces the timer. */
         openWithRetry: (openSession, sessionId, options) => openWithRetry(openSession, sessionId, options),
+        startNotice: (t, id, result) => startNotice(t, id, result),
+        /** The board element itself; `initialProjectId` opens it on a picked project. */
+        board: (props) => h(RoadmapBoard, props),
+        /** Seed any store (a picked one too) with a BoardView and publish it. */
+        seedView: (store, view) => {
+          store.view = view
+          if (typeof view?.project?.projectId === 'string') store.projectId = view.project.projectId
+          store.loadError = null
+          publish(store)
+        },
         plainText: (source) => plainText(source),
         taskIndex: (view) => taskIndex(view),
         overallProgress: (view) => overallProgress(view),
@@ -2082,8 +2137,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
             const store = storeFor(sessionId)
             return startRequest(store, taskId, body ?? {}, store.projectId)
           },
-          /** A fresh GET /capabilities (the cache is replaced, or dropped on failure). */
-          capabilities: () => loadCapabilities({ refresh: true }),
+          /** GET /capabilities through the page-load cache; `{ refresh: true }` skips it. */
+          capabilities: (options) => loadCapabilities(options),
         },
         /** A store dropped entirely (a test's clean slate). */
         reset: (sessionId = 's1') => {
@@ -2110,6 +2165,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           }
           STORES.clear()
           workHandler = null
+          CAPABILITIES = null
         },
         /** What the transport does after a browser "online" event. */
         recover: () => recoverAll(),
