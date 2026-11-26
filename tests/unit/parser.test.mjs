@@ -513,3 +513,24 @@ test('metadata label emphasis is tolerated and does not leak into the value', ()
   assert.deepEqual(task.depends, ['M1.2'])
   assert.deepEqual(parsed.errors, [])
 })
+
+test('legacy P headings report legacy-id and are skipped', () => {
+  const parsed = parseRoadmap([
+    '# Old',
+    '## P1: Foundation',
+    '### P1.1: CI setup',
+    '## M1: New',
+    '### M1.1: Kept',
+  ].join('\n'))
+  assert.deepEqual(codes(parsed), ['legacy-id', 'legacy-id'])
+  assert.deepEqual(parsed.errors.map((error) => error.line), [2, 3])
+  assert.match(parsed.errors[0].message, /use M-ids/)
+  assert.deepEqual(parsed.milestones.map((milestone) => milestone.id), ['M1'])
+  assert.deepEqual(parsed.milestones[0].tasks.map((task) => task.id), ['M1.1'])
+})
+
+test('a legacy task heading under an M milestone is not added to it', () => {
+  const parsed = parseRoadmap('## M1: New\n### P1.1: Old task\n### M1.1: Kept')
+  assert.deepEqual(codes(parsed), ['legacy-id'])
+  assert.deepEqual(parsed.milestones[0].tasks.map((task) => task.id), ['M1.1'])
+})

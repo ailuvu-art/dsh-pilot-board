@@ -6,7 +6,7 @@
  * reported through the returned `errors` array so the board can keep rendering.
  *
  * @typedef {object} ParseError
- * @property {'duplicate-id'|'task-outside-milestone'|'unknown-dependency'|'dependency-cycle'} code
+ * @property {'duplicate-id'|'task-outside-milestone'|'unknown-dependency'|'dependency-cycle'|'legacy-id'} code
  * @property {string} message
  * @property {number} [line] 1-based line in the source text
  *
@@ -39,6 +39,10 @@ const MILESTONE_HEADING = /^(M\d+)\s*:\s*(.*)$/
 
 /** `### M1.2: Title` — the task id is `<milestone id>.<digits>`. */
 const TASK_HEADING = /^(M\d+\.\d+)\s*:\s*(.*)$/
+
+/** Old `P` headings (before the Milestone/Task rename). */
+const LEGACY_MILESTONE_HEADING = /^P\d+\s*:/
+const LEGACY_TASK_HEADING = /^P\d+\.\d+\s*:/
 
 /** Any ATX heading; recognized with at most 3 leading spaces (CommonMark). */
 const ATX_HEADING = /^ {0,3}(#{1,6})[ \t]+(.*)$/
@@ -346,6 +350,9 @@ export function parseRoadmap(text) {
       if (!milestoneHeading) {
         // A non-milestone level-2 heading closes the current milestone; its content is
         // outside the format and is ignored.
+        if (LEGACY_MILESTONE_HEADING.test(headingText)) {
+          errors.push({ code: 'legacy-id', message: `Milestone heading "${headingText}" uses an old P-id; use M-ids such as "M1: Title".`, line: lineNo })
+        }
         currentMilestone = null
         continue
       }
@@ -375,6 +382,11 @@ export function parseRoadmap(text) {
     if (level === 3) {
       const taskHeading = TASK_HEADING.exec(headingText)
       if (!taskHeading) {
+        if (LEGACY_TASK_HEADING.test(headingText)) {
+          errors.push({ code: 'legacy-id', message: `Task heading "${headingText}" uses an old P-id; use M-ids such as "M1.1: Title".`, line: lineNo })
+          target = null
+          continue
+        }
         // A descriptive subheading stays part of the surrounding description.
         addContent(line)
         continue
