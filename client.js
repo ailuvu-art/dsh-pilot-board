@@ -295,7 +295,7 @@ window.__ModuleLoader__.load({
     /**
      * Each store schedules on its own task: a cancelled timer chain belongs to
      * the transport. (The browser has one timer set per page; a test runner can
-     * only fake the main phase, which is what the transport uses.)
+     * only fake the main timer pass, which is what the transport uses.)
      */
     const scheduleFor = (store) => store.schedule ??= {
       setTimeout: (handler, delay) => globalThis.setTimeout(handler, delay),

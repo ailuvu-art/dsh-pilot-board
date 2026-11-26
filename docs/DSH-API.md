@@ -330,7 +330,7 @@ const projectRecord = z.object({
 })
 
 export const roadmapBoardDomain = defineDomain({
-  name: 'dsh_roadmap_board', version: 1, layout: 'per-record',
+  name: 'dsh_roadmap_board_v2', version: 1, layout: 'per-record',
   tables: { projects: domainTable(projectRecord) },
 })
 

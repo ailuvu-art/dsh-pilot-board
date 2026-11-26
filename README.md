@@ -1,6 +1,6 @@
 # dsh-roadmap-board
 
-One board for the phases and plans of a project. Agents in any git worktree claim, note, and submit plans; you watch progress live in the right sidebar and approve or send feedback.
+One board for the milestones and tasks of a project. Agents in any git worktree claim, note, and submit tasks; you watch progress live in the right sidebar and approve or send feedback.
 
 ```mermaid
 flowchart LR
@@ -14,26 +14,26 @@ flowchart LR
 
 - **Structure lives in git.** `ROADMAP.md` is read from the base branch (`main` by default) with `git show`, so edits appear once merged.
 - **Status lives on the Host.** An append-only ledger keyed by the repository's git common dir, shared by every worktree.
-- **Only a human marks a plan done.** Agents can claim, note, block, unblock, and submit; the tools enforce it.
+- **Only a human marks a task done.** Agents can claim, note, block, unblock, and submit; the tools enforce it.
 
 ## ROADMAP.md format
 
 ```markdown
 # Roadmap: Project name
 
-## P1: Foundation
-Goal: optional phase text.
+## M1: Foundation
+Goal: optional milestone text.
 
-### P1.1: CI setup
+### M1.1: CI setup
 Optional description (Markdown).
 - Done when: pipeline green on PR
 - Depends: —
 
-### P1.2: Database schema
-- Depends: P1.1
+### M1.2: Database schema
+- Depends: M1.1
 ```
 
-Phase IDs are `P<n>`, plan IDs `P<n>.<m>` under their phase. Errors (duplicate ID, plan outside its phase, unknown dependency, cycle, status for a removed plan) show at the top of the board with line numbers.
+Milestone IDs are `M<n>`, task IDs `M<n>.<m>` under their milestone. Errors (duplicate ID, task outside its milestone, unknown dependency, cycle, status for a removed task, an old `P` ID) show at the top of the board with line numbers.
 
 ## Status flow
 
@@ -53,18 +53,18 @@ stateDiagram-v2
 ```
 
 - One session holds at most one active claim (`in_progress`, `blocked`, or `review`).
-- A claim is released automatically when its session's turn ends with an error, when the session is archived, or when feedback cannot be delivered. A plan in `review` is never auto-released.
+- A claim is released automatically when its session's turn ends with an error, when the session is archived, or when feedback cannot be delivered. A task in `review` is never auto-released.
 - Feedback arrives in the claimant session as an ordinary user message; the agent fixes and calls `roadmap_submit` again.
 
 ## Agent tools
 
 | Tool | Purpose |
 |---|---|
-| `roadmap_status` | Phases with %, plans with status/claimant, what you can claim |
-| `roadmap_claim(plan_id)` | Take a plan; returns description, done criteria, earlier feedback |
-| `roadmap_note(plan_id, text)` | Progress note on the timeline |
-| `roadmap_submit(plan_id, summary)` | Hand in for review |
-| `roadmap_block(plan_id, reason)` / `roadmap_unblock(plan_id, text?)` | Report a blocker |
+| `roadmap_status` | Milestones with %, tasks with status/claimant, what you can claim |
+| `roadmap_claim(task_id)` | Take a task; returns description, done criteria, earlier feedback |
+| `roadmap_note(task_id, text)` | Progress note on the timeline |
+| `roadmap_submit(task_id, summary)` | Hand in for review |
+| `roadmap_block(task_id, reason)` / `roadmap_unblock(task_id, text?)` | Report a blocker |
 
 The project is resolved from the session's working directory, so start each agent session inside a worktree of the repository.
 
@@ -90,11 +90,11 @@ or the `plugin_manager` tool with `action: install_bundle`, `target: /absolute/p
 
 ## Ledger retention and rollback
 
-On a ledger write, a completed plan whose ledger holds more than 50 events keeps its latest 50 in the active record (`dsh_roadmap_board`) and moves older events to `dsh_roadmap_board_archive`. This is the maximum before the note cap: when `maxEventsPerProject` is below 50, the project-wide cap can trim notes from those 50 as well. A checkpoint preserves the state needed to replay the retained events plus only the last claimant's worktree and branch, which a later `reopen` reuses. Active plans are not compacted; the separate `maxEventsPerProject` soft cap can still trim notes from the active ledger. Archived events have no automatic expiry or cleanup, and the board does not expose an archive browser.
+On a ledger write, a completed task whose ledger holds more than 50 events keeps its latest 50 in the active record (`dsh_roadmap_board_v2`) and moves older events to `dsh_roadmap_board_archive_v2`. This is the maximum before the note cap: when `maxEventsPerProject` is below 50, the project-wide cap can trim notes from those 50 as well. A checkpoint preserves the state needed to replay the retained events plus only the last claimant's worktree and branch, which a later `reopen` reuses. Active tasks are not compacted; the separate `maxEventsPerProject` soft cap can still trim notes from the active ledger. Archived events have no automatic expiry or cleanup, and the board does not expose an archive browser.
 
-Normal board loads open only the active domain and derive plan status from its checkpoints and retained events. They don't open or read the archive. The archive is read only when a new claimant needs the plan's earlier feedback: the events archived up to the checkpoint's high-water mark are scanned, in sequence order, and their feedback is appended to the retained window's. Legacy project records, and checkpoints written by earlier versions of this feature, still load and validate; a checkpoint is rewritten in the compact shape on the next ledger write.
+Normal board loads open only the active domain and derive task status from its checkpoints and retained events. They don't open or read the archive. The archive is read only when a new claimant needs the task's earlier feedback: the events archived up to the checkpoint's high-water mark are scanned, in sequence order, and their feedback is appended to the retained window's. Legacy project records, and checkpoints written by earlier versions of this feature, still load and validate; a checkpoint is rewritten in the compact shape on the next ledger write.
 
-Back up both domains together before upgrading. To roll back to a release that cannot read checkpoints, stop the Host and restore the pre-compaction backup before starting the older release. Restoring that snapshot loses later changes unless you migrate them separately. To preserve post-backup history, first reconstruct the full ledger offline from a copy of both domains: for each project, merge retained events with archived events for that project's checkpointed plans up through each plan's checkpoint sequence (ignoring any later rows left by interrupted writes), deduplicate by sequence, and sort by sequence. Verify status and history, then replace the active records with the reconstructed ledger without checkpoint or sequence-floor fields. Don't downgrade directly against compacted records: the old release won't replay the archived prefix, and removing the archive won't restore it.
+Back up both domains together before upgrading. To roll back to a release that cannot read checkpoints, stop the Host and restore the pre-compaction backup before starting the older release. Restoring that snapshot loses later changes unless you migrate them separately. To preserve post-backup history, first reconstruct the full ledger offline from a copy of both domains: for each project, merge retained events with archived events for that project's checkpointed tasks up through each task's checkpoint sequence (ignoring any later rows left by interrupted writes), deduplicate by sequence, and sort by sequence. Verify status and history, then replace the active records with the reconstructed ledger without checkpoint or sequence-floor fields. Don't downgrade directly against compacted records: the old release won't replay the archived prefix, and removing the archive won't restore it.
 
 ## Development
 

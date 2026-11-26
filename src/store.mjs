@@ -16,8 +16,8 @@
 
 /**
  * Active domain identity. `_v2` since the Milestone/Task rename (P3.1): records
- * now store `taskId`, so the old `dsh_roadmap_board` domain (with `planId`) is
- * left untouched and never opened. A new name, not a version bump: no migration.
+ * now store `taskId`, so the old `dsh_roadmap_board` domain (with the pre-rename
+ * id field) is left untouched and never opened. A new name, not a version bump: no migration.
  */
 export const DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_v2', version: 1 })
 /** Archive domain identity (P2.2); `_v2` for the same reason. */
