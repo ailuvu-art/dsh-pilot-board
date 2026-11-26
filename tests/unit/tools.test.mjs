@@ -317,3 +317,19 @@ test('clampText is exact and notices the cut', () => {
   // 1000 input characters minus the 15 shown before the notice.
   assert.match(clamped, /truncated, 985 more characters/)
 })
+
+test('tool schemas use milestone_id / task_id with M-id examples', () => {
+  const table = memoryTable()
+  const config = resolveConfig({})
+  const service = createRoadmapService({ table, config, git: fakeGit() })
+  const tools = createTools({ service, config, cwdOf: () => WT_A })
+  const byName = new Map(tools.map((tool) => [tool.name, tool]))
+  const props = (name) => byName.get(name).parameters.properties
+  assert.deepEqual(Object.keys(props('roadmap_status')), ['milestone_id'])
+  for (const name of ['roadmap_claim', 'roadmap_note', 'roadmap_block', 'roadmap_unblock', 'roadmap_submit']) {
+    assert.ok(props(name).task_id, `${name} has task_id`)
+    assert.deepEqual(byName.get(name).parameters.required[0], 'task_id')
+  }
+  assert.match(props('roadmap_status').milestone_id.description, /"M1"/)
+  assert.match(props('roadmap_claim').task_id.description, /"M1\.2"/)
+})

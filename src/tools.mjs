@@ -171,7 +171,7 @@ export function renderClaim(result) {
     })
   }
   lines.push('')
-  lines.push('Work on it, then call roadmap_submit with a summary. Do not mark the task done yourself: a human reviews it and either approves it or sends feedback. Use roadmap_block if you cannot proceed, roadmap_note to record progress.')
+  lines.push('Work on it, then call roadmap_submit with a summary. Do not mark the task done yourself: a human reviews it and either approves it or sends feedback. Use roadmap_block if you cannot proceed and roadmap_note to record progress.')
   return lines.join('\n')
 }
 
@@ -188,7 +188,7 @@ export function renderWrite(kind, task) {
     case 'submit':
       return [
         `Submitted ${task.id} ${task.title} for review. Status: ${task.status}.`,
-        'The summary is with the human reviewer and the task is locked to you until they act.',
+        'Your summary has gone to the human reviewer, and the task stays locked to you until they act.',
         'Wait for the review: do not start other roadmap tasks and do not change this one. The review arrives as a follow-up message — approval (the task becomes done) or feedback (the task returns to in_progress and you must address it, then call roadmap_submit again).',
       ].join('\n')
     case 'block':
@@ -305,8 +305,8 @@ export function createTools({ service, config, cwdOf }) {
         'Claim one roadmap task for this session before doing its work. '
         + 'Preconditions: the task is todo, every task it depends on is done, and this session holds no other claim. '
         + 'The result carries the task\'s description, done criteria, and any earlier review feedback. '
-        + 'One session can hold only one task at a time. A claim blocks other agents and sessions from the same task; '
-        + 'release it only through the human or by submitting the work.',
+        + 'One session can hold only one task at a time. A claim keeps other agents and sessions off the same task; '
+        + 'it ends only when the human releases it or approves your submitted work.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -366,7 +366,7 @@ export function createTools({ service, config, cwdOf }) {
           task_id: { type: 'string', description: 'Id of the task this session holds.' },
           summary: {
             type: 'string',
-            description: 'What you did and how it was verified, written for a reviewer who has not seen your work.',
+            description: 'What you did and how you verified it, written for a reviewer who has not seen your work.',
           },
         },
       },
@@ -389,7 +389,7 @@ export function createTools({ service, config, cwdOf }) {
       description:
         'Mark the claimed task blocked when you cannot continue, for example because of a missing decision, a broken environment, or a dependency '
         + 'that is not really done. The reason is shown to the human. The claim is kept, so the task stays reserved for this session; '
-        + 'call roadmap_unblock to resume, or tell the user why you are blocked.',
+        + 'call roadmap_unblock once you can resume, or tell the user why you are blocked.',
       parameters: {
         type: 'object',
         additionalProperties: false,
