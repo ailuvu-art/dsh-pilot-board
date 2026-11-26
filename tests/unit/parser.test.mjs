@@ -530,7 +530,8 @@ test('legacy P headings report legacy-id and are skipped', () => {
 })
 
 test('a legacy task heading under an M milestone is not added to it', () => {
-  const parsed = parseRoadmap('## M1: New\n### P1.1: Old task\n### M1.1: Kept')
+  const parsed = parseRoadmap('## M1: New\n### P1.1: Old task\nOld body\n### M1.1: Kept')
   assert.deepEqual(codes(parsed), ['legacy-id'])
+  assert.doesNotMatch(parsed.milestones[0].description, /P1\.1|Old body/)
   assert.deepEqual(parsed.milestones[0].tasks.map((task) => task.id), ['M1.1'])
 })
