@@ -13,7 +13,6 @@ One board that shows the progress of a project's milestones and tasks while seve
 
 **Non-goals (v2 or later)**
 
-- Starting a new session for a task from the board.
 - Writing status back into `ROADMAP.md` (for example ticking checkboxes).
 - Gantt charts, estimates, GitHub Issues sync.
 
@@ -153,6 +152,16 @@ All tools resolve the project from the calling session's working directory. They
 - The claim records `sessionId`, worktree path (repository toplevel of the caller), branch (`git branch --show-current`, or `HEAD@<sha7>` when detached), and time.
 - Results are plain text, bounded to `toolResultMaxChars` (config, default 6000), never raw JSON.
 - Errors use stable codes: `not-a-project`, `roadmap-invalid`, `unknown-task`, `already-claimed`, `dependencies-open`, `session-has-claim`, `not-claim-holder`, `invalid-transition`.
+- Start a task (§10.1) adds these codes (`STATUS_BY_CODE` in `src/errors.mjs`):
+
+  | Code | HTTP | When |
+  |---|---|---|
+  | `worktree-exists` | 409 | The task branch, the worktree path, a registered worktree at that path, or a broken symlink there already exists; nothing was created |
+  | `session-busy` | 409 | Mode `current`: the session is running a turn |
+  | `session-archived` | 409 | Mode `current`: the session is archived |
+  | `start-unavailable` | 503 | The Host has no `sessionController` (`create` + `resolveAgent`) or no `workingDirectory.set` |
+  | `unknown-session` | 404 | Mode `current`: no working directory for the session |
+  | `start-failed` | 500 | An unexpected failure after the worktree exists |
 
 ## 7. Feedback delivery
 
@@ -249,8 +258,24 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | POST | `/tasks/:taskId/feedback` | `{ projectId, text }` | `BoardView` |
 | POST | `/tasks/:taskId/release` | `{ projectId, reason? }` | `BoardView` |
 | POST | `/tasks/:taskId/reopen` | `{ projectId }` | `BoardView` |
+| GET | `/capabilities` | — | `{ start: boolean }` |
+| POST | `/tasks/:taskId/start` | `{ projectId, mode: 'new' \| 'current', sessionId? }` | `{ sessionId, worktree?, branch?, kickoff: { ok, code? } }` |
 
 Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404).
+
+### 10.1 Start a task
+
+`start` in `/capabilities` is true only when `sessionController` (`create` + `resolveAgent`) and `workingDirectory.set` are available. `POST /tasks/:taskId/start` (`src/start.mjs`) runs these steps in order:
+
+| Mode | Steps |
+|---|---|
+| `new` | check the task is claimable → create the worktree → create a session in the workspace of the repository root → move it into the worktree (`workingDirectory.set`) → claim → send the kickoff |
+| `current` (needs `sessionId`) | check archived / busy → read the session's working directory → check it is in the same project (`not-a-project` otherwise) → check the task is claimable → claim → send the kickoff |
+
+- **Naming** (`worktreeTarget` in `src/git.mjs`): branch `task/<id>-<slug>` from the base branch; path `<parent of main worktree>/<repoName>-worktrees/<id>`.
+- **Never deletes.** A failure after the worktree exists keeps the worktree, and the session when one was created, and names them in the error message. A failed kickoff keeps the claim and returns `kickoff: { ok: false, code }`.
+- **Busy** comes from a best-effort turn tracker (`turn/start` / `turn/end`): a turn still running across a Host restart counts as idle.
+- **Board**: a `todo` task whose dependencies are done shows **Start** (primary) and **Claim here** (link). Claim here appears only for the sidebar session's own project and is disabled while that session holds a claim. After a Start the board opens the new session, with up to 5 attempts.
 
 ## 11. Configuration (`cordis.patch.yml`)
 
@@ -289,7 +314,8 @@ Plain ESM, no build step, the same layout as `dsh-working-note`:
 ```text
 index.mjs              Host entry: name, inject, Config, apply
 src/config.mjs         config resolve + validation
-src/git.mjs            project id, base commit, git show, branch
+src/git.mjs            project id, base commit, git show, branch, task worktree
+src/start.mjs          Start a task: worktree, session, claim, kickoff
 src/parser.mjs         ROADMAP.md → milestones/tasks + validation errors
 src/ledger.mjs         event fold (state machine), caps
 src/store.mjs          storageDomain adapter (memory fallback in tests)
