@@ -80,7 +80,7 @@ The plugin sends it into the session, which starts the agent:
 
 > Work on roadmap task `<id>: <title>` (claimed for this session).
 > Description: … Done when: …
-> Record progress with `roadmap_note`; call `roadmap_submit` when the done criteria are met.
+> Follow AGENTS.md: code → code review → QA loop; call `roadmap_submit` only after QA approves. Record each gate with `roadmap_note`.
 
 **Errors and safety**
 
