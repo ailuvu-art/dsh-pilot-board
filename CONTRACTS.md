@@ -10,13 +10,13 @@ SPEC.md is the source of truth for behaviour; this file fixes the function signa
 /** @param {string} text  ROADMAP.md content */
 export function parseRoadmap(text) → {
   title: string | null,
-  phases: Array<{ id, title, description: string, line: number,
-                  plans: Array<{ id, title, description: string, doneWhen: string|null,
-                                 depends: string[], line: number }> }>,
-  errors: Array<{ code: 'duplicate-id'|'plan-outside-phase'|'unknown-dependency'|'dependency-cycle',
+  milestones: Array<{ id, title, description: string, line: number,
+                      tasks: Array<{ id, title, description: string, doneWhen: string|null,
+                                     depends: string[], line: number }> }>,
+  errors: Array<{ code: 'duplicate-id'|'task-outside-milestone'|'unknown-dependency'|'dependency-cycle'|'legacy-id',
                   message: string, line?: number }>
 }
-export function planIndex(parsed) → Map<planId, plan & { phaseId }>
+export function taskIndex(parsed) → Map<taskId, task & { milestoneId }>
 ```
 - Lines are 1-based. Description = trimmed Markdown under the heading excluding the `- Done when:` / `- Depends:` bullets.
 - `Depends: —`, `-`, `none`, or empty → `[]`. IDs split on `,` and whitespace.
@@ -29,22 +29,22 @@ Pure functions, no I/O, no clock (caller passes `at`).
 
 ```js
 export const STATES = ['todo','in_progress','blocked','review','done']
-/** Fold events (ordered by seq) into per-plan state. */
-export function fold(events) → Map<planId, {
+/** Fold events (ordered by seq) into per-task state. */
+export function fold(events) → Map<taskId, {
   status, claim: { sessionId, worktree, branch, at } | null,
   lastSummary: string|null, lastFeedback: string|null, lastClaimant: string|null,
   updatedAt: number, events: LedgerEvent[] }>
 /** Validate one transition; returns the event to append (with seq = last+1) or throws fail(code). */
 export function applyCommand(events, cmd, ctx) → LedgerEvent
-//   cmd = { kind, planId, actor, sessionId?, worktree?, branch?, text?, at }
-//   ctx = { planExists(planId): boolean, dependsOf(planId): string[], sessionExists?(sessionId): boolean }
+//   cmd = { kind, taskId, actor, sessionId?, worktree?, branch?, text?, at }
+//   ctx = { taskExists(taskId): boolean, dependsOf(taskId): string[], sessionExists?(sessionId): boolean }
 /** Drop oldest `note` events first, then oldest of any kind, until length ≤ max. Never renumbers seq. */
 export function capEvents(events, max) → LedgerEvent[]
 /** Session's active claim (in_progress|blocked|review) or null. */
-export function activeClaimOf(state, sessionId) → planId | null
+export function activeClaimOf(state, sessionId) → taskId | null
 ```
-- Transition table, preconditions, error codes: SPEC §5 exactly. Agents (`actor:'agent'`) may only claim/note/submit/block/unblock. Humans: approve/feedback/release/reopen. `system`: release only (auto-release; rejected if plan is `review`).
-- `reopen`: if `ctx.sessionExists?.(lastClaimant)` and that session has no other active claim → plan goes `in_progress` with claim restored to lastClaimant; else `todo`. Encode the outcome in the event (`sessionId` set ⇒ reassigned).
+- Transition table, preconditions, error codes: SPEC §5 exactly. Agents (`actor:'agent'`) may only claim/note/submit/block/unblock. Humans: approve/feedback/release/reopen. `system`: release only (auto-release; rejected if task is `review`).
+- `reopen`: if `ctx.sessionExists?.(lastClaimant)` and that session has no other active claim → task goes `in_progress` with claim restored to lastClaimant; else `todo`. Encode the outcome in the event (`sessionId` set ⇒ reassigned).
 - `fold` must be the ONLY place encoding the state machine; `applyCommand` checks by folding then comparing.
 - Tests: `tests/unit/ledger.test.mjs` — every row of SPEC §5 table, every error code, cap behaviour.
 
@@ -66,11 +66,11 @@ export async function currentBranch(cwd, opts) → string   // 'HEAD@<sha7>' whe
 `memoryTable()` and `fromDomain(domain)` like dsh-working-note; table `projects`, key projectId, value `ProjectRecord` (SPEC §9).
 
 ## src/service.mjs, tools.mjs, api.mjs, lifecycle.mjs, client.js
-Built after P1 against the contracts above (see later briefs).
+Built after build step S1 against the contracts above (see later briefs).
 
 ---
 
-# P2–P4 contracts
+# S2–S4 contracts (build steps)
 
 Verified DSH API facts: `docs/DSH-API.md` (read the relevant section before using any DSH API).
 
@@ -79,8 +79,8 @@ Verified DSH API facts: `docs/DSH-API.md` (read the relevant section before usin
 ```js
 export function createRoadmapService({
   table,                 // store table (memoryTable() in tests): get/entries sync, put async
-  archives,              // optional { put(key, event), readPlan(projectId, planId, through) → Promise<LedgerEvent[]> };
-                         //   without it no plan is compacted
+  archives,              // optional { put(key, event), readTask(projectId, taskId, through) → Promise<LedgerEvent[]> };
+                         //   without it no task is compacted
   config,                // resolveConfig() result
   git = gitModule,       // { resolveProject, readBaseFile, baseHead, currentBranch } — injectable for tests
   now = Date.now,
@@ -99,27 +99,27 @@ interface RoadmapService {
   setProjectSettings(projectId, { baseBranch?, roadmapPath? }): Promise<BoardView>
 
   // agent ops — resolve project from cwd, refresh first, record worktree (git toplevel) + branch
-  claim({ sessionId, cwd, planId }): Promise<{ view, plan: PlanView, feedback: string[] }>
-  note({ sessionId, cwd, planId, text }): Promise<{ view, plan }>
-  submit({ sessionId, cwd, planId, text }): Promise<{ view, plan }>
-  block({ sessionId, cwd, planId, text }): Promise<{ view, plan }>
-  unblock({ sessionId, cwd, planId, text? }): Promise<{ view, plan }>
-  status({ sessionId, cwd, phaseId? }): Promise<{ view, ownPlanId: string|null, claimable: string[] }>
+  claim({ sessionId, cwd, taskId }): Promise<{ view, task: TaskView, feedback: string[] }>
+  note({ sessionId, cwd, taskId, text }): Promise<{ view, task }>
+  submit({ sessionId, cwd, taskId, text }): Promise<{ view, task }>
+  block({ sessionId, cwd, taskId, text }): Promise<{ view, task }>
+  unblock({ sessionId, cwd, taskId, text? }): Promise<{ view, task }>
+  status({ sessionId, cwd, milestoneId? }): Promise<{ view, ownTaskId: string|null, claimable: string[] }>
 
   // human ops (board) — return BoardView
-  approve({ projectId, planId }), feedback({ projectId, planId, text }),
-  release({ projectId, planId, text? }), reopen({ projectId, planId })
+  approve({ projectId, taskId }), feedback({ projectId, taskId, text }),
+  release({ projectId, taskId, text? }), reopen({ projectId, taskId })
 
   // system
   releaseSession(sessionId, cause: string): Promise<number>   // auto-release every active non-review claim of that session; returns count
   close(): void
 }
 ```
-- BoardView / PlanView exactly as SPEC §9. `errors` = parser errors + `orphan-state` for ledger plan ids missing from the roadmap (those plans appear in `removedPlans`). If base branch or roadmap file is missing → `errors: [{code:'roadmap-missing', …}]`, `phases: []`. Agent ops on a project with parser errors still work for valid plans (reject unknown ids with `unknown-plan`).
+- BoardView / TaskView exactly as SPEC §9. `errors` = parser errors + `orphan-state` for ledger task ids missing from the roadmap (those tasks appear in `removedTasks`). If base branch or roadmap file is missing → `errors: [{code:'roadmap-missing', …}]`, `milestones: []`. Agent ops on a project with parser errors still work for valid tasks (reject unknown ids with `unknown-task`).
 - Writes serialised per project (a promise chain). Append = `applyCommand` → push → `capEvents(maxEventsPerProject)` → `table.put`. Then recompute view and notify subscribers.
 - `feedback`: after recording, call `deliverFeedback(claimSessionId, text)` with the SPEC §7 message. If missing or `{ok:false}` → append system `release` with text `feedback undeliverable: <code>`. Return the final view.
-- `release` by system must not touch `review` plans (ledger already enforces).
-- Timeline in PlanView bounded to the last 50 events of that plan. A completed plan's checkpoint (`{ planId, seq, state, lastClaim? }`) is constant size: it adds only the raw claim metadata (`sessionId`, `worktree`, `branch`) of `state.lastClaimant`. `claims`, `feedback` and `lastEvent` are the legacy shape (read, never written).
+- `release` by system must not touch `review` tasks (ledger already enforces).
+- Timeline in TaskView bounded to the last 50 events of that task. A completed task's checkpoint (`{ taskId, seq, state, lastClaim? }`) is constant size: it adds only the raw claim metadata (`sessionId`, `worktree`, `branch`) of `state.lastClaimant`. `claims`, `feedback` and `lastEvent` are the legacy shape (read, never written).
 - The archive is read only by `claim` (feedback for the new claimant: archived events with `seq ≤ checkpoint.seq`, in seq order, appended to the retained window) and, for a reducer-legal reopen whose session's raw claim is archived but is not the checkpoint's `lastClaim`, by the reopen mutation. Board refresh/view never reads it.
 - Head check: `refresh` without force calls `git.baseHead` at most once per `pollIntervalMs` per project.
 

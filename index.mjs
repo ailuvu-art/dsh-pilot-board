@@ -63,7 +63,7 @@ export function installHost(ctx, config, domainSpecs) {
       table: store.table,
       archives: store.archives,
       config,
-      // Live sessions only: reopen hands a plan back to a session that can act now.
+      // Live sessions only: reopen hands a task back to a session that can act now.
       sessionExists: (id) => sessions?.get?.(id) !== undefined,
       deliverFeedback: lifecycle.createFeedbackDelivery(ctx, log),
       logger: { info: m => ctx.logger?.info?.(m), warn: log },

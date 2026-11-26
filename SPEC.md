@@ -1,19 +1,19 @@
 # SPEC — `dsh-roadmap-board` v1 (MVP)
 
-One board that shows the progress of a project's phases and plans while several agents work on them from different git worktrees. A human reviews submitted plans and approves them or sends feedback.
+One board that shows the progress of a project's milestones and tasks while several agents work on them from different git worktrees. A human reviews submitted tasks and approves them or sends feedback.
 
 ## 1. Goals and non-goals
 
 **Goals**
 
-- See the progress of every phase and plan of a project on one board, whichever worktree the agent works in.
-- Prevent two agents from working on the same plan at the same time (claim).
+- See the progress of every milestone and task of a project on one board, whichever worktree the agent works in.
+- Prevent two agents from working on the same task at the same time (claim).
 - Keep a timeline of who did what and when.
-- Approve a submitted plan, or send feedback that reaches the agent working on it.
+- Approve a submitted task, or send feedback that reaches the agent working on it.
 
 **Non-goals (v2 or later)**
 
-- Starting a new session for a plan from the board.
+- Starting a new session for a task from the board.
 - Writing status back into `ROADMAP.md` (for example ticking checkboxes).
 - Gantt charts, estimates, GitHub Issues sync.
 
@@ -21,7 +21,7 @@ One board that shows the progress of a project's phases and plans while several 
 
 | Concern | Where it lives | Who writes it |
 |---|---|---|
-| Phases, plans, descriptions, done criteria, dependencies | `ROADMAP.md`, read from the **base branch** | Human or agent, through normal git commits |
+| Milestones, tasks, descriptions, done criteria, dependencies | `ROADMAP.md`, read from the **base branch** | Human or agent, through normal git commits |
 | Status, claims, timeline | Host ledger (plugin storage, outside the repo) | `roadmap_*` agent tools and board actions |
 
 Reasons: if each worktree edited status inside `ROADMAP.md`, every branch would carry a different status and merges would conflict. A ledger outside the repo is shared by all worktrees.
@@ -53,20 +53,20 @@ flowchart LR
 ```markdown
 # Roadmap: Project name
 
-## P1: Foundation
-Goal: free text for the phase (optional).
+## M1: Foundation
+Goal: free text for the milestone (optional).
 
-### P1.1: CI setup
+### M1.1: CI setup
 Free text description (optional, any Markdown).
 - Done when: pipeline green on PR
 - Depends: —
 
-### P1.2: Database schema
-- Depends: P1.1
+### M1.2: Database schema
+- Depends: M1.1
 
-## P2: Core features
-### P2.1: Login
-- Depends: P1.2, P1.1
+## M2: Core features
+### M2.1: Login
+- Depends: M1.2, M1.1
 ```
 
 Rules:
@@ -74,21 +74,22 @@ Rules:
 | Element | Syntax | Notes |
 |---|---|---|
 | Title | first `# ` heading | optional; `Roadmap: ` prefix stripped |
-| Phase | `## <ID>: <title>`, ID = `P` + digits | order in file = display order |
-| Plan | `### <ID>: <title>`, ID = `<phase ID>.<digits>` | must sit under its phase |
-| Done criteria | bullet `- Done when: <text>` | optional, one per plan |
-| Dependencies | bullet `- Depends: <ID>[, <ID>…]` or `—` / `-` / empty | IDs of plans in any phase |
-| Description | any other content under a plan or phase | shown as Markdown on the card |
+| Milestone | `## <ID>: <title>`, ID = `M` + digits | order in file = display order |
+| Task | `### <ID>: <title>`, ID = `<milestone ID>.<digits>` | must sit under its milestone |
+| Done criteria | bullet `- Done when: <text>` | optional, one per task |
+| Dependencies | bullet `- Depends: <ID>[, <ID>…]` or `—` / `-` / empty | IDs of tasks in any milestone |
+| Description | any other content under a task or milestone | shown as Markdown on the card |
 
 IDs are the stable keys: renaming a title keeps the status. Content outside these rules is ignored, not an error.
 
 **Validation errors** (shown on the board, project stays readable):
 
-- `duplicate-id` — the same phase or plan ID appears twice.
-- `plan-outside-phase` — a plan ID does not start with the enclosing phase ID.
+- `duplicate-id` — the same milestone or task ID appears twice.
+- `task-outside-milestone` — a task ID does not start with the enclosing milestone ID.
 - `unknown-dependency` — `Depends` names an ID that does not exist.
 - `dependency-cycle` — dependencies form a cycle.
-- `orphan-state` — the ledger has status for a plan ID no longer in the file. The status and its timeline are kept and listed under "Removed plans".
+- `legacy-id` — a milestone or task heading uses an old `P` ID (for example `## P1:`); the message hints "use M-ids".
+- `orphan-state` — the ledger has status for a task ID no longer in the file. The status and its timeline are kept and listed under "Removed tasks".
 
 ## 5. Status model
 
@@ -111,30 +112,30 @@ stateDiagram-v2
 
 | Transition | Actor | Preconditions |
 |---|---|---|
-| `claim` | agent | plan is `todo`; every `Depends` plan is `done`; the calling session holds no other active claim (`in_progress`, `blocked`, or `review`) |
+| `claim` | agent | task is `todo`; every `Depends` task is `done`; the calling session holds no other active claim (`in_progress`, `blocked`, or `review`) |
 | `submit` | agent | caller holds the claim; `summary` is non-empty |
 | `block` / `unblock` | agent | caller holds the claim; `block` needs a `reason` |
 | `note` | agent | caller holds the claim (any active state) |
-| `approve` | human | plan is `review`; clears the claim |
-| `feedback` | human | plan is `review`; text non-empty; claim kept |
-| `release` | human | plan is `in_progress`, `blocked`, or `review` |
-| `reopen` | human | plan is `done`; reassigned to the last claimant's session when it still exists, otherwise moved to `todo` |
+| `approve` | human | task is `review`; clears the claim |
+| `feedback` | human | task is `review`; text non-empty; claim kept |
+| `release` | human | task is `in_progress`, `blocked`, or `review` |
+| `reopen` | human | task is `done`; reassigned to the last claimant's session when it still exists, otherwise moved to `todo` |
 
 Rules enforced inside the service, not only in prompts:
 
-- An agent can never move a plan to `done`.
+- An agent can never move a task to `done`.
 - One session holds at most one active claim (answer 2: no multi-claim).
-- A claim belongs to a session id. Tool calls from any other session on that plan fail with `not-claim-holder`.
+- A claim belongs to a session id. Tool calls from any other session on that task fail with `not-claim-holder`.
 
 ### Auto-release on error (answer 1)
 
-A claim is released automatically and the plan goes back to `todo` when the claiming session:
+A claim is released automatically and the task goes back to `todo` when the claiming session:
 
 - ends a turn with reason `error` (an LLM or runtime failure that stopped the turn), or
 - is archived (`workspace/session-archived`), or
 - is found gone when the service tries to reach it (`sessionController.resolveAgent` → `session/not-found`). DSH has no session-deletion event, so "deleted" means "unresumable".
 
-A user cancel (`aborted` with cause `user`), any other `aborted`, `interrupted`, `forked`, or a normal turn end does **not** release. Auto-release writes a `release` event with `actor: "system"` and the cause, so the board shows why the plan returned to `todo`. A plan in `review` is never auto-released, because the work is already submitted.
+A user cancel (`aborted` with cause `user`), any other `aborted`, `interrupted`, `forked`, or a normal turn end does **not** release. Auto-release writes a `release` event with `actor: "system"` and the cause, so the board shows why the task returned to `todo`. A task in `review` is never auto-released, because the work is already submitted.
 
 ## 6. Agent tools (Host)
 
@@ -142,49 +143,49 @@ All tools resolve the project from the calling session's working directory. They
 
 | Tool | Parameters | Result text |
 |---|---|---|
-| `roadmap_status` | `phase_id?` | Roadmap title and base commit, each phase with its percentage, each plan with status and claimant; marks plans the caller can claim now and the caller's own claim |
-| `roadmap_claim` | `plan_id` | Plan title, description, done criteria, and any earlier feedback on this plan |
-| `roadmap_note` | `plan_id`, `text` | Confirmation |
-| `roadmap_submit` | `plan_id`, `summary` | Confirmation; tells the agent to wait for review |
-| `roadmap_block` | `plan_id`, `reason` | Confirmation |
-| `roadmap_unblock` | `plan_id`, `text?` | Confirmation |
+| `roadmap_status` | `milestone_id?` | Roadmap title and base commit, each milestone with its percentage, each task with status and claimant; marks tasks the caller can claim now and the caller's own claim |
+| `roadmap_claim` | `task_id` | Task title, description, done criteria, and any earlier feedback on this task |
+| `roadmap_note` | `task_id`, `text` | Confirmation |
+| `roadmap_submit` | `task_id`, `summary` | Confirmation; tells the agent to wait for review |
+| `roadmap_block` | `task_id`, `reason` | Confirmation |
+| `roadmap_unblock` | `task_id`, `text?` | Confirmation |
 
 - The claim records `sessionId`, worktree path (repository toplevel of the caller), branch (`git branch --show-current`, or `HEAD@<sha7>` when detached), and time.
 - Results are plain text, bounded to `toolResultMaxChars` (config, default 6000), never raw JSON.
-- Errors use stable codes: `not-a-project`, `roadmap-invalid`, `unknown-plan`, `already-claimed`, `dependencies-open`, `session-has-claim`, `not-claim-holder`, `invalid-transition`.
+- Errors use stable codes: `not-a-project`, `roadmap-invalid`, `unknown-task`, `already-claimed`, `dependencies-open`, `session-has-claim`, `not-claim-holder`, `invalid-transition`.
 
 ## 7. Feedback delivery
 
 When the human sends feedback:
 
-1. The ledger records a `feedback` event, and the plan goes to `in_progress`.
+1. The ledger records a `feedback` event, and the task goes to `in_progress`.
 2. The service delivers this message to the claimant session as an ordinary follow-up turn (`agent.followup`), resuming the session if it is not live:
 
    ```text
-   [Roadmap review] Feedback on P1.2 "Database schema":
+   [Roadmap review] Feedback on M1.2 "Database schema":
    <feedback text>
    Address it, then call roadmap_submit again.
    ```
 
-3. If the session no longer exists or cannot be resumed, the plan is released to `todo` with the feedback kept in the timeline. The next claimant receives it in the `roadmap_claim` result.
+3. If the session no longer exists or cannot be resumed, the task is released to `todo` with the feedback kept in the timeline. The next claimant receives it in the `roadmap_claim` result.
 
 The follow-up is a user message in the session log, so it is reconstructable from the log as DSH requires.
 
 ## 8. Board UI (right sidebar tab)
 
 - **Header**: project picker (projects the ledger knows, plus the current session's project), roadmap title, base branch and commit, overall progress bar, "Reload".
-- **Phase rows** (expandable): title, progress bar = done plans ÷ all plans, counts of `in_progress`, `review`, `blocked`.
-- **Plan cards**: ID and title, status badge, branch/worktree, claimant session link (opens the session), "updated N minutes ago", dependency chips (grey until done).
+- **Milestone rows** (expandable): title, progress bar = done tasks ÷ all tasks, counts of `in_progress`, `review`, `blocked`.
+- **Task cards**: ID and title, status badge, branch/worktree, claimant session link (opens the session), "updated N minutes ago", dependency chips (grey until done).
 - **Review cards**: summary from `submit`, **Approve** and **Feedback** (text box) buttons.
 - **Actions menu** per card: Release, Reopen (when allowed).
-- **Timeline**: per plan inside the card, and a project-wide view (newest first, filter by phase).
+- **Timeline**: per task inside the card, and a project-wide view (newest first, filter by milestone).
 - **Errors**: validation errors from §4 at the top, with line numbers.
 - **Live update**: the board subscribes to an SSE stream; every mutation pushes a new view. No client polling.
 - Strings come from the `roadmapBoard` locale namespace (`en`, `vi`); colours only from `--dsw-alias-*` tokens.
 
 ## 9. Data model
 
-Storage domain `dsh_roadmap_board`, version 1.
+Storage domains `dsh_roadmap_board_v2` (active ledger) and `dsh_roadmap_board_archive_v2` (archived events), version 1. They start fresh at the Milestone/Task rename: the old `dsh_roadmap_board` and `dsh_roadmap_board_archive` domains are left untouched and never read, and rolling back to a pre-rename release reopens them as they were at the rename without the work recorded in v2.
 
 ```ts
 interface ProjectRecord {          // table: projects, key = projectId
@@ -199,7 +200,7 @@ interface ProjectRecord {          // table: projects, key = projectId
 
 interface LedgerEvent {
   seq: number                      // monotonic per project
-  planId: string
+  taskId: string
   kind: 'claim' | 'note' | 'submit' | 'block' | 'unblock'
       | 'approve' | 'feedback' | 'release' | 'reopen'
   actor: 'agent' | 'human' | 'system'
@@ -211,7 +212,7 @@ interface LedgerEvent {
 }
 ```
 
-Plan status and claims are **derived** by folding `events` in order; the fold is the only place that knows the state machine. The ledger never stores a separate status field that could disagree with the timeline.
+Task status and claims are **derived** by folding `events` in order; the fold is the only place that knows the state machine. The ledger never stores a separate status field that could disagree with the timeline.
 
 ```ts
 interface BoardView {              // the one payload for REST and SSE
@@ -219,13 +220,13 @@ interface BoardView {              // the one payload for REST and SSE
   project: { projectId, repoName, baseBranch, roadmapPath, baseCommit: string | null }
   title: string | null
   errors: { code: string; message: string; line?: number }[]
-  phases: { id; title; description; progress: { done: number; total: number };
-            plans: PlanView[] }[]
-  removedPlans: PlanView[]
+  milestones: { id; title; description; progress: { done: number; total: number };
+                tasks: TaskView[] }[]
+  removedTasks: TaskView[]
   updatedAt: number
 }
 
-interface PlanView {
+interface TaskView {
   id; title; description; doneWhen: string | null; depends: string[]
   status: 'todo' | 'in_progress' | 'blocked' | 'review' | 'done'
   claim: { sessionId; worktree; branch; at } | null
@@ -244,10 +245,10 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | GET | `/view` | `?projectId=` or `?sessionId=` | `BoardView` |
 | GET | `/stream` | `?projectId=` | SSE of `BoardView` |
 | POST | `/reload` | `{ projectId }` | `BoardView` |
-| POST | `/plans/:planId/approve` | `{ projectId }` | `BoardView` |
-| POST | `/plans/:planId/feedback` | `{ projectId, text }` | `BoardView` |
-| POST | `/plans/:planId/release` | `{ projectId, reason? }` | `BoardView` |
-| POST | `/plans/:planId/reopen` | `{ projectId }` | `BoardView` |
+| POST | `/tasks/:taskId/approve` | `{ projectId }` | `BoardView` |
+| POST | `/tasks/:taskId/feedback` | `{ projectId, text }` | `BoardView` |
+| POST | `/tasks/:taskId/release` | `{ projectId, reason? }` | `BoardView` |
+| POST | `/tasks/:taskId/reopen` | `{ projectId }` | `BoardView` |
 
 Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404).
 
@@ -279,7 +280,7 @@ Verified in the installed DSH source (0.2.2-rc.5) or in the working `dsh-working
 - Archive: `workspace/session-archived` event.
 - Right sidebar: `sidebar.right.pane.tab` slot + `ctx.sidebarRightTabs.register`.
 
-All verified in P0; evidence in `docs/DSH-API.md`. Still to check in a browser: `ctx.uiWorkspace.openSession(sessionId)` for the claimant link.
+All verified in S0; evidence in `docs/DSH-API.md`. Still to check in a browser: `ctx.uiWorkspace.openSession(sessionId)` for the claimant link.
 
 ## 13. Package layout
 
@@ -289,7 +290,7 @@ Plain ESM, no build step, the same layout as `dsh-working-note`:
 index.mjs              Host entry: name, inject, Config, apply
 src/config.mjs         config resolve + validation
 src/git.mjs            project id, base commit, git show, branch
-src/parser.mjs         ROADMAP.md → phases/plans + validation errors
+src/parser.mjs         ROADMAP.md → milestones/tasks + validation errors
 src/ledger.mjs         event fold (state machine), caps
 src/store.mjs          storageDomain adapter (memory fallback in tests)
 src/service.mjs        RoadmapService: view, subscribe, tool + human operations
@@ -302,25 +303,25 @@ cordis.patch.yml, package.json, icon.svg, README.md
 tests/                 node --test: parser, ledger fold, service, tools, api
 ```
 
-## 14. Milestones
+## 14. Build steps
 
-| Phase | Content | Exit check |
+| Step | Content | Exit check |
 |---|---|---|
-| P0 | Verify the open APIs in §12, scaffold package, install as a link into the web profile | plugin loads with no errors |
-| P1 | Parser + ledger fold + unit tests | all transitions and validation errors tested |
-| P2 | Service + store + `roadmap_*` tools | an agent in two worktrees can claim different plans; a second claim on the same plan fails |
-| P3 | HTTP/SSE + board tab | progress and timeline update live while an agent works |
-| P4 | Review flow: approve, feedback delivery, release, reopen, auto-release | feedback reaches the agent session; an errored turn releases its claim |
-| P5 | README, `vi` locale, packaging | install from a clean profile works |
+| S0 | Verify the open APIs in §12, scaffold package, install as a link into the web profile | plugin loads with no errors |
+| S1 | Parser + ledger fold + unit tests | all transitions and validation errors tested |
+| S2 | Service + store + `roadmap_*` tools | an agent in two worktrees can claim different tasks; a second claim on the same task fails |
+| S3 | HTTP/SSE + board tab | progress and timeline update live while an agent works |
+| S4 | Review flow: approve, feedback delivery, release, reopen, auto-release | feedback reaches the agent session; an errored turn releases its claim |
+| S5 | README, `vi` locale, packaging | install from a clean profile works |
 
 ## 15. Decisions log
 
 | # | Question | Decision |
 |---|---|---|
 | 1 | Release a claim from a dead or idle session | Auto-release only when a turn ends with `error`, the session is archived, or it is unresumable (no delete event in DSH) |
-| 2 | One session, several plans | No: at most one active claim per session |
+| 2 | One session, several tasks | No: at most one active claim per session |
 | 3 | Where the roadmap is read | Base branch through git |
 | 4 | Name | `dsh-roadmap-board` |
-| — | Source of phases/plans | `ROADMAP.md` in the repo; format defined here |
+| — | Source of milestones/tasks | `ROADMAP.md` in the repo; format defined here |
 | — | States | todo → in_progress → review → done, plus blocked |
-| — | Feedback | Sent to the claimant session and moves the plan back to in_progress |
+| — | Feedback | Sent to the claimant session and moves the task back to in_progress |

@@ -17,29 +17,29 @@ const epoch = 1_700_000_000_000
 const config = { ...resolveConfig(), maxEventsPerProject: Infinity }
 
 function fixture() {
-  const plans = []
+  const tasks = []
   const events = []
   for (let i = 1; i <= 100; i++) {
-    const planId = `P1.${i}`
+    const taskId = `M1.${i}`
     const status = i <= 80 ? 'done' : i <= 90 ? 'in_progress' : i <= 95 ? 'blocked' : 'review'
-    plans.push([planId, status])
+    tasks.push([taskId, status])
     const ending = status === 'done' ? ['submit', 'approve'] : status === 'review' ? ['submit'] : status === 'blocked' ? ['block'] : []
     const kinds = ['claim', ...Array(99 - ending.length).fill('note'), ...ending]
-    // Defer the last completed plan's approval until after all other activity.
+    // Defer the last completed task's approval until after all other activity.
     if (i === 80) kinds.pop()
     for (const kind of kinds) {
       const seq = events.length + 1
       const actor = kind === 'approve' ? 'human' : 'agent'
-      events.push({ seq, planId, kind, actor, at: epoch + seq,
-        ...(actor === 'agent' ? { sessionId: `session-${i}`, worktree: `/fixture/worktrees/${i}`, branch: `feature/plan-${i}` } : {}),
-        ...(['note', 'submit', 'block'].includes(kind) ? { text: `Update ${seq}: checked test results and recorded progress on ${planId}.` } : {}),
+      events.push({ seq, taskId, kind, actor, at: epoch + seq,
+        ...(actor === 'agent' ? { sessionId: `session-${i}`, worktree: `/fixture/worktrees/${i}`, branch: `feature/task-${i}` } : {}),
+        ...(['note', 'submit', 'block'].includes(kind) ? { text: `Update ${seq}: checked test results and recorded progress on ${taskId}.` } : {}),
       })
     }
   }
   const seq = events.length + 1
-  events.push({ seq, planId: 'P1.80', kind: 'approve', actor: 'human', at: epoch + seq })
-  const text = '# Roadmap: Benchmark\n\n## P1: Delivery\n\n' + plans.map(([id]) => `### ${id}: Deliver ${id}\n\n`).join('')
-  return { plans, events, git: { baseHead: async () => 'fixture-head', readBaseFile: async () => ({ text, commit: 'fixture-head' }) } }
+  events.push({ seq, taskId: 'M1.80', kind: 'approve', actor: 'human', at: epoch + seq })
+  const text = '# Roadmap: Benchmark\n\n## M1: Delivery\n\n' + tasks.map(([id]) => `### ${id}: Deliver ${id}\n\n`).join('')
+  return { tasks, events, git: { baseHead: async () => 'fixture-head', readBaseFile: async () => ({ text, commit: 'fixture-head' }) } }
 }
 
 // Dependency-free correctness coverage. Mirrors DSH's versioned per-record
@@ -83,13 +83,13 @@ function backend(root) {
   }
 }
 
-const statuses = view => view.phases.flatMap(phase => phase.plans.map(plan => [plan.id, plan.status]))
+const statuses = view => view.milestones.flatMap(milestone => milestone.tasks.map(task => [task.id, task.status]))
 
 test('cold load preserves every status for a persisted 10,000-event ledger without loading the archive', async t => {
   const root = await mkdtemp(join(tmpdir(), 'roadmap-compaction-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const medium = backend(root)
-  const { plans, events, git } = fixture()
+  const { tasks, events, git } = fixture()
   const approval = events.at(-1)
   const writer = medium.start()
   const store = fromDomain(await writer.open(medium.active), { spec: () => medium.archive, open: writer.open })
@@ -102,9 +102,9 @@ test('cold load preserves every status for a persisted 10,000-event ledger witho
     await store.table.put(projectId, record)
     reference = await service.refresh(projectId, { force: true })
     assert.deepEqual(reference.errors, [])
-    assert.deepEqual(statuses(reference), plans)
+    assert.deepEqual(statuses(reference), tasks)
     await store.table.put(projectId, { ...record, events: events.slice(0, -1) })
-    await service.approve({ projectId, planId: approval.planId })
+    await service.approve({ projectId, taskId: approval.taskId })
     assert.equal(store.archives.isOpen(), true)
   } finally {
     service.close()
@@ -133,7 +133,7 @@ test('cold load preserves every status for a persisted 10,000-event ledger witho
     assert.equal(archived.length, 4_000)
     assert.equal(retained.length + archived.length, total)
     assert.deepEqual(archived.sort(), events.filter(event => !retainedSeqs.has(event.seq))
-      .map(event => `${archiveKey(projectId, event.planId, event.seq)}.json`).sort())
+      .map(event => `${archiveKey(projectId, event.taskId, event.seq)}.json`).sort())
     t.diagnostic(`${medium.name}; Node ${process.version}; 80 done, 10 in progress, 5 blocked, 5 in review; ${retained.length} retained + ${archived.length} archived; cold load ${elapsed.toFixed(2)} ms (target <100 ms, observed ${elapsed < 100 ? 'met' : 'not met'})`)
   } finally {
     fresh?.close()

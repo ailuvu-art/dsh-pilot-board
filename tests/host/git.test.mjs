@@ -16,7 +16,7 @@ import { after, before, describe, test } from 'node:test'
 
 import { baseHead, currentBranch, readBaseFile, resolveProject } from '../../src/git.mjs'
 
-const ROADMAP = '# Roadmap: Fixture\n\n## P1: Foundation\n### P1.1: CI setup\n- Depends: —\n'
+const ROADMAP = '# Roadmap: Fixture\n\n## M1: Foundation\n### M1.1: CI setup\n- Depends: —\n'
 const OPTIONS = { timeoutMs: 10_000 }
 
 /** Run git in `cwd`, returning trimmed stdout. */

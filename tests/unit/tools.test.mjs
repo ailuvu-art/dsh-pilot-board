@@ -17,14 +17,14 @@ import { clampText, createTools, renderError } from '../../src/tools.mjs'
 
 const ROADMAP = `# Roadmap: Demo project
 
-## P1: Foundation
-### P1.1: CI setup
+## M1: Foundation
+### M1.1: CI setup
 Set up the pipeline.
 - Done when: pipeline green on PR
 - Depends: —
 
-### P1.2: Database schema
-- Depends: P1.1
+### M1.2: Database schema
+- Depends: M1.1
 `
 
 const REPO = { projectId: 'a1b2c3d4e5f60718', commonDir: '/repos/demo/.git', repoName: 'demo' }
@@ -85,14 +85,14 @@ test('required parameters and their snake_case names follow SPEC §6', () => {
     .map((name) => [name, tool(name).parameters.required ?? []]))
   assert.deepEqual(required, {
     roadmap_status: [],
-    roadmap_claim: ['plan_id'],
-    roadmap_note: ['plan_id', 'text'],
-    roadmap_submit: ['plan_id', 'summary'],
-    roadmap_block: ['plan_id', 'reason'],
-    roadmap_unblock: ['plan_id'],
+    roadmap_claim: ['task_id'],
+    roadmap_note: ['task_id', 'text'],
+    roadmap_submit: ['task_id', 'summary'],
+    roadmap_block: ['task_id', 'reason'],
+    roadmap_unblock: ['task_id'],
   })
-  assert.deepEqual(Object.keys(tool('roadmap_status').parameters.properties), ['phase_id'])
-  assert.deepEqual(Object.keys(tool('roadmap_unblock').parameters.properties), ['plan_id', 'text'])
+  assert.deepEqual(Object.keys(tool('roadmap_status').parameters.properties), ['milestone_id'])
+  assert.deepEqual(Object.keys(tool('roadmap_unblock').parameters.properties), ['task_id', 'text'])
 })
 
 test('descriptions state the workflow: claim, then submit, never done, wait for review', () => {
@@ -100,116 +100,116 @@ test('descriptions state the workflow: claim, then submit, never done, wait for 
   const all = ['roadmap_status', 'roadmap_claim', 'roadmap_submit', 'roadmap_block'].map((name) => tool(name).description.toLowerCase()).join('\n')
   assert.match(all, /claim/)
   assert.match(all, /review/)
-  assert.match(tool('roadmap_submit').description, /Agents cannot mark a plan done/)
+  assert.match(tool('roadmap_submit').description, /Agents cannot mark a task done/)
   assert.match(all, /wait|locked/)
 })
 
 // ── results ────────────────────────────────────────────────────────────────
 
-test('roadmap_status lists phases with %, plans with status and claimant, (yours) and (claimable)', async () => {
+test('roadmap_status lists milestones with %, tasks with status and claimant, (yours) and (claimable)', async () => {
   const { tool, exec, service } = setup()
   const first = await tool('roadmap_status').execute({}, exec('sess-a'))
   assert.equal(typeof first, 'string')
   assert.match(first, /^Roadmap: Demo project — demo · branch main · ROADMAP\.md/)
   assert.match(first, /Base commit: c0ffee0000000000000000000000000000000001/)
-  assert.match(first, /P1 Foundation — 0% \(0\/2\) done/)
-  assert.match(first, / {2}P1\.1 CI setup {2}\[todo\] {2}\(claimable\)/)
-  assert.match(first, / {2}P1\.2 Database schema {2}\[todo\]\n {4}depends on: P1\.1/)
-  assert.match(first, /Claimable now by you: P1\.1\./)
+  assert.match(first, /M1 Foundation — 0% \(0\/2\) done/)
+  assert.match(first, / {2}M1\.1 CI setup {2}\[todo\] {2}\(claimable\)/)
+  assert.match(first, / {2}M1\.2 Database schema {2}\[todo\]\n {4}depends on: M1\.1/)
+  assert.match(first, /Claimable now by you: M1\.1\./)
   assert.doesNotMatch(first, /\(yours\)/)
 
-  // A claim marks the plan (yours) and its claimant session in another view.
-  await service.claim({ sessionId: 'sess-b', cwd: WT_B, planId: 'P1.1' })
+  // A claim marks the task (yours) and its claimant session in another view.
+  await service.claim({ sessionId: 'sess-b', cwd: WT_B, taskId: 'M1.1' })
   const mine = await tool('roadmap_status').execute({}, exec('sess-b'))
-  assert.match(mine, / {2}P1\.1 CI setup {2}\[in_progress\] · sess-b @ feat\/b {2}\(yours\)/)
-  assert.match(mine, /Your active claim: P1\.1 CI setup \[in_progress\]/)
+  assert.match(mine, / {2}M1\.1 CI setup {2}\[in_progress\] · sess-b @ feat\/b {2}\(yours\)/)
+  assert.match(mine, /Your active claim: M1\.1 CI setup \[in_progress\]/)
   assert.match(mine, /you cannot mark it done yourself/)
 
   const other = await tool('roadmap_status').execute({}, exec('sess-a'))
-  assert.match(other, / {2}P1\.1 CI setup {2}\[in_progress\] · sess-b @ feat\/b\n/)
+  assert.match(other, / {2}M1\.1 CI setup {2}\[in_progress\] · sess-b @ feat\/b\n/)
   assert.match(other, /Nothing is claimable by you right now/)
 })
 
 test('roadmap_status tells an agent waiting for review to do nothing until the human acts', async () => {
   const { tool, exec } = setup()
-  await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec())
-  await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'green' }, exec())
+  await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec())
+  await tool('roadmap_submit').execute({ task_id: 'M1.1', summary: 'green' }, exec())
   const text = await tool('roadmap_status').execute({}, exec())
-  assert.match(text, /You are waiting for review of P1\.1; do nothing on it until the human approves or sends feedback \(feedback arrives as a new message\)\./)
-  // SPEC §5: review is an active claim, so the plan is still (yours) and no
-  // other plan is offered.
-  assert.match(text, / {2}P1\.1 CI setup {2}\[review\] · sess-a @ feat\/a {2}\(yours\)/)
+  assert.match(text, /You are waiting for review of M1\.1; do nothing on it until the human approves or sends feedback \(feedback arrives as a new message\)\./)
+  // SPEC §5: review is an active claim, so the task is still (yours) and no
+  // other task is offered.
+  assert.match(text, / {2}M1\.1 CI setup {2}\[review\] · sess-a @ feat\/a {2}\(yours\)/)
   assert.doesNotMatch(text, /Claimable now by you/)
-  assert.doesNotMatch(text, /claim another plan/)
-  // A second claim is refused: P1.2 first reports its open dependency (P1.1 is
-  // in review, not done), and P1.1 itself is already claimed.
-  const again = await tool('roadmap_claim').execute({ plan_id: 'P1.2' }, exec())
-  assert.match(again, /^Error dependencies-open: plan P1\.2 has open dependencies: P1\.1/)
-  const same = await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec())
+  assert.doesNotMatch(text, /claim another task/)
+  // A second claim is refused: M1.2 first reports its open dependency (M1.1 is
+  // in review, not done), and M1.1 itself is already claimed.
+  const again = await tool('roadmap_claim').execute({ task_id: 'M1.2' }, exec())
+  assert.match(again, /^Error dependencies-open: task M1\.2 has open dependencies: M1\.1/)
+  const same = await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec())
   assert.match(same, /^Error already-claimed:/)
 })
 
-test('roadmap_status with phase_id shows one phase; an unknown phase lists the real ids', async () => {
+test('roadmap_status with milestone_id shows one milestone; an unknown milestone lists the real ids', async () => {
   const { tool, exec } = setup()
-  const filtered = await tool('roadmap_status').execute({ phase_id: 'P1' }, exec())
-  assert.match(filtered, /P1 Foundation/)
-  assert.match(filtered, /Filtered to phase P1/)
-  const unknown = await tool('roadmap_status').execute({ phase_id: 'P9' }, exec())
-  assert.match(unknown, /No phase P9\. Phases: P1\./)
+  const filtered = await tool('roadmap_status').execute({ milestone_id: 'M1' }, exec())
+  assert.match(filtered, /M1 Foundation/)
+  assert.match(filtered, /Filtered to milestone M1/)
+  const unknown = await tool('roadmap_status').execute({ milestone_id: 'M9' }, exec())
+  assert.match(unknown, /No milestone M9\. Milestones: M1\./)
 })
 
-test('roadmap_claim returns the plan with description, done criteria and feedback', async () => {
+test('roadmap_claim returns the task with description, done criteria and feedback', async () => {
   const delivered = []
   const { tool, exec, service } = setup({ deliverFeedback: async (sessionId, message) => { delivered.push(message); return { ok: true } } })
-  const claim = await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec())
-  assert.match(claim, /^Claimed P1\.1 CI setup\./)
+  const claim = await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec())
+  assert.match(claim, /^Claimed M1\.1 CI setup\./)
   assert.match(claim, /Description:\n {2}Set up the pipeline\./)
   assert.match(claim, /Done when: pipeline green on PR/)
   assert.match(claim, /call roadmap_submit/)
   assert.doesNotMatch(claim, /Earlier review feedback/)
 
-  await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'pipeline is green' }, exec())
-  await service.feedback({ projectId: REPO.projectId, planId: 'P1.1', text: 'Add a retry.' })
+  await tool('roadmap_submit').execute({ task_id: 'M1.1', summary: 'pipeline is green' }, exec())
+  await service.feedback({ projectId: REPO.projectId, taskId: 'M1.1', text: 'Add a retry.' })
   const [message] = delivered
-  assert.match(message, /^\[Roadmap review\] Feedback on P1\.1 "CI setup":\nAdd a retry\./)
+  assert.match(message, /^\[Roadmap review\] Feedback on M1\.1 "CI setup":\nAdd a retry\./)
   // The same session resubmits and is approved; a new claimant then sees the feedback.
-  await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'retry added' }, exec())
-  await service.approve({ projectId: REPO.projectId, planId: 'P1.1' })
-  const reopened = await service.reopen({ projectId: REPO.projectId, planId: 'P1.1' })
-  assert.equal(reopened.phases[0].plans[0].status, 'todo')
+  await tool('roadmap_submit').execute({ task_id: 'M1.1', summary: 'retry added' }, exec())
+  await service.approve({ projectId: REPO.projectId, taskId: 'M1.1' })
+  const reopened = await service.reopen({ projectId: REPO.projectId, taskId: 'M1.1' })
+  assert.equal(reopened.milestones[0].tasks[0].status, 'todo')
   // Approve+reopen cleared the claim, so the feedback is re-shown after a new claim.
 })
 
 test('a claim result shows earlier feedback kept by an undeliverable review', async () => {
   const { tool, exec, service } = setup({ deliverFeedback: async () => ({ ok: false, code: 'session/not-found' }) })
-  await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec())
-  await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'done' }, exec())
-  await service.feedback({ projectId: REPO.projectId, planId: 'P1.1', text: 'Rename the job to build.' })
-  const again = await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec('sess-b'))
-  assert.match(again, /Earlier review feedback on this plan \(1\) — address all of it:\n {2}1\. Rename the job to build\./)
+  await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec())
+  await tool('roadmap_submit').execute({ task_id: 'M1.1', summary: 'done' }, exec())
+  await service.feedback({ projectId: REPO.projectId, taskId: 'M1.1', text: 'Rename the job to build.' })
+  const again = await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec('sess-b'))
+  assert.match(again, /Earlier review feedback on this task \(1\) — address all of it:\n {2}1\. Rename the job to build\./)
 })
 
 test('note / submit / block / unblock confirm and tell the agent to wait for review', async () => {
   const { tool, exec } = setup()
-  await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec())
-  const note = await tool('roadmap_note').execute({ plan_id: 'P1.1', text: 'started' }, exec())
-  assert.match(note, /^Note recorded on P1\.1 CI setup\. Status is still in_progress\./)
-  const blocked = await tool('roadmap_block').execute({ plan_id: 'P1.1', reason: 'runner quota' }, exec())
-  assert.match(blocked, /Blocked P1\.1 CI setup .* \[?blocked/) // status named
+  await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec())
+  const note = await tool('roadmap_note').execute({ task_id: 'M1.1', text: 'started' }, exec())
+  assert.match(note, /^Note recorded on M1\.1 CI setup\. Status is still in_progress\./)
+  const blocked = await tool('roadmap_block').execute({ task_id: 'M1.1', reason: 'runner quota' }, exec())
+  assert.match(blocked, /Blocked M1\.1 CI setup .* \[?blocked/) // status named
   assert.match(blocked, /roadmap_unblock/)
-  const unblocked = await tool('roadmap_unblock').execute({ plan_id: 'P1.1', text: 'quota back' }, exec())
+  const unblocked = await tool('roadmap_unblock').execute({ task_id: 'M1.1', text: 'quota back' }, exec())
   assert.match(unblocked, /Status: in_progress; the claim is still yours/)
-  const submitted = await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'green on PR 12' }, exec())
-  assert.match(submitted, /^Submitted P1\.1 CI setup for review\. Status: review\./)
+  const submitted = await tool('roadmap_submit').execute({ task_id: 'M1.1', summary: 'green on PR 12' }, exec())
+  assert.match(submitted, /^Submitted M1\.1 CI setup for review\. Status: review\./)
   assert.match(submitted, /Wait for the review/)
-  assert.match(submitted, /approval \(the plan becomes done\)/)
+  assert.match(submitted, /approval \(the task becomes done\)/)
 })
 
 test('results are plain text, never JSON', async () => {
   const { tool, exec } = setup()
   for (const [name, args] of [
     ['roadmap_status', {}],
-    ['roadmap_claim', { plan_id: 'P1.1' }],
+    ['roadmap_claim', { task_id: 'M1.1' }],
   ]) {
     const text = await tool(name).execute(args, exec())
     assert.equal(typeof text, 'string')
@@ -221,25 +221,25 @@ test('results are plain text, never JSON', async () => {
 
 test('a rule violation comes back as "Error <code>: <message>" text, not a throw', async () => {
   const { tool, exec, service } = setup()
-  await service.claim({ sessionId: 'sess-b', cwd: WT_B, planId: 'P1.1' })
-  const taken = await tool('roadmap_claim').execute({ plan_id: 'P1.1' }, exec('sess-a'))
-  assert.match(taken, /^Error already-claimed: plan P1\.1 is already claimed by session sess-b/)
+  await service.claim({ sessionId: 'sess-b', cwd: WT_B, taskId: 'M1.1' })
+  const taken = await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec('sess-a'))
+  assert.match(taken, /^Error already-claimed: task M1\.1 is already claimed by session sess-b/)
 
-  const deps = await tool('roadmap_claim').execute({ plan_id: 'P1.2' }, exec('sess-a'))
-  assert.match(deps, /^Error dependencies-open: plan P1\.2 has open dependencies: P1\.1/)
+  const deps = await tool('roadmap_claim').execute({ task_id: 'M1.2' }, exec('sess-a'))
+  assert.match(deps, /^Error dependencies-open: task M1\.2 has open dependencies: M1\.1/)
 
-  const unknown = await tool('roadmap_claim').execute({ plan_id: 'P7.7' }, exec())
-  assert.match(unknown, /^Error unknown-plan: unknown plan: P7\.7/)
+  const unknown = await tool('roadmap_claim').execute({ task_id: 'M7.7' }, exec())
+  assert.match(unknown, /^Error unknown-task: unknown task: M7\.7/)
 
-  const holder = await tool('roadmap_submit').execute({ plan_id: 'P1.1', summary: 'x' }, exec('sess-a'))
+  const holder = await tool('roadmap_submit').execute({ task_id: 'M1.1', summary: 'x' }, exec('sess-a'))
   assert.match(holder, /^Error not-claim-holder:/)
 
-  const blank = await tool('roadmap_submit').execute({ plan_id: 'P1.2', summary: '  ' }, exec('sess-b'))
+  const blank = await tool('roadmap_submit').execute({ task_id: 'M1.2', summary: '  ' }, exec('sess-b'))
   assert.match(blank, /^Error invalid-transition: summary is required/)
 })
 
 test('session-has-claim reaches the agent as text, from a second session', async () => {
-  const roadmap = '# R\n## P1: A\n### P1.1: one\n### P1.2: two\n'
+  const roadmap = '# R\n## M1: A\n### M1.1: one\n### M1.2: two\n'
   const table = memoryTable()
   const config = resolveConfig({})
   table.put(REPO.projectId, newProjectRecord({ ...REPO, baseBranch: 'main', roadmapPath: 'ROADMAP.md' }, 1))
@@ -248,9 +248,9 @@ test('session-has-claim reaches the agent as text, from a second session', async
   const tools = createTools({ service, config, cwdOf: () => WT_A })
   const claim = tools.find((entry) => entry.name === 'roadmap_claim')
   const exec = { agent: { session: { header: { id: 'sess-a' } } } }
-  await claim.execute({ plan_id: 'P1.1' }, exec)
-  const second = await claim.execute({ plan_id: 'P1.2' }, exec)
-  assert.match(second, /^Error session-has-claim: session sess-a already holds a claim on P1\.1/)
+  await claim.execute({ task_id: 'M1.1' }, exec)
+  const second = await claim.execute({ task_id: 'M1.2' }, exec)
+  assert.match(second, /^Error session-has-claim: session sess-a already holds a claim on M1\.1/)
 })
 
 test('not-a-project when the working directory is not a repository', async () => {
@@ -294,8 +294,8 @@ test('renderError keeps RoadmapError codes and falls back to internal', () => {
 
 test('every result is bounded to toolResultMaxChars', async () => {
   // A roadmap long enough that the status text cannot fit.
-  const plans = Array.from({ length: 300 }, (_, index) => `### P1.${index + 1}: Plan number ${index + 1} with a fairly long title\n- Done when: it works\n`)
-  const roadmap = `# Roadmap: Big\n## P1: Huge phase\n${plans.join('')}`
+  const tasks = Array.from({ length: 300 }, (_, index) => `### M1.${index + 1}: Task number ${index + 1} with a fairly long title\n- Done when: it works\n`)
+  const roadmap = `# Roadmap: Big\n## M1: Huge milestone\n${tasks.join('')}`
   const table = memoryTable()
   const config = resolveConfig({ toolResultMaxChars: 500 })
   table.put(REPO.projectId, newProjectRecord({ ...REPO, baseBranch: 'main', roadmapPath: 'ROADMAP.md' }, 1))
@@ -316,4 +316,20 @@ test('clampText is exact and notices the cut', () => {
   // The count is the number of characters the reader does not see:
   // 1000 input characters minus the 15 shown before the notice.
   assert.match(clamped, /truncated, 985 more characters/)
+})
+
+test('tool schemas use milestone_id / task_id with M-id examples', () => {
+  const table = memoryTable()
+  const config = resolveConfig({})
+  const service = createRoadmapService({ table, config, git: fakeGit() })
+  const tools = createTools({ service, config, cwdOf: () => WT_A })
+  const byName = new Map(tools.map((tool) => [tool.name, tool]))
+  const props = (name) => byName.get(name).parameters.properties
+  assert.deepEqual(Object.keys(props('roadmap_status')), ['milestone_id'])
+  for (const name of ['roadmap_claim', 'roadmap_note', 'roadmap_block', 'roadmap_unblock', 'roadmap_submit']) {
+    assert.ok(props(name).task_id, `${name} has task_id`)
+    assert.deepEqual(byName.get(name).parameters.required[0], 'task_id')
+  }
+  assert.match(props('roadmap_status').milestone_id.description, /"M1"/)
+  assert.match(props('roadmap_claim').task_id.description, /"M1\.2"/)
 })

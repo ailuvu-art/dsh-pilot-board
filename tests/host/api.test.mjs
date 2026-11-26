@@ -20,8 +20,8 @@ const view = (projectId, revision = 0) => ({
   project: { projectId, repoName: `repo-${projectId}`, baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abc1234' },
   title: `Roadmap ${projectId}`,
   errors: [],
-  phases: [],
-  removedPlans: [],
+  milestones: [],
+  removedTasks: [],
   updatedAt: 1_700_000_000_000 + revision,
 })
 
@@ -99,7 +99,7 @@ function fakeService() {
     },
     feedback: async (input) => {
       record('feedback', input)
-      if (input.planId === 'P9') throw fail('invalid-transition', 'Plan P9 is not in review.')
+      if (input.taskId === 'M9') throw fail('invalid-transition', 'Task M9 is not in review.')
       return nextView(input.projectId)
     },
     release: async (input) => {
@@ -255,7 +255,7 @@ test('every route answers 401 or 403 from rejection before it is read', async ()
     ['GET', '/view?projectId=proj-a'],
     ['GET', '/stream?projectId=proj-a'],
     ['POST', '/reload', { projectId: 'proj-a' }],
-    ['POST', '/plans/P1/approve', { projectId: 'proj-a' }],
+    ['POST', '/tasks/M1/approve', { projectId: 'proj-a' }],
     ['PUT', '/projects/proj-a/settings', { baseBranch: 'main' }],
     ['GET', '/nope'],
   ]
@@ -342,58 +342,58 @@ test('POST /reload forces a refresh and answers with the view', async () => {
   assert.deepEqual(service.lastCall('refresh').args, ['proj-a', { force: true }])
 })
 
-test('POST /plans/:planId/:action dispatches approve, feedback, release and reopen', async () => {
+test('POST /tasks/:taskId/:action dispatches approve, feedback, release and reopen', async () => {
   const { service, origin } = await server()
-  const approve = await request(origin, 'POST', '/plans/P1/approve', { projectId: 'proj-a' })
+  const approve = await request(origin, 'POST', '/tasks/M1/approve', { projectId: 'proj-a' })
   assert.equal(approve.status, 200)
-  assert.deepEqual(service.lastCall('approve').args, [{ projectId: 'proj-a', planId: 'P1' }])
+  assert.deepEqual(service.lastCall('approve').args, [{ projectId: 'proj-a', taskId: 'M1' }])
 
-  const feedback = await request(origin, 'POST', '/plans/P1.2/feedback', { projectId: 'proj-a', text: 'Add the index.' })
+  const feedback = await request(origin, 'POST', '/tasks/M1.2/feedback', { projectId: 'proj-a', text: 'Add the index.' })
   assert.equal(feedback.status, 200)
-  assert.deepEqual(service.lastCall('feedback').args, [{ projectId: 'proj-a', planId: 'P1.2', text: 'Add the index.' }])
+  assert.deepEqual(service.lastCall('feedback').args, [{ projectId: 'proj-a', taskId: 'M1.2', text: 'Add the index.' }])
 
-  const release = await request(origin, 'POST', '/plans/P1/release', { projectId: 'proj-a', reason: 'done elsewhere' })
+  const release = await request(origin, 'POST', '/tasks/M1/release', { projectId: 'proj-a', reason: 'done elsewhere' })
   assert.equal(release.status, 200)
-  assert.deepEqual(service.lastCall('release').args, [{ projectId: 'proj-a', planId: 'P1', text: 'done elsewhere' }])
+  assert.deepEqual(service.lastCall('release').args, [{ projectId: 'proj-a', taskId: 'M1', text: 'done elsewhere' }])
 
-  const bareRelease = await request(origin, 'POST', '/plans/P1/release', { projectId: 'proj-a' })
+  const bareRelease = await request(origin, 'POST', '/tasks/M1/release', { projectId: 'proj-a' })
   assert.equal(bareRelease.status, 200)
-  assert.deepEqual(service.lastCall('release').args, [{ projectId: 'proj-a', planId: 'P1', text: undefined }])
+  assert.deepEqual(service.lastCall('release').args, [{ projectId: 'proj-a', taskId: 'M1', text: undefined }])
 
-  const reopen = await request(origin, 'POST', '/plans/P1/reopen', { projectId: 'proj-a' })
+  const reopen = await request(origin, 'POST', '/tasks/M1/reopen', { projectId: 'proj-a' })
   assert.equal(reopen.status, 200)
-  assert.deepEqual(service.lastCall('reopen').args, [{ projectId: 'proj-a', planId: 'P1' }])
+  assert.deepEqual(service.lastCall('reopen').args, [{ projectId: 'proj-a', taskId: 'M1' }])
   assert.equal(reopen.body.v, 1)
 })
 
 test('malformed percent-encoding in a path parameter is a 400', async () => {
   const { service, origin } = await server()
-  const badPlan = await request(origin, 'POST', '/plans/%E0%A4%A/approve', { projectId: 'proj-a' })
-  assert.equal(badPlan.status, 400)
-  assert.equal(badPlan.body.code, 'bad-request')
+  const badTask = await request(origin, 'POST', '/tasks/%E0%A4%A/approve', { projectId: 'proj-a' })
+  assert.equal(badTask.status, 400)
+  assert.equal(badTask.body.code, 'bad-request')
 
   const badProject = await request(origin, 'PUT', '/projects/%E0%A4%A/settings', { baseBranch: 'main' })
   assert.equal(badProject.status, 400)
   assert.equal(badProject.body.code, 'bad-request')
 
-  const badEscape = await request(origin, 'POST', '/plans/%ZZ/reopen', { projectId: 'proj-a' })
+  const badEscape = await request(origin, 'POST', '/tasks/%ZZ/reopen', { projectId: 'proj-a' })
   assert.equal(badEscape.status, 400)
   assert.equal(badEscape.body.code, 'bad-request')
 
   assert.deepEqual(service.calls, [], 'a malformed path never reaches the service')
 })
 
-test('plan ids are URL-decoded before reaching the service', async () => {
+test('task ids are URL-decoded before reaching the service', async () => {
   const { service, origin } = await server()
-  await request(origin, 'POST', `/plans/${encodeURIComponent('P 1/x')}/approve`, { projectId: 'proj-a' })
-  assert.equal(service.lastCall('approve').args[0].planId, 'P 1/x')
+  await request(origin, 'POST', `/tasks/${encodeURIComponent('P 1/x')}/approve`, { projectId: 'proj-a' })
+  assert.equal(service.lastCall('approve').args[0].taskId, 'P 1/x')
 })
 
 test('a service RoadmapError keeps its status and code', async () => {
   const { origin } = await server()
-  const result = await request(origin, 'POST', '/plans/P9/feedback', { projectId: 'proj-a', text: 'nope' })
+  const result = await request(origin, 'POST', '/tasks/M9/feedback', { projectId: 'proj-a', text: 'nope' })
   assert.equal(result.status, 409)
-  assert.deepEqual(result.body, { code: 'invalid-transition', message: 'Plan P9 is not in review.' })
+  assert.deepEqual(result.body, { code: 'invalid-transition', message: 'Task M9 is not in review.' })
 })
 
 test('a JSON body is required: missing or non-JSON content type is 415 before reading', async () => {
@@ -409,7 +409,7 @@ test('a JSON body is required: missing or non-JSON content type is 415 before re
     ['POST', '/reload', 'text/plain', '{"projectId":"proj-a"}'],
     ['POST', '/reload', 'application/json-patch+json', '{"projectId":"proj-a"}'],
     ['POST', '/reload', 'application/x-www-form-urlencoded', 'projectId=proj-a'],
-    ['POST', '/plans/P1/approve', 'text/plain', '{"projectId":"proj-a"}'],
+    ['POST', '/tasks/M1/approve', 'text/plain', '{"projectId":"proj-a"}'],
     ['PUT', '/projects/proj-a/settings', 'text/plain', '{"baseBranch":"main"}'],
   ]
   for (const [method, path, contentType, payload] of cases) {
@@ -443,15 +443,15 @@ test('json bodies are validated: 64 KiB, an object, required strings', async () 
   await expectBad('POST', '/reload', {}, 'missing projectId')
   await expectBad('POST', '/reload', { projectId: 42 }, 'non-string projectId')
   await expectBad('POST', '/reload', { projectId: '   ' }, 'blank projectId')
-  await expectBad('POST', '/plans/P1/feedback', { projectId: 'proj-a' }, 'feedback without text')
-  await expectBad('POST', '/plans/P1/feedback', { projectId: 'proj-a', text: '' }, 'feedback with empty text')
-  await expectBad('POST', '/plans/P1/release', { projectId: 'proj-a', reason: 7 }, 'non-string reason')
+  await expectBad('POST', '/tasks/M1/feedback', { projectId: 'proj-a' }, 'feedback without text')
+  await expectBad('POST', '/tasks/M1/feedback', { projectId: 'proj-a', text: '' }, 'feedback with empty text')
+  await expectBad('POST', '/tasks/M1/release', { projectId: 'proj-a', reason: 7 }, 'non-string reason')
   await expectBad('PUT', '/projects/proj-a/settings', {}, 'settings without fields')
   await expectBad('PUT', '/projects/proj-a/settings', { baseBranch: '' }, 'blank baseBranch')
   await expectBad('PUT', '/projects/proj-a/settings', { roadmapPath: null, baseBranch: 3 }, 'non-string baseBranch')
 
   const oversized = JSON.stringify({ projectId: 'proj-a', text: 'x'.repeat(MAX_BODY_BYTES + 10) })
-  const tooLarge = await request(origin, 'POST', '/plans/P1/feedback', oversized)
+  const tooLarge = await request(origin, 'POST', '/tasks/M1/feedback', oversized)
   assert.equal(tooLarge.status, 413)
   assert.equal(tooLarge.body.code, 'bad-request')
 
@@ -480,7 +480,7 @@ test('unknown routes are 404 and known paths with the wrong method are 405', asy
   assert.equal(notFound.status, 404)
   assert.equal(notFound.body.code, 'not-found')
 
-  const unknownAction = await request(origin, 'POST', '/plans/P1/explode', { projectId: 'proj-a' })
+  const unknownAction = await request(origin, 'POST', '/tasks/M1/explode', { projectId: 'proj-a' })
   assert.equal(unknownAction.status, 404)
   assert.equal(unknownAction.body.code, 'not-found')
 
@@ -493,8 +493,8 @@ test('unknown routes are 404 and known paths with the wrong method are 405', asy
     ['POST', '/view?projectId=proj-a', 'GET'],
     ['POST', '/stream?projectId=proj-a', 'GET'],
     ['GET', '/reload', 'POST'],
-    ['GET', '/plans/P1/approve', 'POST'],
-    ['DELETE', '/plans/P1/feedback', 'POST'],
+    ['GET', '/tasks/M1/approve', 'POST'],
+    ['DELETE', '/tasks/M1/feedback', 'POST'],
     ['POST', '/projects/proj-a/settings', 'PUT'],
   ]
   for (const [method, path, allow] of methodCases) {

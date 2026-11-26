@@ -5,9 +5,9 @@ import { RoadmapError } from '../../src/errors.mjs'
 
 // --- helpers ---------------------------------------------------------------
 
-/** Command context that knows every plan and its dependencies. */
+/** Command context that knows every task and its dependencies. */
 const ctx = (depends = {}, sessions = []) => ({
-  planExists: (id) => id in depends || true,
+  taskExists: (id) => id in depends || true,
   dependsOf: (id) => depends[id] ?? [],
   sessionExists: (id) => sessions.includes(id),
 })
@@ -15,10 +15,10 @@ const ctx = (depends = {}, sessions = []) => ({
 let clock = 1_000
 const at = () => clock++
 
-const cmd = (kind, actor, planId = 'P1.1', extra = {}) => ({ kind, actor, planId, at: at(), ...extra })
+const cmd = (kind, actor, taskId = 'M1.1', extra = {}) => ({ kind, actor, taskId, at: at(), ...extra })
 
-const agentClaim = (sessionId, planId = 'P1.1', extra = {}) =>
-  ({ kind: 'claim', actor: 'agent', planId, sessionId, worktree: '/wt/' + sessionId, branch: 'feat/x', at: at(), ...extra })
+const agentClaim = (sessionId, taskId = 'M1.1', extra = {}) =>
+  ({ kind: 'claim', actor: 'agent', taskId, sessionId, worktree: '/wt/' + sessionId, branch: 'feat/x', at: at(), ...extra })
 
 /** Build a ledger by applying commands in order. */
 function ledger(cmds, context = ctx()) {
@@ -39,20 +39,20 @@ function throwsCode(fn, code) {
   assert.equal(caught.code, code, `expected code ${code}, got ${caught.code}: ${caught.message}`)
 }
 
-const statusOf = (events, planId = 'P1.1') => fold(events).get(planId)?.status ?? 'todo'
-const stateOf = (events, planId = 'P1.1') => fold(events).get(planId)
+const statusOf = (events, taskId = 'M1.1') => fold(events).get(taskId)?.status ?? 'todo'
+const stateOf = (events, taskId = 'M1.1') => fold(events).get(taskId)
 
-/** A plan sitting in `review`, claimed by `agent-1`. */
+/** A task sitting in `review`, claimed by `agent-1`. */
 const reviewed = () =>
-  ledger([agentClaim('agent-1'), cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'done: spec' })])
+  ledger([agentClaim('agent-1'), cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'done: spec' })])
 
-/** A plan held by `agent-1` (in_progress). */
+/** A task held by `agent-1` (in_progress). */
 const inProgress = () => ledger([agentClaim('agent-1')])
-/** A plan held by `agent-1` and blocked. */
-const blocked = () => ledger([agentClaim('agent-1'), cmd('block', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'stuck' })])
-/** A plan released back to `todo`. */
+/** A task held by `agent-1` and blocked. */
+const blocked = () => ledger([agentClaim('agent-1'), cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'stuck' })])
+/** A task released back to `todo`. */
 const released = () => [...inProgress(), applyCommand(inProgress(), cmd('release', 'human'), ctx())]
-/** A plan approved to `done`. */
+/** A task approved to `done`. */
 const done = () => [...reviewed(), applyCommand(reviewed(), cmd('approve', 'human'), ctx())]
 
 // --- STATES ----------------------------------------------------------------
@@ -67,7 +67,7 @@ describe('STATES', () => {
 // --- SPEC §5 transition rows ----------------------------------------------
 
 describe('SPEC §5 transitions', () => {
-  test('[*] -> todo for a plan with no events', () => {
+  test('[*] -> todo for a task with no events', () => {
     assert.equal(fold([]).size, 0)
     assert.equal(statusOf([]), 'todo')
   })
@@ -76,17 +76,17 @@ describe('SPEC §5 transitions', () => {
     const ev = applyCommand([], agentClaim('agent-1'), ctx())
     assert.equal(ev.seq, 1)
     assert.deepEqual(ev, {
-      seq: 1, planId: 'P1.1', kind: 'claim', actor: 'agent',
+      seq: 1, taskId: 'M1.1', kind: 'claim', actor: 'agent',
       at: ev.at, sessionId: 'agent-1', worktree: '/wt/agent-1', branch: 'feat/x',
     })
-    const s = fold([ev]).get('P1.1')
+    const s = fold([ev]).get('M1.1')
     assert.equal(s.status, 'in_progress')
     assert.deepEqual(s.claim, { sessionId: 'agent-1', worktree: '/wt/agent-1', branch: 'feat/x', at: ev.at })
     assert.equal(s.lastClaimant, 'agent-1')
   })
 
   test('in_progress -> review: submit (agent)', () => {
-    const events = ledger([agentClaim('agent-1'), cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'ready for review' })])
+    const events = ledger([agentClaim('agent-1'), cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'ready for review' })])
     const s = stateOf(events)
     assert.equal(s.status, 'review')
     assert.equal(s.lastSummary, 'ready for review')
@@ -94,7 +94,7 @@ describe('SPEC §5 transitions', () => {
   })
 
   test('in_progress -> blocked: block (agent)', () => {
-    const events = ledger([agentClaim('agent-1'), cmd('block', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'waiting on CI' })])
+    const events = ledger([agentClaim('agent-1'), cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'waiting on CI' })])
     assert.equal(statusOf(events), 'blocked')
     assert.equal(stateOf(events).claim.sessionId, 'agent-1')
     assert.equal(events.at(-1).text, 'waiting on CI')
@@ -103,8 +103,8 @@ describe('SPEC §5 transitions', () => {
   test('blocked -> in_progress: unblock (agent)', () => {
     const events = ledger([
       agentClaim('agent-1'),
-      cmd('block', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'waiting' }),
-      cmd('unblock', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'CI green' }),
+      cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'waiting' }),
+      cmd('unblock', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'CI green' }),
     ])
     assert.equal(statusOf(events), 'in_progress')
     assert.equal(events.at(-1).text, 'CI green')
@@ -122,7 +122,7 @@ describe('SPEC §5 transitions', () => {
 
   test('review -> in_progress: feedback (human), claim and text kept', () => {
     const base = reviewed()
-    const ev = applyCommand(base, cmd('feedback', 'human', 'P1.1', { text: 'add tests' }), ctx())
+    const ev = applyCommand(base, cmd('feedback', 'human', 'M1.1', { text: 'add tests' }), ctx())
     const s = stateOf([...base, ev])
     assert.equal(s.status, 'in_progress')
     assert.equal(s.lastFeedback, 'add tests')
@@ -136,10 +136,10 @@ describe('SPEC §5 transitions', () => {
           ? reviewed()
           : ledger([
               agentClaim('agent-1'),
-              ...(startKind === 'blocked' ? [cmd('block', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'stuck' })] : []),
+              ...(startKind === 'blocked' ? [cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'stuck' })] : []),
             ])
       assert.equal(stateOf(base).status, startKind)
-      const ev = applyCommand(base, cmd('release', 'human', 'P1.1', { text: 'taken back' }), ctx())
+      const ev = applyCommand(base, cmd('release', 'human', 'M1.1', { text: 'taken back' }), ctx())
       const s = stateOf([...base, ev])
       assert.equal(s.status, 'todo')
       assert.equal(s.claim, null)
@@ -151,9 +151,9 @@ describe('SPEC §5 transitions', () => {
     test(`${startKind} -> todo: auto-release (system) with cause`, () => {
       const base = ledger([
         agentClaim('agent-1'),
-        ...(startKind === 'blocked' ? [cmd('block', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'stuck' })] : []),
+        ...(startKind === 'blocked' ? [cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'stuck' })] : []),
       ])
-      const ev = applyCommand(base, cmd('release', 'system', 'P1.1', { text: 'turn ended with error' }), ctx())
+      const ev = applyCommand(base, cmd('release', 'system', 'M1.1', { text: 'turn ended with error' }), ctx())
       assert.equal(ev.actor, 'system')
       assert.equal(ev.text, 'turn ended with error')
       const s = stateOf([...base, ev])
@@ -184,20 +184,20 @@ describe('SPEC §5 transitions', () => {
 
   test('reopen falls back to todo when the claimant holds another active claim', () => {
     const base = ledger([
-      agentClaim('agent-1', 'P1.1'),
-      cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's1' }),
-      cmd('approve', 'human', 'P1.1'),
-      agentClaim('agent-1', 'P2.1'),
+      agentClaim('agent-1', 'M1.1'),
+      cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's1' }),
+      cmd('approve', 'human', 'M1.1'),
+      agentClaim('agent-1', 'M2.1'),
     ])
-    assert.equal(statusOf(base, 'P1.1'), 'done')
-    const ev = applyCommand(base, cmd('reopen', 'human', 'P1.1'), ctx({}, ['agent-1']))
+    assert.equal(statusOf(base, 'M1.1'), 'done')
+    const ev = applyCommand(base, cmd('reopen', 'human', 'M1.1'), ctx({}, ['agent-1']))
     assert.equal(ev.sessionId, undefined)
-    assert.equal(statusOf([...base, ev], 'P1.1'), 'todo')
+    assert.equal(statusOf([...base, ev], 'M1.1'), 'todo')
   })
 
   test('reopen returns todo when no sessionExists checker is supplied', () => {
     const base = [...reviewed(), applyCommand(reviewed(), cmd('approve', 'human'), ctx())]
-    const ev = applyCommand(base, cmd('reopen', 'human'), { planExists: () => true })
+    const ev = applyCommand(base, cmd('reopen', 'human'), { taskExists: () => true })
     assert.equal(ev.sessionId, undefined)
     assert.equal(statusOf([...base, ev]), 'todo')
   })
@@ -207,14 +207,14 @@ describe('SPEC §5 transitions', () => {
     const events = ledger(
       [
         agentClaim('agent-1'),
-        cmd('note', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'progress' }),
-        cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'v1' }),
-        cmd('feedback', 'human', 'P1.1', { text: 'more' }),
-        cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'v2' }),
-        cmd('approve', 'human', 'P1.1'),
-        cmd('reopen', 'human', 'P1.1'),
-        cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'v3' }),
-        cmd('approve', 'human', 'P1.1'),
+        cmd('note', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'progress' }),
+        cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'v1' }),
+        cmd('feedback', 'human', 'M1.1', { text: 'more' }),
+        cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'v2' }),
+        cmd('approve', 'human', 'M1.1'),
+        cmd('reopen', 'human', 'M1.1'),
+        cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'v3' }),
+        cmd('approve', 'human', 'M1.1'),
       ],
       context,
     )
@@ -229,134 +229,134 @@ describe('SPEC §5 transitions', () => {
   test('note is allowed in in_progress, blocked and review and changes no status', () => {
     const active = {
       in_progress: ledger([agentClaim('agent-1')]),
-      blocked: ledger([agentClaim('agent-1'), cmd('block', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'r' })]),
+      blocked: ledger([agentClaim('agent-1'), cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'r' })]),
       review: reviewed(),
     }
     for (const [expected, events] of Object.entries(active)) {
       assert.equal(statusOf(events), expected)
-      const ev = applyCommand(events, cmd('note', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'n' }), ctx())
+      const ev = applyCommand(events, cmd('note', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'n' }), ctx())
       assert.equal(ev.kind, 'note')
       assert.equal(stateOf([...events, ev]).status, expected, `note keeps status ${expected}`)
     }
     // Not allowed from todo or done.
-    throwsCode(() => applyCommand([], cmd('note', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'n' }), ctx()), 'invalid-transition')
-    throwsCode(() => applyCommand(done(), cmd('note', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'n' }), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand([], cmd('note', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'n' }), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand(done(), cmd('note', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'n' }), ctx()), 'invalid-transition')
   })
 })
 
 // --- error codes -----------------------------------------------------------
 
 describe('error codes', () => {
-  test('unknown-plan', () => {
-    const context = { planExists: (id) => id !== 'P9.9', dependsOf: () => [] }
-    throwsCode(() => applyCommand([], agentClaim('agent-1', 'P9.9'), context), 'unknown-plan')
-    throwsCode(() => applyCommand([], cmd('approve', 'human', 'P9.9'), context), 'unknown-plan')
+  test('unknown-task', () => {
+    const context = { taskExists: (id) => id !== 'M9.9', dependsOf: () => [] }
+    throwsCode(() => applyCommand([], agentClaim('agent-1', 'M9.9'), context), 'unknown-task')
+    throwsCode(() => applyCommand([], cmd('approve', 'human', 'M9.9'), context), 'unknown-task')
   })
 
   test('already-claimed for in_progress, blocked and review', () => {
     const p = [agentClaim('agent-1')]
     throwsCode(() => applyCommand(p, agentClaim('agent-2'), ctx()), 'already-claimed')
-    throwsCode(() => applyCommand(ledger([...p, cmd('block', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'r' })]), agentClaim('agent-2'), ctx()), 'already-claimed')
+    throwsCode(() => applyCommand(ledger([...p, cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'r' })]), agentClaim('agent-2'), ctx()), 'already-claimed')
     throwsCode(() => applyCommand(reviewed(), agentClaim('agent-1'), ctx()), 'already-claimed')
   })
 
   test('dependencies-open lists the open dependencies', () => {
-    const context = ctx({ 'P1.2': ['P1.1'] })
+    const context = ctx({ 'M1.2': ['M1.1'] })
     // The dependency is still todo.
-    throwsCode(() => applyCommand([], agentClaim('agent-1', 'P1.2'), context), 'dependencies-open')
+    throwsCode(() => applyCommand([], agentClaim('agent-1', 'M1.2'), context), 'dependencies-open')
     // The dependency is in progress (or review) but not done.
-    throwsCode(() => applyCommand(ledger([agentClaim('agent-1', 'P1.1')], context), agentClaim('agent-2', 'P1.2'), context), 'dependencies-open')
-    throwsCode(() => applyCommand(reviewed(), agentClaim('agent-2', 'P1.2'), context), 'dependencies-open')
+    throwsCode(() => applyCommand(ledger([agentClaim('agent-1', 'M1.1')], context), agentClaim('agent-2', 'M1.2'), context), 'dependencies-open')
+    throwsCode(() => applyCommand(reviewed(), agentClaim('agent-2', 'M1.2'), context), 'dependencies-open')
     // The error names the open dependency.
     try {
-      applyCommand([], agentClaim('agent-1', 'P1.2'), context)
+      applyCommand([], agentClaim('agent-1', 'M1.2'), context)
     } catch (err) {
-      assert.match(err.message, /P1\.1/)
+      assert.match(err.message, /M1\.1/)
     }
-    const contextOk = ctx({ 'P1.2': ['P1.1'] }, ['agent-1'])
+    const contextOk = ctx({ 'M1.2': ['M1.1'] }, ['agent-1'])
     const depsDone = ledger(
-      [agentClaim('agent-1', 'P1.1'), cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's' }), cmd('approve', 'human', 'P1.1')],
+      [agentClaim('agent-1', 'M1.1'), cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's' }), cmd('approve', 'human', 'M1.1')],
       contextOk,
     )
-    const claimed = applyCommand(depsDone, agentClaim('agent-2', 'P1.2'), contextOk)
-    assert.equal(stateOf([...depsDone, claimed], 'P1.2').status, 'in_progress', 'precondition holds when deps are done')
+    const claimed = applyCommand(depsDone, agentClaim('agent-2', 'M1.2'), contextOk)
+    assert.equal(stateOf([...depsDone, claimed], 'M1.2').status, 'in_progress', 'precondition holds when deps are done')
   })
 
   test('dependencies-open only checks open deps: all done -> claim succeeds', () => {
-    const context = ctx({ 'P1.2': ['P1.1'] })
+    const context = ctx({ 'M1.2': ['M1.1'] })
     const deps = ledger(
-      [agentClaim('agent-1', 'P1.1'), cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's' }), cmd('approve', 'human', 'P1.1')],
+      [agentClaim('agent-1', 'M1.1'), cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's' }), cmd('approve', 'human', 'M1.1')],
       context,
     )
-    const ev = applyCommand(deps, agentClaim('agent-2', 'P1.2'), context)
+    const ev = applyCommand(deps, agentClaim('agent-2', 'M1.2'), context)
     assert.equal(ev.kind, 'claim')
     assert.equal(ev.seq, 4)
   })
 
   test('session-has-claim: one active claim per session', () => {
-    for (const extra of [[], [cmd('block', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'r' })]]) {
+    for (const extra of [[], [cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'r' })]]) {
       const events = ledger([agentClaim('agent-1'), ...extra])
       throwsCode(
-        () => applyCommand(events, agentClaim('agent-1', 'P2.1'), ctx({ 'P2.1': [] })),
+        () => applyCommand(events, agentClaim('agent-1', 'M2.1'), ctx({ 'M2.1': [] })),
         'session-has-claim',
       )
     }
-    throwsCode(() => applyCommand(reviewed(), agentClaim('agent-1', 'P2.1'), ctx()), 'session-has-claim')
+    throwsCode(() => applyCommand(reviewed(), agentClaim('agent-1', 'M2.1'), ctx()), 'session-has-claim')
     // After release the session is free again.
     const released = [...reviewed(), applyCommand(reviewed(), cmd('release', 'human'), ctx())]
-    assert.equal(applyCommand(released, agentClaim('agent-1', 'P1.1'), ctx()).kind, 'claim')
+    assert.equal(applyCommand(released, agentClaim('agent-1', 'M1.1'), ctx()).kind, 'claim')
   })
 
   test('not-claim-holder for agent events from another session', () => {
     const events = inProgress()
     for (const [kind, text] of [['submit', 's'], ['block', 'r'], ['note', 'n']]) {
-      throwsCode(() => applyCommand(events, cmd(kind, 'agent', 'P1.1', { sessionId: 'agent-2', text }), ctx()), 'not-claim-holder')
+      throwsCode(() => applyCommand(events, cmd(kind, 'agent', 'M1.1', { sessionId: 'agent-2', text }), ctx()), 'not-claim-holder')
     }
-    throwsCode(() => applyCommand(blocked(), cmd('unblock', 'agent', 'P1.1', { sessionId: 'agent-2', text: 'u' }), ctx()), 'not-claim-holder')
-    throwsCode(() => applyCommand(reviewed(), cmd('note', 'agent', 'P1.1', { sessionId: 'agent-2', text: 'n' }), ctx()), 'not-claim-holder')
+    throwsCode(() => applyCommand(blocked(), cmd('unblock', 'agent', 'M1.1', { sessionId: 'agent-2', text: 'u' }), ctx()), 'not-claim-holder')
+    throwsCode(() => applyCommand(reviewed(), cmd('note', 'agent', 'M1.1', { sessionId: 'agent-2', text: 'n' }), ctx()), 'not-claim-holder')
     // The holder still can.
-    assert.equal(applyCommand(blocked(), cmd('unblock', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'u' }), ctx()).kind, 'unblock')
+    assert.equal(applyCommand(blocked(), cmd('unblock', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'u' }), ctx()).kind, 'unblock')
   })
 
   test('invalid-transition', () => {
     const cases = [
       [[], cmd('approve', 'human')],
-      [[], cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's' })],
+      [[], cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's' })],
       [[], cmd('release', 'human')],
       [[], cmd('reopen', 'human')],
-      [[], cmd('feedback', 'human', 'P1.1', { text: 'f' })],
-      [released(), cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's' })],
-      [released(), cmd('block', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'r' })],
-      [released(), cmd('unblock', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'u' })],
-      [ledger([agentClaim('agent-1')]), cmd('unblock', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'u' })],
+      [[], cmd('feedback', 'human', 'M1.1', { text: 'f' })],
+      [released(), cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's' })],
+      [released(), cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'r' })],
+      [released(), cmd('unblock', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'u' })],
+      [ledger([agentClaim('agent-1')]), cmd('unblock', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'u' })],
       [ledger([agentClaim('agent-1')]), cmd('approve', 'human')],
-      [ledger([agentClaim('agent-1')]), cmd('feedback', 'human', 'P1.1', { text: 'f' })],
+      [ledger([agentClaim('agent-1')]), cmd('feedback', 'human', 'M1.1', { text: 'f' })],
       [reviewed(), cmd('reopen', 'human')],
-      [reviewed(), cmd('release', 'system', 'P1.1', { text: 'cause' })],
+      [reviewed(), cmd('release', 'system', 'M1.1', { text: 'cause' })],
       [done(), cmd('release', 'human')],
       [done(), cmd('reopen', 'system')],
-      [ledger([agentClaim('agent-1')]), cmd('claim', 'human', 'P1.1', { sessionId: 'agent-1' })],
-      [[], { kind: 'bogus', actor: 'human', planId: 'P1.1', at: 1 }],
-      [[], cmd('approve', 'robot', 'P1.1')],
-      [[], { kind: 'claim', actor: 'agent', planId: 'P1.1', sessionId: 'agent-1' }],
+      [ledger([agentClaim('agent-1')]), cmd('claim', 'human', 'M1.1', { sessionId: 'agent-1' })],
+      [[], { kind: 'bogus', actor: 'human', taskId: 'M1.1', at: 1 }],
+      [[], cmd('approve', 'robot', 'M1.1')],
+      [[], { kind: 'claim', actor: 'agent', taskId: 'M1.1', sessionId: 'agent-1' }],
     ]
     for (const [events, c] of cases) throwsCode(() => applyCommand(events, c, ctx({}, ['agent-1'])), 'invalid-transition')
-    // A command without planId cannot be matched to a plan.
-    throwsCode(() => applyCommand([], { kind: 'approve', actor: 'human', at: 1 }, { planExists: () => true }), 'unknown-plan')
-    throwsCode(() => applyCommand([], { kind: 'claim', actor: 'agent', at: 1, sessionId: 'agent-1' }, { planExists: () => true }), 'unknown-plan')
+    // A command without taskId cannot be matched to a task.
+    throwsCode(() => applyCommand([], { kind: 'approve', actor: 'human', at: 1 }, { taskExists: () => true }), 'unknown-task')
+    throwsCode(() => applyCommand([], { kind: 'claim', actor: 'agent', at: 1, sessionId: 'agent-1' }, { taskExists: () => true }), 'unknown-task')
   })
 
   test('invalid-transition for missing required text', () => {
     const base = ledger([agentClaim('agent-1')])
-    throwsCode(() => applyCommand(base, cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1' }), ctx()), 'invalid-transition')
-    throwsCode(() => applyCommand(base, cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: '   ' }), ctx()), 'invalid-transition')
-    throwsCode(() => applyCommand(base, cmd('block', 'agent', 'P1.1', { sessionId: 'agent-1' }), ctx()), 'invalid-transition')
-    throwsCode(() => applyCommand(reviewed(), cmd('feedback', 'human', 'P1.1', { text: '' }), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand(base, cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1' }), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand(base, cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: '   ' }), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand(base, cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1' }), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand(reviewed(), cmd('feedback', 'human', 'M1.1', { text: '' }), ctx()), 'invalid-transition')
     throwsCode(() => applyCommand(reviewed(), cmd('feedback', 'human'), ctx()), 'invalid-transition')
   })
 
   test('invalid-transition when at is missing', () => {
-    throwsCode(() => applyCommand([], { kind: 'claim', actor: 'agent', planId: 'P1.1', sessionId: 'a' }, ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand([], { kind: 'claim', actor: 'agent', taskId: 'M1.1', sessionId: 'a' }, ctx()), 'invalid-transition')
   })
 })
 
@@ -367,13 +367,13 @@ describe('actor restrictions', () => {
     // No agent command kind produces `done`, whatever the state.
     for (const kind of ['claim', 'note', 'submit', 'block', 'unblock', 'approve', 'feedback', 'release', 'reopen']) {
       for (const events of [[], inProgress(), reviewed(), blocked()]) {
-        const c = { kind, actor: 'agent', planId: 'P1.1', sessionId: 'agent-1', text: 'x', at: at() }
+        const c = { kind, actor: 'agent', taskId: 'M1.1', sessionId: 'agent-1', text: 'x', at: at() }
         try {
           const ev = applyCommand(events, c, ctx({}, ['agent-1']))
           const status = stateOf([...events, ev]).status
           assert.notEqual(status, 'done', `agent ${kind} must not reach done`)
         } catch (err) {
-          // Refusals that leave the plan in place are equally acceptable.
+          // Refusals that leave the task in place are equally acceptable.
           assert.ok(
             ['invalid-transition', 'already-claimed', 'not-claim-holder'].includes(err.code),
             `agent ${kind}: unexpected ${err.code}`,
@@ -382,41 +382,41 @@ describe('actor restrictions', () => {
         }
       }
     }
-    throwsCode(() => applyCommand(reviewed(), cmd('approve', 'agent', 'P1.1', { sessionId: 'agent-1' }), ctx()), 'invalid-transition')
-    throwsCode(() => applyCommand(reviewed(), cmd('release', 'agent', 'P1.1', { sessionId: 'agent-1' }), ctx()), 'invalid-transition')
-    throwsCode(() => applyCommand(inProgress(), cmd('reopen', 'agent', 'P1.1', { sessionId: 'agent-1' }), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand(reviewed(), cmd('approve', 'agent', 'M1.1', { sessionId: 'agent-1' }), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand(reviewed(), cmd('release', 'agent', 'M1.1', { sessionId: 'agent-1' }), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand(inProgress(), cmd('reopen', 'agent', 'M1.1', { sessionId: 'agent-1' }), ctx()), 'invalid-transition')
   })
 
   test('agents may only claim/note/submit/block/unblock (human-only kinds rejected)', () => {
     const base = reviewed()
     for (const kind of ['approve', 'feedback', 'release', 'reopen']) {
-      throwsCode(() => applyCommand(base, cmd(kind, 'agent', 'P1.1', { sessionId: 'agent-1', text: 'x' }), ctx()), 'invalid-transition')
+      throwsCode(() => applyCommand(base, cmd(kind, 'agent', 'M1.1', { sessionId: 'agent-1', text: 'x' }), ctx()), 'invalid-transition')
     }
     // Human cannot use the agent commands.
     for (const kind of ['claim', 'note', 'submit', 'block', 'unblock']) {
-      throwsCode(() => applyCommand(inProgress(), cmd(kind, 'human', 'P1.1', { text: 'x' }), ctx()), 'invalid-transition')
+      throwsCode(() => applyCommand(inProgress(), cmd(kind, 'human', 'M1.1', { text: 'x' }), ctx()), 'invalid-transition')
     }
   })
 
   test('system may only release, and never from review', () => {
-    throwsCode(() => applyCommand(inProgress(), cmd('claim', 'system', 'P1.1'), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand(inProgress(), cmd('claim', 'system', 'M1.1'), ctx()), 'invalid-transition')
     throwsCode(() => applyCommand(reviewed(), cmd('approve', 'system'), ctx()), 'invalid-transition')
-    throwsCode(() => applyCommand(reviewed(), cmd('feedback', 'system', 'P1.1', { text: 'f' }), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand(reviewed(), cmd('feedback', 'system', 'M1.1', { text: 'f' }), ctx()), 'invalid-transition')
     throwsCode(() => applyCommand([], cmd('reopen', 'system'), ctx()), 'invalid-transition')
-    throwsCode(() => applyCommand(reviewed(), cmd('release', 'system', 'P1.1', { text: 'error' }), ctx()), 'invalid-transition')
-    assert.equal(statusOf([...blocked(), applyCommand(blocked(), cmd('release', 'system', 'P1.1', { text: 'archived' }), ctx())]), 'todo')
+    throwsCode(() => applyCommand(reviewed(), cmd('release', 'system', 'M1.1', { text: 'error' }), ctx()), 'invalid-transition')
+    assert.equal(statusOf([...blocked(), applyCommand(blocked(), cmd('release', 'system', 'M1.1', { text: 'archived' }), ctx())]), 'todo')
   })
 
   test('system release requires a text cause; human release does not', () => {
-    throwsCode(() => applyCommand(inProgress(), cmd('release', 'system', 'P1.1'), ctx()), 'invalid-transition')
-    throwsCode(() => applyCommand(inProgress(), cmd('release', 'system', 'P1.1', { text: '  ' }), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand(inProgress(), cmd('release', 'system', 'M1.1'), ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand(inProgress(), cmd('release', 'system', 'M1.1', { text: '  ' }), ctx()), 'invalid-transition')
     const ev = applyCommand(inProgress(), cmd('release', 'human'), ctx())
     assert.equal(ev.kind, 'release')
     assert.equal(ev.text, undefined)
   })
 
   test('agent commands require a sessionId', () => {
-    throwsCode(() => applyCommand([], { kind: 'claim', actor: 'agent', planId: 'P1.1', at: at() }, ctx()), 'invalid-transition')
+    throwsCode(() => applyCommand([], { kind: 'claim', actor: 'agent', taskId: 'M1.1', at: at() }, ctx()), 'invalid-transition')
   })
 })
 
@@ -426,43 +426,43 @@ describe('fold', () => {
   test('replays a human reopen from a checkpoint without mutating it', () => {
     const history = [...reviewed()]
     history.push(applyCommand(history, cmd('approve', 'human')))
-    const planId = 'P1.1'
-    const checkpoints = [{ planId, state: { ...stateOf(history), events: [] } }]
+    const taskId = 'M1.1'
+    const checkpoints = [{ taskId, state: { ...stateOf(history), events: [] } }]
     const original = structuredClone(checkpoints)
     const reopen = applyCommand(history, cmd('reopen', 'human'), ctx({}, ['agent-1']))
     const full = stateOf([...history, reopen])
 
-    assert.deepEqual(fold([reopen], checkpoints).get(planId), {
+    assert.deepEqual(fold([reopen], checkpoints).get(taskId), {
       ...full,
       events: full.events.slice(history.length),
     })
     assert.deepEqual(checkpoints, original)
   })
 
-  test('groups by plan, keeps timeline order and records updatedAt', () => {
+  test('groups by task, keeps timeline order and records updatedAt', () => {
     const events = ledger([
-      agentClaim('agent-1', 'P1.1'),
-      agentClaim('agent-2', 'P2.1'),
-      cmd('note', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'n' }),
+      agentClaim('agent-1', 'M1.1'),
+      agentClaim('agent-2', 'M2.1'),
+      cmd('note', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'n' }),
     ])
     const states = fold(events)
-    assert.deepEqual([...states.keys()], ['P1.1', 'P2.1'])
-    const p1 = states.get('P1.1')
+    assert.deepEqual([...states.keys()], ['M1.1', 'M2.1'])
+    const p1 = states.get('M1.1')
     assert.equal(p1.events.length, 2)
     assert.deepEqual(p1.events.map((e) => e.seq), [1, 3])
     assert.equal(p1.updatedAt, events[2].at)
-    assert.equal(states.get('P2.1').claim.sessionId, 'agent-2')
-    assert.equal(states.get('P2.1').status, 'in_progress')
+    assert.equal(states.get('M2.1').claim.sessionId, 'agent-2')
+    assert.equal(states.get('M2.1').status, 'in_progress')
   })
 
   test('is ordered by seq, not by array position', () => {
-    const events = ledger([agentClaim('agent-1'), cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's' })])
+    const events = ledger([agentClaim('agent-1'), cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's' })])
     const shuffled = [events[1], events[0]]
-    assert.equal(fold(shuffled).get('P1.1').status, 'review')
+    assert.equal(fold(shuffled).get('M1.1').status, 'review')
   })
 
   test('default fields of an unseen state', () => {
-    const s = fold([{ seq: 1, planId: 'P1.1', kind: 'note', actor: 'human', at: 5 }]).get('P1.1')
+    const s = fold([{ seq: 1, taskId: 'M1.1', kind: 'note', actor: 'human', at: 5 }]).get('M1.1')
     assert.deepEqual(
       { status: s.status, claim: s.claim, lastSummary: s.lastSummary, lastFeedback: s.lastFeedback, lastClaimant: s.lastClaimant },
       { status: 'todo', claim: null, lastSummary: null, lastFeedback: null, lastClaimant: null },
@@ -472,11 +472,11 @@ describe('fold', () => {
 
   test('ignores events that do not apply to the state but keeps them in the timeline', () => {
     const events = [
-      { seq: 1, planId: 'P1.1', kind: 'submit', actor: 'agent', sessionId: 'a', text: 's', at: 1 },
-      { seq: 2, planId: 'P1.1', kind: 'bogus-kind', actor: 'agent', sessionId: 'a', at: 2 },
-      { seq: 3, planId: 'P1.1', kind: 'claim', actor: 'agent', sessionId: 'b', at: 3 },
+      { seq: 1, taskId: 'M1.1', kind: 'submit', actor: 'agent', sessionId: 'a', text: 's', at: 1 },
+      { seq: 2, taskId: 'M1.1', kind: 'bogus-kind', actor: 'agent', sessionId: 'a', at: 2 },
+      { seq: 3, taskId: 'M1.1', kind: 'claim', actor: 'agent', sessionId: 'b', at: 3 },
     ]
-    const s = fold(events).get('P1.1')
+    const s = fold(events).get('M1.1')
     assert.equal(s.status, 'in_progress')
     assert.equal(s.claim.sessionId, 'b')
     assert.equal(s.events.length, 3)
@@ -484,9 +484,9 @@ describe('fold', () => {
 
   test('ignores an agent approve: never reaches done, event kept in the timeline', () => {
     const base = reviewed()
-    const forged = { seq: base.length + 1, planId: 'P1.1', kind: 'approve', actor: 'agent', sessionId: 'agent-1', at: at() }
+    const forged = { seq: base.length + 1, taskId: 'M1.1', kind: 'approve', actor: 'agent', sessionId: 'agent-1', at: at() }
     const s = stateOf([...base, forged])
-    assert.equal(s.status, 'review', 'agent approve cannot move a plan to done')
+    assert.equal(s.status, 'review', 'agent approve cannot move a task to done')
     assert.equal(s.claim.sessionId, 'agent-1')
     assert.equal(s.events.length, base.length + 1)
     assert.equal(s.events.at(-1), forged)
@@ -494,14 +494,14 @@ describe('fold', () => {
 
   test('ignores a system release from review', () => {
     const base = reviewed()
-    const forged = { seq: base.length + 1, planId: 'P1.1', kind: 'release', actor: 'system', text: 'error', at: at() }
+    const forged = { seq: base.length + 1, taskId: 'M1.1', kind: 'release', actor: 'system', text: 'error', at: at() }
     const s = stateOf([...base, forged])
     assert.equal(s.status, 'review')
     assert.equal(s.claim.sessionId, 'agent-1')
     assert.equal(s.events.at(-1), forged)
     // ...but the same event in in_progress / blocked is applied.
     for (const events of [inProgress(), blocked()]) {
-      const ev = { seq: events.length + 1, planId: 'P1.1', kind: 'release', actor: 'system', text: 'archived', at: 9_999 }
+      const ev = { seq: events.length + 1, taskId: 'M1.1', kind: 'release', actor: 'system', text: 'archived', at: 9_999 }
       assert.equal(statusOf([...events, ev]), 'todo')
     }
   })
@@ -509,7 +509,7 @@ describe('fold', () => {
   test('ignores agent events from a session that does not hold the claim', () => {
     const base = inProgress()
     for (const [kind, text] of [['note', 'n'], ['submit', 's'], ['block', 'r'], ['unblock', 'u']]) {
-      const forged = { seq: base.length + 1, planId: 'P1.1', kind, actor: 'agent', sessionId: 'agent-2', text, at: 9_999 }
+      const forged = { seq: base.length + 1, taskId: 'M1.1', kind, actor: 'agent', sessionId: 'agent-2', text, at: 9_999 }
       const s = stateOf([...base, forged])
       assert.equal(s.status, 'in_progress', `${kind} from a non-holder is ignored`)
       assert.equal(s.claim.sessionId, 'agent-1')
@@ -517,16 +517,16 @@ describe('fold', () => {
       assert.equal(s.events.at(-1), forged, 'event stays in the timeline')
     }
     // An agent event without a sessionId is ignored too.
-    const anonymous = { seq: base.length + 1, planId: 'P1.1', kind: 'submit', actor: 'agent', text: 's', at: 9_999 }
+    const anonymous = { seq: base.length + 1, taskId: 'M1.1', kind: 'submit', actor: 'agent', text: 's', at: 9_999 }
     assert.equal(statusOf([...base, anonymous]), 'in_progress')
   })
 
   test('ignores a human doing an agent command and a system doing anything but release', () => {
     const base = inProgress()
     const forged = [
-      { seq: base.length + 1, planId: 'P1.1', kind: 'submit', actor: 'human', text: 's', at: 9_999 },
-      { seq: base.length + 2, planId: 'P1.1', kind: 'approve', actor: 'system', at: 9_999 },
-      { seq: base.length + 3, planId: 'P1.1', kind: 'bogus-kind', actor: 'human', at: 9_999 },
+      { seq: base.length + 1, taskId: 'M1.1', kind: 'submit', actor: 'human', text: 's', at: 9_999 },
+      { seq: base.length + 2, taskId: 'M1.1', kind: 'approve', actor: 'system', at: 9_999 },
+      { seq: base.length + 3, taskId: 'M1.1', kind: 'bogus-kind', actor: 'human', at: 9_999 },
     ]
     const s = stateOf([...base, ...forged])
     assert.equal(s.status, 'in_progress')
@@ -538,10 +538,10 @@ describe('fold', () => {
     const events = ledger(
       [
         agentClaim('agent-1'),
-        cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's1' }),
-        cmd('feedback', 'human', 'P1.1', { text: 'tighten it' }),
-        cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's2' }),
-        cmd('approve', 'human', 'P1.1'),
+        cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's1' }),
+        cmd('feedback', 'human', 'M1.1', { text: 'tighten it' }),
+        cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's2' }),
+        cmd('approve', 'human', 'M1.1'),
       ],
       context,
     )
@@ -553,7 +553,7 @@ describe('fold', () => {
   })
 
   test('does not mutate its input', () => {
-    const events = ledger([agentClaim('agent-1'), cmd('note', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'n' })])
+    const events = ledger([agentClaim('agent-1'), cmd('note', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'n' })])
     const copy = structuredClone(events)
     fold([events[1], events[0]])
     fold(events)
@@ -562,20 +562,20 @@ describe('fold', () => {
 
   test('tolerates junk input', () => {
     assert.equal(fold(undefined).size, 0)
-    assert.equal(fold([null, {}, { planId: '' }]).size, 0)
+    assert.equal(fold([null, {}, { taskId: '' }]).size, 0)
   })
 })
 
 // --- applyCommand sequencing ----------------------------------------------
 
 describe('applyCommand', () => {
-  test('reopens a checkpoint-only plan and honors the sequence floor', () => {
-    const checkpoints = [{ planId: 'P1.1', state: { ...stateOf(done()), events: [] } }]
+  test('reopens a checkpoint-only task and honors the sequence floor', () => {
+    const checkpoints = [{ taskId: 'M1.1', state: { ...stateOf(done()), events: [] } }]
     const context = { ...ctx({}, ['agent-1']), checkpoints, sequenceFloor: 12 }
     const reopen = applyCommand([], cmd('reopen', 'human'), context)
     assert.equal(reopen.sessionId, 'agent-1')
     assert.equal(reopen.seq, 13)
-    const submit = cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'revised' })
+    const submit = cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'revised' })
     assert.equal(applyCommand([reopen], submit, context).seq, 14)
   })
 
@@ -584,15 +584,15 @@ describe('applyCommand', () => {
     const first = applyCommand(events, agentClaim('agent-1'), ctx())
     assert.equal(first.seq, 1)
     events = [first]
-    assert.equal(applyCommand(events, cmd('note', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'n' }), ctx()).seq, 2)
+    assert.equal(applyCommand(events, cmd('note', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'n' }), ctx()).seq, 2)
     // Unordered input: seq follows the max.
-    assert.equal(applyCommand([{ seq: 7, planId: 'P1.1', kind: 'bogus-kind', actor: 'human', at: 1 }], agentClaim('a'), ctx()).seq, 8)
+    assert.equal(applyCommand([{ seq: 7, taskId: 'M1.1', kind: 'bogus-kind', actor: 'human', at: 1 }], agentClaim('a'), ctx()).seq, 8)
   })
 
   test('does not mutate the ledger or the command', () => {
     const events = ledger([agentClaim('agent-1')])
     const copy = structuredClone(events)
-    const c = cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's' })
+    const c = cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's' })
     const cCopy = structuredClone(c)
     const ev = applyCommand(events, c, ctx())
     assert.deepEqual(events, copy)
@@ -611,11 +611,11 @@ describe('applyCommand', () => {
     }
     const base = { sessionId: 'agent-1', worktree, branch }
     const all = [
-      push({ kind: 'claim', actor: 'agent', planId: 'P1.1', at: at(), ...base }),
-      push({ kind: 'note', actor: 'agent', planId: 'P1.1', at: at(), ...base, text: 'n' }),
-      push({ kind: 'block', actor: 'agent', planId: 'P1.1', at: at(), ...base, text: 'r' }),
-      push({ kind: 'unblock', actor: 'agent', planId: 'P1.1', at: at(), ...base, text: 'u' }),
-      push({ kind: 'submit', actor: 'agent', planId: 'P1.1', at: at(), ...base, text: 's' }),
+      push({ kind: 'claim', actor: 'agent', taskId: 'M1.1', at: at(), ...base }),
+      push({ kind: 'note', actor: 'agent', taskId: 'M1.1', at: at(), ...base, text: 'n' }),
+      push({ kind: 'block', actor: 'agent', taskId: 'M1.1', at: at(), ...base, text: 'r' }),
+      push({ kind: 'unblock', actor: 'agent', taskId: 'M1.1', at: at(), ...base, text: 'u' }),
+      push({ kind: 'submit', actor: 'agent', taskId: 'M1.1', at: at(), ...base, text: 's' }),
     ]
     assert.deepEqual(all.map((e) => e.kind), ['claim', 'note', 'block', 'unblock', 'submit'])
     for (const ev of all) {
@@ -628,7 +628,7 @@ describe('applyCommand', () => {
     assert.deepEqual(s.claim, { sessionId: 'agent-1', worktree, branch, at: all[0].at })
     assert.ok(s.events.every((e) => e.sessionId === 'agent-1'))
     // worktree/branch are optional but recorded when supplied.
-    const noMeta = applyCommand([], { kind: 'claim', actor: 'agent', planId: 'P2.1', sessionId: 'agent-2', at: at() }, ctx())
+    const noMeta = applyCommand([], { kind: 'claim', actor: 'agent', taskId: 'M2.1', sessionId: 'agent-2', at: at() }, ctx())
     assert.equal(noMeta.sessionId, 'agent-2')
     assert.equal(noMeta.worktree, undefined)
     assert.equal(noMeta.branch, undefined)
@@ -649,7 +649,7 @@ describe('applyCommand', () => {
 
 describe('capEvents', () => {
   const make = (kinds) =>
-    kinds.map((kind, i) => ({ seq: i + 1, planId: 'P1.1', kind, actor: kind === 'note' ? 'agent' : 'human', at: 100 + i }))
+    kinds.map((kind, i) => ({ seq: i + 1, taskId: 'M1.1', kind, actor: kind === 'note' ? 'agent' : 'human', at: 100 + i }))
 
   test('no-op when under the cap; copies the array', () => {
     const events = make(['claim', 'note'])
@@ -693,14 +693,14 @@ describe('capEvents', () => {
 
   const histories = {
     'claim -> submit -> approve': (context) =>
-      ledger([agentClaim('agent-1'), cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's' }), cmd('approve', 'human')], context),
+      ledger([agentClaim('agent-1'), cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's' }), cmd('approve', 'human')], context),
     'claim -> block -> unblock -> submit': (context) =>
       ledger(
         [
           agentClaim('agent-1'),
-          cmd('block', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'r' }),
-          cmd('unblock', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'u' }),
-          cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's' }),
+          cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'r' }),
+          cmd('unblock', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'u' }),
+          cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's' }),
         ],
         context,
       ),
@@ -708,10 +708,10 @@ describe('capEvents', () => {
       ledger(
         [
           agentClaim('agent-1'),
-          cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's1' }),
-          cmd('feedback', 'human', 'P1.1', { text: 'more' }),
-          cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's2' }),
-          cmd('approve', 'human', 'P1.1'),
+          cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's1' }),
+          cmd('feedback', 'human', 'M1.1', { text: 'more' }),
+          cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's2' }),
+          cmd('approve', 'human', 'M1.1'),
         ],
         context,
       ),
@@ -721,7 +721,7 @@ describe('capEvents', () => {
           agentClaim('agent-1'),
           cmd('release', 'human'),
           agentClaim('agent-2'),
-          cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-2', text: 's' }),
+          cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-2', text: 's' }),
         ],
         context,
       ),
@@ -729,10 +729,10 @@ describe('capEvents', () => {
       ledger(
         [
           agentClaim('agent-1'),
-          cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's' }),
+          cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's' }),
           cmd('approve', 'human'),
           cmd('reopen', 'human'),
-          cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's2' }),
+          cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's2' }),
         ],
         ctx({}, ['agent-1']),
       ),
@@ -741,10 +741,10 @@ describe('capEvents', () => {
   for (const [name, build] of Object.entries(histories)) {
     test(`fold(capEvents(x, max)) keeps status and claim: ${name}`, () => {
       const events = build()
-      const full = fold(events).get('P1.1')
+      const full = fold(events).get('M1.1')
       for (const max of [0, 1, 2, 3, events.length - 1, events.length]) {
         const capped = capEvents(events, max)
-        const state = fold(capped).get('P1.1')
+        const state = fold(capped).get('M1.1')
         assert.equal(state.status, full.status, `status with max=${max}`)
         assert.deepEqual(state.claim, full.claim, `claim with max=${max}`)
         assert.deepEqual(capped.map((e) => e.kind), events.map((e) => e.kind), `no transition dropped with max=${max}`)
@@ -755,9 +755,9 @@ describe('capEvents', () => {
   test('the fold is unchanged once every note is dropped', () => {
     const events = ledger([
       agentClaim('agent-1'),
-      ...Array.from({ length: 6 }, (_, i) => cmd('note', 'agent', 'P1.1', { sessionId: 'agent-1', text: `n${i}` })),
-      cmd('submit', 'agent', 'P1.1', { sessionId: 'agent-1', text: 's' }),
-      cmd('approve', 'human', 'P1.1'),
+      ...Array.from({ length: 6 }, (_, i) => cmd('note', 'agent', 'M1.1', { sessionId: 'agent-1', text: `n${i}` })),
+      cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 's' }),
+      cmd('approve', 'human', 'M1.1'),
     ])
     const full = stateOf(events)
     const capped = capEvents(events, 2)
@@ -774,13 +774,13 @@ describe('capEvents', () => {
 // --- activeClaimOf ---------------------------------------------------------
 
 describe('activeClaimOf', () => {
-  test('returns the session plan id in every active state', () => {
+  test('returns the session task id in every active state', () => {
     for (const events of [
       ledger([agentClaim('agent-1')]),
-      ledger([agentClaim('agent-1'), cmd('block', 'agent', 'P1.1', { sessionId: 'agent-1', text: 'r' })]),
+      ledger([agentClaim('agent-1'), cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'r' })]),
       reviewed(),
     ]) {
-      assert.equal(activeClaimOf(fold(events), 'agent-1'), 'P1.1')
+      assert.equal(activeClaimOf(fold(events), 'agent-1'), 'M1.1')
     }
   })
 
@@ -793,9 +793,9 @@ describe('activeClaimOf', () => {
     assert.equal(activeClaimOf(null, 'agent-1'), null)
   })
 
-  test('works across plans', () => {
-    const states = fold(ledger([agentClaim('agent-1', 'P1.1'), agentClaim('agent-2', 'P2.1')]))
-    assert.equal(activeClaimOf(states, 'agent-1'), 'P1.1')
-    assert.equal(activeClaimOf(states, 'agent-2'), 'P2.1')
+  test('works across tasks', () => {
+    const states = fold(ledger([agentClaim('agent-1', 'M1.1'), agentClaim('agent-2', 'M2.1')]))
+    assert.equal(activeClaimOf(states, 'agent-1'), 'M1.1')
+    assert.equal(activeClaimOf(states, 'agent-2'), 'M2.1')
   })
 })

@@ -300,21 +300,21 @@ export function createApiHandler({ service, rejection, cwdOfSession } = {}) {
       return sendJson(res, 200, await service.setProjectSettings(projectId, patch))
     }
 
-    const plan = /^\/plans\/([^/]+)\/(approve|feedback|release|reopen)$/.exec(rest)
-    if (plan !== null) {
+    const task = /^\/tasks\/([^/]+)\/(approve|feedback|release|reopen)$/.exec(rest)
+    if (task !== null) {
       if (method !== 'POST') return methodNotAllowed('POST')
-      const planId = pathParam(plan[1])
-      const action = plan[2]
+      const taskId = pathParam(task[1])
+      const action = task[2]
       const body = await readBody(req)
       const projectId = requiredString(body, 'projectId')
-      if (action === 'approve') return sendJson(res, 200, await service.approve({ projectId, planId }))
-      if (action === 'reopen') return sendJson(res, 200, await service.reopen({ projectId, planId }))
+      if (action === 'approve') return sendJson(res, 200, await service.approve({ projectId, taskId }))
+      if (action === 'reopen') return sendJson(res, 200, await service.reopen({ projectId, taskId }))
       if (action === 'feedback') {
         const text = requiredString(body, 'text')
-        return sendJson(res, 200, await service.feedback({ projectId, planId, text }))
+        return sendJson(res, 200, await service.feedback({ projectId, taskId, text }))
       }
       const reason = optionalString(body, 'reason')
-      return sendJson(res, 200, await service.release({ projectId, planId, text: reason }))
+      return sendJson(res, 200, await service.release({ projectId, taskId, text: reason }))
     }
 
     return sendJson(res, 404, { code: 'not-found', message: `No route ${method} ${rest}.` })

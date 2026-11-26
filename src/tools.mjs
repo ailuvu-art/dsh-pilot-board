@@ -9,7 +9,7 @@
  * result does not guarantee.
  *
  * @typedef {import('./service.mjs').BoardView} BoardView
- * @typedef {import('./service.mjs').PlanView} PlanView
+ * @typedef {import('./service.mjs').TaskView} TaskView
  * @typedef {import('./service.mjs').RoadmapService} RoadmapService
  * @typedef {{ name: string, description: string, parameters: object, output: object,
  *             presentCall: (args: any) => string, execute: (args: any, exec: any) => Promise<string> }} ToolDefinition
@@ -71,9 +71,9 @@ const STATUS_NOTE = 'States: todo, in_progress, blocked, review (waiting for the
 
 /**
  * Render `roadmap_status` (SPEC §6: the roadmap title and base commit, each
- * phase with its percentage, each plan with its status and claimant, marking
- * claimable plans and the caller's own claim).
- * @param {{ view: BoardView, ownPlanId: string|null, claimable: string[], phaseId: string|null }} result
+ * milestone with its percentage, each task with its status and claimant, marking
+ * claimable tasks and the caller's own claim).
+ * @param {{ view: BoardView, ownTaskId: string|null, claimable: string[], milestoneId: string|null }} result
  * @returns {string}
  */
 export function renderStatus(result) {
@@ -88,122 +88,122 @@ export function renderStatus(result) {
     return lines.join('\n')
   }
 
-  const phases = result.phaseId === null ? view.phases : view.phases.filter((phase) => phase.id === result.phaseId)
-  if (phases.length === 0 && result.phaseId !== null) {
+  const milestones = result.milestoneId === null ? view.milestones : view.milestones.filter((milestone) => milestone.id === result.milestoneId)
+  if (milestones.length === 0 && result.milestoneId !== null) {
     lines.push('')
-    lines.push(`No phase ${result.phaseId}. Phases: ${view.phases.map((phase) => phase.id).join(', ') || 'none'}.`)
+    lines.push(`No milestone ${result.milestoneId}. Milestones: ${view.milestones.map((milestone) => milestone.id).join(', ') || 'none'}.`)
     return lines.join('\n')
   }
 
   const claimable = new Set(result.claimable)
-  const own = result.ownPlanId
-  for (const phase of phases) {
+  const own = result.ownTaskId
+  for (const milestone of milestones) {
     lines.push('')
-    lines.push(`${phase.id} ${phase.title} — ${percent(phase.progress.done, phase.progress.total)} done`)
-    if (phase.description.trim() !== '') lines.push(`  ${oneLine(phase.description, 200)}`)
-    if (phase.plans.length === 0) lines.push('  (no plans)')
-    for (const plan of phase.plans) {
+    lines.push(`${milestone.id} ${milestone.title} — ${percent(milestone.progress.done, milestone.progress.total)} done`)
+    if (milestone.description.trim() !== '') lines.push(`  ${oneLine(milestone.description, 200)}`)
+    if (milestone.tasks.length === 0) lines.push('  (no tasks)')
+    for (const task of milestone.tasks) {
       const marks = []
-      if (plan.id === own) marks.push('(yours)')
-      if (claimable.has(plan.id)) marks.push('(claimable)')
-      const who = plan.claim === null ? '' : ` · ${plan.claim.sessionId}${plan.claim.branch ? ` @ ${plan.claim.branch}` : ''}`
-      lines.push(`  ${plan.id} ${plan.title}  [${plan.status}]${who}${marks.length ? `  ${marks.join(' ')}` : ''}`)
-      if (plan.depends.length > 0) lines.push(`    depends on: ${plan.depends.join(', ')}`)
+      if (task.id === own) marks.push('(yours)')
+      if (claimable.has(task.id)) marks.push('(claimable)')
+      const who = task.claim === null ? '' : ` · ${task.claim.sessionId}${task.claim.branch ? ` @ ${task.claim.branch}` : ''}`
+      lines.push(`  ${task.id} ${task.title}  [${task.status}]${who}${marks.length ? `  ${marks.join(' ')}` : ''}`)
+      if (task.depends.length > 0) lines.push(`    depends on: ${task.depends.join(', ')}`)
     }
   }
 
   lines.push('')
-  // `ownPlanId` is the session's active claim in any of SPEC §5's active
-  // states, `review` included: a submitted plan still belongs to the agent.
+  // `ownTaskId` is the session's active claim in any of SPEC §5's active
+  // states, `review` included: a submitted task still belongs to the agent.
   if (own !== null) {
-    const plan = findPlan(view, own)
-    if (plan?.status === 'review') {
+    const task = findTask(view, own)
+    if (task?.status === 'review') {
       lines.push(`You are waiting for review of ${own}; do nothing on it until the human approves or sends feedback (feedback arrives as a new message).`)
     } else {
-      lines.push(`Your active claim: ${own}${plan ? ` ${plan.title} [${plan.status}]` : ''}. Submit it with roadmap_submit when the work is done; you cannot mark it done yourself.`)
+      lines.push(`Your active claim: ${own}${task ? ` ${task.title} [${task.status}]` : ''}. Submit it with roadmap_submit when the work is done; you cannot mark it done yourself.`)
     }
   } else if (result.claimable.length > 0) {
     lines.push(`Claimable now by you: ${result.claimable.join(', ')}. Use roadmap_claim with one of these ids.`)
   } else {
-    lines.push('Nothing is claimable by you right now: every remaining plan is claimed, done, or has an unfinished dependency.')
+    lines.push('Nothing is claimable by you right now: every remaining task is claimed, done, or has an unfinished dependency.')
   }
-  if (result.phaseId !== null) {
-    lines.push(`(Filtered to phase ${result.phaseId}; call roadmap_status without phase_id for the whole board.)`)
+  if (result.milestoneId !== null) {
+    lines.push(`(Filtered to milestone ${result.milestoneId}; call roadmap_status without milestone_id for the whole board.)`)
   }
 
   const problems = view.errors.filter((error) => error.code !== 'roadmap-missing')
   if (problems.length > 0) {
     lines.push('')
-    lines.push(`Roadmap problems (${problems.length}); valid plans still work:`)
+    lines.push(`Roadmap problems (${problems.length}); valid tasks still work:`)
     for (const error of problems) {
       lines.push(`  - ${error.code}${error.line ? ` (line ${error.line})` : ''}: ${oneLine(error.message, 200)}`)
     }
   }
-  if (view.removedPlans.length > 0) {
-    lines.push(`Removed plans still in the ledger: ${view.removedPlans.map((plan) => plan.id).join(', ')}.`)
+  if (view.removedTasks.length > 0) {
+    lines.push(`Removed tasks still in the ledger: ${view.removedTasks.map((task) => task.id).join(', ')}.`)
   }
   lines.push(STATUS_NOTE)
   return lines.join('\n')
 }
 
 /**
- * Render the `roadmap_claim` result: the plan the agent just took, plus every
+ * Render the `roadmap_claim` result: the task the agent just took, plus every
  * piece of earlier human feedback so a new claimant is not blind to it.
- * @param {{ plan: PlanView, feedback: string[] }} result
+ * @param {{ task: TaskView, feedback: string[] }} result
  * @returns {string}
  */
 export function renderClaim(result) {
-  const { plan } = result
-  const lines = [`Claimed ${plan.id} ${plan.title}.`, `Status: ${plan.status}. You have at most one claim at a time.`, '']
-  if (plan.description.trim() !== '') {
+  const { task } = result
+  const lines = [`Claimed ${task.id} ${task.title}.`, `Status: ${task.status}. You have at most one claim at a time.`, '']
+  if (task.description.trim() !== '') {
     lines.push('Description:')
-    lines.push(quote(plan.description))
+    lines.push(quote(task.description))
     lines.push('')
   }
-  lines.push(`Done when: ${plan.doneWhen ?? '(no done criteria recorded in ROADMAP.md)'}`)
-  if (plan.depends.length > 0) lines.push(`Depends on: ${plan.depends.join(', ')} (all done, checked at claim time).`)
+  lines.push(`Done when: ${task.doneWhen ?? '(no done criteria recorded in ROADMAP.md)'}`)
+  if (task.depends.length > 0) lines.push(`Depends on: ${task.depends.join(', ')} (all done, checked at claim time).`)
   if (result.feedback.length > 0) {
     lines.push('')
-    lines.push(`Earlier review feedback on this plan (${result.feedback.length}) — address all of it:`)
+    lines.push(`Earlier review feedback on this task (${result.feedback.length}) — address all of it:`)
     result.feedback.forEach((text, index) => {
       const body = quote(text, EXCERPT_LIMIT)
       lines.push(`  ${index + 1}. ${body.trimStart()}`)
     })
   }
   lines.push('')
-  lines.push('Work on it, then call roadmap_submit with a summary. Do not mark the plan done yourself: a human reviews it and either approves it or sends feedback. Use roadmap_block if you cannot proceed, roadmap_note to record progress.')
+  lines.push('Work on it, then call roadmap_submit with a summary. Do not mark the task done yourself: a human reviews it and either approves it or sends feedback. Use roadmap_block if you cannot proceed and roadmap_note to record progress.')
   return lines.join('\n')
 }
 
 /**
  * Render the confirmation of note / submit / block / unblock.
  * @param {'note'|'submit'|'block'|'unblock'} kind
- * @param {PlanView} plan
+ * @param {TaskView} task
  * @returns {string}
  */
-export function renderWrite(kind, plan) {
+export function renderWrite(kind, task) {
   switch (kind) {
     case 'note':
-      return `Note recorded on ${plan.id} ${plan.title}. Status is still ${plan.status}.`
+      return `Note recorded on ${task.id} ${task.title}. Status is still ${task.status}.`
     case 'submit':
       return [
-        `Submitted ${plan.id} ${plan.title} for review. Status: ${plan.status}.`,
-        'The summary is with the human reviewer and the plan is locked to you until they act.',
-        'Wait for the review: do not start other roadmap plans and do not change this one. The review arrives as a follow-up message — approval (the plan becomes done) or feedback (the plan returns to in_progress and you must address it, then call roadmap_submit again).',
+        `Submitted ${task.id} ${task.title} for review. Status: ${task.status}.`,
+        'Your summary has gone to the human reviewer, and the task stays locked to you until they act.',
+        'Wait for the review: do not start other roadmap tasks and do not change this one. The review arrives as a follow-up message — approval (the task becomes done) or feedback (the task returns to in_progress and you must address it, then call roadmap_submit again).',
       ].join('\n')
     case 'block':
-      return `Blocked ${plan.id} ${plan.title} with your reason. Status: ${plan.status}. You still hold the claim, so nobody else can claim this plan. Call roadmap_unblock once the blocker is gone.`
+      return `Blocked ${task.id} ${task.title} with your reason. Status: ${task.status}. You still hold the claim, so nobody else can claim this task. Call roadmap_unblock once the blocker is gone.`
     case 'unblock':
-      return `Unblocked ${plan.id} ${plan.title}. Status: ${plan.status}; the claim is still yours. Call roadmap_submit when the work is done.`
+      return `Unblocked ${task.id} ${task.title}. Status: ${task.status}; the claim is still yours. Call roadmap_submit when the work is done.`
     default:
-      return `Recorded ${kind} on ${plan.id} ${plan.title}.`
+      return `Recorded ${kind} on ${task.id} ${task.title}.`
   }
 }
 
-/** @param {BoardView} view @param {string} planId @returns {PlanView|null} */
-function findPlan(view, planId) {
-  for (const phase of view.phases) for (const plan of phase.plans) if (plan.id === planId) return plan
-  for (const plan of view.removedPlans) if (plan.id === planId) return plan
+/** @param {BoardView} view @param {string} taskId @returns {TaskView|null} */
+function findTask(view, taskId) {
+  for (const milestone of view.milestones) for (const task of milestone.tasks) if (task.id === taskId) return task
+  for (const task of view.removedTasks) if (task.id === taskId) return task
   return null
 }
 
@@ -276,25 +276,25 @@ export function createTools({ service, config, cwdOf }) {
     {
       name: 'roadmap_status',
       description:
-        'Show this project\'s roadmap: every phase with its completion percentage and every plan with its status '
+        'Show this project\'s roadmap: every milestone with its completion percentage and every task with its status '
         + `(todo, in_progress, blocked, review, done) and claimant. ${STATUS_NOTE} `
-        + 'Read this first, and again after any refusal, to see which plans are marked (claimable) for this session. '
+        + 'Read this first, and again after any refusal, to see which tasks are marked (claimable) for this session. '
         + 'The roadmap comes from ROADMAP.md on the base branch, not from your checkout.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          phase_id: {
+          milestone_id: {
             type: 'string',
-            description: 'Optional phase id such as "P1" to show one phase only. Omit for the whole board.',
+            description: 'Optional milestone id such as "M1" to show one milestone only. Omit for the whole board.',
           },
         },
       },
       output,
-      presentCall: (args) => (typeof args?.phase_id === 'string' && args.phase_id !== '' ? `Roadmap status: phase ${args.phase_id}` : 'Roadmap status'),
+      presentCall: (args) => (typeof args?.milestone_id === 'string' && args.milestone_id !== '' ? `Roadmap status: milestone ${args.milestone_id}` : 'Roadmap status'),
       async execute(args, exec) {
         return run(exec, async ({ sessionId, cwd }) => {
-          const result = await service.status({ sessionId, cwd, phaseId: args?.phase_id })
+          const result = await service.status({ sessionId, cwd, milestoneId: args?.milestone_id })
           return renderStatus(result)
         })
       },
@@ -302,24 +302,24 @@ export function createTools({ service, config, cwdOf }) {
     {
       name: 'roadmap_claim',
       description:
-        'Claim one roadmap plan for this session before doing its work. '
-        + 'Preconditions: the plan is todo, every plan it depends on is done, and this session holds no other claim. '
-        + 'The result carries the plan\'s description, done criteria, and any earlier review feedback. '
-        + 'One session can hold only one plan at a time. A claim blocks other agents and sessions from the same plan; '
-        + 'release it only through the human or by submitting the work.',
+        'Claim one roadmap task for this session before doing its work. '
+        + 'Preconditions: the task is todo, every task it depends on is done, and this session holds no other claim. '
+        + 'The result carries the task\'s description, done criteria, and any earlier review feedback. '
+        + 'One session can hold only one task at a time. A claim keeps other agents and sessions off the same task; '
+        + 'it ends only when the human releases it or approves your submitted work.',
       parameters: {
         type: 'object',
         additionalProperties: false,
-        required: ['plan_id'],
+        required: ['task_id'],
         properties: {
-          plan_id: { type: 'string', description: 'Plan id from roadmap_status, such as "P1.2".' },
+          task_id: { type: 'string', description: 'Task id from roadmap_status, such as "M1.2".' },
         },
       },
       output,
-      presentCall: (args) => `Claim plan ${String(args?.plan_id ?? '')}`,
+      presentCall: (args) => `Claim task ${String(args?.task_id ?? '')}`,
       async execute(args, exec) {
         return run(exec, async ({ sessionId, cwd }) => {
-          const result = await service.claim({ sessionId, cwd, planId: requireString(args?.plan_id, 'plan_id') })
+          const result = await service.claim({ sessionId, cwd, taskId: requireString(args?.task_id, 'task_id') })
           return renderClaim(result)
         })
       },
@@ -327,117 +327,117 @@ export function createTools({ service, config, cwdOf }) {
     {
       name: 'roadmap_note',
       description:
-        'Record a short progress note on the plan this session has claimed. The note goes into the plan timeline the board shows to the human; '
-        + 'it does not change the plan\'s status. Use it for decisions, blockers you are working around, or what you verified.',
+        'Record a short progress note on the task this session has claimed. The note goes into the task timeline the board shows to the human; '
+        + 'it does not change the task\'s status. Use it for decisions, blockers you are working around, or what you verified.',
       parameters: {
         type: 'object',
         additionalProperties: false,
-        required: ['plan_id', 'text'],
+        required: ['task_id', 'text'],
         properties: {
-          plan_id: { type: 'string', description: 'Id of the plan this session holds.' },
+          task_id: { type: 'string', description: 'Id of the task this session holds.' },
           text: { type: 'string', description: 'The note, one or two sentences of plain text.' },
         },
       },
       output,
-      presentCall: (args) => `Note on ${String(args?.plan_id ?? '')}`,
+      presentCall: (args) => `Note on ${String(args?.task_id ?? '')}`,
       async execute(args, exec) {
         return run(exec, async ({ sessionId, cwd }) => {
-          const { plan } = await service.note({
+          const { task } = await service.note({
             sessionId,
             cwd,
-            planId: requireString(args?.plan_id, 'plan_id'),
+            taskId: requireString(args?.task_id, 'task_id'),
             text: requireString(args?.text, 'text'),
           })
-          return renderWrite('note', plan)
+          return renderWrite('note', task)
         })
       },
     },
     {
       name: 'roadmap_submit',
       description:
-        'Submit the claimed plan for human review when its work is complete. The summary is what the reviewer reads, so state what changed, '
-        + 'where, and how you verified it. The plan moves to review and stays locked to this session until the human approves it (done) or sends '
-        + 'feedback (back to in_progress). Agents cannot mark a plan done; only the human approves.',
+        'Submit the claimed task for human review when its work is complete. The summary is what the reviewer reads, so state what changed, '
+        + 'where, and how you verified it. The task moves to review and stays locked to this session until the human approves it (done) or sends '
+        + 'feedback (back to in_progress). Agents cannot mark a task done; only the human approves.',
       parameters: {
         type: 'object',
         additionalProperties: false,
-        required: ['plan_id', 'summary'],
+        required: ['task_id', 'summary'],
         properties: {
-          plan_id: { type: 'string', description: 'Id of the plan this session holds.' },
+          task_id: { type: 'string', description: 'Id of the task this session holds.' },
           summary: {
             type: 'string',
-            description: 'What you did and how it was verified, written for a reviewer who has not seen your work.',
+            description: 'What you did and how you verified it, written for a reviewer who has not seen your work.',
           },
         },
       },
       output,
-      presentCall: (args) => `Submit ${String(args?.plan_id ?? '')} for review`,
+      presentCall: (args) => `Submit ${String(args?.task_id ?? '')} for review`,
       async execute(args, exec) {
         return run(exec, async ({ sessionId, cwd }) => {
-          const { plan } = await service.submit({
+          const { task } = await service.submit({
             sessionId,
             cwd,
-            planId: requireString(args?.plan_id, 'plan_id'),
+            taskId: requireString(args?.task_id, 'task_id'),
             text: requireString(args?.summary, 'summary'),
           })
-          return renderWrite('submit', plan)
+          return renderWrite('submit', task)
         })
       },
     },
     {
       name: 'roadmap_block',
       description:
-        'Mark the claimed plan blocked when you cannot continue, for example because of a missing decision, a broken environment, or a dependency '
-        + 'that is not really done. The reason is shown to the human. The claim is kept, so the plan stays reserved for this session; '
-        + 'call roadmap_unblock to resume, or tell the user why you are blocked.',
+        'Mark the claimed task blocked when you cannot continue, for example because of a missing decision, a broken environment, or a dependency '
+        + 'that is not really done. The reason is shown to the human. The claim is kept, so the task stays reserved for this session; '
+        + 'call roadmap_unblock once you can resume, or tell the user why you are blocked.',
       parameters: {
         type: 'object',
         additionalProperties: false,
-        required: ['plan_id', 'reason'],
+        required: ['task_id', 'reason'],
         properties: {
-          plan_id: { type: 'string', description: 'Id of the plan this session holds.' },
+          task_id: { type: 'string', description: 'Id of the task this session holds.' },
           reason: { type: 'string', description: 'What blocks the work and what would unblock it.' },
         },
       },
       output,
-      presentCall: (args) => `Block ${String(args?.plan_id ?? '')}`,
+      presentCall: (args) => `Block ${String(args?.task_id ?? '')}`,
       async execute(args, exec) {
         return run(exec, async ({ sessionId, cwd }) => {
-          const { plan } = await service.block({
+          const { task } = await service.block({
             sessionId,
             cwd,
-            planId: requireString(args?.plan_id, 'plan_id'),
+            taskId: requireString(args?.task_id, 'task_id'),
             text: requireString(args?.reason, 'reason'),
           })
-          return renderWrite('block', plan)
+          return renderWrite('block', task)
         })
       },
     },
     {
       name: 'roadmap_unblock',
       description:
-        'Resume the claimed plan after a block. The plan returns to in_progress and the claim stays yours. '
+        'Resume the claimed task after a block. The task returns to in_progress and the claim stays yours. '
         + 'Optionally say what changed so the timeline records why the work can continue.',
       parameters: {
         type: 'object',
         additionalProperties: false,
-        required: ['plan_id'],
+        required: ['task_id'],
         properties: {
-          plan_id: { type: 'string', description: 'Id of the plan this session holds.' },
+          task_id: { type: 'string', description: 'Id of the task this session holds.' },
           text: { type: 'string', description: 'Optional: what unblocked the work.' },
         },
       },
       output,
-      presentCall: (args) => `Unblock ${String(args?.plan_id ?? '')}`,
+      presentCall: (args) => `Unblock ${String(args?.task_id ?? '')}`,
       async execute(args, exec) {
         return run(exec, async ({ sessionId, cwd }) => {
-          const { plan } = await service.unblock({
+          const { task } = await service.unblock({
             sessionId,
             cwd,
-            planId: requireString(args?.plan_id, 'plan_id'),
+            taskId: requireString(args?.task_id, 'task_id'),
             text: typeof args?.text === 'string' && args.text.trim() !== '' ? args.text : undefined,
           })
-          return renderWrite('unblock', plan)
+          return renderWrite('unblock', task)
         })
       },
     },

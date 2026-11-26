@@ -1,5 +1,5 @@
 /**
- * Layout test for the P1 scroll issue: in a short sidebar, the last plan card's
+ * Layout test for the M1 scroll issue: in a short sidebar, the last task card's
  * review controls must be reachable by scrolling the Roadmap tab.
  *
  * The client unit tests assert that `.rb-root` carries the three declarations.
