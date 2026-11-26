@@ -23,6 +23,8 @@ export const STATUS_BY_CODE = Object.freeze({
   'session-busy': 409,
   'session-archived': 409,
   'start-unavailable': 503,
+  'unknown-session': 404,
+  'start-failed': 500,
 })
 
 /** @param {keyof typeof STATUS_BY_CODE} code @param {string} message */

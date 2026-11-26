@@ -6,9 +6,18 @@ import { createStarter, kickoffMessage } from '../../src/start.mjs'
 
 const TASK = { id: 'M1.1', title: 'Start a task', description: 'Two controls.', doneWhen: 'both work', status: 'todo', depends: [], claim: null }
 const RECORD = { commonDir: '/repos/demo/.git', repoName: 'demo', baseBranch: 'main' }
+const WORKTREE = '/repos/demo-worktrees/m1-1'
 
-/** Records every port call in order; `fail` names a step that throws. */
-function harness({ fail = null, claimable = true, archived = false, busy = false, deliverOk = true } = {}) {
+/**
+ * Records every port call in order; `fail` names a step that throws a plain
+ * Error, `claimError` makes claim throw that error instead.
+ */
+function harness({
+  fail = null, claimError = null, claimable = true, archived = false, busy = false,
+  deliverOk = true, deliverThrows = false, project = { projectId: 'p' }, ...rest
+} = {}) {
+  // `cwd: undefined` must reach cwdOf as undefined, so no default parameter.
+  const cwd = Object.hasOwn(rest, 'cwd') ? rest.cwd : '/repos/demo'
   const calls = []
   const step = (name, value) => {
     calls.push(name)
@@ -21,20 +30,29 @@ function harness({ fail = null, claimable = true, archived = false, busy = false
       if (!claimable) throw new RoadmapError('already-claimed', 'task M1.1 is already claimed', 409)
       return { task: TASK, record: RECORD }
     },
-    claim: async (op) => step(`claim:${op.sessionId}:${op.cwd}`, { task: { ...TASK, status: 'in_progress' } }),
+    claim: async (op) => {
+      const result = step(`claim:${op.sessionId}:${op.cwd}`, { task: { ...TASK, status: 'in_progress' } })
+      if (claimError) throw claimError
+      return result
+    },
   }
   const git = {
-    worktreeTarget: (input) => ({ root: '/repos/demo', branch: 'task/m1-1-start-a-task', path: '/repos/demo-worktrees/m1-1', input }),
+    resolveProject: async (dir) => step(`resolve:${dir}`, project),
+    worktreeTarget: (input) => ({ root: '/repos/demo', branch: 'task/m1-1-start-a-task', path: WORKTREE, input }),
     addWorktree: async (target) => step(`worktree:${target.branch}`, { branch: target.branch, path: target.path }),
   }
   const sessions = {
     available: () => true,
-    create: async (cwd) => step(`create:${cwd}`, 'S-new'),
+    create: async (dir) => step(`create:${dir}`, 'S-new'),
     setCwd: async (id, dir) => step(`cd:${id}:${dir}`),
     isArchived: () => archived,
     isBusy: () => busy,
-    cwdOf: async () => '/repos/demo',
-    deliver: async (id, text) => { calls.push(`deliver:${id}`); return deliverOk ? { ok: true } : { ok: false, code: 'session/not-found' } },
+    cwdOf: async () => cwd,
+    deliver: async (id) => {
+      calls.push(`deliver:${id}`)
+      if (deliverThrows) throw new Error('transport down')
+      return deliverOk ? { ok: true } : { ok: false, code: 'session/not-found' }
+    },
   }
   return { calls, starter: createStarter({ service, git, sessions }) }
 }
@@ -53,17 +71,42 @@ test('new: check → worktree → session in main repo → cd → claim → kick
   const { calls, starter } = harness()
   const result = await starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'new' })
   assert.deepEqual(calls, [
-    'check:-', 'worktree:task/m1-1-start-a-task', 'create:/repos/demo', 'cd:S-new:/repos/demo-worktrees/m1-1',
-    'claim:S-new:/repos/demo-worktrees/m1-1', 'deliver:S-new',
+    'check:-', 'worktree:task/m1-1-start-a-task', 'create:/repos/demo', `cd:S-new:${WORKTREE}`,
+    `claim:S-new:${WORKTREE}`, 'deliver:S-new',
   ])
-  assert.deepEqual(result, { sessionId: 'S-new', worktree: '/repos/demo-worktrees/m1-1', branch: 'task/m1-1-start-a-task', kickoff: { ok: true } })
+  assert.deepEqual(result, { sessionId: 'S-new', worktree: WORKTREE, branch: 'task/m1-1-start-a-task', kickoff: { ok: true } })
 })
 
-test('current: check with session → claim at its cwd → kickoff; no worktree', async () => {
+test('current: resolve project → check with session → claim at its cwd → kickoff; no worktree', async () => {
   const { calls, starter } = harness()
   const result = await starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'current', sessionId: 'S1' })
-  assert.deepEqual(calls, ['check:S1', 'claim:S1:/repos/demo', 'deliver:S1'])
+  assert.deepEqual(calls, ['resolve:/repos/demo', 'check:S1', 'claim:S1:/repos/demo', 'deliver:S1'])
   assert.deepEqual(result, { sessionId: 'S1', kickoff: { ok: true } })
+})
+
+test('current: a session in a different project is rejected before check or claim', async () => {
+  for (const project of [{ projectId: 'other' }, null]) {
+    const { calls, starter } = harness({ project })
+    await assert.rejects(starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'current', sessionId: 'S1' }), (error) => {
+      assert.equal(error.code, 'not-a-project')
+      assert.equal(error.status, 400)
+      assert.equal(error.message, 'Session S1 works in a different project than p.')
+      return true
+    })
+    assert.deepEqual(calls, ['resolve:/repos/demo'])
+  }
+})
+
+test('current: unknown-session when the session has no working directory', async () => {
+  const { calls, starter } = harness({ cwd: undefined })
+  await assert.rejects(starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'current', sessionId: 'S1' }), { code: 'unknown-session', status: 404 })
+  assert.deepEqual(calls, [])
+})
+
+test('current: not claimable → no claim, no kickoff', async () => {
+  const { calls, starter } = harness({ claimable: false })
+  await assert.rejects(starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'current', sessionId: 'S1' }), { code: 'already-claimed' })
+  assert.deepEqual(calls, ['resolve:/repos/demo', 'check:S1'])
 })
 
 test('not claimable: no side effects', async () => {
@@ -82,23 +125,54 @@ test('worktree-exists propagates and nothing else runs', async () => {
   await assert.rejects(exists.starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'new' }), { code: 'worktree-exists' })
 })
 
-for (const failing of ['create:/repos/demo', 'cd:S-new:/repos/demo-worktrees/m1-1', 'claim:S-new:/repos/demo-worktrees/m1-1']) {
-  test(`failure after the worktree (${failing.split(':')[0]}): worktree kept, path in message, no kickoff`, async () => {
+const NEW_STEPS = ['check:-', 'worktree:task/m1-1-start-a-task', 'create:/repos/demo', `cd:S-new:${WORKTREE}`, `claim:S-new:${WORKTREE}`]
+for (const failing of NEW_STEPS.slice(2)) {
+  test(`failure after the worktree (${failing.split(':')[0]}): start-failed/500, worktree kept, later steps skipped`, async () => {
     const { calls, starter } = harness({ fail: failing })
+    const sessionMade = !failing.startsWith('create')
     await assert.rejects(starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'new' }), (error) => {
-      assert.match(error.message, /\/repos\/demo-worktrees\/m1-1/)
+      assert.ok(error instanceof RoadmapError)
+      assert.equal(error.code, 'start-failed')
+      assert.equal(error.status, 500)
+      assert.ok(error.message.includes(`worktree kept at ${WORKTREE}`), error.message)
+      assert.equal(error.message.includes('session S-new kept'), sessionMade, error.message)
       return true
     })
-    assert.ok(!calls.some((call) => call.startsWith('deliver')))
-    assert.ok(!calls.some((call) => /remove|delete|prune/.test(call)))
+    assert.deepEqual(calls, NEW_STEPS.slice(0, NEW_STEPS.indexOf(failing) + 1))
   })
 }
+
+test('claim race after the worktree keeps the RoadmapError code and status and names path and session', async () => {
+  const { calls, starter } = harness({ claimError: new RoadmapError('already-claimed', 'task M1.1 is already claimed by session S9', 409) })
+  await assert.rejects(starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'new' }), (error) => {
+    assert.equal(error.code, 'already-claimed')
+    assert.equal(error.status, 409)
+    assert.ok(error.message.includes(WORKTREE), error.message)
+    assert.ok(error.message.includes('session S-new kept'), error.message)
+    return true
+  })
+  assert.ok(!calls.some((call) => call.startsWith('deliver')))
+})
 
 test('kickoff failure keeps the claim and reports it', async () => {
   const { calls, starter } = harness({ deliverOk: false })
   const result = await starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'current', sessionId: 'S1' })
   assert.deepEqual(result.kickoff, { ok: false, code: 'session/not-found' })
   assert.ok(calls.includes('claim:S1:/repos/demo'))
+})
+
+test('new: kickoff failure still returns the session, worktree and branch', async () => {
+  const { calls, starter } = harness({ deliverOk: false })
+  const result = await starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'new' })
+  assert.deepEqual(result, { sessionId: 'S-new', worktree: WORKTREE, branch: 'task/m1-1-start-a-task', kickoff: { ok: false, code: 'session/not-found' } })
+  assert.ok(calls.includes(`claim:S-new:${WORKTREE}`))
+})
+
+test('deliver throwing is reported as kickoff.ok false, not thrown', async () => {
+  const { starter } = harness({ deliverThrows: true })
+  const result = await starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'current', sessionId: 'S1' })
+  assert.equal(result.kickoff.ok, false)
+  assert.equal(typeof result.kickoff.code, 'string')
 })
 
 test('current: archived or busy session rejected before any side effect', async () => {

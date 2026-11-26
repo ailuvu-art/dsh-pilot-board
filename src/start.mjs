@@ -16,11 +16,18 @@ export function kickoffMessage(task) {
   ].join('\n')
 }
 
-/** Wrap a failure after the worktree exists: keep the code, name the kept path. */
-function afterWorktree(error, worktree) {
-  const code = typeof error?.code === 'string' ? error.code : 'start-failed'
-  const status = typeof error?.status === 'number' ? error.status : 500
-  return new RoadmapError(code, `${String(error?.message ?? error)} (worktree kept at ${worktree})`, status)
+/**
+ * Wrap a failure after the worktree exists: a RoadmapError keeps its code and
+ * status (a claim race stays `already-claimed`/409); anything else becomes
+ * `start-failed`/500. The message names the kept worktree and session.
+ * @param {unknown} error @param {string} worktree @param {string} [sessionId]
+ */
+function afterWorktree(error, worktree, sessionId) {
+  const known = error instanceof RoadmapError
+  const code = known ? error.code : 'start-failed'
+  const status = known ? error.status : 500
+  const kept = `worktree kept at ${worktree}${typeof sessionId === 'string' ? `; session ${sessionId} kept` : ''}`
+  return new RoadmapError(code, `${String(/** @type {any} */ (error)?.message ?? error)} (${kept})`, status)
 }
 
 /**
@@ -35,9 +42,15 @@ export function createStarter({ service, git, sessions, gitOptions = {} }) {
         if (typeof sessionId !== 'string' || sessionId === '') throw new RoadmapError('bad-request', '"sessionId" is required for mode "current".', 400)
         if (sessions.isArchived(sessionId)) throw new RoadmapError('session-archived', `Session ${sessionId} is archived.`, 409)
         if (sessions.isBusy(sessionId)) throw new RoadmapError('session-busy', `Session ${sessionId} is running a turn; try again when it is idle.`, 409)
-        const { task } = await service.checkClaimable({ projectId, taskId, sessionId })
         const cwd = await sessions.cwdOf(sessionId)
         if (typeof cwd !== 'string' || cwd === '') throw new RoadmapError('unknown-session', `No working directory for session ${sessionId}.`, 404)
+        // The claim is recorded against the project of `cwd`; refuse a session
+        // that works in another repository than the board's project.
+        const project = await git.resolveProject(cwd, gitOptions)
+        if (project?.projectId !== projectId) {
+          throw new RoadmapError('not-a-project', `Session ${sessionId} works in a different project than ${projectId}.`, 400)
+        }
+        const { task } = await service.checkClaimable({ projectId, taskId, sessionId })
         await service.claim({ sessionId, cwd, taskId })
         return { sessionId, kickoff: await deliver(sessionId, task) }
       }
@@ -50,7 +63,7 @@ export function createStarter({ service, git, sessions, gitOptions = {} }) {
         await sessions.setCwd(newSession, created.path)
         await service.claim({ sessionId: newSession, cwd: created.path, taskId })
       } catch (error) {
-        throw afterWorktree(error, created.path)
+        throw afterWorktree(error, created.path, newSession)
       }
       return { sessionId: newSession, worktree: created.path, branch: created.branch, kickoff: await deliver(newSession, task) }
     },
