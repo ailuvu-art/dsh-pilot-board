@@ -273,6 +273,7 @@ Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404)
 | `current` (needs `sessionId`) | check archived / busy → read the session's working directory → check it is in the same project (`not-a-project` otherwise) → check the task is claimable → claim → send the kickoff |
 
 - **Naming** (`worktreeTarget` in `src/git.mjs`): branch `task/<id>-<slug>` from the base branch; path `<parent of main worktree>/<repoName>-worktrees/<id>`.
+- **Kickoff** (`kickoffMessage`): task id and title, description, done criteria, and the AGENTS.md gate. When the task has earlier review feedback, which `claim` returns, the kickoff lists every item, as `roadmap_claim` does.
 - **Never deletes.** A failure after the worktree exists keeps the worktree, and the session when one was created, and names them in the error message. A failed kickoff keeps the claim and returns `kickoff: { ok: false, code }`.
 - **Busy** comes from a best-effort turn tracker (`turn/start` / `turn/end`): a turn still running across a Host restart counts as idle.
 - **Board**: a `todo` task whose dependencies are done shows **Start** (primary) and **Claim here** (link). Claim here appears only for the sidebar session's own project and is disabled while that session holds a claim. After a Start the board opens the new session, with up to 5 attempts.

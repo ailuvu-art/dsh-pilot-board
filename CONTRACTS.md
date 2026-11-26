@@ -168,7 +168,7 @@ export function createSessionsPort(ctx, { tracker, deliver, cwdOf }) → {
 ## src/start.mjs  (lead)
 
 ```js
-export function kickoffMessage(task) → string   // task id + title, description, done criteria, the AGENTS.md gate
+export function kickoffMessage(task, feedback = []) → string   // task id + title, description, done criteria, earlier review feedback (if any), the AGENTS.md gate
 export function createStarter({ service, git, sessions, gitOptions }) → {
   start({ projectId, taskId, mode: 'new'|'current', sessionId? }):
     Promise<{ sessionId, worktree?, branch?, kickoff: { ok: true } | { ok: false, code } }>
@@ -178,5 +178,6 @@ export function createStarter({ service, git, sessions, gitOptions }) → {
 ```
 - Step order and error codes: SPEC §10.1 and §6. `start-unavailable` when `sessions.available()` is false; `bad-request` for a bad `mode` or a missing `sessionId` in mode `current`.
 - Never deletes. A failure after the worktree exists keeps a `RoadmapError`'s code (anything else → `start-failed`/500) and appends the kept worktree and session to the message.
+- The kickoff carries the `feedback` that `service.claim` returns, as `roadmap_claim` does: after "Done when:", a block `Earlier review feedback on this task (<n>) — address all of it:` with numbered items, each clamped to 400 characters with a trailing "…". With no feedback the block is omitted.
 - Kickoff delivery never throws: a failure becomes `kickoff: { ok: false, code }` and the claim stays.
 - `createApiHandler` also takes `starter` and `startAvailable()` for `GET /capabilities` and `POST /tasks/:taskId/start`; without `starter` the start route answers `start-unavailable`.

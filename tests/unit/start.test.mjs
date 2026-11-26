@@ -14,11 +14,12 @@ const WORKTREE = '/repos/demo-worktrees/m1-1'
  */
 function harness({
   fail = null, claimError = null, claimable = true, archived = false, busy = false,
-  deliverOk = true, deliverThrows = false, project = { projectId: 'p' }, ...rest
+  deliverOk = true, deliverThrows = false, project = { projectId: 'p' }, feedback = [], ...rest
 } = {}) {
   // `cwd: undefined` must reach cwdOf as undefined, so no default parameter.
   const cwd = Object.hasOwn(rest, 'cwd') ? rest.cwd : '/repos/demo'
   const calls = []
+  const delivered = []
   const step = (name, value) => {
     calls.push(name)
     if (fail === name) throw new Error(`${name} broke`)
@@ -31,7 +32,7 @@ function harness({
       return { task: TASK, record: RECORD }
     },
     claim: async (op) => {
-      const result = step(`claim:${op.sessionId}:${op.cwd}`, { task: { ...TASK, status: 'in_progress' } })
+      const result = step(`claim:${op.sessionId}:${op.cwd}`, { view: {}, task: { ...TASK, status: 'in_progress' }, feedback })
       if (claimError) throw claimError
       return result
     },
@@ -48,13 +49,14 @@ function harness({
     isArchived: () => archived,
     isBusy: () => busy,
     cwdOf: async () => cwd,
-    deliver: async (id) => {
+    deliver: async (id, text) => {
       calls.push(`deliver:${id}`)
+      delivered.push(text)
       if (deliverThrows) throw new Error('transport down')
       return deliverOk ? { ok: true } : { ok: false, code: 'session/not-found' }
     },
   }
-  return { calls, starter: createStarter({ service, git, sessions }) }
+  return { calls, delivered, starter: createStarter({ service, git, sessions }) }
 }
 
 test('kickoff text follows the template', () => {
@@ -65,6 +67,31 @@ test('kickoff text follows the template', () => {
     'Follow AGENTS.md: code → code review → QA loop; call roadmap_submit only after QA approves. Record each gate with roadmap_note.',
   ].join('\n'))
   assert.match(kickoffMessage({ ...TASK, description: '', doneWhen: null }), /Description: —\nDone when: —/)
+})
+
+test('kickoff lists earlier review feedback, clamped to 400 characters, before the AGENTS.md line', () => {
+  const long = 'y'.repeat(450)
+  assert.equal(kickoffMessage(TASK, ['Fix the retry.\nAlso the log line.', long]), [
+    'Work on roadmap task M1.1: Start a task (claimed for this session).',
+    'Description: Two controls.',
+    'Done when: both work',
+    'Earlier review feedback on this task (2) — address all of it:',
+    '  1. Fix the retry.',
+    '     Also the log line.',
+    `  2. ${'y'.repeat(399)}…`,
+    'Follow AGENTS.md: code → code review → QA loop; call roadmap_submit only after QA approves. Record each gate with roadmap_note.',
+  ].join('\n'))
+  assert.equal(kickoffMessage(TASK, []), kickoffMessage(TASK))
+})
+
+test('both modes pass the claim feedback into the delivered kickoff', async () => {
+  for (const start of [{ mode: 'new' }, { mode: 'current', sessionId: 'S1' }]) {
+    const { delivered, starter } = harness({ feedback: ['fix X'] })
+    await starter.start({ projectId: 'p', taskId: 'M1.1', ...start })
+    assert.equal(delivered.length, 1)
+    assert.match(delivered[0], /Earlier review feedback on this task \(1\)/)
+    assert.match(delivered[0], /  1\. fix X/)
+  }
 })
 
 test('new: check → worktree → session in main repo → cd → claim → kickoff', async () => {

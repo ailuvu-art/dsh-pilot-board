@@ -5,13 +5,38 @@
  */
 import { RoadmapError } from './errors.mjs'
 
-/** @param {{ id: string, title: string, description?: string|null, doneWhen?: string|null }} task */
-export function kickoffMessage(task) {
+/** Per-item bound for review feedback, matching EXCERPT_LIMIT in tools.mjs. */
+const FEEDBACK_LIMIT = 400
+
+/**
+ * One numbered feedback item: trimmed, clamped with a trailing "…", and its
+ * extra lines indented under the text.
+ * @param {unknown} text @param {number} index @returns {string}
+ */
+function feedbackItem(text, index) {
+  const body = String(text ?? '').trim()
+  const bounded = body.length > FEEDBACK_LIMIT ? `${body.slice(0, FEEDBACK_LIMIT - 1)}…` : body
+  const prefix = `  ${index + 1}. `
+  return bounded.split('\n').map((line, at) => (at === 0 ? prefix : ' '.repeat(prefix.length)) + line.trimEnd()).join('\n')
+}
+
+/**
+ * The kickoff sent to the session after a successful claim. Earlier review
+ * feedback (from `service.claim`) is listed so a re-claimed task is not blind
+ * to it, as `roadmap_claim` does.
+ * @param {{ id: string, title: string, description?: string|null, doneWhen?: string|null }} task
+ * @param {string[]} [feedback]
+ */
+export function kickoffMessage(task, feedback = []) {
   const text = (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : '—')
+  const items = Array.isArray(feedback) ? feedback : []
   return [
     `Work on roadmap task ${task.id}: ${task.title} (claimed for this session).`,
     `Description: ${text(task.description)}`,
     `Done when: ${text(task.doneWhen)}`,
+    ...(items.length > 0
+      ? [`Earlier review feedback on this task (${items.length}) — address all of it:`, ...items.map(feedbackItem)]
+      : []),
     'Follow AGENTS.md: code → code review → QA loop; call roadmap_submit only after QA approves. Record each gate with roadmap_note.',
   ].join('\n')
 }
@@ -51,27 +76,30 @@ export function createStarter({ service, git, sessions, gitOptions = {} }) {
           throw new RoadmapError('not-a-project', `Session ${sessionId} works in a different project than ${projectId}.`, 400)
         }
         const { task } = await service.checkClaimable({ projectId, taskId, sessionId })
-        await service.claim({ sessionId, cwd, taskId })
-        return { sessionId, kickoff: await deliver(sessionId, task) }
+        const { feedback } = await service.claim({ sessionId, cwd, taskId })
+        return { sessionId, kickoff: await deliver(sessionId, task, feedback) }
       }
       const { task, record } = await service.checkClaimable({ projectId, taskId })
       const target = git.worktreeTarget({ commonDir: record.commonDir, repoName: record.repoName, taskId, title: task.title })
       const created = await git.addWorktree({ root: target.root, branch: target.branch, path: target.path, baseBranch: record.baseBranch }, gitOptions)
       let newSession
+      let feedback
       try {
         newSession = await sessions.create(target.root)
         await sessions.setCwd(newSession, created.path)
-        await service.claim({ sessionId: newSession, cwd: created.path, taskId })
+        const claimed = await service.claim({ sessionId: newSession, cwd: created.path, taskId })
+        feedback = claimed?.feedback
       } catch (error) {
         throw afterWorktree(error, created.path, newSession)
       }
-      return { sessionId: newSession, worktree: created.path, branch: created.branch, kickoff: await deliver(newSession, task) }
+      return { sessionId: newSession, worktree: created.path, branch: created.branch, kickoff: await deliver(newSession, task, feedback) }
     },
   }
 
-  async function deliver(id, task) {
+  /** @param {string} id @param {any} task @param {unknown} feedback earlier review feedback from the claim */
+  async function deliver(id, task, feedback) {
     try {
-      const result = await sessions.deliver(id, kickoffMessage(task))
+      const result = await sessions.deliver(id, kickoffMessage(task, Array.isArray(feedback) ? feedback : []))
       return result?.ok === true ? { ok: true } : { ok: false, code: String(result?.code ?? 'unknown') }
     } catch (error) {
       return { ok: false, code: String(error?.code ?? error?.message ?? 'delivery-error') }
