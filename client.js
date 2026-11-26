@@ -122,6 +122,11 @@ window.__ModuleLoader__.load({
         'task.claimHereHasClaim': 'This session already holds {id}',
         'task.started': '{id} started in session {session}',
         'task.kickoffFailed': 'Claimed, but the kickoff message was not delivered ({code})',
+        'activity.title': 'Agents',
+        'activity.working': 'working',
+        'activity.idle': 'idle',
+        'activity.preset': 'preset: {preset}',
+        'activity.open': 'Open session {name}',
         'review.summary': 'Summary from the agent',
         'review.approve': 'Approve',
         'review.approving': 'Approving…',
@@ -253,6 +258,11 @@ window.__ModuleLoader__.load({
         'task.claimHereHasClaim': 'Phiên này đang giữ {id}',
         'task.started': 'Đã bắt đầu {id} trong phiên {session}',
         'task.kickoffFailed': 'Đã nhận, nhưng chưa gửi được tin nhắn bắt đầu ({code})',
+        'activity.title': 'Tác tử',
+        'activity.working': 'đang chạy',
+        'activity.idle': 'rảnh',
+        'activity.preset': 'preset: {preset}',
+        'activity.open': 'Mở phiên {name}',
         'review.summary': 'Tóm tắt từ agent',
         'review.approve': 'Duyệt',
         'review.approving': 'Đang duyệt…',
@@ -1205,6 +1215,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-timeline-row{display:grid;grid-template-columns:auto auto 1fr;gap:1px 6px;align-items:baseline;padding:3px 0;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px}
 .rb-timeline-row:first-child{border-top:0}
 .rb-timeline-text{grid-column:1 / -1;white-space:pre-wrap;color:var(--dsw-alias-label-secondary);padding-left:2px}
+.rb-agents{margin-top:6px;padding:6px 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.rb-agent-list{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
+.rb-agent{display:flex;align-items:center;gap:6px;min-width:0;font-size:11px}
+.rb-agent-name{flex:0 1 auto;min-width:0;font-weight:600}
+.rb-agent-model{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-agent-state{flex:none;white-space:nowrap}
+.rb-agent-working{color:var(--dsw-alias-state-success-primary)}
+.rb-agent-idle{color:var(--dsw-alias-label-tertiary)}
 .rb-status{display:inline-flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;color:var(--dsw-alias-state-success-primary)}
 .rb-status-off{color:var(--dsw-alias-label-secondary)}
 .rb-status-error{color:var(--dsw-alias-state-error-primary)}
@@ -1408,6 +1426,75 @@ textarea.rb-input{min-height:54px;resize:vertical}
           }, busy === 'feedback' ? t('review.feedbackSending') : t('review.feedbackSend'))))
     }
 
+    /** Bounds for a rendered agent tree (a damaged payload must not hang the card). */
+    const AGENT_MAX_DEPTH = 32
+    const AGENT_MAX_ROWS = 200
+
+    /**
+     * The agent rows of a task's `activity` tree, depth first, each with its
+     * depth. A node without a session id is dropped with its subtree.
+     * @returns {{ node: object, depth: number }[]}
+     */
+    function agentRowsOf(activity) {
+      const rows = []
+      const visit = (node, depth) => {
+        if (rows.length >= AGENT_MAX_ROWS || depth > AGENT_MAX_DEPTH) return
+        if (node === null || typeof node !== 'object' || typeof node.sessionId !== 'string' || node.sessionId === '') return
+        rows.push({ node, depth })
+        if (Array.isArray(node.children)) for (const child of node.children) visit(child, depth + 1)
+      }
+      visit(activity, 0)
+      return rows
+    }
+
+    /** "provider/model (effort)", or what of it is known. */
+    function agentModelText(node) {
+      const str = (value) => (typeof value === 'string' && value !== '' ? value : null)
+      const model = str(node.model)
+      if (model === null) return null
+      const provider = str(node.provider)
+      const effort = str(node.effort)
+      return `${provider === null ? '' : `${provider}/`}${model}${effort === null ? '' : ` (${effort})`}`
+    }
+
+    /** One agent: state dot, name (opens its session), model, preset, state. */
+    function AgentRow({ node, depth, handlers, t }) {
+      const state = node.state === 'working' ? 'working' : 'idle'
+      const name = typeof node.name === 'string' && node.name !== '' ? node.name : shortSession(node.sessionId)
+      const model = agentModelText(node)
+      const preset = typeof node.preset === 'string' && node.preset !== '' ? node.preset : null
+      const canOpen = typeof handlers?.openSession === 'function'
+      const open = () => {
+        void Promise.resolve(handlers.openSession(node.sessionId)).then((result) => {
+          if (result !== undefined && result !== null && result.ok !== true) handlers.onFailure?.(result)
+        })
+      }
+      return h('li', {
+        className: 'rb-agent', 'data-session': node.sessionId, 'data-depth': depth, 'data-state': state,
+        style: { paddingLeft: `${depth * 14}px` },
+      },
+      depth > 0 ? h('span', { className: 'rb-caption', 'aria-hidden': 'true' }, '└') : null,
+      h('span', { className: `rb-dot rb-agent-${state}`, 'aria-hidden': 'true' }),
+      canOpen
+        ? h('button', { type: 'button', className: 'rb-btn rb-btn-link rb-agent-name', title: t('activity.open', { name }), onClick: open }, name)
+        : h('span', { className: 'rb-agent-name', title: node.sessionId }, name),
+      model === null ? null : h('span', { className: 'rb-mono rb-caption rb-agent-model', title: model }, model),
+      preset === null ? null : h('span', { className: 'rb-caption' }, t('activity.preset', { preset })),
+      h('span', { className: 'rb-grow' }),
+      h('span', { className: `rb-agent-state rb-agent-${state}` }, t(`activity.${state}`)))
+    }
+
+    /** The live tree of agents working on a claimed task. */
+    function AgentTree({ activity, handlers, t }) {
+      const rows = agentRowsOf(activity)
+      if (rows.length === 0) return null
+      return h('div', { className: 'rb-agents' },
+        h('h4', { className: 'rb-section-title' }, t('activity.title')),
+        h('ul', { className: 'rb-agent-list', 'aria-label': t('activity.title') }, rows.map(({ node, depth }) => h(AgentRow, {
+          key: `${node.sessionId}-${depth}`, node, depth, handlers, t,
+        }))))
+    }
+
     /** One task: ID, title, badge, claim facts, dependencies, text, timeline. */
     function TaskCard({ task, index, now, disabled, handlers, t }) {
       const [showDescription, setShowDescription] = useState(false)
@@ -1469,6 +1556,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
             title: ownTaskId !== null ? t('task.claimHereHasClaim', { id: ownTaskId }) : t('task.claimHereHint'),
             onClick: () => handlers.claimHere(task.id),
           }, t('task.claimHere'))))
+      }
+
+      if (task.activity !== null && typeof task.activity === 'object') {
+        children.push(h(AgentTree, { key: 'agents', activity: task.activity, handlers, t }))
       }
 
       if (depends.length > 0) {

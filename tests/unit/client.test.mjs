@@ -1589,3 +1589,95 @@ test('Start opens the new session; Claim here claims in this session without nav
     { projectId: 'p1', mode: 'current', sessionId: 'render-session' },
   ])
 })
+
+/* ── Agent activity on task cards (M1.2) ──────────────────────────────────── */
+
+/** startView with an agent tree on M1.2: a working main agent, one working and one idle sub-agent, one nested. */
+function activityView(activity = {
+  sessionId: 'sess-main', name: 'main', provider: 'anthropic', model: 'claude', effort: 'high', preset: 'default', state: 'working',
+  children: [
+    {
+      sessionId: 'sess-impl', name: 'impl-3', provider: 'anthropic', model: 'claude', state: 'working',
+      children: [{ sessionId: 'sess-probe', name: 'probe', state: 'idle', children: [] }],
+    },
+    { sessionId: 'sess-review', name: 'review-2', model: 'claude', state: 'idle', children: [] },
+  ],
+}) {
+  const view = startView('sess-main')
+  view.milestones[0].tasks = view.milestones[0].tasks.map(task => ({ ...task, activity: task.id === 'M1.2' ? activity : null }))
+  return view
+}
+
+/** The rendered M1.2 card with `openSession` recorded into `opened`. */
+function activityCard({ dict = locales.en, view = activityView(), opened = [] } = {}) {
+  const tr = translate(dict)
+  const slots = applyWith({ locale: { register: () => () => {}, bind: () => tr } })
+  hooks.renderSnapshot(view, tr, 'render-session', null, undefined, { start: true })
+  const row = findComponent(slots[0].component({ sessionId: 'render-session' }), 'MilestoneRow')
+  const card = walk(row.type({ ...row.props, open: true })).find(node => node.type?.name === 'TaskCard' && node.props.task.id === 'M1.2')
+  assert.ok(card !== undefined, 'the M1.2 card renders')
+  const handlers = { ...card.props.handlers, openSession: (id) => { opened.push(id); return { ok: true } } }
+  return card.type({ ...card.props, handlers })
+}
+
+/** Every rendered agent row (element with data-session), calling function components. */
+function agentRows(tree) {
+  const out = []
+  const visit = (node, depth = 0) => {
+    if (node === null || typeof node !== 'object' || depth > 60) return
+    if (Array.isArray(node)) { for (const child of node) visit(child, depth); return }
+    if (typeof node.type === 'function') { visit(node.type(node.props ?? {}), depth + 1); return }
+    if (typeof node.props?.['data-session'] === 'string') out.push(node)
+    visit(node.props?.children, depth + 1)
+  }
+  visit(tree)
+  return out
+}
+
+test('a claimed task shows its agent tree: name, model and effort, preset, state, nesting', () => {
+  const tree = activityCard()
+  const text = textOf(tree)
+  assert.match(text, /Agents/)
+  const rows = agentRows(tree)
+  assert.deepEqual(rows.map(row => row.props['data-session']), ['sess-main', 'sess-impl', 'sess-probe', 'sess-review'])
+  assert.deepEqual(rows.map(row => row.props['data-depth']), [0, 1, 2, 1])
+  assert.deepEqual(rows.map(row => row.props['data-state']), ['working', 'working', 'idle', 'idle'])
+  const main = textOf(rows[0])
+  assert.match(main, /main/)
+  assert.match(main, /anthropic\/claude \(high\)/)
+  assert.match(main, /preset: default/)
+  assert.match(main, /working/)
+  assert.match(textOf(rows[1]), /impl-3/)
+  assert.doesNotMatch(textOf(rows[1]), /preset/, 'no preset, no preset label')
+  assert.match(textOf(rows[2]), /idle/)
+  assert.match(textOf(rows[3]), /^.*claude.*$/)
+})
+
+test('clicking an agent row opens that session', () => {
+  const opened = []
+  const tree = activityCard({ opened })
+  const rows = agentRows(tree)
+  const link = (row) => walk(row).find(node => node.type === 'button')
+  link(rows[0]).props.onClick()
+  link(rows[2]).props.onClick()
+  assert.deepEqual(opened, ['sess-main', 'sess-probe'])
+  assert.equal(link(rows[1]).props.title, 'Open session impl-3')
+})
+
+test('the agent tree renders in Vietnamese', () => {
+  const tree = activityCard({ dict: locales.vi })
+  const rows = agentRows(tree)
+  assert.match(textOf(tree), /Tác tử/)
+  assert.match(textOf(rows[0]), /đang chạy/)
+  assert.match(textOf(rows[0]), /preset: default/)
+  assert.match(textOf(rows[2]), /rảnh/)
+  assert.equal(walk(rows[1]).find(node => node.type === 'button').props.title, 'Mở phiên impl-3')
+})
+
+test('no tree renders without activity, and a malformed tree degrades to what is readable', () => {
+  assert.equal(agentRows(activityCard({ view: activityView(null) })).length, 0)
+  const odd = { sessionId: 'sess-main', state: 'weird', children: [null, { name: 'no-id' }, { sessionId: 'c', children: 'x' }] }
+  const rows = agentRows(activityCard({ view: activityView(odd) }))
+  assert.deepEqual(rows.map(row => row.props['data-session']), ['sess-main', 'c'])
+  assert.deepEqual(rows.map(row => row.props['data-state']), ['idle', 'idle'])
+})

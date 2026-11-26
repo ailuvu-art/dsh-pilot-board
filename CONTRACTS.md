@@ -181,3 +181,22 @@ export function createStarter({ service, git, sessions, gitOptions }) → {
 - The kickoff carries the `feedback` that `service.claim` returns, as `roadmap_claim` does: after "Done when:", a block `Earlier review feedback on this task (<n>) — address all of it:` with numbered items, each clamped to 400 characters with a trailing "…". With no feedback the block is omitted.
 - Kickoff delivery never throws: a failure becomes `kickoff: { ok: false, code }` and the claim stays.
 - `createApiHandler` also takes `starter` and `startAvailable()` for `GET /capabilities` and `POST /tasks/:taskId/start`; without `starter` the start route answers `start-unavailable`.
+
+## src/activity.mjs  (lead)
+
+```js
+export function foldActivity(events) → { provider?, model?, effort?, preset?, label?, working: boolean }
+export function createActivityTracker({ query, isLive, archived, log, now }) → {
+  onEvent(session, event),          // global session/event feed
+  activityOf(claimantSessionId): Activity,   // SPEC §9; the first call starts a rebuild from sessionQuery
+  subscribe(fn: () => void): () => void,     // fired when a tracked tree changes
+  touch(),                          // archive / unarchive
+  settled(): Promise<void>,         // tests: every rebuild and log read in flight has finished
+}
+export function decorateView(view, activityOf) → BoardView   // copy with `activity` on every task (null unless claimed)
+export function withActivity(service, tracker, { intervalMs = 1000, now, setTimer, clearTimer }) → RoadmapService
+```
+- `query()` is `ctx.get('sessionQuery')` (read per call): `filterSessions([])` (else `listSessions()`), then per session `inspectSession(id, read)` (else `readSession(id)`).
+- Only `origin: 'subagent'` sessions are children of their `parentSession`. Unrelated top-level sessions are never kept.
+- Live facts win over the log per group (model+provider+effort, preset, label, working). An open turn in a log is working only when `isLive(id)`.
+- `withActivity` decorates every BoardView-returning method and `subscribe`; a tracker change re-sends `service.view(projectId)` at most once per `intervalMs`, only when the activity signature changed. Only the HTTP/SSE layer gets the wrapped service; the tools keep the plain one.

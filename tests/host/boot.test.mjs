@@ -195,6 +195,80 @@ test('boot: normal load opens only the active domain; the archive domain opens o
   await restart.f.dispose()
 })
 
+test('host boot: claimed tasks carry the live agent tree on /view and the SSE stream', async (t) => {
+  const r = repo()
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
+  const f = fakeCtx({ s1: r.main })
+  const get = f.ctx.get
+  const child = { id: 'c1', createdAt: 2, isSeeded: false, parentSession: 's1', origin: 'subagent' }
+  const archived = []
+  const sessionQuery = {
+    filterSessions: async () => [{ header: { id: 's1', createdAt: 1, isSeeded: false }, live: true }, { header: child, live: true }],
+    inspectSession: async (id, read) => read({ snapshotEvents: () => id === 'c1'
+      ? [{ type: 'subagent/descriptor', data: { label: 'impl-1' } }, { type: 'model/selection', data: { provider: 'p', model: 'm', reasoningEffort: 'high' } }]
+      : [{ type: 'agent-preset/selected', data: { agentPreset: 'default' } }] }),
+  }
+  f.ctx.get = name => name === 'sessionQuery' ? sessionQuery : name === 'workspaceRegistry' ? { archivedSessionIds: archived } : get(name)
+  await apply(f.ctx, {})
+  const call = (name, args, id) => f.tools.get(name).execute(args, f.exec(id))
+  assert.match(await call('roadmap_claim', { task_id: 'M1.1' }, 's1'), /^Claimed M1\.1/)
+
+  const srv = http.createServer(f.routes[0].handler).listen(0)
+  await new Promise(res => srv.on('listening', res))
+  t.after(() => srv.close())
+  const base = `http://127.0.0.1:${srv.address().port}/api/roadmap-board`
+  const first = await (await fetch(`${base}/view?sessionId=s1`)).json()
+  assert.equal(first.milestones[0].tasks[0].activity.sessionId, 's1')
+  assert.equal(first.milestones[0].tasks[1].activity, null)
+  const projectId = first.project.projectId
+
+  // Open the stream, then let the rebuild land and a live turn start.
+  const frames = []
+  const controller = new AbortController()
+  const stream = await fetch(`${base}/stream?projectId=${encodeURIComponent(projectId)}`, { signal: controller.signal })
+  const reader = stream.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const pump = (async () => {
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) return
+        buffer += decoder.decode(value, { stream: true })
+        let at
+        while ((at = buffer.indexOf('\n\n')) >= 0) {
+          const frame = buffer.slice(0, at)
+          buffer = buffer.slice(at + 2)
+          if (frame.startsWith('data: ')) frames.push(JSON.parse(frame.slice(6)))
+        }
+      }
+    } catch {}
+  })()
+  const until = async (predicate) => {
+    for (let i = 0; i < 150 && !predicate(); i++) await new Promise(res => setTimeout(res, 20))
+    assert.ok(predicate())
+  }
+  const activity = () => frames.at(-1)?.milestones[0].tasks[0].activity
+  await until(() => activity()?.children?.[0]?.name === 'impl-1')
+  assert.deepEqual(activity(), {
+    sessionId: 's1', name: 'main', preset: 'default', state: 'idle',
+    children: [{ sessionId: 'c1', name: 'impl-1', provider: 'p', model: 'm', effort: 'high', state: 'idle', children: [] }],
+  })
+  f.handlers['session/event']({ header: child }, { type: 'turn/start', data: { turn: 1 } })
+  await until(() => activity()?.children?.[0]?.state === 'working')
+  f.handlers['session/event']({ header: child }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  await until(() => activity()?.children?.[0]?.state === 'idle')
+  archived.push('c1')
+  f.handlers['workspace/session-archived']({ sessionId: 'c1' })
+  await until(() => activity()?.children?.length === 0)
+  const view = await (await fetch(`${base}/view?projectId=${encodeURIComponent(projectId)}`)).json()
+  assert.deepEqual(view.milestones[0].tasks[0].activity.children, [])
+
+  controller.abort()
+  await pump
+  await f.dispose()
+})
+
 test('host boot: /capabilities reports start once a sessionController exists', async (t) => {
   const r = repo()
   t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))

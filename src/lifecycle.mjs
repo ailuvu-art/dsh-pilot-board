@@ -96,9 +96,10 @@ export function createSessionsPort(ctx, { tracker, deliver, cwdOf }) {
 /**
  * Wire DSH events to the service.
  * @param {object} ctx
- * @param {{ service: object, config: object, log: (m: string) => void, tracker?: ReturnType<typeof createTurnTracker> }} deps
+ * @param {{ service: object, config: object, log: (m: string) => void, tracker?: ReturnType<typeof createTurnTracker>,
+ *           activity?: { onEvent: (session: unknown, event: unknown) => void, touch: () => void } }} deps
  */
-export function wireLifecycle(ctx, { service, config, log, tracker }) {
+export function wireLifecycle(ctx, { service, config, log, tracker, activity }) {
   if (config.autoReleaseOnError) {
     ctx.on('session/event', (session, event) => {
       const cause = releaseCauseForTurnEnd(event)
@@ -109,7 +110,28 @@ export function wireLifecycle(ctx, { service, config, log, tracker }) {
     }, { global: true })
   }
   if (tracker !== undefined) ctx.on('session/event', (session, event) => tracker.onEvent(session, event), { global: true })
+  if (activity !== undefined) {
+    ctx.on('session/event', (session, event) => {
+      try {
+        activity.onEvent(session, event)
+      } catch (error) {
+        log(`roadmap-board: activity event failed: ${String(error?.message ?? error)}`)
+      }
+    }, { global: true })
+    // Archived sub-agents leave the tree; an unarchived one comes back once the
+    // registry has dropped its id (it fires this event before that write).
+    ctx.on('workspace/session-unarchiving', ({ sessionId } = {}) => {
+      let tries = 0
+      const check = () => {
+        const ids = ctx.get?.('workspaceRegistry')?.archivedSessionIds
+        if (ids === undefined || ![...ids].includes(sessionId) || ++tries >= 50) activity.touch()
+        else setTimeout(check, 100).unref?.()
+      }
+      setTimeout(check, 0).unref?.()
+    })
+  }
   ctx.on('workspace/session-archived', ({ sessionId }) => {
+    activity?.touch()
     service.releaseSession(sessionId, 'session archived').catch(e => log(`roadmap-board: archive release failed: ${String(e)}`))
   })
 }

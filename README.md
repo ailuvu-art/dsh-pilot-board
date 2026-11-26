@@ -77,6 +77,18 @@ A `todo` task whose dependencies are done shows two controls:
 
 Start never deletes anything: if the branch or path already exists it stops with `worktree-exists`, and a later failure keeps the worktree and session and names them in the error. Both controls need the DSH session controller and working-directory service; without them `GET /api/roadmap-board/capabilities` reports `start: false` and the controls are hidden.
 
+## Agent activity
+
+A claimed task (`in_progress`, `blocked`, `review`) shows a live **Agents** tree: the claimant session (`main`) and its sub-agents at any depth, each with its model (and reasoning effort), preset, and **working** or **idle**. Click a row to open that session. Archived sessions are hidden.
+
+```
+● main      anthropic/claude (high)  preset: default   working
+  └ ● impl-3  anthropic/claude                          working
+  └ ● review-2                                          idle
+```
+
+The tree is in memory only. It follows the Host's session events live and, after a restart, is rebuilt from the session store the first time the board shows the task. Changes reach the board over the existing stream, at most once per second per project.
+
 ## Install (web profile)
 
 ```bash

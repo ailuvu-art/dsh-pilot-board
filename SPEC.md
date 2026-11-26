@@ -241,6 +241,15 @@ interface TaskView {
   claim: { sessionId; worktree; branch; at } | null
   lastSummary: string | null
   timeline: LedgerEvent[]          // newest last, bounded
+  activity?: Activity | null       // REST/SSE only (§10.2): the claimant's agent tree on in_progress/blocked/review, else null
+}
+
+interface Activity {
+  sessionId: string
+  name: string                     // 'main' for the claimant, else the sub-agent's descriptor label (or a short id)
+  provider?: string; model?: string; effort?: string; preset?: string
+  state: 'working' | 'idle'
+  children: Activity[]
 }
 ```
 
@@ -277,6 +286,15 @@ Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404)
 - **Never deletes.** A failure after the worktree exists keeps the worktree, and the session when one was created, and names them in the error message. A failed kickoff keeps the claim and returns `kickoff: { ok: false, code }`.
 - **Busy** comes from a best-effort turn tracker (`turn/start` / `turn/end`): a turn still running across a Host restart counts as idle.
 - **Board**: a `todo` task whose dependencies are done shows **Start** (primary) and **Claim here** (link). Claim here appears only for the sidebar session's own project and is disabled while that session holds a claim. After a Start the board opens the new session, with up to 5 attempts.
+
+### 10.2 Agent activity on task cards
+
+Every claimed task (`in_progress`, `blocked`, `review`) carries `activity`: the claimant session (`main`) and every sub-agent below it at any depth (`origin: 'subagent'` and a `parentSession` chain that reaches the claimant). Archived sessions are hidden. Clicking a row opens that session.
+
+- **Live** (`src/activity.mjs`, `createActivityTracker`): the global `session/event` feed. `turn/start` → working, `turn/end` → idle; `model/selection`, `agent-preset/selected`, and `subagent/descriptor` give the model (+effort), preset, and name. A sub-agent first seen live is filled in from its log once.
+- **Rebuild**: on the first view of a claimant (after a restart, too), `sessionQuery.filterSessions([])` lists the sessions; the claimant's subtree is folded from each session's log (`inspectSession`, else `readSession`). An open turn in the log counts as working only for a live session. Live facts win over the log. A failed rebuild is logged and retried after 30 s.
+- **Storage**: none. The tracker is in memory; the ledger and the storage schema are unchanged. The agent tools (`roadmap_status`) do not carry `activity`.
+- **Push**: an activity change re-sends the project's view on the existing SSE stream, at most once per second per project, and only when some task's `activity` changed.
 
 ## 11. Configuration (`cordis.patch.yml`)
 
