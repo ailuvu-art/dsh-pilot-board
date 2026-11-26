@@ -114,6 +114,14 @@ window.__ModuleLoader__.load({
         'task.release': 'Release',
         'task.reopen': 'Reopen',
         'task.notes': 'Notes',
+        'task.start': 'Start',
+        'task.startHint': 'New session in a new worktree, task claimed',
+        'task.starting': 'Starting…',
+        'task.claimHere': 'Claim here',
+        'task.claimHereHint': 'Claim in this session and start the agent',
+        'task.claimHereHasClaim': 'This session already holds {id}',
+        'task.started': '{id} started in session {session}',
+        'task.kickoffFailed': 'Claimed, but the kickoff message was not delivered ({code})',
         'review.summary': 'Summary from the agent',
         'review.approve': 'Approve',
         'review.approving': 'Approving…',
@@ -158,6 +166,11 @@ window.__ModuleLoader__.load({
         'error.missing-session': 'This tab needs a Session to resolve its project.',
         'error.unknown-session': 'The Host has no working directory for this Session.',
         'error.open-failed': 'That claimant session could not be opened; it may no longer exist.',
+        'error.worktree-exists': 'A worktree or branch for this task already exists.',
+        'error.session-busy': 'This session is running; try again when it is idle.',
+        'error.session-archived': 'This session is archived.',
+        'error.start-unavailable': 'Starting sessions is not available on this Host.',
+        'error.start-failed': 'Starting failed; any created worktree or session was kept.',
         'error.roadmap-invalid': 'ROADMAP.md has problems; see the list above.',
         'error.unknown-task': 'That task is not in the roadmap.',
         'error.already-claimed': 'This task is already claimed.',
@@ -232,6 +245,14 @@ window.__ModuleLoader__.load({
         'task.release': 'Thu hồi',
         'task.reopen': 'Mở lại',
         'task.notes': 'Ghi chú',
+        'task.start': 'Bắt đầu',
+        'task.startHint': 'Phiên mới trong worktree mới, đã nhận nhiệm vụ',
+        'task.starting': 'Đang bắt đầu…',
+        'task.claimHere': 'Nhận tại đây',
+        'task.claimHereHint': 'Nhận trong phiên này và cho agent bắt đầu',
+        'task.claimHereHasClaim': 'Phiên này đang giữ {id}',
+        'task.started': 'Đã bắt đầu {id} trong phiên {session}',
+        'task.kickoffFailed': 'Đã nhận, nhưng chưa gửi được tin nhắn bắt đầu ({code})',
         'review.summary': 'Tóm tắt từ agent',
         'review.approve': 'Duyệt',
         'review.approving': 'Đang duyệt…',
@@ -276,6 +297,11 @@ window.__ModuleLoader__.load({
         'error.missing-session': 'Thẻ này cần một phiên để xác định dự án.',
         'error.unknown-session': 'Host không có thư mục làm việc cho phiên này.',
         'error.open-failed': 'Không mở được phiên người nhận việc; có thể phiên đã không còn.',
+        'error.worktree-exists': 'Worktree hoặc nhánh cho nhiệm vụ này đã tồn tại.',
+        'error.session-busy': 'Phiên này đang chạy; thử lại khi rảnh.',
+        'error.session-archived': 'Phiên này đã lưu trữ.',
+        'error.start-unavailable': 'Host này không hỗ trợ bắt đầu phiên.',
+        'error.start-failed': 'Bắt đầu thất bại; worktree hoặc phiên đã tạo vẫn được giữ.',
         'error.missing-project': 'Chưa chọn dự án.',
         'error.missing-session': 'Thẻ này cần một phiên để xác định dự án.',
         'error.roadmap-invalid': 'ROADMAP.md có lỗi; xem danh sách phía trên.',
@@ -369,6 +395,15 @@ window.__ModuleLoader__.load({
         }
       }
       return index
+    }
+
+    /** The task this Session holds an open claim on (in progress, blocked or in review), or null. */
+    function ownTaskOf(index, sessionId) {
+      if (typeof sessionId !== 'string' || sessionId === '' || !(index instanceof Map)) return null
+      for (const task of index.values()) {
+        if (task.claim?.sessionId === sessionId && ['in_progress', 'blocked', 'review'].includes(task.status)) return task.id
+      }
+      return null
     }
 
     /** Milestones that can be rendered: an object with a string id. */
@@ -957,6 +992,65 @@ window.__ModuleLoader__.load({
       })
     }
 
+    /**
+     * POST /tasks/:id/start. The answer is `{ sessionId, worktree?, branch?,
+     * kickoff }`, not a BoardView, so the store keeps its view (the stream
+     * brings the claim). Reports work like `taskRequest`.
+     * @param {any} store
+     * @param {string} taskId
+     * @param {{ mode: 'new' | 'current', sessionId?: string }} body
+     * @param {string | null} projectId
+     */
+    async function startRequest(store, taskId, body, projectId) {
+      if (store === null || projectId === null || projectId === '') throw new BoardError('missing-project', 'No project selected.')
+      report(store, true)
+      try {
+        return await request(`/tasks/${encodeURIComponent(taskId)}/start`, { method: 'POST', body: { projectId, ...body } })
+      } finally {
+        report(store, false)
+      }
+    }
+
+    /** `{ start }` from GET /capabilities, once per page load; a failure is not cached. */
+    let CAPABILITIES = null
+
+    /** @param {{ refresh?: boolean }} [options] @returns {Promise<{ start: boolean }>} */
+    async function loadCapabilities({ refresh = false } = {}) {
+      if (CAPABILITIES !== null && !refresh) return CAPABILITIES
+      try {
+        const payload = await request('/capabilities')
+        CAPABILITIES = { start: payload?.start === true }
+      } catch {
+        if (refresh) CAPABILITIES = null
+      }
+      return CAPABILITIES ?? { start: false }
+    }
+
+    const START_OPEN_ATTEMPTS = 5
+    const START_OPEN_DELAY_MS = 400
+    const sleep = (ms) => new Promise(resolve => globalThis.setTimeout(resolve, ms))
+
+    /**
+     * Open a session the Host just created: the client may not list it yet, so
+     * `{ ok: false }` is retried up to five attempts, 400 ms apart. Never rejects.
+     * @param {(sessionId: string) => Promise<{ ok: boolean, code?: string }>} openSession
+     * @param {string} sessionId
+     * @param {{ wait?: (ms: number) => Promise<unknown> }} [options]
+     */
+    async function openWithRetry(openSession, sessionId, { wait = sleep } = {}) {
+      let result = { ok: false, code: 'open-failed' }
+      for (let attempt = 1; attempt <= START_OPEN_ATTEMPTS; attempt += 1) {
+        try {
+          result = await openSession(sessionId)
+        } catch (error) {
+          result = { ok: false, code: String(error?.message ?? 'open-failed') }
+        }
+        if (result?.ok !== false || attempt === START_OPEN_ATTEMPTS) return result
+        await wait(START_OPEN_DELAY_MS)
+      }
+      return result
+    }
+
     /** POST /reload: re-read the base branch now. */
     function reloadProject(store, projectId) {
       return mutate(store, projectId, '/reload', { body: { projectId } })
@@ -1009,6 +1103,7 @@ window.__ModuleLoader__.load({
 .rb-grow{flex:1 1 auto;min-width:0}
 .rb-row{display:flex;align-items:center;gap:6px;min-width:0}
 .rb-wrap{flex-wrap:wrap;row-gap:4px}
+.rb-start{margin-top:6px;gap:8px}
 .rb-card{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);padding:10px}
 .rb-section-title{margin:0;font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dsw-alias-label-secondary)}
 .rb-title{margin:0;font-size:14px;font-weight:600;line-height:1.3}
@@ -1323,6 +1418,24 @@ textarea.rb-input{min-height:54px;resize:vertical}
             h('span', { className: 'rb-caption' }, t('task.updated', { time: relativeTime(updated, now, t) })))),
         h(TaskActions, { task, disabled, run: handlers?.run, t })))
 
+      // Start / Claim here: only for a todo task with no claim and every dependency done.
+      const claimable = task.status === 'todo' && (task.claim === null || task.claim === undefined)
+        && depends.every(id => index instanceof Map && index.get(id)?.status === 'done')
+      if (claimable && typeof handlers?.start === 'function') {
+        const ownTaskId = typeof handlers.ownTaskId === 'string' ? handlers.ownTaskId : null
+        children.push(h('div', { key: 'start', className: 'rb-row rb-start' },
+          h('button', {
+            type: 'button', className: 'rb-btn rb-btn-primary', disabled: disabled === true, title: t('task.startHint'),
+            onClick: () => handlers.start(task.id, 'new'),
+          }, handlers.startingId === task.id ? t('task.starting') : t('task.start')),
+          typeof handlers.claimHere !== 'function' ? null : h('button', {
+            type: 'button', className: 'rb-btn rb-btn-link',
+            disabled: disabled === true || ownTaskId !== null,
+            title: ownTaskId !== null ? t('task.claimHereHasClaim', { id: ownTaskId }) : t('task.claimHereHint'),
+            onClick: () => handlers.claimHere(task.id),
+          }, t('task.claimHere'))))
+      }
+
       if (depends.length > 0) {
         children.push(h('div', { key: 'depends', className: 'rb-row rb-wrap', style: { marginTop: '4px' } },
           h('span', { className: 'rb-caption' }, `${t('task.depends')}:`),
@@ -1561,7 +1674,20 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [settingsOpen, setSettingsOpen] = useState(false)
       const [openMilestones, setOpenMilestones] = useState({})
       const [now, setNow] = useState(() => Date.now())
+      const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
+      const [startingId, setStartingId] = useState(null)
       const projectId = state.projectId
+
+      // Whether this Host can start sessions: asked once per mount, cached per page load.
+      useEffect(() => {
+        let cancelled = false
+        loadCapabilities().then((value) => {
+          if (!cancelled) setCapabilities(value)
+        })
+        return () => {
+          cancelled = true
+        }
+      }, [])
 
       /** Explicit pick: switch this surface to the project's store. */
       const chooseProject = useCallback((next) => {
@@ -1619,6 +1745,36 @@ textarea.rb-input{min-height:54px;resize:vertical}
           perform(() => taskRequest(store, id, kind, {}, projectId)).catch(() => {}) // the error is rendered from actionError
         },
         onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The claimant session could not be opened.')),
+        ownTaskId: ownTaskOf(index, sessionId),
+        startingId,
+      }
+      if (capabilities?.start === true) {
+        /** Start (new session) or Claim here (this session); errors render from actionError. */
+        const begin = (id, body) => {
+          setStartingId(id)
+          const running = perform(() => startRequest(store, id, body, projectId)).then((result) => {
+            const session = typeof result?.sessionId === 'string' ? result.sessionId : ''
+            setNotice(result?.kickoff?.ok === false
+              ? t('task.kickoffFailed', { code: String(result.kickoff.code ?? 'error') })
+              : t('task.started', { id, session: shortSession(session) }))
+            return session
+          })
+          running.catch(() => {}).finally(() => setStartingId(null))
+          return running
+        }
+        handlers.start = (id) => {
+          begin(id, { mode: 'new' }).then((session) => {
+            if (!canOpen || session === '') return
+            void openWithRetry(openSession, session).then((result) => {
+              if (result?.ok === false) handlers.onFailure(result)
+            })
+          }, () => {})
+        }
+        if (typeof sessionId === 'string' && sessionId !== '') {
+          handlers.claimHere = (id) => {
+            begin(id, { mode: 'current', sessionId }).catch(() => {})
+          }
+        }
       }
 
       if (view === null) {
@@ -1837,9 +1993,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * @param {(key: string, params?: Record<string, unknown>) => string} t
      * @param {string} [sessionId] whose store to seed
      * @param {{ code: string, message: string } | null} [loadError]
+     * @param {(sessionId: string) => unknown} [openSession]
+     * @param {{ start: boolean }} [capabilities] seeds the page-load capabilities cache
      * @returns {number} how many elements were rendered
      */
-    function renderSnapshot(view, t, sessionId = 'render-session', loadError = null, openSession = (id) => id) {
+    function renderSnapshot(view, t, sessionId = 'render-session', loadError = null, openSession = (id) => id, capabilities = { start: true }) {
+      CAPABILITIES = { start: capabilities?.start === true }
       const store = storeFor(sessionId)
       if (view === null) {
         store.view = null
@@ -1889,7 +2048,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /** Pieces the unit test drives through `face.testHooks`; `apply` stays the only entry the module system acts on. */
     function testHooks() {
       return {
-        renderSnapshot: (view, t, sessionId, loadError, openSession) => renderSnapshot(view, t, sessionId, loadError, openSession),
+        renderSnapshot: (view, t, sessionId, loadError, openSession, capabilities) => renderSnapshot(view, t, sessionId, loadError, openSession, capabilities),
+        /** Open a just-started session, retrying while the client does not list it; `wait` replaces the timer. */
+        openWithRetry: (openSession, sessionId, options) => openWithRetry(openSession, sessionId, options),
         plainText: (source) => plainText(source),
         taskIndex: (view) => taskIndex(view),
         overallProgress: (view) => overallProgress(view),
@@ -1917,6 +2078,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
             return taskRequest(store, taskId, action, body ?? {}, store.projectId)
           },
           settings: (projectId, patch, sessionId = 's1') => saveSettings(storeFor(sessionId), projectId, patch),
+          start: (taskId, body, sessionId = 's1') => {
+            const store = storeFor(sessionId)
+            return startRequest(store, taskId, body ?? {}, store.projectId)
+          },
+          /** A fresh GET /capabilities (the cache is replaced, or dropped on failure). */
+          capabilities: () => loadCapabilities({ refresh: true }),
         },
         /** A store dropped entirely (a test's clean slate). */
         reset: (sessionId = 's1') => {

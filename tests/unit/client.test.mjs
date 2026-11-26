@@ -1258,3 +1258,225 @@ test('a project picked from the header loads and streams on first attach', async
     h.detachStore(store)
   })
 })
+
+/* ── Start / Claim here ───────────────────────────────────────────────────── */
+
+/** M1.0 done; M1.1 todo with its dependency done; M1.2 in progress; M1.3 waits on M1.2. */
+function startView(claimSessionId = 'sess-other') {
+  const task = (id, status, depends, claim = null) => ({
+    id, title: `Task ${id}`, description: '', doneWhen: null, depends, status, claim, lastSummary: null, timeline: [],
+  })
+  return {
+    v: 1,
+    project: { projectId: 'p1', repoName: 'repo', baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abcdef12' },
+    title: 'Demo',
+    errors: [],
+    milestones: [{
+      id: 'M1', title: 'Foundation', progress: { done: 1, total: 4 },
+      tasks: [
+        task('M1.0', 'done', [], { sessionId: 'sess-done', worktree: '/repo', branch: 'main', at: 1 }),
+        task('M1.1', 'todo', ['M1.0']),
+        task('M1.2', 'in_progress', [], { sessionId: claimSessionId, worktree: '/repo/w', branch: 'task/m1-2', at: 2 }),
+        task('M1.3', 'todo', ['M1.2']),
+      ],
+    }],
+    removedTasks: [],
+    updatedAt: 3,
+  }
+}
+
+/**
+ * The rendered TaskCard of `taskId` (its element tree), for a board seeded
+ * through renderSnapshot with `capabilities`, in `dict`'s language.
+ */
+function startCard(taskId, { capabilities = { start: true }, claimSessionId, dict = locales.en, sessionId = 'render-session' } = {}) {
+  const tr = translate(dict)
+  const slots = applyWith({ locale: { register: () => () => {}, bind: () => tr } })
+  hooks.renderSnapshot(startView(claimSessionId), tr, sessionId, null, undefined, capabilities)
+  const row = findComponent(slots[0].component({ sessionId }), 'MilestoneRow')
+  assert.ok(row !== undefined, 'the milestone row renders')
+  const card = walk(row.type({ ...row.props, open: true })).find(node => node.type?.name === 'TaskCard' && node.props.task.id === taskId)
+  assert.ok(card !== undefined, `the ${taskId} card renders`)
+  return card.type(card.props)
+}
+
+const buttonsOf = (tree) => walk(tree).filter(node => node.type === 'button')
+const buttonNamed = (tree, label) => buttonsOf(tree).find(node => textOf(node) === label)
+
+test('a claimable task shows Start and Claim here when the Host can start sessions', () => {
+  const tree = startCard('M1.1')
+  const start = buttonNamed(tree, 'Start')
+  assert.ok(start !== undefined, 'Start renders')
+  assert.match(start.props.className, /\brb-btn-primary\b/)
+  assert.equal(start.props.title, 'New session in a new worktree, task claimed')
+  const claim = buttonNamed(tree, 'Claim here')
+  assert.ok(claim !== undefined, 'Claim here renders')
+  assert.match(claim.props.className, /\brb-btn-link\b/)
+  assert.equal(claim.props.disabled, false)
+  assert.equal(claim.props.title, 'Claim in this session and start the agent')
+})
+
+test('without the start capability no Start or Claim here renders', () => {
+  const tree = startCard('M1.1', { capabilities: { start: false } })
+  assert.equal(buttonNamed(tree, 'Start'), undefined)
+  assert.equal(buttonNamed(tree, 'Claim here'), undefined)
+})
+
+test('Claim here is disabled while this session holds another claim', () => {
+  const tree = startCard('M1.1', { claimSessionId: 'render-session' })
+  const claim = buttonNamed(tree, 'Claim here')
+  assert.ok(claim !== undefined)
+  assert.equal(claim.props.disabled, true)
+  assert.equal(claim.props.title, 'This session already holds M1.2')
+  assert.equal(buttonNamed(tree, 'Start').props.disabled, false, 'Start opens a new session, so it stays available')
+})
+
+test('a todo task with an open dependency has no start controls', () => {
+  const tree = startCard('M1.3')
+  assert.equal(buttonNamed(tree, 'Start'), undefined)
+  assert.equal(buttonNamed(tree, 'Claim here'), undefined)
+})
+
+test('the vi board labels the controls in Vietnamese', () => {
+  const tree = startCard('M1.1', { dict: locales.vi })
+  assert.ok(buttonNamed(tree, 'Bắt đầu') !== undefined)
+  assert.ok(buttonNamed(tree, 'Nhận tại đây') !== undefined)
+})
+
+test('start POSTs { projectId, mode } to /tasks/:id/start', async () => {
+  const hooksNow = face.testHooks()
+  hooksNow.reset()
+  hooksNow.renderSnapshot(startView(), t, 's1')
+  const viewBefore = hooksNow.snapshot('s1').view
+  assert.equal(viewBefore?.title, 'Demo')
+  requests.length = 0
+  globalThis.fetch = async (url, init = {}) => {
+    requests.push({ url, method: init.method ?? 'GET', body: init.body, headers: init.headers ?? {}, credentials: init.credentials })
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ sessionId: 's-new', kickoff: { ok: true } }) }
+  }
+  try {
+    const result = await hooksNow.requests.start('M1.1', { mode: 'new' }, 's1')
+    assert.deepEqual(result, { sessionId: 's-new', kickoff: { ok: true } })
+    await hooksNow.requests.start('M1.1', { mode: 'current', sessionId: 's1' }, 's1')
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+  assert.deepEqual(requests.map(entry => `${entry.method} ${entry.url}`), [
+    'POST /api/roadmap-board/tasks/M1.1/start',
+    'POST /api/roadmap-board/tasks/M1.1/start',
+  ])
+  assert.equal(requests[0].headers['content-type'], 'application/json')
+  assert.equal(requests[0].credentials, 'same-origin')
+  assert.deepEqual(JSON.parse(requests[0].body), { projectId: 'p1', mode: 'new' })
+  assert.deepEqual(JSON.parse(requests[1].body), { projectId: 'p1', mode: 'current', sessionId: 's1' })
+  // The answer is not a BoardView: the store keeps its view.
+  assert.equal(hooksNow.snapshot('s1').view, viewBefore)
+  hooksNow.reset()
+})
+
+test('start reports its work like the other task requests', async () => {
+  const hooksNow = face.testHooks()
+  hooksNow.reset()
+  await hooksNow.requests.view('p1')
+  const seen = []
+  const stop = hooksNow.watchWork((_store, busy) => seen.push(busy))
+  globalThis.fetch = async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => ({ sessionId: 's-new', kickoff: { ok: true } }) })
+  try {
+    await hooksNow.requests.start('M1.1', { mode: 'new' }, 's1')
+  } finally {
+    globalThis.fetch = defaultFetch
+    stop()
+  }
+  assert.deepEqual(seen, [true, false])
+  hooksNow.reset()
+})
+
+test('a start error keeps the Host code, and every start code has copy', async () => {
+  const hooksNow = face.testHooks()
+  hooksNow.reset()
+  await hooksNow.requests.view('p1')
+  globalThis.fetch = failingFetch(() => true, {
+    ok: false, status: 409, statusText: 'Conflict',
+    json: async () => ({ code: 'worktree-exists', message: 'exists' }),
+  })
+  try {
+    const outcome = await settled(hooksNow.requests.start('M1.1', { mode: 'new' }, 's1'))
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.error.code, 'worktree-exists')
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+  for (const code of ['worktree-exists', 'session-busy', 'session-archived', 'start-unavailable', 'unknown-session', 'start-failed', 'not-a-project']) {
+    for (const locale of ['en', 'vi']) assert.equal(typeof locales[locale][`error.${code}`], 'string', `${locale} error.${code}`)
+  }
+  assert.equal(locales.en['error.start-failed'], 'Starting failed; any created worktree or session was kept.')
+  assert.equal(locales.vi['error.start-failed'], 'Bắt đầu thất bại; worktree hoặc phiên đã tạo vẫn được giữ.')
+  hooksNow.reset()
+})
+
+test('capabilities are read once and fall back to { start: false }', async () => {
+  const hooksNow = face.testHooks()
+  requests.length = 0
+  globalThis.fetch = async (url, init = {}) => {
+    requests.push({ url, method: init.method ?? 'GET' })
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ start: true }) }
+  }
+  try {
+    assert.deepEqual(await hooksNow.requests.capabilities(), { start: true })
+    assert.deepEqual(requests.map(entry => `${entry.method} ${entry.url}`), ['GET /api/roadmap-board/capabilities'])
+    globalThis.fetch = failingFetch(() => true, { ok: false, status: 500, statusText: 'Error', json: async () => ({}) })
+    assert.deepEqual(await hooksNow.requests.capabilities(), { start: false })
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+})
+
+test('opening the started session retries while the client does not list it yet', async () => {
+  const hooksNow = face.testHooks()
+  const waits = []
+  const wait = async (ms) => { waits.push(ms) }
+  let calls = 0
+  const late = async () => (++calls < 3 ? { ok: false, code: 'unknown' } : { ok: true })
+  assert.deepEqual(await hooksNow.openWithRetry(late, 's-new', { wait }), { ok: true })
+  assert.equal(calls, 3)
+  assert.deepEqual(waits, [400, 400])
+  calls = 0
+  waits.length = 0
+  const never = async () => { calls += 1; return { ok: false, code: 'unknown' } }
+  assert.deepEqual(await hooksNow.openWithRetry(never, 's-new', { wait }), { ok: false, code: 'unknown' })
+  assert.equal(calls, 5, 'five attempts in all')
+  assert.deepEqual(waits, [400, 400, 400, 400])
+})
+
+test('Start opens the new session; Claim here claims in this session without navigating', async () => {
+  const opened = []
+  const tr = translate(locales.en)
+  const slots = applyWith({
+    locale: { register: () => () => {}, bind: () => tr },
+    get: (name) => (name === 'uiWorkspace' ? { openSession: (target) => { opened.push(target) } } : undefined),
+  })
+  hooks.renderSnapshot(startView(), tr, 'render-session', null, undefined, { start: true })
+  const row = findComponent(slots[0].component({ sessionId: 'render-session' }), 'MilestoneRow')
+  const card = walk(row.type({ ...row.props, open: true })).find(node => node.type?.name === 'TaskCard' && node.props.task.id === 'M1.1')
+  const tree = card.type(card.props)
+  requests.length = 0
+  globalThis.fetch = async (url, init = {}) => {
+    requests.push({ url, method: init.method ?? 'GET', body: init.body })
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ sessionId: 's-new', kickoff: { ok: true } }) }
+  }
+  try {
+    buttonNamed(tree, 'Start').props.onClick()
+    for (let i = 0; i < 10; i += 1) await flush()
+    assert.deepEqual(opened, ['s-new'], 'the started session is opened')
+    buttonNamed(tree, 'Claim here').props.onClick()
+    for (let i = 0; i < 10; i += 1) await flush()
+    assert.deepEqual(opened, ['s-new'], 'Claim here does not navigate')
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+  const starts = requests.filter(entry => entry.url.endsWith('/start'))
+  assert.deepEqual(starts.map(entry => JSON.parse(entry.body)), [
+    { projectId: 'p1', mode: 'new' },
+    { projectId: 'p1', mode: 'current', sessionId: 'render-session' },
+  ])
+})
