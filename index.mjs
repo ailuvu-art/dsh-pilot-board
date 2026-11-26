@@ -71,34 +71,54 @@ export function installHost(ctx, config, domainSpecs) {
     host.service = service
     lifecycle.wireLifecycle(ctx, { service, config, log })
 
-    const tools = ctx.get('tools')
-    const workingDirectory = ctx.get('workingDirectory')
-    if (tools !== undefined) {
-      const cwdOf = (exec) => workingDirectory?.get(exec.agent.session) ?? process.cwd()
-      for (const def of createTools({ service, config, cwdOf })) {
-        ctx.effect(() => tools.register(def), `roadmap-board: tool ${def.name}`)
-      }
-    }
+    const { createApiHandler, BASE_PATH } = await import('./src/api.mjs')
+    if (host.disposed) return
 
-    const webServer = ctx.get('webServer')
-    const connection = ctx.get('connection')
-    if (webServer !== undefined && connection !== undefined) {
-      const { createApiHandler, BASE_PATH } = await import('./src/api.mjs')
-      if (host.disposed) return
+    // tools / webServer / connection are optional and may be provided after this
+    // plugin activates (cold start order). Reading them once with ctx.get left
+    // the HTTP API unregistered after a restart; inject waits for them instead.
+    whenAvailable(ctx, ['tools'], (scope) => {
+      const tools = scope.get('tools')
+      const cwdOf = (exec) => ctx.get('workingDirectory')?.get(exec.agent.session) ?? process.cwd()
+      for (const def of createTools({ service, config, cwdOf })) {
+        scope.effect(() => tools.register(def), `roadmap-board: tool ${def.name}`)
+      }
+    })
+
+    whenAvailable(ctx, ['webServer', 'connection'], (scope) => {
+      const webServer = scope.get('webServer')
+      const connection = scope.get('connection')
       const handler = createApiHandler({
         service,
         rejection: (req) => connection.requestRejection?.(req),
         cwdOfSession: (sessionId) => cwdOfSession(ctx, sessionId),
       })
       host.api = handler
-      ctx.effect(() => {
+      scope.effect(() => {
         const off = webServer.register({ kind: 'prefix', path: BASE_PATH, handler })
         return () => { handler.close?.(); off() }
       }, 'roadmap-board: HTTP API')
-    }
+    })
   })()
   host.ready.catch((error) => log(`roadmap-board: activation failed: ${String(error?.stack ?? error)}`))
   return host
+}
+
+/**
+ * Run `register` with a scope once every named service exists, now or later.
+ * Uses Cordis `ctx.inject` (re-runs after a provider restarts, disposes the
+ * scope's effects when a provider goes away); a ctx without inject (plain test
+ * doubles) falls back to a one-shot check.
+ */
+function whenAvailable(ctx, names, register) {
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(names, (scope) => register({
+      get: (name) => scope[name] ?? scope.get?.(name),
+      effect: (...args) => (scope.effect ?? ctx.effect).apply(scope.effect ? scope : ctx, args),
+    }))
+    return
+  }
+  if (names.every((name) => ctx.get(name) !== undefined)) register({ get: (name) => ctx.get(name), effect: (...args) => ctx.effect(...args) })
 }
 
 /** Working directory of a session by id, live or cold (docs/DSH-API.md §9). */

@@ -28,11 +28,52 @@ function fakeCtx(cwds) {
     webServer: { register: r => { routes.push(r); return () => routes.splice(routes.indexOf(r), 1) } },
     connection: { requestRejection: () => undefined },
   }
-  const ctx = { get: n => services[n], on: (n, f) => { handlers[n] = f }, effect: f => { disposers.push(f()) }, logger: { warn() {}, info() {} } }
+  // Cordis-style inject: run the callback once every named service exists,
+  // whether that is now or later (a cold start can order providers after us).
+  const waiting = []
+  const effect = f => { disposers.push(f()) }
+  const fire = () => {
+    for (const w of [...waiting]) {
+      if (w.names.every(n => services[n] !== undefined)) {
+        waiting.splice(waiting.indexOf(w), 1)
+        w.callback({ get: n => services[n], effect, ...Object.fromEntries(w.names.map(n => [n, services[n]])) })
+      }
+    }
+  }
+  const ctx = {
+    get: n => services[n], on: (n, f) => { handlers[n] = f }, effect, logger: { warn() {}, info() {} },
+    inject: (names, callback) => { waiting.push({ names, callback }); fire() },
+  }
   const exec = id => ({ agent: { session: sess(id) } })
   const dispose = async () => { for (const d of disposers.reverse()) await d?.() }
-  return { ctx, tools, handlers, routes, exec, dispose }
+  /** Remove a service now and make it available later, as a late provider would. */
+  const late = name => { const svc = services[name]; delete services[name]; return () => { services[name] = svc; fire() } }
+  return { ctx, tools, handlers, routes, exec, dispose, late }
 }
+
+test('host boot: HTTP API and tools register when webServer and tools appear after activation', async (t) => {
+  const r = repo()
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
+  const f = fakeCtx({ s1: r.main })
+  const provideWeb = f.late('webServer')
+  const provideTools = f.late('tools')
+  await apply(f.ctx, {})
+  assert.equal(f.routes.length, 0)
+  assert.equal(f.tools.size, 0)
+
+  provideWeb()
+  provideTools()
+  assert.equal(f.routes.length, 1, 'the HTTP API registers once webServer exists')
+  assert.ok(f.tools.has('roadmap_status'), 'tools register once the tools service exists')
+
+  const srv = http.createServer(f.routes[0].handler).listen(0)
+  await new Promise(res => srv.on('listening', res))
+  t.after(() => srv.close())
+  const res = await fetch(`http://127.0.0.1:${srv.address().port}/api/roadmap-board/view?sessionId=s1`)
+  assert.equal(res.status, 200)
+  await f.dispose()
+  assert.equal(f.routes.length, 0)
+})
 
 test('host boot: tools in two worktrees share one board; HTTP approve; auto-release; dispose', async (t) => {
   const r = repo()
