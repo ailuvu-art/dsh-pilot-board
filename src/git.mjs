@@ -22,6 +22,8 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import { RoadmapError } from './errors.mjs'
+
 const execFileAsync = promisify(execFile)
 
 /** Default per-command timeout; matches config `gitTimeoutMs` (SPEC §11). */
@@ -126,6 +128,46 @@ export async function currentBranch(cwd, opts = {}) {
     throw new Error(`dsh-roadmap-board: cannot determine branch: ${firstLine(short.stderr) || 'not a git repository with a commit'}`)
   }
   return `HEAD@${short.stdout.trim()}`
+}
+
+/**
+ * Branch and path for a task's worktree (spec §1): `task/<id>-<slug>` at
+ * `<parent of main worktree>/<repoName>-worktrees/<id>`. Pure.
+ * @param {{ commonDir: string, repoName: string, taskId: string, title: string }} input
+ * @returns {{ root: string, branch: string, path: string }}
+ */
+export function worktreeTarget({ commonDir, repoName, taskId, title }) {
+  const root = path.basename(commonDir) === '.git' ? path.dirname(commonDir) : commonDir
+  const id = String(taskId).toLowerCase().replace(/\./g, '-')
+  const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/g, '')
+  return {
+    root,
+    branch: slug === '' ? `task/${id}` : `task/${id}-${slug}`,
+    path: path.join(path.dirname(root), `${repoName}-worktrees`, id),
+  }
+}
+
+/**
+ * Create a worktree on a new branch from the base branch. Never overwrites:
+ * an existing branch or path is `worktree-exists` and nothing is created.
+ * @param {{ root: string, branch: string, path: string, baseBranch: string }} target
+ * @param {GitOptions} [opts]
+ * @returns {Promise<{ branch: string, path: string }>}
+ */
+export async function addWorktree({ root, branch, path: dir, baseBranch }, opts = {}) {
+  assertDirectory(root, 'root')
+  assertDirectory(dir, 'path')
+  await assertBaseBranch(baseBranch, root, opts)
+  const check = await git(root, ['check-ref-format', '--branch', branch], opts)
+  if (!check.ok || check.stdout.trim() !== branch) throw new TypeError(`dsh-roadmap-board: invalid branch: ${JSON.stringify(branch)}`)
+  const exists = await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], opts)
+  if (exists.ok) throw new RoadmapError('worktree-exists', `Branch ${branch} already exists; nothing was created.`, 409)
+  const present = await fs.stat(dir).then(() => true, () => false)
+  if (present) throw new RoadmapError('worktree-exists', `Path ${dir} already exists; nothing was created.`, 409)
+  await fs.mkdir(path.dirname(dir), { recursive: true })
+  const added = await git(root, ['worktree', 'add', '-b', branch, '--', dir, `refs/heads/${baseBranch}`], opts)
+  if (!added.ok) throw new Error(`dsh-roadmap-board: git worktree add failed: ${firstLine(added.stderr)}`)
+  return { branch, path: dir }
 }
 
 /**
