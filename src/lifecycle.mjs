@@ -69,7 +69,10 @@ export function createTurnTracker() {
 export function createSessionsPort(ctx, { tracker, deliver, cwdOf }) {
   const controller = () => ctx.get?.('sessionController')
   return {
-    available: () => typeof controller()?.create === 'function' && typeof controller()?.resolveAgent === 'function',
+    // workingDirectory.set is required too: without it a new session could be
+    // created but never moved into the worktree (an orphan).
+    available: () => typeof controller()?.create === 'function' && typeof controller()?.resolveAgent === 'function'
+      && typeof ctx.get?.('workingDirectory')?.set === 'function',
     async create(root) {
       const registry = ctx.get?.('workspaceRegistry')
       const workspace = typeof registry?.create === 'function' ? await registry.create(root) : undefined

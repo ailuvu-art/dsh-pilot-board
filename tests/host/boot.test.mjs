@@ -24,7 +24,7 @@ function fakeCtx(cwds) {
   const sess = id => ({ header: { id }, cwd: cwds[id] })
   const services = {
     tools: { register: d => { tools.set(d.name, d); return () => tools.delete(d.name) } },
-    workingDirectory: { get: s => s.cwd },
+    workingDirectory: { get: s => s.cwd, set: async (_agent, dir) => dir },
     sessions: { get: id => (id in cwds ? sess(id) : undefined) },
     webServer: { register: r => { routes.push(r); return () => routes.splice(routes.indexOf(r), 1) } },
     connection: { requestRejection: () => undefined },

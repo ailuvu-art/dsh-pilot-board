@@ -748,3 +748,23 @@ test('GET on the start route is 405', async () => {
   assert.equal(response.status, 405)
   assert.equal(response.headers.get('allow'), 'POST')
 })
+
+test('rejection() blocks the capabilities and start routes with 401', async () => {
+  const calls = []
+  const { origin } = await server({ rejection: () => 401, starter: { start: async (input) => { calls.push(input); return {} } } })
+  const caps = await request(origin, 'GET', '/capabilities')
+  assert.equal(caps.status, 401)
+  assert.equal(caps.body, undefined)
+  const start = await request(origin, 'POST', '/tasks/M1.1/start', { projectId: 'p', mode: 'new' })
+  assert.equal(start.status, 401)
+  assert.equal(start.body, undefined)
+  assert.deepEqual(calls, [], 'a rejected start never reaches the starter')
+})
+
+test('an encoded task id on the start route is decoded before the starter', async () => {
+  const calls = []
+  const { origin } = await server({ starter: { start: async (input) => { calls.push(input); return {} } } })
+  const response = await request(origin, 'POST', '/tasks/M1%2F1/start', { projectId: 'p', mode: 'new' })
+  assert.equal(response.status, 200)
+  assert.equal(calls[0].taskId, 'M1/1')
+})

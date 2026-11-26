@@ -97,3 +97,13 @@ test('sessions port: unavailable without sessionController', () => {
   const port = createSessionsPort({ get: () => undefined }, { tracker: createTurnTracker(), deliver: async () => ({ ok: true }), cwdOf: async () => undefined })
   assert.equal(port.available(), false)
 })
+
+test('sessions port: unavailable without workingDirectory.set (a start would orphan the session)', () => {
+  const services = { sessionController: { create: async () => ({ sessionId: 'S' }), resolveAgent: async () => ({ agent: {} }) } }
+  const port = createSessionsPort({ get: n => services[n] }, { tracker: createTurnTracker(), deliver: async () => ({ ok: true }), cwdOf: async () => undefined })
+  assert.equal(port.available(), false)
+  services.workingDirectory = { get: () => '/x' }
+  assert.equal(port.available(), false)
+  services.workingDirectory.set = async (a, dir) => dir
+  assert.equal(port.available(), true)
+})
