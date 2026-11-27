@@ -198,6 +198,7 @@ test('DSH host: restart, unavailable destination, interrupted success and compac
   }
   const reply = (host, q, text) => host.request(`/questions/${q.id}/reply`, { projectId, text, sessionId: ids.b })
   const retry = (host, q) => host.request(`/questions/${q.id}/retry`, { projectId })
+  const reconcile = (host, q) => host.request(`/questions/${q.id}/reconcile`, { projectId })
   const check = async (host, q, status, expectedCount) => {
     assert.equal(q.reply.status, status)
     const counts = await Promise.all([host.messages(ids.a, q.reply.messageId), host.messages(ids.b, q.reply.messageId)])
@@ -252,6 +253,8 @@ test('DSH host: restart, unavailable destination, interrupted success and compac
   const failed = (await reply(first, q2, 'Retry option')).body
   await check(first, failed, 'failed', 0)
   archivedSessionIds.delete(ids.a)
+  assert.deepEqual(await reconcile(first, q2), { status: 200, body: failed })
+  await check(first, failed, 'failed', 0)
   const retried = (await retry(first, q2)).body
   assert.equal(retried.reply.messageId, failed.reply.messageId)
   assert.deepEqual((await retry(first, q2)).body, retried)
@@ -286,9 +289,9 @@ test('DSH host: restart, unavailable destination, interrupted success and compac
   await check(second, r1, 'delivered', 1)
   await check(second, retried, 'delivered', 1)
   await check(second, interrupted, 'in_progress', 1)
-  const reconciled = (await retry(second, q3)).body
+  const reconciled = (await reconcile(second, q3)).body
   assert.equal(reconciled.reply.messageId, interrupted.reply.messageId)
   await check(second, reconciled, 'delivered', 1)
-  assert.deepEqual((await retry(second, q4)).body, uncertain)
+  assert.deepEqual((await reconcile(second, q4)).body, uncertain)
   await check(second, uncertain, 'uncertain', 0)
 })

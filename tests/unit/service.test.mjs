@@ -198,6 +198,7 @@ test('refresh derives the view from parser + fold: title, milestones, progress, 
     status: 'todo',
     claim: null,
     lastSummary: null,
+    blockerReason: null,
     timeline: [],
   })
   assert.equal(git.state.readCalls, 1)
@@ -907,6 +908,22 @@ test('an open board checks the base head every pollIntervalMs and stops on last 
   } finally {
     t.mock.timers.reset()
   }
+})
+
+test('the current blocker reason survives more than 50 subsequent notes', async () => {
+  const { service, projectId } = setup()
+  const op = { ...A(), taskId: 'M1.1' }
+  await service.claim(op)
+  await service.block({ ...op, text: 'Previous reason' })
+  await service.unblock(op)
+  await service.block({ ...op, text: 'Awaiting approval' })
+  for (let i = 0; i < 51; i++) await service.note({ ...op, text: `note ${i}` })
+  const blocked = task(await service.refresh(projectId, { force: true }), op.taskId)
+  assert.equal(blocked.timeline.length, 50)
+  assert.ok(blocked.timeline.every(event => event.kind === 'note'))
+  assert.equal(blocked.blockerReason, 'Awaiting approval')
+  await service.unblock(op)
+  assert.equal(task(service.view(projectId), op.taskId).blockerReason, null)
 })
 
 // ── ledger compaction ──────────────────────────────────────────────────────

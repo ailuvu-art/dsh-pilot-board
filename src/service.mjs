@@ -16,7 +16,7 @@
  * @typedef {import('./ledger.mjs').Claim} Claim
  * @typedef {'todo'|'in_progress'|'blocked'|'review'|'done'} Status
  * @typedef {{ id: string, title: string, description: string, doneWhen: string|null, depends: string[],
- *             status: Status, claim: Claim|null, lastSummary: string|null, timeline: LedgerEvent[] }} TaskView
+ *             status: Status, claim: Claim|null, lastSummary: string|null, blockerReason: string|null, timeline: LedgerEvent[] }} TaskView
  * @typedef {{ id: string, title: string, description: string, progress: { done: number, total: number },
  *             tasks: TaskView[] }} MilestoneView
  * @typedef {{ code: string, message: string, line?: number }} ViewError
@@ -43,7 +43,7 @@ import { fail, RoadmapError } from './errors.mjs'
 import * as gitModule from './git.mjs'
 import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
 import { parseRoadmap, taskIndex } from './parser.mjs'
-import { acknowledgeReply, newQuestion, updateReply } from './questions.mjs'
+import { acknowledgeReply, checkReply, newQuestion, updateReply } from './questions.mjs'
 import { newProjectRecord, withQuestion } from './store.mjs'
 
 /** SPEC §9: payload version, bumped only on a breaking shape change. */
@@ -188,6 +188,7 @@ function deriveView(parsed, record) {
       status: state?.status ?? 'todo',
       claim: state?.claim ? { ...state.claim } : null,
       lastSummary: state?.lastSummary ?? null,
+      blockerReason: state?.status === 'blocked' ? state.blockerReason ?? null : null,
       timeline: (state?.events ?? []).slice(-TIMELINE_LIMIT),
     }
   }
@@ -223,6 +224,7 @@ function deriveView(parsed, record) {
       status: state?.status ?? 'todo',
       claim: state?.claim ? { ...state.claim } : null,
       lastSummary: state?.lastSummary ?? null,
+      blockerReason: state?.status === 'blocked' ? state.blockerReason ?? null : null,
       timeline: (state?.events ?? []).slice(-TIMELINE_LIMIT),
     })
   }
@@ -747,14 +749,17 @@ export function createRoadmapService({
   let closed = false
 
   /** @param {BoardCaller} op @param {string} questionId
-   * @param {{ retry: true } | { retry: false, text: unknown }} request */
+   * @param {{ reconcile: true } | { retry: true } | { retry: false, text: unknown }} request */
   async function answerQuestion(op, questionId, request) {
     if (closed) throw new RoadmapError('unavailable', 'The roadmap host is closing.', 503)
     const pending = serialize(op.projectId, async () => {
       const record = requireRecord(op.projectId)
       const question = record.questions?.find(item => item.id === questionId)
       if (!question) throw new RoadmapError('unknown-question', 'Question not found in this project.', 404)
-      return structuredClone(await updateReply(question, request, next => saveQuestion(record, next), questionDelivery))
+      const persist = next => saveQuestion(record, next)
+      return structuredClone(await ('reconcile' in request
+        ? checkReply(question, persist, questionDelivery)
+        : updateReply(question, request, persist, questionDelivery)))
     })
     answering.add(pending)
     try {
@@ -947,6 +952,10 @@ export function createRoadmapService({
       return answerQuestion(op, questionId, { retry: true })
     },
 
+    reconcileQuestion(op, { questionId }) {
+      return answerQuestion(op, questionId, { reconcile: true })
+    },
+
     // ── human ops (board) ─────────────────────────────────────────────────
     async approve({ projectId, taskId }) {
       const record = requireRecord(projectId)
@@ -1080,6 +1089,7 @@ export function createRoadmapService({
  * @property {(op: BoardCaller) => Question[]} listQuestions
  * @property {(op: BoardCaller, input: { questionId: string, text: string }) => Promise<Question>} replyQuestion
  * @property {(op: BoardCaller, input: { questionId: string }) => Promise<Question>} retryQuestion
+ * @property {(op: BoardCaller, input: { questionId: string }) => Promise<Question>} reconcileQuestion
  * @property {(op: { projectId: string, taskId: string }) => Promise<BoardView>} approve
  * @property {(op: { projectId: string, taskId: string, text: string }) => Promise<BoardView>} feedback
  * @property {(op: { projectId: string, taskId: string, text?: string }) => Promise<BoardView>} release

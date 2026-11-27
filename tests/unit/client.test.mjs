@@ -1619,6 +1619,7 @@ test('attention shows each saved delivery state, with retry only on explicit fai
     assert.match(textOf(tree), /Option A/)
     assert.match(textOf(walk(tree).find((node) => node.props?.role === 'status')), label)
     assert.equal(!!buttonNamed(tree, 'Retry delivery'), status === 'failed')
+    assert.equal(!!buttonNamed(tree, 'Check delivery'), ['in_progress', 'uncertain'].includes(status))
     assert.equal(!!walk(tree).find((node) => node.type === 'textarea'), false)
   }
   const acknowledged = textOf(attentionTree([savedQuestion('delivered', 'I will use option A.')] ))
@@ -1626,9 +1627,8 @@ test('attention shows each saved delivery state, with retry only on explicit fai
 })
 
 test('a roadmap blocker uses its latest reason and has no attention controls', () => {
-  const task = { id: 'M1.2', title: 'Build', status: 'blocked', timeline: [
-    { kind: 'block', text: 'Old reason', seq: 1 }, { kind: 'unblock', seq: 2 },
-    { kind: 'block', text: 'Awaiting approval', seq: 3 }, { kind: 'note', text: 'Not the reason', seq: 4 },
+  const task = { id: 'M1.2', title: 'Build', status: 'blocked', blockerReason: 'Awaiting approval', timeline: [
+    { kind: 'note', text: 'Not the reason', seq: 54 },
   ] }
   const tree = attentionTree([], new Map([[task.id, task]]))
   assert.match(textOf(tree), /Blocker.*M1\.2.*Build.*Awaiting approval/)
@@ -1637,13 +1637,14 @@ test('a roadmap blocker uses its latest reason and has no attention controls', (
   assert.equal(walk(tree).some((node) => node.type === 'textarea'), false)
 })
 
-test('attention scopes and encodes list, reply and retry and refreshes saved exchanges', async () => {
+test('attention scopes and encodes list, reply, check and retry and refreshes saved exchanges', async () => {
   const oldFetch = globalThis.fetch
   const calls = []
   let question = openQuestion
   globalThis.fetch = async (url, init) => {
     calls.push([url, init.method, init.body, init.credentials])
-    if (url.endsWith('/reply')) return jsonResponse(question = savedQuestion('failed'))
+    if (url.endsWith('/reply')) return jsonResponse(question = savedQuestion('uncertain'))
+    if (url.endsWith('/reconcile')) return jsonResponse(question = savedQuestion('failed'))
     if (url.endsWith('/retry')) return jsonResponse(question = savedQuestion('delivered'))
     return jsonResponse({ questions: [question] })
   }
@@ -1653,12 +1654,15 @@ test('attention scopes and encodes list, reply and retry and refreshes saved exc
     await controls.refresh()
     controls.draft(openQuestion.id, 'Option A')
     await controls.submit(openQuestion.id, 'reply')
+    assert.equal(state.questions[0].reply.status, 'uncertain')
+    await controls.submit(openQuestion.id, 'reconcile')
     assert.equal(state.questions[0].reply.status, 'failed')
     await controls.submit(openQuestion.id, 'retry')
     assert.equal(state.questions[0].reply.status, 'delivered')
     const list = ['/api/roadmap-board/questions?projectId=p%20%26%2F%23', 'GET', undefined, 'same-origin']
     assert.deepEqual(calls, [list,
       ['/api/roadmap-board/questions/q%2Fa%20%3F%23/reply', 'POST', '{"projectId":"p &/#","text":"Option A"}', 'same-origin'], list,
+      ['/api/roadmap-board/questions/q%2Fa%20%3F%23/reconcile', 'POST', '{"projectId":"p &/#"}', 'same-origin'], list,
       ['/api/roadmap-board/questions/q%2Fa%20%3F%23/retry', 'POST', '{"projectId":"p &/#"}', 'same-origin'], list,
     ])
   } finally { globalThis.fetch = oldFetch }

@@ -307,7 +307,7 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       const projectId = requiredQuery(url, 'projectId')
       return sendJson(res, 200, { questions: service.listQuestions({ projectId }) })
     }
-    const question = /^\/questions\/([^/]+)\/(reply|retry)$/.exec(rest)
+    const question = /^\/questions\/([^/]+)\/(reply|retry|reconcile)$/.exec(rest)
     if (question !== null) {
       if (method !== 'POST') return methodNotAllowed('POST')
       const questionId = pathParam(question[1])
@@ -315,7 +315,9 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       const projectId = requiredString(body, 'projectId')
       const result = question[2] === 'reply'
         ? await service.replyQuestion({ projectId }, { questionId, text: requiredString(body, 'text') })
-        : await service.retryQuestion({ projectId }, { questionId })
+        : question[2] === 'retry'
+          ? await service.retryQuestion({ projectId }, { questionId })
+          : await service.reconcileQuestion({ projectId }, { questionId })
       return sendJson(res, 200, result)
     }
 

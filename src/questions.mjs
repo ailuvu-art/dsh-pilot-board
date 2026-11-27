@@ -44,6 +44,24 @@ const UNCERTAIN = 'Delivery could not be verified in the destination session log
 
 /**
  * @param {Question} question
+ * @param {(question: Question) => Promise<Question>} persist
+ * @param {Pick<QuestionDelivery, 'hasMessage'>} [evidence]
+ */
+export async function checkReply(question, persist, evidence) {
+  const reply = question.reply
+  if (reply?.status !== 'in_progress' && reply?.status !== 'uncertain') return question
+  let confirmed = false
+  try {
+    confirmed = (await evidence?.hasMessage(question.sessionId, reply.messageId)) === true
+  } catch {
+    // Backend errors are not evidence of absence.
+  }
+  if (!confirmed && reply.status === 'uncertain') return question
+  return persist({ ...question, reply: { ...reply, status: confirmed ? 'delivered' : 'uncertain', reason: confirmed ? null : UNCERTAIN } })
+}
+
+/**
+ * @param {Question} question
  * @param {{ retry: true } | { retry: false, text: unknown }} request
  * @param {(question: Question) => Promise<Question>} persist
  * @param {QuestionDelivery} [port]
@@ -56,21 +74,10 @@ export async function updateReply(question, request, persist, port) {
   const messageId = previous?.messageId ?? randomUUID()
   const save = (status, reason = null) => persist({ ...question, reply: { text, messageId, status, reason } })
 
-  async function reconcile() {
-    let confirmed = false
-    try {
-      confirmed = (await port?.hasMessage(question.sessionId, messageId)) === true
-    } catch {
-      // Backend errors are not evidence of absence.
-    }
-    if (confirmed) return save('delivered')
-    return previous?.status === 'uncertain' ? question : save('uncertain', UNCERTAIN)
-  }
-
-  if (previous?.status === 'in_progress' || (previous?.status === 'uncertain' && request.retry)) return reconcile()
+  if (previous?.status === 'in_progress' || (previous?.status === 'uncertain' && request.retry)) return checkReply(question, persist, port)
   if (previous && !(request.retry && previous.status === 'failed')) return question
 
-  await save('in_progress')
+  const intent = await save('in_progress')
   let prepared
   try {
     // Preparation must not enqueue; only the returned sender may do so.
@@ -91,5 +98,5 @@ export async function updateReply(question, request, persist, port) {
     // A throw may have followed enqueue; only explicit refusal can be retried.
   }
   if (outcome?.notEnqueued === true) return save('failed', 'The destination session is unavailable for delivery.')
-  return reconcile()
+  return checkReply(intent, persist, port)
 }

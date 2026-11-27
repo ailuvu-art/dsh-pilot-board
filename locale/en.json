@@ -84,6 +84,7 @@
   "attention.send": "Send reply",
   "attention.sending": "Sending…",
   "attention.retry": "Retry delivery",
+  "attention.check": "Check delivery",
   "attention.saved": "Saved reply:",
   "attention.unsent": "Unsent draft (copy to keep)",
   "error.reply-conflict": "A different reply was already saved.",

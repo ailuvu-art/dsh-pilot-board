@@ -139,6 +139,7 @@ window.__ModuleLoader__.load({
         'attention.send': 'Send reply',
         'attention.sending': 'Sending…',
         'attention.retry': 'Retry delivery',
+        'attention.check': 'Check delivery',
         'attention.saved': 'Saved reply:',
         'attention.unsent': 'Unsent draft (copy to keep)',
         'error.reply-conflict': 'A different reply was already saved.',
@@ -287,6 +288,7 @@ window.__ModuleLoader__.load({
         'attention.send': 'Gửi câu trả lời',
         'attention.sending': 'Đang gửi…',
         'attention.retry': 'Thử gửi lại',
+        'attention.check': 'Kiểm tra việc gửi',
         'attention.saved': 'Câu trả lời đã lưu:',
         'attention.unsent': 'Bản nháp chưa gửi (sao chép để giữ lại)',
         'error.reply-conflict': 'Một câu trả lời khác đã được lưu.',
@@ -1066,6 +1068,8 @@ window.__ModuleLoader__.load({
     }
 
     /** The lifetime of one mounted project attention section. */
+    const canCheckDelivery = reply => reply?.status === 'in_progress' || reply?.status === 'uncertain'
+
     function createAttention(projectId, onChange, timeoutMs = 10_000) {
       const state = emptyAttention()
       const unconfirmed = new Map()
@@ -1128,7 +1132,8 @@ window.__ModuleLoader__.load({
         const allowed = () => {
           const question = state.questions.find(item => item.id === id)
           return action === 'reply' ? question?.reply === null && text.trim() !== ''
-            : action === 'retry' && question?.reply?.status === 'failed'
+            : action === 'retry' ? question?.reply?.status === 'failed'
+              : action === 'reconcile' && canCheckDelivery(question?.reply)
         }
         if (!allowed()) return
         submitting = true
@@ -1801,14 +1806,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
               question.acknowledgment ? `${t('attention.acknowledgment')} ${question.acknowledgment.text}` : ''),
             reply?.status === 'failed' ? h('button', { type: 'button', className: 'rb-btn', disabled: locked,
               onClick: () => { void controls?.submit(question.id, 'retry') },
-            }, t('attention.retry')) : null,
+            }, t('attention.retry')) : canCheckDelivery(reply) ? h('button', { type: 'button', className: 'rb-btn', disabled: locked,
+               onClick: () => { void controls?.submit(question.id, 'reconcile') },
+             }, t('attention.check')) : null,
             h(ErrorLine, { error: state.errors.get(question.id) ?? null, t }))
         }),
         blockers.map(task => {
-          const reason = timelineOfTask(task).find(event => event.kind === 'block')?.text
           return h('article', { key: task.id, className: 'rb-attention-item' },
             h('h4', { className: 'rb-section-title' }, `${t('attention.blocker')} · ${taskLabel(task.id)}`),
-            paragraph(reason || t('attention.noReason')))
+            paragraph(task.blockerReason || t('attention.noReason')))
         }))
     }
 

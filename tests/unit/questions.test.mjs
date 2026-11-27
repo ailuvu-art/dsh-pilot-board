@@ -121,7 +121,31 @@ test('known pre-send failures retry using the original session and stable messag
   assert.deepEqual(sent.map(m => m.sessionId), ['session-a'])
 })
 
-test('unproven acceptance is uncertain and later retry only reconciles', async () => {
+test('a stale check observed in progress cannot enqueue after a delivery refusal', async () => {
+  const { service, ask, control, prepared, durable } = fixture()
+  const q = await ask()
+  const sending = Promise.withResolvers()
+  const refuse = Promise.withResolvers()
+  control.send = async () => {
+    sending.resolve()
+    await refuse.promise
+    return { notEnqueued: true }
+  }
+  const input = { questionId: q.id, text: answer }
+  const reply = service.replyQuestion(board, input)
+  await sending.promise
+  assert.equal(service.listQuestions(board)[0].reply.status, 'in_progress')
+  const checked = Promise.resolve().then(() => service.reconcileQuestion(board, input))
+  control.send = null
+  refuse.resolve()
+  const failed = await reply
+  assert.equal(failed.reply.status, 'failed')
+  assert.deepEqual(await checked, failed)
+  assert.equal(prepared.length, 1)
+  assert.equal(durable.size, 0)
+})
+
+test('unproven acceptance is uncertain and check only reconciles', async () => {
   const { service, ask, restart, control, sent, durable } = fixture()
   const q = await ask()
   const input = { questionId: q.id, text: answer }
@@ -129,11 +153,11 @@ test('unproven acceptance is uncertain and later retry only reconciles', async (
   const uncertain = await service.replyQuestion(board, input)
   assert.equal(uncertain.reply.status, 'uncertain')
   const next = restart()
-  assert.deepEqual(await next.retryQuestion(board, input), uncertain)
+  assert.deepEqual(await next.reconcileQuestion(board, input), uncertain)
   assert.deepEqual(await next.replyQuestion(board, input), uncertain)
   assert.equal(sent.length, 1)
   durable.set(uncertain.reply.messageId, 'session-a')
-  const done = await next.retryQuestion(board, input)
+  const done = await next.reconcileQuestion(board, input)
   assert.equal(done.reply.status, 'delivered')
   assert.equal(sent.length, 1)
 })
@@ -161,7 +185,7 @@ test('restart reconciles an interrupted success write without resending', async 
   const next = restart()
   const [before] = await next.listQuestions(board)
   assert.equal(before.reply.status, 'in_progress')
-  const done = await next.retryQuestion(board, input)
+  const done = await next.reconcileQuestion(board, input)
   assert.equal(done.reply.status, 'delivered')
   assert.equal(done.reply.messageId, before.reply.messageId)
   assert.equal(sent.length, 1)

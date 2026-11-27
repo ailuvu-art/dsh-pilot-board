@@ -84,6 +84,7 @@
   "attention.send": "Gửi câu trả lời",
   "attention.sending": "Đang gửi…",
   "attention.retry": "Thử gửi lại",
+  "attention.check": "Kiểm tra việc gửi",
   "attention.saved": "Câu trả lời đã lưu:",
   "attention.unsent": "Bản nháp chưa gửi (sao chép để giữ lại)",
   "error.reply-conflict": "Một câu trả lời khác đã được lưu.",
