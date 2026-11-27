@@ -47,9 +47,8 @@ export function installHost(ctx, config, domainSpecs) {
   // the storage domain, and awaits the close so a quick reload can re-open it.
   ctx.effect(() => async () => {
     host.disposed = true
-    service?.close()
     await host.ready?.catch(() => {})
-    service?.close()
+    await service?.close()
     await store?.close?.()
   }, 'roadmap-board: service')
   host.ready = (async () => {

@@ -52,7 +52,7 @@ export function createQuestionDelivery(ctx, isDisposed = () => false) {
   const get = name => ctx.get?.(name)
   const archived = id => [...(get('workspaceRegistry')?.archivedSessionIds ?? [])].includes(id)
   const persistence = () => get('sessionPersistence')
-  const canVerify = () => typeof persistence()?.open === 'function' && typeof persistence()?.flush === 'function'
+  const canVerify = () => typeof persistence()?.open === 'function' && typeof get('sessions')?.flush === 'function'
   const ownsSession = (agent, id) => (agent?.session?.header?.id ?? agent?.session?.id) === id
 
   return {
@@ -78,10 +78,12 @@ export function createQuestionDelivery(ctx, isDisposed = () => false) {
     },
     async hasMessage(sessionId, messageId) {
       const store = persistence()
-      if (isDisposed() || typeof store?.flush !== 'function' || typeof store.open !== 'function') return false
-      // A live-first query can see a pending in-memory event; even the
-      // backend read contract may include accepted but not flushed appends.
-      await store.flush()
+      const sessions = get('sessions')
+      if (isDisposed() || typeof store?.open !== 'function' || typeof sessions?.get !== 'function') return false
+      // Live writers may expose unflushed events. Flush only this session;
+      // a cold JSONL session can be read directly (its writer is absent).
+      const live = sessions.get(sessionId)
+      if (live !== undefined && (typeof sessions.flush !== 'function' || await sessions.flush(live) !== true)) return false
       if (isDisposed()) return false
       const handle = await store.open(sessionId, 'read')
       try {

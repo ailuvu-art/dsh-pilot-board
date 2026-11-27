@@ -4,16 +4,21 @@ import * as lifecycle from '../../src/lifecycle.mjs'
 
 function fixture() {
   const session = { header: { id: 'session-a' } }
+  const other = { header: { id: 'session-b' } }
   const queued = []
   const stored = []
   const archivedSessionIds = new Set()
   const agent = { session, followup: input => queued.push(input) }
   const services = {
-    sessions: { get: id => id === session.header.id ? session : undefined },
+    sessions: { get: id => id === session.header.id ? session : id === 'session-b' ? other : undefined, async flush(target) {
+      if (target !== session) throw new Error('unrelated writer failed')
+      stored.push(...queued.splice(0).map(message => ({ type: 'agent/inbox/spliced', data: { target: 'next-turn', inserted: [message] } })))
+      return true
+    } },
     sessionController: { resolveAgent: async () => ({ agent }) },
     workspaceRegistry: { archivedSessionIds },
     sessionPersistence: {
-      async flush() { stored.push(...queued.splice(0).map(message => ({ type: 'agent/inbox/spliced', data: { target: 'next-turn', inserted: [message] } }))) },
+      async flush() { throw new Error('unrelated writer failed') },
       async open(id, access) {
         assert.equal(id, session.header.id)
         assert.equal(access, 'read')
@@ -26,7 +31,7 @@ function fixture() {
     make: () => lifecycle.createQuestionDelivery({ get: name => services[name] }, () => stopped) }
 }
 
-test('follow-up preserves the accepted message ID and requires durable destination evidence', async () => {
+test('destination A is verified despite a failing B writer, and only after A flush succeeds', async () => {
   const f = fixture()
   const port = f.make()
   const prepared = await port.prepare('session-a')
@@ -34,10 +39,10 @@ test('follow-up preserves the accepted message ID and requires durable destinati
   assert.deepEqual(f.queued, [])
   const message = { messageId: 'stable-message-id', text: 'Question context and reply' }
   await prepared.send(message)
-  const flush = f.services.sessionPersistence.flush
-  f.services.sessionPersistence.flush = async () => { throw new Error('write error') }
+  const flush = f.services.sessions.flush
+  f.services.sessions.flush = async () => { throw new Error('write error') }
   assert.notEqual(await port.hasMessage('session-a', message.messageId).catch(() => false), true)
-  f.services.sessionPersistence.flush = flush
+  f.services.sessions.flush = flush
   assert.equal(await port.hasMessage('session-a', message.messageId), true)
   assert.deepEqual(f.stored[0].data.inserted[0], { id: message.messageId, role: 'user', content: [{ type: 'text', text: message.text }], source: { kind: 'user' } })
 })

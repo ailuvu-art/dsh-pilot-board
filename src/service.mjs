@@ -743,15 +743,25 @@ export function createRoadmapService({
     return question
   }
 
+  const answering = new Set()
+  let closed = false
+
   /** @param {BoardCaller} op @param {string} questionId
    * @param {{ retry: true } | { retry: false, text: unknown }} request */
   async function answerQuestion(op, questionId, request) {
-    return serialize(op.projectId, async () => {
+    if (closed) throw new RoadmapError('unavailable', 'The roadmap host is closing.', 503)
+    const pending = serialize(op.projectId, async () => {
       const record = requireRecord(op.projectId)
       const question = record.questions?.find(item => item.id === questionId)
       if (!question) throw new RoadmapError('unknown-question', 'Question not found in this project.', 404)
       return structuredClone(await updateReply(question, request, next => saveQuestion(record, next), questionDelivery))
     })
+    answering.add(pending)
+    try {
+      return await pending
+    } finally {
+      answering.delete(pending)
+    }
   }
 
   /** @type {RoadmapService} */
@@ -989,7 +999,8 @@ export function createRoadmapService({
       return count
     },
 
-    close() {
+    async close() {
+      closed = true
       for (const state of live.values()) {
         state.subscribers.clear()
         if (state.watch) clearInterval(state.watch)
@@ -998,6 +1009,7 @@ export function createRoadmapService({
       live.clear()
       // Outstanding slots retire themselves; closing one service must not
       // unlock another service's writes on the shared table.
+      await Promise.allSettled(answering)
     },
   }
 
@@ -1052,5 +1064,5 @@ export function createRoadmapService({
  * @property {(op: { projectId: string, taskId: string, text?: string }) => Promise<BoardView>} release
  * @property {(op: { projectId: string, taskId: string }) => Promise<BoardView>} reopen
  * @property {(sessionId: string, cause: string) => Promise<number>} releaseSession
- * @property {() => void} close
+ * @property {() => Promise<void>} close
  */
