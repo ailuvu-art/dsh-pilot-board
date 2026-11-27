@@ -78,6 +78,7 @@ export function roadmapDomainSpec() {
         status: z.enum(REPLY_STATES),
         reason: z.string().nullable(),
       }).nullable(),
+      acknowledgment: z.object({ text: z.string(), at: z.number().int() }).optional(),
     })).optional(),
   })
   return storageDomain.defineDomain({

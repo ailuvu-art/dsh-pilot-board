@@ -43,7 +43,7 @@ import { fail, RoadmapError } from './errors.mjs'
 import * as gitModule from './git.mjs'
 import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
 import { parseRoadmap, taskIndex } from './parser.mjs'
-import { newQuestion, updateReply } from './questions.mjs'
+import { acknowledgeReply, newQuestion, updateReply } from './questions.mjs'
 import { newProjectRecord, withQuestion } from './store.mjs'
 
 /** SPEC §9: payload version, bumped only on a breaking shape change. */
@@ -915,6 +915,26 @@ export function createRoadmapService({
       })
     },
 
+    async acknowledgeQuestion(op, { taskId, questionId, text }) {
+      const sessionId = op?.sessionId
+      if (!isPlainString(sessionId)) throw fail('invalid-transition', 'the tool call has no session id')
+      const projectId = await projectForCwd(op.cwd)
+      // A follow-up may start the agent before its delivered status is saved.
+      // Queue behind delivery and read the latest question only inside the lock.
+      return serialize(projectId, async () => {
+        const record = requireRecord(projectId)
+        const question = record.questions?.find(item => item.id === questionId)
+        if (!question) throw new RoadmapError('unknown-question', 'Question not found in this project.', 404)
+        if (question.sessionId !== sessionId) throw fail('not-claim-holder', 'Only the originating session can acknowledge this reply.')
+        if (question.taskId !== taskId) throw new RoadmapError('question-task-mismatch', 'The question does not belong to this task.', 409)
+        const view = viewOf(record, await readRoadmap(record))
+        if (ownTaskOf(view, sessionId) !== taskId) throw fail('not-claim-holder', 'The originating session must still hold the task claim.')
+        const next = acknowledgeReply(question, text, now)
+        if (next !== question) await saveQuestion(record, next)
+        return structuredClone(next)
+      })
+    },
+
     listQuestions({ projectId }) {
       return structuredClone(requireRecord(projectId).questions ?? [])
     },
@@ -1056,6 +1076,7 @@ export function createRoadmapService({
  * @property {(op: Caller & { taskId: string, text?: string }) => Promise<WriteOpResult>} unblock
  * @property {(op: Caller & { milestoneId?: string }) => Promise<StatusOpResult>} status
  * @property {(op: Caller, input: { text: string }) => Promise<Question>} askQuestion
+ * @property {(op: Caller, input: { taskId: string, questionId: string, text: string }) => Promise<Question>} acknowledgeQuestion
  * @property {(op: BoardCaller) => Question[]} listQuestions
  * @property {(op: BoardCaller, input: { questionId: string, text: string }) => Promise<Question>} replyQuestion
  * @property {(op: BoardCaller, input: { questionId: string }) => Promise<Question>} retryQuestion

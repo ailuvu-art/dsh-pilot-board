@@ -103,6 +103,7 @@ test('DSH host: restart, unavailable destination, interrupted success and compac
   const ids = { a: randomUUID(), b: randomUUID() }
   const archivedSessionIds = new Set()
   let faultStatus
+  let onDeliveredPut
   let suppressFollowup = false
   let starts = 0
   async function start() {
@@ -125,6 +126,7 @@ test('DSH host: restart, unavailable destination, interrupted success and compac
         const table = domain.table(name)
         return { get: key => table.get(key), entries: () => table.entries(), async put(key, value) {
           if (faultStatus && value.questions?.at(-1)?.reply?.status === faultStatus) throw new Error('fixture write fault')
+          if (value.questions?.at(-1)?.reply?.status === 'delivered') await onDeliveredPut?.()
           return table.put(key, value)
         } }
       } }
@@ -156,10 +158,10 @@ test('DSH host: restart, unavailable destination, interrupted success and compac
       assert.equal(outcome.isError, false, JSON.stringify(outcome))
       return outcome.value
     }
-    const count = async (id, messageId) => {
+    const messages = async (id, messageId) => {
       const handle = await ctx.sessionPersistence.open(id, 'read')
       try { return (await handle.read()).events.flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : [])
-        .filter(message => message.id === messageId).length } finally { await handle.close() }
+        .filter(message => message.id === messageId) } finally { await handle.close() }
     }
     let closed = false
     const close = async () => {
@@ -172,7 +174,7 @@ test('DSH host: restart, unavailable destination, interrupted success and compac
       await json.close()
     }
     t.after(close)
-    return { agents, close, request, tool, count, opened }
+    return { agents, close, request, tool, messages, opened }
   }
   const first = await start()
   const [a, b] = first.agents
@@ -198,13 +200,51 @@ test('DSH host: restart, unavailable destination, interrupted success and compac
   const retry = (host, q) => host.request(`/questions/${q.id}/retry`, { projectId })
   const check = async (host, q, status, expectedCount) => {
     assert.equal(q.reply.status, status)
-    const counts = await Promise.all([host.count(ids.a, q.reply.messageId), host.count(ids.b, q.reply.messageId)])
-    assert.deepEqual(counts, [expectedCount, 0])
-    t.diagnostic(JSON.stringify({ taskId: q.taskId, sessionId: q.sessionId, otherSessionId: ids.b, questionId: q.id, reply: q.reply, counts }))
+    const counts = await Promise.all([host.messages(ids.a, q.reply.messageId), host.messages(ids.b, q.reply.messageId)])
+    assert.deepEqual(counts.map(messages => messages.length), [expectedCount, 0])
+    t.diagnostic(JSON.stringify({ taskId: q.taskId, sessionId: q.sessionId, otherSessionId: ids.b, questionId: q.id, reply: q.reply, counts: counts.map(messages => messages.length) }))
   }
   const q1 = await ask('Which option?')
-  const r1 = (await reply(first, q1, ' Use A. ')).body
+  const args = { taskId: q1.taskId, questionId: q1.id, text: 'I will use A.' }
+  const ack = (session, input = args) => first.tool(session, 'roadmap_acknowledge', input)
+  assert.match(await ack(a), /reply-not-delivered/)
+  assert.deepEqual((await list(first))[0], q1)
+  assert.match(await ack(b), /not-claim-holder/)
+  assert.deepEqual((await list(first))[0], q1)
+
+  const persisted = Promise.withResolvers()
+  const incoming = Promise.withResolvers()
+  onDeliveredPut = async () => {
+    incoming.resolve()
+    await persisted.promise
+  }
+  const delivery = reply(first, q1, ' Use A. ')
+  let acknowledgment
+  try {
+    await Promise.race([incoming.promise, delivery.then(result => assert.fail(`Delivery did not reach the persistence barrier: ${JSON.stringify(result)}`))])
+    const pendingRow = (await list(first))[0]
+    assert.equal(pendingRow.reply.status, 'in_progress')
+    const [message] = await first.messages(ids.a, pendingRow.reply.messageId)
+    assert.ok(message.content[0].text.includes(q1.id))
+    assert.match(message.content[0].text, /roadmap_acknowledge/)
+    acknowledgment = ack(a)
+  } finally {
+    onDeliveredPut = undefined
+    persisted.resolve()
+  }
+  const r1 = (await delivery).body
   await check(first, r1, 'delivered', 1)
+  assert.match(await acknowledgment, /Acknowledged/)
+  const acknowledged = (await list(first))[0]
+  assert.equal(acknowledged.acknowledgment.text, args.text)
+  assert.equal(typeof acknowledged.acknowledgment.at, 'number')
+  assert.match(await ack(b), /not-claim-holder/)
+  assert.match(await ack(a, { ...args, taskId: 'M1.2' }), /question-task-mismatch/)
+  assert.match(await ack(a, { ...args, text: '   ' }), /invalid-text/)
+  assert.match(await ack(a, { ...args, text: 'Different acknowledgment' }), /acknowledgment-conflict/)
+  assert.deepEqual((await list(first))[0], acknowledged)
+  assert.match(await ack(a), /Acknowledged/)
+  assert.deepEqual((await list(first))[0], acknowledged)
   assert.equal((await reply(first, q1, 'Different')).status, 409)
 
   const q2 = await ask('What about the retry?')
@@ -239,6 +279,8 @@ test('DSH host: restart, unavailable destination, interrupted success and compac
   await first.close()
 
   const second = await start()
+  const reloaded = (await list(second))[0]
+  assert.deepEqual(reloaded.acknowledgment, acknowledged.acknowledgment)
   assert.deepEqual(await list(second), expected)
   assert.equal(second.opened.length, 1, 'cold list does not load the archive')
   await check(second, r1, 'delivered', 1)

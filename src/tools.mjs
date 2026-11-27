@@ -462,5 +462,31 @@ export function createTools({ service, config, cwdOf }) {
         }, true)
       },
     },
+    {
+      name: 'roadmap_acknowledge',
+      description: 'Acknowledge a delivered roadmap reply from the session that asked the question and still holds the task claim.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['taskId', 'questionId', 'text'],
+        properties: {
+          taskId: { type: 'string', description: 'Task ID from the reply.' },
+          questionId: { type: 'string', description: 'Question ID from the reply.' },
+          text: { type: 'string', description: 'A short acknowledgment of how you will use the reply.' },
+        },
+      },
+      output,
+      presentCall: args => `Acknowledge roadmap reply on ${String(args?.taskId ?? '')}`,
+      async execute(args, exec) {
+        return run(exec, async caller => {
+          const question = await service.acknowledgeQuestion(caller, {
+            taskId: requireString(args?.taskId, 'taskId'),
+            questionId: requireString(args?.questionId, 'questionId'),
+            text: args?.text,
+          })
+          return `Acknowledged reply to question ${question.id} on ${question.taskId}.`
+        }, true)
+      },
+    },
   ]
 }

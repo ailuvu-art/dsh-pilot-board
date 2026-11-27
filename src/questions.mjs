@@ -6,7 +6,7 @@ export const REPLY_STATES = /** @type {const} */ (['in_progress', 'failed', 'unc
 
 /**
  * @typedef {{ text: string, messageId: string, status: typeof REPLY_STATES[number], reason: string|null }} Reply
- * @typedef {{ id: string, taskId: string, sessionId: string, text: string, at: number, reply: Reply|null }} Question
+ * @typedef {{ id: string, taskId: string, sessionId: string, text: string, at: number, reply: Reply|null, acknowledgment?: { text: string, at: number } }} Question
  * @typedef {{ messageId: string, text: string }} Message
  * @typedef {{ notEnqueued: true } | void} SendOutcome Only explicit refusal proves no native send was attempted.
  * @typedef {{ ok: true, send(message: Message): SendOutcome|Promise<SendOutcome> } | { ok: false, code?: string }} Prepared
@@ -16,13 +16,28 @@ export const REPLY_STATES = /** @type {const} */ (['in_progress', 'failed', 'unc
 
 /** @param {unknown} text */
 export function requireQuestionText(text) {
-  if (typeof text !== 'string' || !text.trim()) throw new RoadmapError('invalid-text', 'Question and reply text must not be blank.')
+  if (typeof text !== 'string' || !text.trim()) throw new RoadmapError('invalid-text', 'Text must not be blank.')
   return text
 }
 
 /** @returns {Question} */
 export function newQuestion(taskId, sessionId, text, at) {
   return { id: randomUUID(), taskId, sessionId, text: requireQuestionText(text), at, reply: null }
+}
+
+/** @param {Question} question @param {unknown} input @param {() => number} now */
+export function acknowledgeReply(question, input, now) {
+  if (question.reply?.status !== 'delivered') {
+    throw new RoadmapError('reply-not-delivered', 'Only a delivered reply can be acknowledged.', 409)
+  }
+  const text = requireQuestionText(input)
+  if (question.acknowledgment) {
+    if (question.acknowledgment.text !== text) {
+      throw new RoadmapError('acknowledgment-conflict', 'This reply already has a different acknowledgment.', 409)
+    }
+    return question
+  }
+  return { ...question, acknowledgment: { text, at: now() } }
 }
 
 const UNCERTAIN = 'Delivery could not be verified in the destination session log.'
@@ -69,7 +84,9 @@ export async function updateReply(question, request, persist, port) {
 
   let outcome
   try {
-    outcome = await prepared.send({ messageId, text: `[Roadmap reply on ${question.taskId}]\nQuestion: ${question.text}\nReply: ${text}` })
+    const message = `[Roadmap reply on ${question.taskId}]\nQuestion ID: ${question.id}\nQuestion: ${question.text}\nReply: ${text}\n`
+      + 'Use roadmap_acknowledge with the taskId, questionId, and a short text explaining how you will use the reply.'
+    outcome = await prepared.send({ messageId, text: message })
   } catch {
     // A throw may have followed enqueue; only explicit refusal can be retried.
   }

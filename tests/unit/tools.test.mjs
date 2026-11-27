@@ -62,10 +62,10 @@ function setup({ config = {}, cwd = WT_A, deliverFeedback } = {}) {
 
 // ── shape ──────────────────────────────────────────────────────────────────
 
-test('seven tools with the documented shape', () => {
+test('eight tools with the documented shape', () => {
   const { tools } = setup()
   assert.deepEqual(tools.map((tool) => tool.name), [
-    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock', 'roadmap_ask',
+    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock', 'roadmap_ask', 'roadmap_acknowledge',
   ])
   for (const tool of tools) {
     assert.equal(typeof tool.description, 'string')
@@ -360,4 +360,56 @@ test('roadmap_ask rejects a child claim based only on trusted session origin', a
   assert.match(await ask.execute({ text: 'Child question', origin: 'user' }, child), /unsupported-session/)
   assert.deepEqual(service.listQuestions({ projectId: REPO.projectId }), [])
   assert.match(await ask.execute({ text: 'Ordinary question', origin: 'subagent' }, exec('child')), /^Question .* recorded/)
+})
+
+test('immediate acknowledgment waits for the delivery state write and survives replay', async () => {
+  const table = memoryTable()
+  table.put(REPO.projectId, newProjectRecord({ ...REPO, baseBranch: 'main', roadmapPath: 'ROADMAP.md' }, 1))
+  const git = fakeGit()
+  const resolveProject = git.resolveProject
+  const resolvingAck = Promise.withResolvers()
+  const savingDelivery = Promise.withResolvers()
+  const releaseDelivery = Promise.withResolvers()
+  let ackStarted = false
+  git.resolveProject = async cwd => {
+    if (ackStarted) resolvingAck.resolve()
+    return resolveProject(cwd)
+  }
+  const service = createRoadmapService({
+    config: resolveConfig(), git,
+    table: { ...table, async put(key, record) {
+      if (record.questions?.[0]?.reply?.status === 'delivered' && !record.questions[0].acknowledgment) {
+        savingDelivery.resolve()
+        await releaseDelivery.promise
+      }
+      await table.put(key, record)
+    } },
+    questionDelivery: { prepare: () => ({ ok: true, send() {} }), hasMessage: () => true },
+  })
+  const caller = { cwd: WT_A, sessionId: 'sess-a' }
+  await service.claim({ ...caller, taskId: 'M1.1' })
+  const q = await service.askQuestion(caller, { text: 'Which option?' })
+  const input = { taskId: q.taskId, questionId: q.id, text: 'I will use A.' }
+  const reply = service.replyQuestion(REPO, { questionId: q.id, text: 'Use A.' })
+  let acknowledgment
+  try {
+    await Promise.race([savingDelivery.promise, reply.then(() => assert.fail('Delivery bypassed the persistence barrier'))])
+    ackStarted = true
+    acknowledgment = Promise.resolve().then(() => service.acknowledgeQuestion(caller, input))
+    // An unlocked acknowledgment can complete against the old row while the
+    // write is paused. Wait one turn after project resolution to detect that.
+    const race = await Promise.race([resolvingAck.promise.then(() => new Promise(resolve => setImmediate(() => resolve('queued')))), acknowledgment.then(() => 'completed')])
+    assert.equal(race, 'queued')
+    assert.equal(service.listQuestions(REPO)[0].reply.status, 'in_progress')
+  } finally {
+    releaseDelivery.resolve()
+  }
+  await reply
+  const acknowledged = await acknowledgment
+  assert.equal(acknowledged.acknowledgment.text, input.text)
+  assert.deepEqual(await service.acknowledgeQuestion(caller, input), acknowledged)
+  assert.deepEqual(service.listQuestions(REPO), [acknowledged])
+  await service.release({ projectId: REPO.projectId, taskId: q.taskId, sessionId: caller.sessionId })
+  await assert.rejects(service.acknowledgeQuestion(caller, input), { code: 'not-claim-holder' })
+  assert.deepEqual(service.listQuestions(REPO), [acknowledged])
 })
