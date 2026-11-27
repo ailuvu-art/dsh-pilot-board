@@ -69,7 +69,7 @@ export function createQuestionDelivery(ctx, isDisposed = () => false) {
         ok: true,
         send({ messageId, text }) {
           // Nothing asynchronous may happen between this check and followup.
-          if (!available()) throw new Error('Destination is no longer available.')
+          if (!available()) return { notEnqueued: true }
           // DSH's createUserMessage generates a fresh ID; pass the previously
           // persisted identity in the ordinary UserMessage shape instead.
           agent.followup({ id: messageId, role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } })

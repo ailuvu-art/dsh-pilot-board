@@ -68,7 +68,7 @@ test('a previously prepared sender cannot enqueue after unload', async () => {
   const f = fixture()
   const prepared = await f.make().prepare('session-a')
   f.stop()
-  await assert.rejects(async () => prepared.send({ messageId: 'id', text: 'reply' }))
+  assert.deepEqual(await prepared.send({ messageId: 'id', text: 'reply' }), { notEnqueued: true })
   assert.deepEqual(f.queued, [])
 })
 

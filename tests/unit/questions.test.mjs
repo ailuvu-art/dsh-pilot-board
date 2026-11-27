@@ -35,7 +35,8 @@ function fixture() {
       if (control.unavailable) return { ok: false, code: 'session-unavailable' }
       return { ok: true, async send(message) {
         sent.push({ sessionId, ...message })
-        await control.send?.(message)
+        const result = await control.send?.(message)
+        if (result !== undefined) return result
         if (!control.loseEvidence) durable.set(message.messageId, sessionId)
       } }
     },
@@ -164,4 +165,20 @@ test('restart reconciles an interrupted success write without resending', async 
   assert.equal(done.reply.status, 'delivered')
   assert.equal(done.reply.messageId, before.reply.messageId)
   assert.equal(sent.length, 1)
+})
+
+test('a final refusal before enqueue is failed and can retry with the same ID', async () => {
+  const { service, ask, control, durable } = fixture()
+  const question = await ask()
+  control.send = () => ({ notEnqueued: true })
+  const input = { questionId: question.id, text: answer }
+  const failed = await service.replyQuestion(board, input)
+  assert.equal(failed.reply.status, 'failed')
+  assert.equal(durable.size, 0)
+  control.send = null
+  const delivered = await service.retryQuestion(board, input)
+  assert.equal(delivered.reply.status, 'delivered')
+  assert.equal(delivered.reply.messageId, failed.reply.messageId)
+  assert.deepEqual(await service.retryQuestion(board, input), delivered)
+  assert.equal(durable.size, 1)
 })

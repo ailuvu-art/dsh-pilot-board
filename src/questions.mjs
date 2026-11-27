@@ -8,7 +8,8 @@ export const REPLY_STATES = /** @type {const} */ (['in_progress', 'failed', 'unc
  * @typedef {{ text: string, messageId: string, status: typeof REPLY_STATES[number], reason: string|null }} Reply
  * @typedef {{ id: string, taskId: string, sessionId: string, text: string, at: number, reply: Reply|null }} Question
  * @typedef {{ messageId: string, text: string }} Message
- * @typedef {{ ok: true, send(message: Message): unknown } | { ok: false, code?: string }} Prepared
+ * @typedef {{ notEnqueued: true } | void} SendOutcome Only explicit refusal proves no native send was attempted.
+ * @typedef {{ ok: true, send(message: Message): SendOutcome|Promise<SendOutcome> } | { ok: false, code?: string }} Prepared
  * @typedef {{ prepare(sessionId: string): Prepared|Promise<Prepared>,
  *             hasMessage(sessionId: string, messageId: string): boolean|Promise<boolean> }} QuestionDelivery
  */
@@ -66,10 +67,12 @@ export async function updateReply(question, request, persist, port) {
     return save('failed', 'The destination session is unavailable for delivery.')
   }
 
+  let outcome
   try {
-    await prepared.send({ messageId, text: `[Roadmap reply on ${question.taskId}]\nQuestion: ${question.text}\nReply: ${text}` })
+    outcome = await prepared.send({ messageId, text: `[Roadmap reply on ${question.taskId}]\nQuestion: ${question.text}\nReply: ${text}` })
   } catch {
-    // Once send has been invoked, even a throw may have followed enqueue.
+    // A throw may have followed enqueue; only explicit refusal can be retried.
   }
+  if (outcome?.notEnqueued === true) return save('failed', 'The destination session is unavailable for delivery.')
   return reconcile()
 }
