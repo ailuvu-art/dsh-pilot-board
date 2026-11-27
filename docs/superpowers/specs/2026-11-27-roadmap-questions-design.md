@@ -4,6 +4,8 @@
 
 A task claimant calls `roadmap_ask` to record a question. The roadmap service checks claim ownership and derives the task and originating session from trusted execution context. A durable question ID identifies the exchange. The board HTTP API reads exchanges, accepts a human reply, and retries failed delivery. M2.2 owns presentation and interaction in the GUI; this change does not modify the installed plugin or active profile.
 
+`roadmap_ask` accepts questions only from an ordinary session holding the claim. It rejects a child session whose trusted DSH session header has `origin: subagent`: DSH's child delivery API cannot preserve the stable reply ID, and bypassing it would skip child input admission checks. Other roadmap tools are unchanged. A reply never falls back to the parent or any other session.
+
 ## Persistence and routing
 
 Store question ID, task ID, originating session ID, question text, creation time, and an optional reply in the roadmap ledger. Store reply text, a stable destination message ID, and delivery state before attempting delivery. Once accepted, reply text and destination are immutable; repeated submissions of the same reply return its current state, and attempts to overwrite it conflict. Resolve only the stored session, never whichever session happens to hold the task on retry. Use ordinary user follow-up delivery and include the question context in the message. Expose delivery state and a useful failure reason without leaking internal errors.

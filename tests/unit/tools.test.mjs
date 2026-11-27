@@ -350,3 +350,14 @@ test('roadmap_ask accepts only text and derives the active claim from its execut
   assert.ok(result.includes(question.id), result)
   assert.deepEqual([question.text, question.taskId, question.sessionId], [args.text, 'M1.1', 'sess-a'])
 })
+
+test('roadmap_ask rejects a child claim based only on trusted session origin', async () => {
+  const { service, tool, exec } = setup()
+  const child = exec('child')
+  child.agent.session.header.origin = 'subagent'
+  assert.match(await tool('roadmap_claim').execute({ task_id: 'M1.1' }, child), /^Claimed/)
+  const ask = tool('roadmap_ask')
+  assert.match(await ask.execute({ text: 'Child question', origin: 'user' }, child), /unsupported-session/)
+  assert.deepEqual(service.listQuestions({ projectId: REPO.projectId }), [])
+  assert.match(await ask.execute({ text: 'Ordinary question', origin: 'subagent' }, exec('child')), /^Question .* recorded/)
+})

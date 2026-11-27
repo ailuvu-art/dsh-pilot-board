@@ -454,6 +454,9 @@ export function createTools({ service, config, cwdOf }) {
       presentCall: () => 'Ask about the active roadmap claim',
       async execute(args, exec) {
         return run(exec, async (caller) => {
+          if (exec.agent.session.header?.origin === 'subagent') {
+            throw new RoadmapError('unsupported-session', 'Roadmap questions cannot receive durable replies in subagent sessions. Ask from an ordinary session with an active claim.')
+          }
           const question = await service.askQuestion(caller, { text: args?.text })
           return `Question ${question.id} recorded on ${question.taskId}. A reply will arrive as a follow-up message.`
         }, true)
