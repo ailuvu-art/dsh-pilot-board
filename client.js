@@ -19,9 +19,9 @@
  *
  * Data flow: GET `/projects` and GET `/view?sessionId=` resolve the current
  * project once, then `GET /stream?projectId=` pushes every BoardView as an SSE
- * frame — the board never polls. Reconnect uses exponential backoff and comes
+ * frame. Attention also reads its own endpoint while mounted. Reconnect uses exponential backoff and comes
  * back with a resumed stream (the API's first frame is the current view).
- * Mutations POST to the same API; every response is a BoardView. The body and
+ * Task mutations POST to the same API. The body and
  * the tab title are the only surfaces, so the live view is one module store.
  *
  * Every colour is a `--dsw-alias-*` theme token and every string comes from the
@@ -131,6 +131,21 @@ window.__ModuleLoader__.load({
         'review.feedbackSending': 'Sending…',
         'review.feedbackSent': 'Feedback sent',
         'review.empty': 'Write what needs to change.',
+        'attention.title': 'Needs your attention',
+        'attention.question': 'Agent question',
+        'attention.blocker': 'Blocker',
+        'attention.task': '{id} — {title}',
+        'attention.replyLabel': 'Reply to {task}: {question}',
+        'attention.send': 'Send reply',
+        'attention.sending': 'Sending…',
+        'attention.retry': 'Retry delivery',
+        'attention.saved': 'Saved reply:',
+        'attention.acknowledgment': 'Acknowledgment:',
+        'attention.in_progress': 'Delivery in progress',
+        'attention.failed': 'Delivery failed before reaching the agent’s inbox',
+        'attention.uncertain': 'Delivery uncertain — the inbox could not be verified',
+        'attention.delivered': 'Delivered to the agent’s inbox (not a read receipt)',
+        'attention.noReason': 'No blocker reason recorded.',
         'removed.title': 'Removed tasks',
         'removed.hint': 'Tasks the ledger still tracks but ROADMAP.md no longer lists.',
         'removed.release': 'Release task {id}',
@@ -262,6 +277,21 @@ window.__ModuleLoader__.load({
         'review.feedbackSending': 'Đang gửi…',
         'review.feedbackSent': 'Đã gửi phản hồi',
         'review.empty': 'Ghi rõ cần sửa những gì.',
+        'attention.title': 'Cần bạn xử lý',
+        'attention.question': 'Câu hỏi của tác nhân',
+        'attention.blocker': 'Vướng mắc',
+        'attention.task': '{id} — {title}',
+        'attention.replyLabel': 'Trả lời câu hỏi về {task}: {question}',
+        'attention.send': 'Gửi câu trả lời',
+        'attention.sending': 'Đang gửi…',
+        'attention.retry': 'Thử gửi lại',
+        'attention.saved': 'Câu trả lời đã lưu:',
+        'attention.acknowledgment': 'Phản hồi xác nhận:',
+        'attention.in_progress': 'Đang chuyển câu trả lời',
+        'attention.failed': 'Không gửi được đến hộp thư của tác nhân',
+        'attention.uncertain': 'Chưa rõ đã gửi hay chưa — không xác minh được hộp thư',
+        'attention.delivered': 'Đã gửi đến hộp thư của tác nhân (chưa xác nhận đã đọc)',
+        'attention.noReason': 'Chưa ghi lý do bị chặn.',
         'removed.title': 'Nhiệm vụ đã gỡ',
         'removed.hint': 'Các nhiệm vụ mà sổ vẫn theo dõi nhưng ROADMAP.md không còn liệt kê.',
         'removed.release': 'Thu hồi nhiệm vụ {id}',
@@ -1012,6 +1042,81 @@ window.__ModuleLoader__.load({
       return state
     }
 
+    const emptyAttention = () => ({ questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null })
+
+    /** The lifetime of one mounted project attention section. */
+    function createAttention(projectId, onChange) {
+      const state = emptyAttention()
+      let active = true
+      let listing = null
+      let submitting = false
+      const publish = () => {
+        if (active) onChange({ ...state, drafts: new Map(state.drafts), pending: new Set(state.pending), errors: new Map(state.errors) })
+      }
+
+      function refresh() {
+        if (!active || submitting) return
+        if (listing !== null) return listing
+        listing = request(`/questions?projectId=${encodeURIComponent(projectId)}`).then((payload) => {
+          if (!active) return
+          if (!Array.isArray(payload.questions)) throw new BoardError('request', 'Invalid question list.')
+          state.questions = payload.questions
+          state.loadError = null
+          publish()
+        }).catch((error) => {
+          if (!active) return
+          state.loadError = error
+          publish()
+        }).finally(() => {
+          listing = null
+        })
+        return listing
+      }
+
+      function draft(id, text) {
+        if (!active || state.pending.has(id)) return
+        state.drafts.set(id, text)
+        publish()
+      }
+
+      async function submit(id, action) {
+        if (!active || submitting) return
+        const text = state.drafts.get(id) ?? ''
+        const allowed = () => {
+          const question = state.questions.find(item => item.id === id)
+          return action === 'reply' ? question?.reply === null && text.trim() !== ''
+            : action === 'retry' && question?.reply?.status === 'failed'
+        }
+        if (!allowed()) return
+        submitting = true
+        state.pending.add(id)
+        state.errors.delete(id)
+        publish()
+        try {
+          // A slow read cannot replace a newly saved reply with older data.
+          if (listing !== null) await listing
+          if (!active || !allowed()) return
+          const result = await request(`/questions/${encodeURIComponent(id)}/${action}`, {
+            method: 'POST', body: action === 'reply' ? { projectId, text } : { projectId },
+          })
+          if (!active) return
+          if (result.id !== id || !result.reply) throw new BoardError('request', 'Invalid question reply.')
+          state.questions = state.questions.map(item => item.id === id ? result : item)
+          state.drafts.delete(id)
+        } catch (error) {
+          if (active) state.errors.set(id, error)
+        } finally {
+          submitting = false
+          state.pending.delete(id)
+          publish()
+          // Also refresh on errors: a response may have been lost after saving.
+          await refresh()
+        }
+      }
+
+      return { refresh, draft, submit, dispose: () => { active = false } }
+    }
+
     /** POST a task action and adopt the returned view (the stream confirms it). */
     function taskRequest(store, taskId, action, body, projectId) {
       return mutate(store, projectId, `/tasks/${encodeURIComponent(taskId)}/${action}`, {
@@ -1139,6 +1244,11 @@ window.__ModuleLoader__.load({
 .rb-row{display:flex;align-items:center;gap:6px;min-width:0}
 .rb-wrap{flex-wrap:wrap;row-gap:4px}
 .rb-start{margin-top:6px;gap:8px}
+.rb-attention,.rb-attention-item,.rb-attention-form{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.rb-attention-item{border-top:1px solid var(--dsw-alias-border-l1);padding-top:6px}
+.rb-attention-item .rb-btn{align-self:flex-start}
+.rb-attention-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.rb-attention-text:empty{margin:0}
 .rb-card{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);padding:10px}
 .rb-section-title{margin:0;font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dsw-alias-label-secondary)}
 .rb-title{margin:0;font-size:14px;font-weight:600;line-height:1.3}
@@ -1575,6 +1685,75 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** Ledger state for task IDs ROADMAP.md no longer lists (`orphan-state`). */
+    /** BoardView does not change when just a question or acknowledgment is saved. */
+    const ATTENTION_REFRESH_MS = 5_000
+
+    function AttentionSection({ projectId, view, index, t }) {
+      const [state, setState] = useState(emptyAttention)
+      const control = useRef(null)
+      useEffect(() => {
+        const active = createAttention(projectId, setState)
+        control.current = active
+        const timer = setInterval(active.refresh, ATTENTION_REFRESH_MS)
+        return () => {
+          clearInterval(timer)
+          active.dispose()
+          control.current = null
+        }
+      }, [projectId])
+      // A new BoardView (including a manual reload or SSE frame) also refreshes attention.
+      useEffect(() => {
+        void control.current?.refresh()
+      }, [projectId, view])
+      return h(AttentionContent, { index, t, state, controls: control.current })
+    }
+
+    function AttentionContent({ index, t, state, controls }) {
+      const blockers = [...index.values()].filter(task => task.status === 'blocked' && !task.removed)
+      if (blockers.length === 0 && state.questions.length === 0 && state.loadError === null) return null
+      const taskLabel = (id) => {
+        const title = index.get(id)?.title
+        return title ? t('attention.task', { id, title }) : id
+      }
+      const paragraph = (text) => h('p', { className: 'rb-attention-text' }, text)
+      return h('section', { className: 'rb-card rb-attention', 'aria-label': t('attention.title') },
+        h('h3', { className: 'rb-section-title' }, t('attention.title')),
+        h(ErrorLine, { error: state.loadError, t }),
+        state.questions.map(question => {
+          const reply = question.reply
+          const pending = state.pending.has(question.id)
+          const locked = state.pending.size > 0
+          const draft = state.drafts.get(question.id) ?? ''
+          const task = taskLabel(question.taskId)
+          return h('article', { key: question.id, className: 'rb-attention-item' },
+            h('h4', { className: 'rb-section-title' }, `${t('attention.question')} · ${task}`),
+            paragraph(question.text),
+            reply === null ? h('form', { className: 'rb-attention-form', onSubmit: (event) => {
+              event.preventDefault()
+              void controls?.submit(question.id, 'reply')
+            } },
+              h('textarea', { className: 'rb-input', rows: 2, disabled: pending, value: draft,
+                'aria-label': t('attention.replyLabel', { task, question: question.text }),
+                onChange: (event) => controls?.draft(question.id, event.target.value),
+              }),
+              h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: locked || draft.trim() === '' }, t('attention.send')))
+              : paragraph(`${t('attention.saved')} ${reply.text}`),
+            h('p', { className: 'rb-attention-text', role: 'status' }, pending ? t('attention.sending')
+              : reply === null ? '' : t(`attention.${reply.status}`)),
+            question.acknowledgment ? paragraph(`${t('attention.acknowledgment')} ${question.acknowledgment.text}`) : null,
+            reply?.status === 'failed' ? h('button', { type: 'button', className: 'rb-btn', disabled: locked,
+              onClick: () => { void controls?.submit(question.id, 'retry') },
+            }, t('attention.retry')) : null,
+            h(ErrorLine, { error: state.errors.get(question.id) ?? null, t }))
+        }),
+        blockers.map(task => {
+          const reason = timelineOfTask(task).find(event => event.kind === 'block')?.text
+          return h('article', { key: task.id, className: 'rb-attention-item' },
+            h('h4', { className: 'rb-section-title' }, `${t('attention.blocker')} · ${taskLabel(task.id)}`),
+            paragraph(reason || t('attention.noReason')))
+        }))
+    }
+
     function RemovedTasks({ tasks, now, disabled, handlers, t }) {
       const [open, setOpen] = useState(false)
       const list = Array.isArray(tasks) ? tasks : []
@@ -1878,6 +2057,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
             state.reconnectDelayMs === null ? t('connection.reconnecting')
               : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
           h(ErrorsBlock, { key: 'errors', errors: view.errors, t }),
+          projectId === null || view.project?.projectId !== projectId ? null
+            : h(AttentionSection, { key: `attention:${projectId}`, projectId, view, index, t }),
           milestones.length === 0
             ? h('p', { key: 'empty', className: 'rb-notice' }, t('milestones.empty'))
             : h('div', { key: 'milestones', style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, milestones.map(milestone => h(MilestoneRow, {
@@ -2097,6 +2278,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         /** Open a just-started session, retrying while the client does not list it; `wait` replaces the timer. */
         openWithRetry: (openSession, sessionId, options) => openWithRetry(openSession, sessionId, options),
         startNotice: (t, id, result) => startNotice(t, id, result),
+        attention: createAttention,
+        attentionContent: AttentionContent,
         /** The board element itself; `initialProjectId` opens it on a picked project. */
         board: (props) => h(RoadmapBoard, props),
         /** Seed any store (a picked one too) with a BoardView and publish it. */

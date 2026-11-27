@@ -1589,3 +1589,135 @@ test('Start opens the new session; Claim here claims in this session without nav
     { projectId: 'p1', mode: 'current', sessionId: 'render-session' },
   ])
 })
+
+const openQuestion = { id: 'q/a ?#', taskId: 'M1.1', sessionId: 's-agent', text: 'Which option?', at: 1, reply: null }
+const savedQuestion = (status, acknowledgment) => ({
+  ...openQuestion, reply: { text: 'Option A', status, messageId: 'message', reason: status === 'failed' ? 'Session unavailable' : null },
+  ...(acknowledgment ? { acknowledgment: { text: acknowledgment, at: 2 } } : {}),
+})
+const jsonResponse = (body) => ({ ok: true, json: async () => body })
+
+function attentionTree(questions, index = new Map()) {
+  const t = translate(locales.en)
+  const board = hooks.board({ sessionId: 's-attention-render', t })
+  hooks.seedView(hooks.store('s-attention-render'), startView())
+  const section = findComponent(board, 'AttentionSection')
+  assert.ok(section, 'the board includes an attention section')
+  return hooks.attentionContent({ t, index, state: { questions, drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }, controls: {} })
+}
+
+test('attention shows each saved delivery state, with retry only on explicit failure', () => {
+  const open = attentionTree([openQuestion])
+  const field = walk(open).find((node) => node.type === 'textarea')
+  assert.match(field?.props['aria-label'] ?? '', /M1\.1.*Which option/)
+  assert.ok(buttonNamed(open, 'Send reply'))
+  for (const [status, label] of [
+    ['in_progress', /Delivery in progress/], ['failed', /Delivery failed/],
+    ['uncertain', /Delivery uncertain/], ['delivered', /Delivered to the agent’s inbox/],
+  ]) {
+    const tree = attentionTree([savedQuestion(status)])
+    assert.match(textOf(tree), /Option A/)
+    assert.match(textOf(walk(tree).find((node) => node.props?.role === 'status')), label)
+    assert.equal(!!buttonNamed(tree, 'Retry delivery'), status === 'failed')
+    assert.equal(!!walk(tree).find((node) => node.type === 'textarea'), false)
+  }
+  const acknowledged = textOf(attentionTree([savedQuestion('delivered', 'I will use option A.')] ))
+  assert.match(acknowledged, /Acknowledgment: I will use option A\./)
+})
+
+test('a roadmap blocker uses its latest reason and has no attention controls', () => {
+  const task = { id: 'M1.2', title: 'Build', status: 'blocked', timeline: [
+    { kind: 'block', text: 'Old reason', seq: 1 }, { kind: 'unblock', seq: 2 },
+    { kind: 'block', text: 'Awaiting approval', seq: 3 }, { kind: 'note', text: 'Not the reason', seq: 4 },
+  ] }
+  const tree = attentionTree([], new Map([[task.id, task]]))
+  assert.match(textOf(tree), /Blocker.*M1\.2.*Build.*Awaiting approval/)
+  assert.doesNotMatch(textOf(tree), /Old reason|Not the reason/)
+  assert.equal(buttonsOf(tree).length, 0)
+  assert.equal(walk(tree).some((node) => node.type === 'textarea'), false)
+})
+
+test('attention scopes and encodes list, reply and retry and refreshes saved exchanges', async () => {
+  const oldFetch = globalThis.fetch
+  const calls = []
+  let question = openQuestion
+  globalThis.fetch = async (url, init) => {
+    calls.push([url, init.method, init.body, init.credentials])
+    if (url.endsWith('/reply')) return jsonResponse(question = savedQuestion('failed'))
+    if (url.endsWith('/retry')) return jsonResponse(question = savedQuestion('delivered'))
+    return jsonResponse({ questions: [question] })
+  }
+  try {
+    let state
+    const controls = hooks.attention('p &/#', value => { state = value })
+    await controls.refresh()
+    controls.draft(openQuestion.id, 'Option A')
+    await controls.submit(openQuestion.id, 'reply')
+    assert.equal(state.questions[0].reply.status, 'failed')
+    await controls.submit(openQuestion.id, 'retry')
+    assert.equal(state.questions[0].reply.status, 'delivered')
+    const list = ['/api/roadmap-board/questions?projectId=p%20%26%2F%23', 'GET', undefined, 'same-origin']
+    assert.deepEqual(calls, [list,
+      ['/api/roadmap-board/questions/q%2Fa%20%3F%23/reply', 'POST', '{"projectId":"p &/#","text":"Option A"}', 'same-origin'], list,
+      ['/api/roadmap-board/questions/q%2Fa%20%3F%23/retry', 'POST', '{"projectId":"p &/#"}', 'same-origin'], list,
+    ])
+  } finally { globalThis.fetch = oldFetch }
+})
+
+test('transport failure retains only the edited question draft and suppresses duplicate submits', async () => {
+  const oldFetch = globalThis.fetch
+  let rejectPost
+  let posts = 0
+  globalThis.fetch = async (_url, init) => {
+    if (init.method === 'GET') return jsonResponse({ questions: [openQuestion] })
+    posts++
+    return new Promise((_resolve, reject) => { rejectPost = reject })
+  }
+  try {
+    let state
+    const controls = hooks.attention('p1', value => { state = value })
+    await controls.refresh()
+    controls.draft(openQuestion.id, 'Keep this')
+    const post = controls.submit(openQuestion.id, 'reply')
+    assert.equal(state.pending.has(openQuestion.id), true)
+    await controls.submit(openQuestion.id, 'reply')
+    assert.equal(posts, 1)
+    rejectPost(new Error('lost connection'))
+    await post
+    assert.equal(state.drafts.get(openQuestion.id), 'Keep this')
+    assert.equal(state.drafts.has('other'), false)
+    assert.equal(state.errors.get(openQuestion.id)?.code, 'network')
+    assert.equal(state.pending.has(openQuestion.id), false)
+  } finally { globalThis.fetch = oldFetch }
+})
+
+test('switching projects ignores stale question-list and mutation results', async () => {
+  const oldFetch = globalThis.fetch
+  const pending = []
+  globalThis.fetch = async (url, init) => {
+    if (url.endsWith('projectId=p2')) return jsonResponse({ questions: [{ ...openQuestion, id: 'only-p2' }] })
+    if (url.endsWith('projectId=p1') && pending.length === 0) return jsonResponse({ questions: [openQuestion] })
+    return new Promise(resolve => { pending.push({ resolve, method: init.method }) })
+  }
+  try {
+    let state
+    const first = hooks.attention('p1', value => { state = value })
+    await first.refresh()
+    first.draft(openQuestion.id, 'Old answer')
+    const post = first.submit(openQuestion.id, 'reply')
+    first.dispose()
+    const second = hooks.attention('p2', value => { state = value })
+    await second.refresh()
+    pending[0].resolve(jsonResponse(savedQuestion('failed')))
+    await post
+    assert.deepEqual(state.questions.map(q => q.id), ['only-p2'])
+    const third = hooks.attention('p3', value => { state = value })
+    const list = third.refresh()
+    const duplicate = third.refresh()
+    assert.deepEqual(pending.map(item => item.method), ['POST', 'GET'])
+    third.dispose()
+    pending[1].resolve(jsonResponse({ questions: [openQuestion] }))
+    await Promise.all([list, duplicate])
+    assert.deepEqual(state.questions.map(q => q.id), ['only-p2'])
+  } finally { globalThis.fetch = oldFetch }
+})
