@@ -85,6 +85,8 @@
   "attention.sending": "Đang gửi…",
   "attention.retry": "Thử gửi lại",
   "attention.saved": "Câu trả lời đã lưu:",
+  "attention.unsent": "Bản nháp chưa gửi (sao chép để giữ lại)",
+  "error.reply-conflict": "Một câu trả lời khác đã được lưu.",
   "attention.acknowledgment": "Phản hồi xác nhận:",
   "attention.in_progress": "Đang chuyển câu trả lời",
   "attention.failed": "Không gửi được đến hộp thư của tác nhân",

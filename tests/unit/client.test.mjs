@@ -1808,3 +1808,31 @@ test('acknowledgment updates its own persistent polite live region', () => {
     assert.doesNotMatch(textOf(region), /Delivered/)
   }
 })
+
+test('a different concurrently saved reply preserves a recoverable unsent draft even after retry', async () => {
+  const oldFetch = globalThis.fetch
+  let result = openQuestion
+  globalThis.fetch = async (url, init) => {
+    if (url.endsWith('/reply')) {
+      result = savedQuestion('failed')
+      throw new Error('connection lost')
+    }
+    if (url.endsWith('/retry')) return jsonResponse(result = savedQuestion('delivered'))
+    return jsonResponse({ questions: [result] })
+  }
+  try {
+    let state
+    const controls = hooks.attention('p1', value => { state = value })
+    await controls.refresh()
+    controls.draft(openQuestion.id, 'My different answer')
+    await controls.submit(openQuestion.id, 'reply')
+    assert.equal(state.drafts.get(openQuestion.id), 'My different answer')
+    assert.equal(state.errors.get(openQuestion.id)?.code, 'reply-conflict')
+    await controls.submit(openQuestion.id, 'retry')
+    const tree = hooks.attentionContent({ index: new Map(), t: translate(locales.en), state, controls })
+    const preserved = walk(tree).find(node => node.type === 'textarea' && node.props.readOnly)
+    assert.equal(preserved?.props.value, 'My different answer')
+    assert.match(textOf(tree), /Saved reply: Option A/)
+    assert.equal(buttonNamed(tree, 'Send reply'), undefined)
+  } finally { globalThis.fetch = oldFetch }
+})

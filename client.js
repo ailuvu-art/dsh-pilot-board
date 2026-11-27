@@ -140,6 +140,8 @@ window.__ModuleLoader__.load({
         'attention.sending': 'Sending…',
         'attention.retry': 'Retry delivery',
         'attention.saved': 'Saved reply:',
+        'attention.unsent': 'Unsent draft (copy to keep)',
+        'error.reply-conflict': 'A different reply was already saved.',
         'attention.acknowledgment': 'Acknowledgment:',
         'attention.in_progress': 'Delivery in progress',
         'attention.failed': 'Delivery failed before reaching the agent’s inbox',
@@ -286,6 +288,8 @@ window.__ModuleLoader__.load({
         'attention.sending': 'Đang gửi…',
         'attention.retry': 'Thử gửi lại',
         'attention.saved': 'Câu trả lời đã lưu:',
+        'attention.unsent': 'Bản nháp chưa gửi (sao chép để giữ lại)',
+        'error.reply-conflict': 'Một câu trả lời khác đã được lưu.',
         'attention.acknowledgment': 'Phản hồi xác nhận:',
         'attention.in_progress': 'Đang chuyển câu trả lời',
         'attention.failed': 'Không gửi được đến hộp thư của tác nhân',
@@ -1093,8 +1097,12 @@ window.__ModuleLoader__.load({
             if (!before || !reply || (before.action === 'retry' && reply.status === 'failed'
               && reply.reason === before.reason)) continue
             unconfirmed.delete(id)
+            if (before.action === 'reply' && reply.text !== before.text) {
+              state.errors.set(id, new BoardError('reply-conflict', 'A different reply was already saved.'))
+              continue
+            }
             state.errors.delete(id)
-            state.drafts.delete(id)
+            if (before.action === 'reply' && state.drafts.get(id) === before.text) state.drafts.delete(id)
           }
           state.loadError = null
           publish()
@@ -1138,11 +1146,14 @@ window.__ModuleLoader__.load({
           if (!active) return
           if (result.id !== id || !result.reply) throw new BoardError('request', 'Invalid question reply.')
           state.questions = state.questions.map(item => item.id === id ? result : item)
-          state.drafts.delete(id)
+          if (action === 'reply') {
+            if (result.reply.text !== text) throw new BoardError('reply-conflict', 'A different reply was already saved.')
+            state.drafts.delete(id)
+          }
         } catch (error) {
           if (active) {
             state.errors.set(id, error)
-            unconfirmed.set(id, { action, reason: before?.reason })
+            unconfirmed.set(id, action === 'reply' ? { action, text } : { action, reason: before?.reason })
           }
         } finally {
           mutation = null
@@ -1782,6 +1793,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
               }),
               h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: locked || draft.trim() === '' }, t('attention.send')))
               : paragraph(`${t('attention.saved')} ${reply.text}`),
+            reply !== null && draft !== '' && draft !== reply.text ? h('label', { className: 'rb-attention-form' },
+              t('attention.unsent'), h('textarea', { className: 'rb-input', rows: 2, readOnly: true, value: draft })) : null,
             h('p', { className: 'rb-attention-text', role: 'status' }, pending ? t('attention.sending')
               : reply === null ? '' : t(`attention.${reply.status}`)),
             h('p', { className: 'rb-attention-text', 'aria-live': 'polite', 'aria-atomic': true },
