@@ -11,13 +11,16 @@ const answer = 'Use the first design.'
 
 function fixture() {
   const backing = memoryTable()
-  const control = { unavailable: false, loseEvidence: false, interrupt: false, send: null }
+  const control = { unavailable: false, loseEvidence: false, interrupt: false, send: null, delayIntent: false }
   const sent = []
   const durable = new Map()
   const prepared = []
   const table = { ...backing, async put(key, value) {
     if (control.interrupt && value.questions?.some(q => q.reply?.status === 'delivered')) {
       throw new Error('interrupted success write')
+    }
+    if (control.delayIntent && value.questions?.some(q => q.reply?.status === 'in_progress')) {
+      await new Promise(resolve => setImmediate(resolve))
     }
     await backing.put(key, structuredClone(value))
   } }
@@ -82,6 +85,17 @@ test('parallel identical replies enqueue once and conflicting text cannot overwr
   assert.deepEqual(await next.replyQuestion(board, input), first)
   assert.deepEqual(await next.retryQuestion(board, input), first)
   assert.equal(sent.length, 1)
+})
+
+test('overlapping service instances sharing a table enqueue an identical reply only once', async () => {
+  const { service, ask, restart, sent, control } = fixture()
+  const q = await ask()
+  const next = restart()
+  control.delayIntent = true
+  const input = { questionId: q.id, text: answer }
+  const [first, second] = await Promise.all([service.replyQuestion(board, input), next.replyQuestion(board, input)])
+  assert.equal(sent.length, 1)
+  assert.deepEqual(first, second)
 })
 
 test('known pre-send failures retry using the original session and stable message ID', async () => {

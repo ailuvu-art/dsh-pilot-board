@@ -52,6 +52,11 @@ const VIEW_VERSION = 1
 /** CONTRACTS: a task timeline is bounded to its last N events. */
 const TIMELINE_LIMIT = 50
 
+// Overlapping service instances using the same table must share write slots.
+// This is in-process coordination, not a cross-process storage lock.
+/** @type {WeakMap<Table, Map<string, Promise<unknown>>>} */
+const tableChains = new WeakMap()
+
 /**
  * States that hold an active claim (SPEC §5), the ledger's own notion (see
  * `activeClaimOf`): the task is not claimable by anybody, and its session may
@@ -280,8 +285,8 @@ export function createRoadmapService({
    */
   /** @type {Map<string, LiveState>} */
   const live = new Map()
-  /** @type {Map<string, Promise<unknown>>} one write chain per project */
-  const chains = new Map()
+  const chains = tableChains.get(table) ?? new Map()
+  tableChains.set(table, chains)
 
   /** @param {string} projectId @returns {LiveState} */
   function liveOf(projectId) {
@@ -528,15 +533,19 @@ export function createRoadmapService({
     }
     liveOf(project.projectId)
     if (table.get(project.projectId) !== undefined) return project.projectId
-    const record = newProjectRecord({
-      projectId: project.projectId,
-      commonDir: project.commonDir,
-      repoName: project.repoName,
-      baseBranch: config.baseBranch,
-      roadmapPath: config.roadmapPath,
-    }, now())
-    await table.put(record.projectId, record)
-    return record.projectId
+    return serialize(project.projectId, async () => {
+      if (table.get(project.projectId) === undefined) {
+        const record = newProjectRecord({
+          projectId: project.projectId,
+          commonDir: project.commonDir,
+          repoName: project.repoName,
+          baseBranch: config.baseBranch,
+          roadmapPath: config.roadmapPath,
+        }, now())
+        await table.put(record.projectId, record)
+      }
+      return project.projectId
+    })
   }
 
   /**
@@ -987,7 +996,8 @@ export function createRoadmapService({
         state.watch = null
       }
       live.clear()
-      chains.clear()
+      // Outstanding slots retire themselves; closing one service must not
+      // unlock another service's writes on the shared table.
     },
   }
 
