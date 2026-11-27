@@ -26,7 +26,10 @@
  *             removedTasks: TaskView[], updatedAt: number }} BoardView
  * @typedef {{ projectId: string, commonDir: string, repoName: string, baseBranch: string, roadmapPath: string,
  *             events: LedgerEvent[], updatedAt: number, sequenceFloor?: number,
- *             checkpoints?: import('./ledger.mjs').Checkpoint[] }} ProjectRecord
+ *             checkpoints?: import('./ledger.mjs').Checkpoint[], questions?: Question[] }} ProjectRecord
+ * @typedef {import('./questions.mjs').Question} Question
+ * @typedef {import('./questions.mjs').QuestionDelivery} QuestionDelivery
+ * @typedef {{ projectId: string }} BoardCaller
  * @typedef {{ put: (key: string, value: LedgerEvent) => Promise<void>,
  *             readTask: (projectId: string, taskId: string, through: number) => Promise<LedgerEvent[]> }} ArchiveTable
  * @typedef {{ get: (key: string) => ProjectRecord|undefined, entries: () => IterableIterator<[string, ProjectRecord]>,
@@ -36,11 +39,12 @@
  * @typedef {{ sessionId: string, cwd: string }} Caller
  */
 
-import { fail } from './errors.mjs'
+import { fail, RoadmapError } from './errors.mjs'
 import * as gitModule from './git.mjs'
 import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
 import { parseRoadmap, taskIndex } from './parser.mjs'
-import { newProjectRecord } from './store.mjs'
+import { newQuestion, updateReply } from './questions.mjs'
+import { newProjectRecord, withQuestion } from './store.mjs'
 
 /** SPEC §9: payload version, bumped only on a breaking shape change. */
 const VIEW_VERSION = 1
@@ -245,6 +249,7 @@ function deriveView(parsed, record) {
  * @param {() => number} [options.now] clock, epoch ms
  * @param {(sessionId: string) => boolean} [options.sessionExists] used by ledger `reopen`
  * @param {(sessionId: string, message: string) => Promise<{ ok: boolean, code?: string }>} [options.deliverFeedback]
+ * @param {QuestionDelivery} [options.questionDelivery]
  * @param {{ info?: Function, warn?: Function }} [options.logger]
  * @returns {RoadmapService}
  */
@@ -256,6 +261,7 @@ export function createRoadmapService({
   now = Date.now,
   sessionExists,
   deliverFeedback,
+  questionDelivery,
   logger,
 } = {}) {
   if (table === undefined || table === null) throw new TypeError('dsh-roadmap-board: createRoadmapService needs a table')
@@ -722,6 +728,23 @@ export function createRoadmapService({
     })
   }
 
+  /** @param {ProjectRecord} record @param {Question} question */
+  async function saveQuestion(record, question) {
+    await table.put(record.projectId, withQuestion(record, question))
+    return question
+  }
+
+  /** @param {BoardCaller} op @param {string} questionId
+   * @param {{ retry: true } | { retry: false, text: unknown }} request */
+  async function answerQuestion(op, questionId, request) {
+    return serialize(op.projectId, async () => {
+      const record = requireRecord(op.projectId)
+      const question = record.questions?.find(item => item.id === questionId)
+      if (!question) throw new RoadmapError('unknown-question', 'Question not found in this project.', 404)
+      return structuredClone(await updateReply(question, request, next => saveQuestion(record, next), questionDelivery))
+    })
+  }
+
   /** @type {RoadmapService} */
   const api = {
     // ── project resolution / views ────────────────────────────────────────
@@ -860,6 +883,31 @@ export function createRoadmapService({
       }
     },
 
+    async askQuestion(op, { text }) {
+      const sessionId = op?.sessionId
+      if (!isPlainString(sessionId)) throw fail('invalid-transition', 'the tool call has no session id')
+      const projectId = await projectForCwd(op.cwd)
+      return serialize(projectId, async () => {
+        const record = requireRecord(projectId)
+        const view = viewOf(record, await readRoadmap(record))
+        const taskId = ownTaskOf(view, sessionId)
+        if (taskId === null) throw fail('not-claim-holder', 'An active task claim is required to ask a question.')
+        return structuredClone(await saveQuestion(record, newQuestion(taskId, sessionId, text, now())))
+      })
+    },
+
+    listQuestions({ projectId }) {
+      return structuredClone(requireRecord(projectId).questions ?? [])
+    },
+
+    replyQuestion(op, { questionId, text }) {
+      return answerQuestion(op, questionId, { retry: false, text })
+    },
+
+    retryQuestion(op, { questionId }) {
+      return answerQuestion(op, questionId, { retry: true })
+    },
+
     // ── human ops (board) ─────────────────────────────────────────────────
     async approve({ projectId, taskId }) {
       const record = requireRecord(projectId)
@@ -985,6 +1033,10 @@ export function createRoadmapService({
  * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} block
  * @property {(op: Caller & { taskId: string, text?: string }) => Promise<WriteOpResult>} unblock
  * @property {(op: Caller & { milestoneId?: string }) => Promise<StatusOpResult>} status
+ * @property {(op: Caller, input: { text: string }) => Promise<Question>} askQuestion
+ * @property {(op: BoardCaller) => Question[]} listQuestions
+ * @property {(op: BoardCaller, input: { questionId: string, text: string }) => Promise<Question>} replyQuestion
+ * @property {(op: BoardCaller, input: { questionId: string }) => Promise<Question>} retryQuestion
  * @property {(op: { projectId: string, taskId: string }) => Promise<BoardView>} approve
  * @property {(op: { projectId: string, taskId: string, text: string }) => Promise<BoardView>} feedback
  * @property {(op: { projectId: string, taskId: string, text?: string }) => Promise<BoardView>} release
