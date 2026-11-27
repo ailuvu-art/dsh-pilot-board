@@ -83,7 +83,7 @@ test('host boot: tools in two worktrees share one board; HTTP approve; auto-rele
   t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
   const f = fakeCtx({ s1: r.main, s2: r.wt })
   assert.equal(await apply(f.ctx, {}), undefined, 'Cordis rejects non-function apply results')
-  assert.deepEqual([...f.tools.keys()].sort(), ['roadmap_block', 'roadmap_claim', 'roadmap_note', 'roadmap_status', 'roadmap_submit', 'roadmap_unblock'])
+  assert.deepEqual([...f.tools.keys()].sort(), ['roadmap_ask', 'roadmap_block', 'roadmap_claim', 'roadmap_note', 'roadmap_status', 'roadmap_submit', 'roadmap_unblock'])
   const call = (name, args, id) => f.tools.get(name).execute(args, f.exec(id))
   assert.match(await call('roadmap_claim', { task_id: 'M1.1' }, 's1'), /^Claimed M1\.1/)
   assert.match(await call('roadmap_claim', { task_id: 'M1.1' }, 's2'), /already-claimed/)
@@ -211,4 +211,67 @@ test('host boot: /capabilities reports start once a sessionController exists', a
   controller = { create: async () => ({ sessionId: 'S-new' }), resolveAgent: async () => ({ error: { code: 'session/not-found' } }) }
   assert.deepEqual(await (await fetch(url)).json(), { start: true }, 'a sessionController provided later is noticed')
   await f.dispose()
+})
+
+test('unload during resolve persists a retryable refusal before closing storage', async t => {
+  const r = repo()
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
+  const medium = new Map()
+  const specs = { roadmapDomainSpec: () => fakeSpec(DOMAIN_SPEC.name, ['projects']) }
+  const queued = [], durable = []
+  const session = { header: { id: 's1' } }
+  const agent = { session, followup: msg => queued.push(msg) }
+  const sessions = { get: id => id === 's1' ? session : undefined, async flush() {
+    durable.push(...queued.splice(0).map(message => ({ type: 'agent/inbox/spliced', data: { target: 'next-turn', inserted: [message] } })))
+    return true
+  } }
+  const persistence = { flush: () => sessions.flush(), open: async () => ({ read: async () => ({ events: durable }), close: async () => {} }) }
+  function start(resolveAgent) {
+    const f = fakeCtx({ s1: r.main })
+    const facility = fakeFacility(medium)
+    const storageDomain = { async open(spec) {
+      const domain = await facility.open(spec)
+      let closed = false
+      return { close: async () => { closed = true }, table(name) {
+        const table = domain.table(name)
+        return { ...table, async put(key, value) {
+          assert.equal(closed, false, 'cannot write a closed domain')
+          await table.put(key, value)
+        } }
+      } }
+    } }
+    const deps = { storageDomain, sessionController: { resolveAgent }, sessions, sessionPersistence: persistence }
+    const get = f.ctx.get
+    f.ctx.get = name => deps[name] ?? get(name)
+    return { f, host: installHost(f.ctx, resolveConfig(), specs) }
+  }
+  const entered = Promise.withResolvers()
+  const resolve = Promise.withResolvers()
+  const first = start(() => { entered.resolve(); return resolve.promise })
+  await first.host.ready
+  const { service } = first.host
+  const projectId = await service.projectForCwd(r.main)
+  const board = { projectId }
+  await service.claim({ cwd: r.main, sessionId: 's1', taskId: 'M1.1' })
+  const question = await service.askQuestion({ cwd: r.main, sessionId: 's1' }, { text: 'Choice?' })
+  const request = { questionId: question.id, text: 'Use A' }
+  const pending = service.replyQuestion(board, request)
+  pending.catch(() => {})
+  await entered.promise
+  const stopped = first.f.dispose()
+  await new Promise(resolve => setImmediate(resolve))
+  resolve.resolve({ agent })
+  await stopped
+  const failed = await pending
+  assert.equal(failed.reply.status, 'failed')
+  assert.equal(durable.length + queued.length, 0)
+  const second = start(async () => ({ agent }))
+  await second.host.ready
+  t.after(() => second.f.dispose())
+  assert.deepEqual(second.host.service.listQuestions(board), [failed])
+  const retried = await second.host.service.retryQuestion(board, request)
+  assert.equal(retried.reply.status, 'delivered')
+  assert.equal(retried.reply.messageId, failed.reply.messageId)
+  assert.deepEqual(await second.host.service.retryQuestion(board, request), retried)
+  assert.equal(durable.length, 1)
 })

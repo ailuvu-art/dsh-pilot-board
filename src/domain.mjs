@@ -1,6 +1,7 @@
 /** Storage domain specs (SPEC §9, P2.2), built lazily so tests never need DSH packages. */
 import { createRequire } from 'node:module'
 import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC } from './store.mjs'
+import { REPLY_STATES } from './questions.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -65,6 +66,19 @@ export function roadmapDomainSpec() {
     updatedAt: z.number().int(),
     checkpoints: z.array(checkpoint).optional(),
     sequenceFloor: z.number().int().optional(),
+    questions: z.array(z.object({
+      id: z.string(),
+      taskId: z.string(),
+      sessionId: z.string(),
+      text: z.string(),
+      at: z.number().int(),
+      reply: z.object({
+        text: z.string(),
+        messageId: z.string(),
+        status: z.enum(REPLY_STATES),
+        reason: z.string().nullable(),
+      }).nullable(),
+    })).optional(),
   })
   return storageDomain.defineDomain({
     name: DOMAIN_SPEC.name,

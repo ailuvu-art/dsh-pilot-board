@@ -1,5 +1,5 @@
 /**
- * The six `roadmap_*` agent tools (SPEC §6; CONTRACTS.md `src/tools.mjs`).
+ * The `roadmap_*` agent tools (SPEC §6; CONTRACTS.md `src/tools.mjs`).
  *
  * They are thin: every rule (claims, dependencies, review) lives in the
  * service and the ledger, so a tool can only translate arguments and render the
@@ -220,11 +220,11 @@ export function renderError(error) {
 }
 
 /**
- * Create the six tool definitions.
+ * Create the tool definitions.
  * @param {object} options
  * @param {RoadmapService} options.service
  * @param {ReturnType<import('./config.mjs').resolveConfig>} options.config
- * @param {(exec: any) => string} options.cwdOf
+ * @param {(exec: any, strict?: boolean) => string|undefined} options.cwdOf
  * @returns {ToolDefinition[]}
  */
 export function createTools({ service, config, cwdOf }) {
@@ -238,15 +238,15 @@ export function createTools({ service, config, cwdOf }) {
    * bounded (CONTRACTS).
    * @param {(context: { sessionId: string, cwd: string }) => Promise<string>} body
    */
-  const run = async (exec, body) => {
+  const run = async (exec, body, strict = false) => {
     try {
-      const sessionId = exec?.agent?.session?.header?.id ?? exec?.agent?.id
+      const sessionId = exec?.agent?.session?.header?.id ?? exec?.agent?.session?.id ?? (strict ? undefined : exec?.agent?.id)
       if (typeof sessionId !== 'string' || sessionId === '') {
         return clampText('Error invalid-transition: this tool needs a session id.', max)
       }
       let cwd
       try {
-        cwd = cwdOf(exec)
+        cwd = cwdOf(exec, strict)
       } catch (error) {
         return clampText(renderError(error), max)
       }
@@ -439,6 +439,27 @@ export function createTools({ service, config, cwdOf }) {
           })
           return renderWrite('unblock', task)
         })
+      },
+    },
+    {
+      name: 'roadmap_ask',
+      description: 'Record a question for the human about this session’s active roadmap claim. A reply is sent back to this session as a follow-up message.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text'],
+        properties: { text: { type: 'string', description: 'The question for the human.' } },
+      },
+      output,
+      presentCall: () => 'Ask about the active roadmap claim',
+      async execute(args, exec) {
+        return run(exec, async (caller) => {
+          if (exec.agent.session.header?.origin === 'subagent') {
+            throw new RoadmapError('unsupported-session', 'Roadmap questions cannot receive durable replies in subagent sessions. Ask from an ordinary session with an active claim.')
+          }
+          const question = await service.askQuestion(caller, { text: args?.text })
+          return `Question ${question.id} recorded on ${question.taskId}. A reply will arrive as a follow-up message.`
+        }, true)
       },
     },
   ]

@@ -130,6 +130,18 @@ export function fromDomain(domain, archives) {
   }
 }
 
+/** Upsert an exchange without mutating or dropping fields from the current record.
+ * @param {import('./service.mjs').ProjectRecord} record
+ * @param {import('./questions.mjs').Question} question
+ */
+export function withQuestion(record, question) {
+  const questions = [...(record.questions ?? [])]
+  const index = questions.findIndex(item => item.id === question.id)
+  if (index < 0) questions.push(question)
+  else questions[index] = question
+  return { ...record, questions }
+}
+
 /** Build a fresh ProjectRecord. */
 export function newProjectRecord({ projectId, commonDir, repoName, baseBranch, roadmapPath }, at) {
   return { projectId, commonDir, repoName, baseBranch, roadmapPath, events: [], updatedAt: at }
