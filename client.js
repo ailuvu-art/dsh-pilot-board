@@ -383,8 +383,9 @@ window.__ModuleLoader__.load({
      * `content-type: application/json` and a JSON object body — the API's
      * `readBody` requires an object and rejects an empty or non-JSON body.
      */
-    async function request(path, { method = 'GET', body } = {}) {
+    async function request(path, { method = 'GET', body, signal = undefined } = {}) {
       const init = { method, credentials: 'same-origin', headers: { accept: 'application/json' } }
+      if (signal !== undefined) init.signal = signal
       if (method !== 'GET' || body !== undefined) {
         init.headers['content-type'] = 'application/json'
         init.body = JSON.stringify(body ?? {})
@@ -1044,33 +1045,67 @@ window.__ModuleLoader__.load({
 
     const emptyAttention = () => ({ questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null })
 
+    /** Cancel or time out the entire response (including JSON), not just the headers. */
+    function boundedAttentionRequest(path, timeoutMs, options = {}) {
+      const controller = new AbortController()
+      let cancel
+      const stopped = new Promise((_, reject) => {
+        cancel = () => {
+          reject(new BoardError('network', 'Attention request stopped.'))
+          controller.abort()
+        }
+      })
+      const timer = setTimeout(cancel, timeoutMs)
+      const result = Promise.race([stopped, request(path, { ...options, signal: controller.signal })])
+        .finally(() => clearTimeout(timer))
+      return { result, cancel }
+    }
+
     /** The lifetime of one mounted project attention section. */
-    function createAttention(projectId, onChange) {
+    function createAttention(projectId, onChange, timeoutMs = 10_000) {
       const state = emptyAttention()
+      const unconfirmed = new Map()
       let active = true
       let listing = null
+      let mutation = null
       let submitting = false
       const publish = () => {
         if (active) onChange({ ...state, drafts: new Map(state.drafts), pending: new Set(state.pending), errors: new Map(state.errors) })
       }
 
+      function stopListing() {
+        const old = listing
+        listing = null
+        old?.cancel()
+      }
+
       function refresh() {
         if (!active || submitting) return
-        if (listing !== null) return listing
-        listing = request(`/questions?projectId=${encodeURIComponent(projectId)}`).then((payload) => {
-          if (!active) return
+        if (listing !== null) return listing.done
+        const read = boundedAttentionRequest(`/questions?projectId=${encodeURIComponent(projectId)}`, timeoutMs)
+        listing = read
+        read.done = read.result.then((payload) => {
+          if (listing !== read) return
           if (!Array.isArray(payload.questions)) throw new BoardError('request', 'Invalid question list.')
           state.questions = payload.questions
+          for (const { id, reply } of state.questions) {
+            const before = unconfirmed.get(id)
+            if (!before || !reply || (before.action === 'retry' && reply.status === 'failed'
+              && reply.reason === before.reason)) continue
+            unconfirmed.delete(id)
+            state.errors.delete(id)
+            state.drafts.delete(id)
+          }
           state.loadError = null
           publish()
         }).catch((error) => {
-          if (!active) return
+          if (listing !== read) return
           state.loadError = error
           publish()
         }).finally(() => {
-          listing = null
+          if (listing === read) listing = null
         })
-        return listing
+        return read.done
       }
 
       function draft(id, text) {
@@ -1089,23 +1124,28 @@ window.__ModuleLoader__.load({
         }
         if (!allowed()) return
         submitting = true
+        stopListing()
+        const before = state.questions.find(item => item.id === id).reply
+        unconfirmed.delete(id)
         state.pending.add(id)
         state.errors.delete(id)
         publish()
         try {
-          // A slow read cannot replace a newly saved reply with older data.
-          if (listing !== null) await listing
-          if (!active || !allowed()) return
-          const result = await request(`/questions/${encodeURIComponent(id)}/${action}`, {
+          mutation = boundedAttentionRequest(`/questions/${encodeURIComponent(id)}/${action}`, timeoutMs, {
             method: 'POST', body: action === 'reply' ? { projectId, text } : { projectId },
           })
+          const result = await mutation.result
           if (!active) return
           if (result.id !== id || !result.reply) throw new BoardError('request', 'Invalid question reply.')
           state.questions = state.questions.map(item => item.id === id ? result : item)
           state.drafts.delete(id)
         } catch (error) {
-          if (active) state.errors.set(id, error)
+          if (active) {
+            state.errors.set(id, error)
+            unconfirmed.set(id, { action, reason: before?.reason })
+          }
         } finally {
+          mutation = null
           submitting = false
           state.pending.delete(id)
           publish()
@@ -1114,7 +1154,11 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return { refresh, draft, submit, dispose: () => { active = false } }
+      return { refresh, draft, submit, dispose: () => {
+        active = false
+        stopListing()
+        mutation?.cancel()
+      } }
     }
 
     /** POST a task action and adopt the returned view (the stream confirms it). */
@@ -1740,7 +1784,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
               : paragraph(`${t('attention.saved')} ${reply.text}`),
             h('p', { className: 'rb-attention-text', role: 'status' }, pending ? t('attention.sending')
               : reply === null ? '' : t(`attention.${reply.status}`)),
-            question.acknowledgment ? paragraph(`${t('attention.acknowledgment')} ${question.acknowledgment.text}`) : null,
+            h('p', { className: 'rb-attention-text', 'aria-live': 'polite', 'aria-atomic': true },
+              question.acknowledgment ? `${t('attention.acknowledgment')} ${question.acknowledgment.text}` : ''),
             reply?.status === 'failed' ? h('button', { type: 'button', className: 'rb-btn', disabled: locked,
               onClick: () => { void controls?.submit(question.id, 'retry') },
             }, t('attention.retry')) : null,

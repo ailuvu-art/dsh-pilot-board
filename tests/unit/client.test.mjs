@@ -1721,3 +1721,90 @@ test('switching projects ignores stale question-list and mutation results', asyn
     assert.deepEqual(state.questions.map(q => q.id), ['only-p2'])
   } finally { globalThis.fetch = oldFetch }
 })
+
+test('an attention send cancels a stalled list before posting', async () => {
+  const oldFetch = globalThis.fetch
+  let lists = 0
+  let stalledSignal
+  let posts = 0
+  globalThis.fetch = async (_url, init) => {
+    if (init.method === 'POST') {
+      posts++
+      return jsonResponse(savedQuestion('delivered'))
+    }
+    if (++lists === 2) {
+      stalledSignal = init.signal
+      return new Promise(() => {})
+    }
+    return jsonResponse({ questions: [lists === 1 ? openQuestion : savedQuestion('delivered')] })
+  }
+  try {
+    const controls = hooks.attention('p1', () => {}, 20)
+    await controls.refresh()
+    controls.draft(openQuestion.id, 'Option A')
+    const list = controls.refresh()
+    const send = controls.submit(openQuestion.id, 'reply')
+    assert.equal(stalledSignal?.aborted, true)
+    assert.equal(posts, 1)
+    await Promise.all([send, list])
+  } finally { globalThis.fetch = oldFetch }
+})
+
+test('a timed-out POST reconciles via GET without resending and a later saved result clears its alert', async () => {
+  const oldFetch = globalThis.fetch
+  let posts = 0
+  let lists = 0
+  let result = openQuestion
+  globalThis.fetch = async (_url, init) => {
+    if (init.method === 'POST') {
+      posts++
+      return new Promise(() => {})
+    }
+    lists++
+    return jsonResponse({ questions: [result] })
+  }
+  try {
+    let state
+    const controls = hooks.attention('p1', value => { state = value }, 10)
+    await controls.refresh()
+    controls.draft(openQuestion.id, 'Option A')
+    const response = await Promise.race([controls.submit(openQuestion.id, 'reply').then(() => 'reconciled'), new Promise(resolve => setTimeout(() => resolve('stalled'), 100))])
+    assert.equal(response, 'reconciled')
+    assert.equal(lists, 2)
+    assert.equal(state.pending.size, 0)
+    assert.ok(state.errors.has(openQuestion.id))
+    assert.equal(state.drafts.get(openQuestion.id), 'Option A')
+    result = savedQuestion('delivered')
+    await controls.refresh()
+    assert.equal(posts, 1)
+    assert.equal(state.questions[0].reply.status, 'delivered')
+    assert.equal(state.errors.has(openQuestion.id), false)
+    assert.equal(state.drafts.has(openQuestion.id), false)
+  } finally { globalThis.fetch = oldFetch }
+})
+
+test('attention can refresh again after a stalled GET', async () => {
+  const oldFetch = globalThis.fetch
+  let gets = 0
+  globalThis.fetch = async () => ++gets === 1 ? new Promise(() => {}) : jsonResponse({ questions: [openQuestion] })
+  try {
+    let state
+    const controls = hooks.attention('p1', value => { state = value }, 10)
+    const result = await Promise.race([controls.refresh().then(() => 'bounded'), new Promise(resolve => setTimeout(() => resolve('stalled'), 100))])
+    assert.equal(result, 'bounded')
+    assert.ok(state.loadError)
+    await controls.refresh()
+    assert.equal(state.loadError, null)
+    assert.equal(state.questions[0].id, openQuestion.id)
+  } finally { globalThis.fetch = oldFetch }
+})
+
+test('acknowledgment updates its own persistent polite live region', () => {
+  for (const acknowledgment of [undefined, 'I will use option A.']) {
+    const tree = attentionTree([savedQuestion('delivered', acknowledgment)])
+    const region = walk(tree).find(node => node.props?.['aria-live'] === 'polite')
+    assert.ok(region, 'live region exists before the acknowledgment arrives')
+    assert.equal(textOf(region), acknowledgment ? `Acknowledgment: ${acknowledgment}` : '')
+    assert.doesNotMatch(textOf(region), /Delivered/)
+  }
+})
