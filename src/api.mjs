@@ -302,6 +302,23 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, await service.setProjectSettings(projectId, patch))
     }
 
+    if (rest === '/questions') {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      const projectId = requiredQuery(url, 'projectId')
+      return sendJson(res, 200, { questions: service.listQuestions({ projectId }) })
+    }
+    const question = /^\/questions\/([^/]+)\/(reply|retry)$/.exec(rest)
+    if (question !== null) {
+      if (method !== 'POST') return methodNotAllowed('POST')
+      const questionId = pathParam(question[1])
+      const body = await readBody(req)
+      const projectId = requiredString(body, 'projectId')
+      const result = question[2] === 'reply'
+        ? await service.replyQuestion({ projectId }, { questionId, text: requiredString(body, 'text') })
+        : await service.retryQuestion({ projectId }, { questionId })
+      return sendJson(res, 200, result)
+    }
+
     if (rest === '/capabilities') {
       if (method !== 'GET') return methodNotAllowed('GET')
       return sendJson(res, 200, { start: startAvailable?.() ?? Boolean(starter) })

@@ -47,6 +47,55 @@ export function createFeedbackDelivery(ctx, log) {
   }
 }
 
+/** @returns {import('./questions.mjs').QuestionDelivery} */
+export function createQuestionDelivery(ctx, isDisposed = () => false) {
+  const get = name => ctx.get?.(name)
+  const archived = id => [...(get('workspaceRegistry')?.archivedSessionIds ?? [])].includes(id)
+  const persistence = () => get('sessionPersistence')
+  const canVerify = () => typeof persistence()?.open === 'function' && typeof persistence()?.flush === 'function'
+  const ownsSession = (agent, id) => (agent?.session?.header?.id ?? agent?.session?.id) === id
+
+  return {
+    async prepare(sessionId) {
+      const controller = get('sessionController')
+      if (isDisposed() || archived(sessionId) || !canVerify() || typeof controller?.resolveAgent !== 'function') return { ok: false }
+      const found = await controller.resolveAgent(sessionId)
+      const agent = found?.agent
+      const available = () => !isDisposed() && !archived(sessionId) && canVerify()
+        && typeof get('sessionController')?.resolveAgent === 'function' && ownsSession(agent, sessionId)
+        && get('sessions')?.get?.(sessionId) === agent.session && typeof agent.followup === 'function'
+      if (!available()) return { ok: false }
+      return {
+        ok: true,
+        send({ messageId, text }) {
+          // Nothing asynchronous may happen between this check and followup.
+          if (!available()) throw new Error('Destination is no longer available.')
+          // DSH's createUserMessage generates a fresh ID; pass the previously
+          // persisted identity in the ordinary UserMessage shape instead.
+          agent.followup({ id: messageId, role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } })
+        },
+      }
+    },
+    async hasMessage(sessionId, messageId) {
+      const store = persistence()
+      if (isDisposed() || typeof store?.flush !== 'function' || typeof store.open !== 'function') return false
+      // A live-first query can see a pending in-memory event; even the
+      // backend read contract may include accepted but not flushed appends.
+      await store.flush()
+      if (isDisposed()) return false
+      const handle = await store.open(sessionId, 'read')
+      try {
+        const { events } = await handle.read()
+        return events.some(event => event.type === 'agent/inbox/spliced'
+          && event.data.target === 'next-turn'
+          && event.data.inserted.some(message => message.role === 'user' && message.id === messageId))
+      } finally {
+        await handle.close()
+      }
+    },
+  }
+}
+
 /** Sessions with a running turn, from `turn/start` / `turn/end` (best effort: unknown after a restart = idle). */
 export function createTurnTracker() {
   const running = new Set()

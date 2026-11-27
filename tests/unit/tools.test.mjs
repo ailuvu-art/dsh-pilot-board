@@ -62,10 +62,10 @@ function setup({ config = {}, cwd = WT_A, deliverFeedback } = {}) {
 
 // ── shape ──────────────────────────────────────────────────────────────────
 
-test('six tools with the documented shape', () => {
+test('seven tools with the documented shape', () => {
   const { tools } = setup()
   assert.deepEqual(tools.map((tool) => tool.name), [
-    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock',
+    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock', 'roadmap_ask',
   ])
   for (const tool of tools) {
     assert.equal(typeof tool.description, 'string')
@@ -332,4 +332,21 @@ test('tool schemas use milestone_id / task_id with M-id examples', () => {
   }
   assert.match(props('roadmap_status').milestone_id.description, /"M1"/)
   assert.match(props('roadmap_claim').task_id.description, /"M1\.2"/)
+})
+
+
+test('roadmap_ask accepts only text and derives the active claim from its execution session', async () => {
+  const { service, tool, exec } = setup()
+  const ask = tool('roadmap_ask')
+  assert.deepEqual(Object.keys(ask.parameters.properties), ['text'])
+  assert.deepEqual(ask.parameters.required, ['text'])
+  await service.claim({ cwd: WT_A, sessionId: 'sess-a', taskId: 'M1.1' })
+  const args = { text: '  Which option?\n', sessionId: 'sess-a', task_id: 'M1.2' }
+  assert.match(await ask.execute(args, exec('sess-b')), /not-claim-holder/)
+  assert.match(await ask.execute(args, { agent: { id: 'sess-a' } }), /needs a session id/)
+  assert.match(await ask.execute({ text: ' ' }, exec('sess-a')), /invalid-text/)
+  const result = await ask.execute(args, exec('sess-a'))
+  const [question] = service.listQuestions({ projectId: REPO.projectId })
+  assert.ok(result.includes(question.id), result)
+  assert.deepEqual([question.text, question.taskId, question.sessionId], [args.text, 'M1.1', 'sess-a'])
 })
