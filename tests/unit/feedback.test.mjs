@@ -252,3 +252,28 @@ test('list: items stay in their own project', async () => {
   assert.deepEqual(await feedback.list(projectId, 'M1'), [])
   await rejects(feedback.resolve(projectId, 'other', { version: 1, reason: 'r' }, HUMAN), 'unknown-feedback', 404)
 })
+
+test('list: an unknown or removed milestone lists its history (empty when none) instead of 404', async () => {
+  const { feedback, git, projectId } = await setup()
+  assert.deepEqual(await feedback.list(projectId, 'M9'), [])
+  await feedback.add(projectId, { milestoneId: 'M2', text: 'kept' }, HUMAN)
+  git.state.roadmap = ROADMAP.replace(/## M2: Later[\s\S]*$/, '')
+  assert.deepEqual((await feedback.list(projectId, 'M2')).map(item => item.text), ['kept'])
+})
+
+test('add/resolve: an unreadable roadmap is roadmap-missing, not unknown-milestone or invalid-feedback', async () => {
+  const { feedback, git, projectId } = await setup()
+  const item = await feedback.add(projectId, { milestoneId: 'M1', text: 'x' }, HUMAN)
+  const missing = (error) => {
+    assert.equal(error.code, 'roadmap-missing')
+    assert.equal(error.status, 503)
+    return true
+  }
+  const original = git.readBaseFile
+  git.readBaseFile = async () => null
+  await assert.rejects(feedback.add(projectId, { milestoneId: 'M1', text: 'y' }, HUMAN), missing)
+  await assert.rejects(feedback.resolve(projectId, item.id, { version: 1, targetTaskId: 'M2.1' }, HUMAN), missing)
+  git.readBaseFile = original
+  const [still] = await feedback.list(projectId, 'M1')
+  assert.equal(still.status, 'pending')
+})

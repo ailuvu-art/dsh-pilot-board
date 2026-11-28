@@ -851,6 +851,9 @@ test('feedback: bad input is 400, unknown milestone/project/item is 404', async 
   assert.equal(unknownMilestone.status, 404)
   assert.equal(unknownMilestone.body.code, 'unknown-milestone')
   assert.equal((await request(origin, 'GET', '/projects/nope/milestones/M1/feedback')).body.code, 'unknown-project')
+  const unknownList = await request(origin, 'GET', '/projects/proj-a/milestones/M9/feedback')
+  assert.equal(unknownList.status, 200, 'history of an unknown or removed milestone stays readable')
+  assert.deepEqual(unknownList.body, { feedback: [] })
 
   await request(origin, 'POST', FEEDBACK_PATH, { text: 'x' })
   const both = await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 1, targetTaskId: 'M2.1', reason: 'r' })

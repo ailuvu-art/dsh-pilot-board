@@ -25,10 +25,22 @@
 import { randomUUID } from 'node:crypto'
 import { fail } from './errors.mjs'
 
+/** The single source of the category and status vocabularies (the storage schema derives from these). */
 export const FEEDBACK_CATEGORIES = Object.freeze(['bug', 'addition', 'change'])
+export const FEEDBACK_STATUSES = Object.freeze(['pending', 'linked', 'closed'])
 
 const nonBlank = value => typeof value === 'string' && value.trim() !== ''
 const absent = value => value === undefined || value === null
+
+/**
+ * The roadmap must be readable to validate a milestone or task: an unreadable
+ * base branch or file is reported as such, not as an unknown id.
+ * @param {BoardView} view
+ */
+function requireRoadmap(view) {
+  const missing = view.errors?.find(error => error.code === 'roadmap-missing')
+  if (missing !== undefined) throw fail('roadmap-missing', `${missing.message} Feedback needs a readable roadmap; retry once it is back.`)
+}
 
 /** @param {BoardView} view @param {string} taskId */
 function findTask(view, taskId) {
@@ -107,6 +119,7 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
         }
         if (!absent(sourceTaskId) && !nonBlank(sourceTaskId)) throw fail('invalid-feedback', 'sourceTaskId must be a task id.')
         const view = await readView(projectId)
+        requireRoadmap(view)
         const milestone = view.milestones.find(entry => entry.id === milestoneId)
         if (milestone === undefined) throw fail('unknown-milestone', `unknown milestone: ${String(milestoneId)}`)
         if (!absent(sourceTaskId)) {
@@ -158,6 +171,7 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
               : `Feedback ${current.id} changed (version ${current.version}, not ${version}); reload and retry.`,
             { feedback: present(current, view) })
         }
+        if (link) requireRoadmap(view)
         if (link && findTask(view, targetTaskId) === null) throw fail('invalid-feedback', `unknown task: ${targetTaskId}`)
 
         /** @type {FeedbackRecord} */

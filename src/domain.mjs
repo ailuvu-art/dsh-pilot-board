@@ -1,6 +1,7 @@
 /** Storage domain specs (SPEC §9, P2.2), built lazily so tests never need DSH packages. */
 import { createRequire } from 'node:module'
 import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC } from './store.mjs'
+import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './feedback.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -111,11 +112,11 @@ export function roadmapFeedbackDomainSpec() {
     milestoneId: z.string(),
     sourceTaskId: z.string().nullable(),
     text: z.string(),
-    category: z.enum(['bug', 'addition', 'change']).nullable(),
+    category: z.enum([...FEEDBACK_CATEGORIES]).nullable(),
     actor: z.string(),
     createdAt: z.number().int(),
     version: z.number().int(),
-    status: z.enum(['pending', 'linked', 'closed']),
+    status: z.enum([...FEEDBACK_STATUSES]),
     resolution: resolution.nullable(),
   })
   return storageDomain.defineDomain({
