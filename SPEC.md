@@ -163,6 +163,17 @@ All tools resolve the project from the calling session's working directory. They
   | `unknown-session` | 404 | Mode `current`: no working directory for the session |
   | `start-failed` | 500 | An unexpected failure after the worktree exists |
 
+- Milestone feedback (§10.2, HTTP only) adds these codes:
+
+  | Code | HTTP | When |
+  |---|---|---|
+  | `unknown-milestone` | 404 | Adding feedback to a milestone that is not in the roadmap |
+  | `invalid-feedback` | 400 | Blank text, unknown category, a source task outside the milestone or not `done`, or a resolve without exactly one of an existing `targetTaskId` and a nonblank `reason`, or a non-integer `version` |
+  | `unknown-feedback` | 404 | No feedback item with that id in the project |
+  | `feedback-conflict` | 409 | The item is no longer `pending` or its `version` changed; the body also carries the latest `feedback` record |
+  | `feedback-unavailable` | 503 | The feedback storage domain cannot be opened or used; retryable |
+  | `roadmap-missing` | 503 | Adding feedback or linking a task while the base-branch roadmap cannot be read; retryable |
+
 ## 7. Feedback delivery
 
 When the human sends feedback:
@@ -194,7 +205,7 @@ The follow-up is a user message in the session log, so it is reconstructable fro
 
 ## 9. Data model
 
-Storage domains `dsh_roadmap_board_v2` (active ledger) and `dsh_roadmap_board_archive_v2` (archived events), version 1. They start fresh at the Milestone/Task rename: the old `dsh_roadmap_board` and `dsh_roadmap_board_archive` domains are left untouched and never read, and rolling back to a pre-rename release reopens them as they were at the rename without the work recorded in v2.
+Storage domains `dsh_roadmap_board_v2` (active ledger), `dsh_roadmap_board_archive_v2` (archived events) and `dsh_roadmap_board_feedback_v1` (milestone feedback, §10.2), version 1. They start fresh at the Milestone/Task rename: the old `dsh_roadmap_board` and `dsh_roadmap_board_archive` domains are left untouched and never read, and rolling back to a pre-rename release reopens them as they were at the rename without the work recorded in v2.
 
 ```ts
 interface ProjectRecord {          // table: projects, key = projectId
@@ -220,6 +231,24 @@ interface LedgerEvent {
   at: number                       // epoch ms
 }
 ```
+
+```ts
+interface FeedbackRecord {         // domain dsh_roadmap_board_feedback_v1, table feedback, key = encoding of [projectId, id]
+  id: string
+  projectId: string
+  milestoneId: string
+  sourceTaskId: string | null      // a done task of that milestone
+  text: string                     // the original feedback, never rewritten
+  category: 'bug' | 'addition' | 'change' | null
+  actor: string                    // board actor ('human')
+  createdAt: number
+  version: number                  // 1 when added; +1 on resolution
+  status: 'pending' | 'linked' | 'closed'
+  resolution: { actor: string; at: number; targetTaskId?: string; reason?: string } | null
+}
+```
+
+The feedback domain opens lazily on the first feedback request and is never part of the task ledger: feedback does not change task status or milestone progress.
 
 Task status and claims are **derived** by folding `events` in order; the fold is the only place that knows the state machine. The ledger never stores a separate status field that could disagree with the timeline.
 
@@ -260,8 +289,19 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | POST | `/tasks/:taskId/reopen` | `{ projectId }` | `BoardView` |
 | GET | `/capabilities` | — | `{ start: boolean }` |
 | POST | `/tasks/:taskId/start` | `{ projectId, mode: 'new' \| 'current', sessionId? }` | `{ sessionId, worktree?, branch?, kickoff: { ok, code? } }` |
+| GET | `/projects/:projectId/milestones/:milestoneId/feedback` | — | `{ feedback: FeedbackItem[] }` |
+| POST | `/projects/:projectId/milestones/:milestoneId/feedback` | `{ text, sourceTaskId?, category? }` | 201 `{ feedback: FeedbackRecord }` |
+| POST | `/projects/:projectId/feedback/:id/resolve` | `{ version, targetTaskId?, reason? }` | `{ feedback: FeedbackItem }` |
 
-Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404).
+Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404). An error may carry extra fields (`feedback-conflict` adds `feedback`).
+
+### 10.2 Milestone feedback
+
+Post-acceptance feedback (docs/superpowers/specs/2026-11-28-milestone-feedback-design.md) is a human board action only: no agent tool reads or writes it. The actor is the board actor `human`, never a payload field.
+
+- **Add** needs nonblank `text` and a milestone in the current roadmap. `sourceTaskId`, if given, must be a `done` task of that milestone.
+- **List** returns the milestone's items oldest first. An unknown or removed milestone answers 200 with its stored history (empty when none), not 404, so feedback stays readable after a milestone is renamed or removed. A `FeedbackItem` is a `FeedbackRecord` (§9); a `linked` item adds `targetAvailable: boolean` and `target: { taskId, title, status, milestoneId } | null`, read from the current roadmap. A target that left the roadmap keeps `resolution.targetTaskId` with `targetAvailable: false`.
+- **Resolve** needs the item's current `version` and exactly one of `targetTaskId` (any task in the roadmap: link) or a nonblank `reason` (close). Mutations of one project are serialized, so of two resolutions with the same version exactly one wins; the other gets `feedback-conflict`.
 
 ### 10.1 Start a task
 
