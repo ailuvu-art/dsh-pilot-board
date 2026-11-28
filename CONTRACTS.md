@@ -77,7 +77,8 @@ export async function addWorktree({ root, branch, path, baseBranch }, opts) → 
 
 ```js
 export function createFeedbackService({ table, readView, now = Date.now, createId }) → {
-  list(projectId, milestoneId): Promise<FeedbackItem[]>   // unknown milestone → [] / its stored history, never 404
+  list(projectId, milestoneId): Promise<FeedbackItem[]>   // unknown milestone → [] / its stored history, never 404;
+                                                           // linked target: targetAvailable true | false (left roadmap) | null (roadmap unreadable)
   add(projectId, { milestoneId, sourceTaskId?, text, category? }, actor): Promise<FeedbackRecord>
   resolve(projectId, id, { version, targetTaskId?, reason? }, actor): Promise<FeedbackItem>
 }

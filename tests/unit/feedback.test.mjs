@@ -277,3 +277,18 @@ test('add/resolve: an unreadable roadmap is roadmap-missing, not unknown-milesto
   const [still] = await feedback.list(projectId, 'M1')
   assert.equal(still.status, 'pending')
 })
+
+test('list: while the roadmap is unreadable a linked target is unknown (targetAvailable null), not unavailable', async () => {
+  const { feedback, git, projectId } = await setup()
+  const item = await feedback.add(projectId, { milestoneId: 'M1', text: 'x' }, HUMAN)
+  await feedback.resolve(projectId, item.id, { version: 1, targetTaskId: 'M2.1' }, HUMAN)
+  const original = git.readBaseFile
+  git.readBaseFile = async () => null
+  const [listed] = await feedback.list(projectId, 'M1')
+  assert.equal(listed.status, 'linked')
+  assert.equal(listed.resolution.targetTaskId, 'M2.1')
+  assert.equal(listed.targetAvailable, null)
+  assert.equal(listed.target, null)
+  git.readBaseFile = original
+  assert.equal((await feedback.list(projectId, 'M1'))[0].targetAvailable, true)
+})

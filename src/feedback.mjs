@@ -84,6 +84,8 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
    */
   function present(row, view) {
     if (row.status !== 'linked') return { ...row }
+    // An unreadable roadmap says nothing about the target: unknown, not gone.
+    if (view.errors?.some(error => error.code === 'roadmap-missing')) return { ...row, targetAvailable: null, target: null }
     const found = findTask(view, row.resolution?.targetTaskId)
     return {
       ...row,
