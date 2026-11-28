@@ -253,7 +253,9 @@ export function createTools({ service, config, cwdOf }) {
       if (typeof cwd !== 'string' || cwd === '') {
         return clampText('Error not-a-project: the session has no working directory.', max)
       }
-      return clampText(await body({ sessionId, cwd }), max)
+      const result = await body({ sessionId, cwd })
+      // Structured results (stored revisions) are returned whole: clamping would corrupt content.
+      return typeof result === 'string' ? clampText(result, max) : result
     } catch (error) {
       return clampText(renderError(error), max)
     }
@@ -382,6 +384,46 @@ export function createTools({ service, config, cwdOf }) {
           })
           return renderWrite('submit', task)
         })
+      },
+    },
+    {
+      name: 'roadmap_submit_revision',
+      description:
+        'Submit an immutable spec or plan revision for the task this session holds in progress. Each call stores a new revision with its own ID; '
+        + 'earlier revisions are never changed. The author and task come from this session\'s claim. Returns the stored revision with its ID.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['type', 'content'],
+        properties: {
+          type: { type: 'string', enum: ['spec', 'plan'], description: 'Revision type.' },
+          content: { type: 'string', description: 'Full Markdown content, stored exactly as given.' },
+        },
+      },
+      output: {
+        schema: {
+          oneOf: [
+            {
+              type: 'object',
+              additionalProperties: false,
+              required: ['id', 'projectId', 'taskId', 'type', 'author', 'content'],
+              properties: {
+                id: { type: 'string' },
+                projectId: { type: 'string' },
+                taskId: { type: 'string' },
+                type: { type: 'string', enum: ['spec', 'plan'] },
+                author: { type: 'string' },
+                content: { type: 'string' },
+              },
+            },
+            { type: 'string' },
+          ],
+        },
+        render: (_args, value) => [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value ?? null) }],
+      },
+      presentCall: (args) => `Submit ${String(args?.type ?? '')} revision`,
+      async execute(args, exec) {
+        return run(exec, caller => service.submitRevision(caller, { type: args?.type, content: args?.content }), true)
       },
     },
     {

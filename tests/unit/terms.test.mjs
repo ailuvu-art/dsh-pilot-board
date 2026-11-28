@@ -24,6 +24,14 @@ const REVISION_TERMS = new Map([
     "if ((type !== 'spec' && type !== 'plan') || typeof content !== 'string' || content.trim() === '') {",
     "throw new RoadmapError('invalid-revision', 'A revision needs a spec or plan type and nonblank Markdown content.', 400)",
   ])],
+  ['README.md', new Set([
+    '| `roadmap_submit_revision(type, content)` | Store an immutable `spec` or `plan` revision on the task this session holds in progress; returns `{ id, projectId, taskId, type, author, content }` |',
+  ])],
+  ['src/tools.mjs', new Set([
+    "'Submit an immutable spec or plan revision for the task this session holds in progress. Each call stores a new revision with its own ID; '",
+    "type: { type: 'string', enum: ['spec', 'plan'], description: 'Revision type.' },",
+    "type: { type: 'string', enum: ['spec', 'plan'] },",
+  ])],
 ])
 
 test('no legacy phase/plan terminology in shipped code, locales, or docs', () => {

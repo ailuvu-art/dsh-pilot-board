@@ -321,6 +321,12 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, result)
     }
 
+    const revision = /^\/projects\/([^/]+)\/revisions\/([^/]+)$/.exec(rest)
+    if (revision !== null) {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      return sendJson(res, 200, service.getRevision({ projectId: pathParam(revision[1]), revisionId: pathParam(revision[2]) }))
+    }
+
     if (rest === '/capabilities') {
       if (method !== 'GET') return methodNotAllowed('GET')
       return sendJson(res, 200, { start: startAvailable?.() ?? Boolean(starter) })
