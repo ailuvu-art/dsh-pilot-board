@@ -14,13 +14,16 @@ export function parseRoadmap(text) → {
                       tasks: Array<{ id, title, description: string, doneWhen: string|null,
                                      depends: string[], line: number }> }>,
   errors: Array<{ code: 'duplicate-id'|'task-outside-milestone'|'unknown-dependency'|'dependency-cycle'|'legacy-id',
-                  message: string, line?: number }>
+                  message: string, line?: number }>,
+  feedbackMarkers: Array<{ feedbackId: string, milestoneId: string|null, taskId: string|null, line: number }>
 }
 export function taskIndex(parsed) → Map<taskId, task & { milestoneId }>
 ```
 - Lines are 1-based. Description = trimmed Markdown under the heading excluding the `- Done when:` / `- Depends:` bullets.
 - `Depends: —`, `-`, `none`, or empty → `[]`. IDs split on `,` and whitespace.
 - Never throws on bad input; problems go into `errors`. `orphan-state` is NOT the parser's job.
+- `<!-- roadmap-feedback:<id> -->` on its own line (≤ 3 spaces, outside code) is a feedback marker (`FEEDBACK_MARKER`): recorded in `feedbackMarkers` with the enclosing milestone/task (null outside one, or after a duplicate task heading) and excluded from descriptions.
+- Non-blank lines right after a `- Done when:` bullet, indented ≥ 2 columns past the bullet's indent, continue `doneWhen` (trimmed, joined with `\n`).
 - Tests: `tests/unit/parser.test.mjs` (fixture `tests/fixtures/ROADMAP.md` + inline strings).
 
 ## src/ledger.mjs  (owner: agent `ledger`)
@@ -80,12 +83,17 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
   list(projectId, milestoneId): Promise<FeedbackItem[]>   // unknown milestone → [] / its stored history, never 404;
                                                            // linked target: targetAvailable true | false (left roadmap) | null (roadmap unreadable)
   add(projectId, { milestoneId, sourceTaskId?, text, category? }, actor): Promise<FeedbackRecord>
-  resolve(projectId, id, { version, targetTaskId?, reason? }, actor): Promise<FeedbackItem>
+  resolve(projectId, id, { version, targetTaskId?, reason? }, actor): Promise<FeedbackItem>   // 409 while a conversion is prepared
+  prepareConversion(projectId, id, { version, title, criteria, destinationMilestoneId?, regenerate? }, actor)
+    : Promise<{ feedback: FeedbackItem, preview: { taskId, baseCommit, markdown, destinationMilestoneId } }>
+  reconcileConversion(projectId, id)
+    : Promise<{ state: 'linked'|'awaiting-publication'|'conflict', feedback: FeedbackItem, conflict?: { kind, message } }>
 }
-// table: feedbackTable(...) ; readView(projectId) → BoardView (RoadmapService.readView: fresh read, not published)
+// table: feedbackTable(...) ; readView(projectId) → BoardView & { feedbackMarkers } (RoadmapService.readView: fresh read, not published)
 ```
 - Validation, codes and shapes: SPEC §6 (feedback codes), §9 `FeedbackRecord`, §10.2. Add and link need a readable roadmap (`roadmap-missing` otherwise); close does not.
 - Mutations run on a per-project promise chain and re-read the stored record inside it. Never writes the task ledger.
+- Conversion rules (SPEC §10.2): `src/feedback-roadmap.mjs` exports the pure helpers `normalizeDraft`, `nextTaskId`, `renderTaskMarkdown`, `verifyTaskMarkdown` and `checkPublication(row, view)` → `{ state: 'published'|'awaiting-publication' } | { state: 'conflict', conflict: { kind: 'collision'|'duplicate-marker'|'misplaced-marker'|'duplicate-task', message } }`. `list` reconciles prepared items on the project queue and turns any per-item failure into `publication.state: 'error'`. Nothing here writes the repository or the task ledger.
 - `FEEDBACK_CATEGORIES` / `FEEDBACK_STATUSES` are the single source; the domain schema in `src/domain.mjs` derives its enums from them.
 
 ## src/service.mjs, tools.mjs, api.mjs, lifecycle.mjs, client.js
@@ -117,6 +125,7 @@ interface RoadmapService {
   projectForCwd(cwd): Promise<string>                      // projectId; creates ProjectRecord on first sight; throws fail('not-a-project')
   refresh(projectId, { force? }): Promise<BoardView>       // re-reads base branch roadmap when head changed (or force)
   view(projectId): BoardView                               // last computed view; throws fail('unknown-project')
+  readView(projectId): Promise<BoardView & { feedbackMarkers }>   // fresh base-branch read, not published (milestone feedback)
   listProjects(): { projectId, repoName }[]
   subscribe(projectId, fn: (view: BoardView) => void): () => void   // fn called after every mutation / refresh that changed the view
   setProjectSettings(projectId, { baseBranch?, roadmapPath? }): Promise<BoardView>
