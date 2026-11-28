@@ -310,6 +310,13 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, await service.setProjectSettings(projectId, patch))
     }
 
+    const projectFeedback = /^\/projects\/([^/]+)\/feedback$/.exec(rest)
+    if (projectFeedback !== null) {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      const projectId = pathParam(projectFeedback[1])
+      if (feedback === undefined || feedback === null) throw fail('feedback-unavailable', 'Milestone feedback is not available on this Host.')
+      return sendJson(res, 200, { counts: await feedback.counts(projectId) })
+    }
     const milestoneFeedback = /^\/projects\/([^/]+)\/milestones\/([^/]+)\/feedback$/.exec(rest)
     const resolveFeedback = /^\/projects\/([^/]+)\/feedback\/([^/]+)\/(resolve|conversion|reconcile)$/.exec(rest)
     if (milestoneFeedback !== null || resolveFeedback !== null) {
