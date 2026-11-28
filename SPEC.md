@@ -237,6 +237,9 @@ interface LedgerEvent {
 ```
 
 ```ts
+// Active domain dsh_roadmap_board_v2 also holds:
+//   table revisions, key = revision UUID: Revision (§6), immutable
+//   table decisions, key = revision UUID: { revisionId, projectId, taskId, entries: DecisionEntry[] } (§10.3)
 interface FeedbackRecord {         // domain dsh_roadmap_board_feedback_v1, table feedback, key = encoding of [projectId, id]
   id: string
   projectId: string
@@ -308,6 +311,9 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | POST | `/projects/:projectId/feedback/:id/resolve` | `{ version, targetTaskId?, reason? }` | `{ feedback: FeedbackItem }` |
 | POST | `/projects/:projectId/feedback/:id/conversion` | `{ version, title, criteria, destinationMilestoneId?, regenerate? }` or `{ version, cancel: true }` | `{ feedback: FeedbackItem, preview: { taskId, baseCommit, markdown, destinationMilestoneId } }`; with `cancel`: `{ state: 'cancelled' \| 'linked', feedback: FeedbackItem }` |
 | POST | `/projects/:projectId/feedback/:id/reconcile` | `{}` | `{ state: 'linked' \| 'awaiting-publication' \| 'conflict', feedback: FeedbackItem, conflict?: { kind, message, marker?, likelySame? } }` |
+| GET | `/projects/:projectId/revisions/:revisionId` | — | `Revision` (§6) |
+| GET | `/projects/:projectId/revisions/:revisionId/decision` | — | `DecisionView` (§10.3) |
+| POST | `/projects/:projectId/revisions/:revisionId/decision` | `{ decision: 'approve' \| 'request-changes', reason?, expectedVersion }` | `DecisionView` (§10.3) |
 
 Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404). An error may carry extra fields (`feedback-conflict` adds `feedback`).
 
@@ -341,6 +347,15 @@ Post-acceptance feedback (docs/superpowers/specs/2026-11-28-milestone-feedback-d
 - **Never deletes.** A failure after the worktree exists keeps the worktree, and the session when one was created, and names them in the error message. A failed kickoff keeps the claim and returns `kickoff: { ok: false, code }`.
 - **Busy** comes from a best-effort turn tracker (`turn/start` / `turn/end`): a turn still running across a Host restart counts as idle.
 - **Board**: a `todo` task whose dependencies are done shows **Start** (primary) and **Claim here** (link). Claim here appears only for the sidebar session's own project and is disabled while that session holds a claim. After a Start the board opens the new session, with up to 5 attempts.
+
+### 10.3 Decisions on revisions
+
+A human decision (M3.2, docs/superpowers/specs/2026-11-28-revision-decisions-design.md) names one exact revision ID; nothing resolves "the latest revision", so approving v1 never approves v2. Decisions live in their own `decisions` table keyed by revision ID; the revision row stays immutable. The actor is the board actor `human`, never a payload field.
+
+- `decision` is `approve` or `request-changes`. `request-changes` needs a nonblank `reason` (stored exactly); `approve` takes an optional one (blank → `null`). A reason is at most 10,000 characters.
+- `expectedVersion` is required: the decision version the caller's view showed (0 when undecided). It is compared under the project write slot; a mismatch is `stale-decision` (409, body adds `currentVersion`) and writes nothing. Of two decisions on the same version exactly one wins.
+- A newer decision appends to the history. `DecisionView` = `{ revisionId, projectId, taskId, version, current: { version, decision, reason, actor, at } | null, history }`; an undecided revision is version 0 with `current: null`.
+- Codes: `invalid-revision-id` (400), `unknown-revision` (404, also another project's revision), `invalid-decision` (400, bad `decision`, `expectedVersion` or reason type/length), `decision-reason-required` (400), `stale-decision` (409), `unavailable` (503, no decision storage). Other methods → 405 `Allow: GET, POST`.
 
 ## 11. Configuration (`cordis.patch.yml`)
 

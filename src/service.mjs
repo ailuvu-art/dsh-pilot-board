@@ -39,6 +39,12 @@
  * @typedef {{ sessionId: string, cwd: string }} Caller
  * @typedef {{ id: string, projectId: string, taskId: string, type: 'spec'|'plan', author: string, content: string }} Revision
  * @typedef {{ get: (key: string) => Revision|undefined, put: (key: string, value: Revision) => Promise<void> }} RevisionTable
+ * @typedef {'approve'|'request-changes'} DecisionKind
+ * @typedef {{ version: number, decision: DecisionKind, reason: string|null, actor: string, at: number }} DecisionEntry
+ * @typedef {{ revisionId: string, projectId: string, taskId: string, entries: DecisionEntry[] }} DecisionRow
+ * @typedef {{ revisionId: string, projectId: string, taskId: string, version: number,
+ *             current: DecisionEntry|null, history: DecisionEntry[] }} DecisionView
+ * @typedef {{ get: (key: string) => DecisionRow|undefined, put: (key: string, value: DecisionRow) => Promise<void> }} DecisionTable
  */
 
 import { randomUUID } from 'node:crypto'
@@ -62,6 +68,27 @@ const tableChains = new WeakMap()
 
 // UUID keys are shared across projects, whose writes run on different chains.
 const pendingRevisionIds = new Set()
+
+/** M3.2: the decisions a human can record on one exact revision. */
+const DECISIONS = new Set(['approve', 'request-changes'])
+/** Bound on a decision reason, well inside the HTTP body limit. */
+const MAX_DECISION_REASON = 10_000
+
+/**
+ * The read shape of a revision's decision row; an undecided revision is version 0.
+ * @param {Revision} revision @param {DecisionRow|undefined} row @returns {DecisionView}
+ */
+function decisionView(revision, row) {
+  const history = structuredClone(row?.entries ?? [])
+  return {
+    revisionId: revision.id,
+    projectId: revision.projectId,
+    taskId: revision.taskId,
+    version: history.length,
+    current: history.at(-1) ?? null,
+    history,
+  }
+}
 
 /**
  * States that hold an active claim (SPEC §5), the ledger's own notion (see
@@ -266,6 +293,7 @@ function deriveView(parsed, record) {
  * @param {(sessionId: string) => boolean} [options.sessionExists] used by ledger `reopen`
  * @param {(sessionId: string, message: string) => Promise<{ ok: boolean, code?: string }>} [options.deliverFeedback]
  * @param {RevisionTable} [options.revisions]
+ * @param {DecisionTable} [options.decisions] M3.2 decision rows, keyed by revision ID
  * @param {QuestionDelivery} [options.questionDelivery]
  * @param {{ info?: Function, warn?: Function }} [options.logger]
  * @returns {RoadmapService}
@@ -274,6 +302,7 @@ export function createRoadmapService({
   table,
   archives,
   revisions,
+  decisions,
   config,
   git = gitModule,
   now = Date.now,
@@ -759,6 +788,18 @@ export function createRoadmapService({
   const answering = new Set()
   let closed = false
 
+  /**
+   * The stored decision row of a revision, ignoring a row that does not match it.
+   * @param {Revision} revision @returns {DecisionRow|undefined}
+   */
+  function ownDecisionRow(revision) {
+    const row = decisions?.get(revision.id)
+    if (row === undefined) return undefined
+    if (row?.revisionId === revision.id && row.projectId === revision.projectId && Array.isArray(row.entries)) return row
+    logger?.warn?.(`roadmap-board: ignoring a decision row that does not match revision ${revision.id}`)
+    return undefined
+  }
+
   /** @param {BoardCaller} op @param {string} questionId
    * @param {{ reconcile: true } | { retry: true } | { retry: false, text: unknown }} request */
   async function answerQuestion(op, questionId, request) {
@@ -976,6 +1017,58 @@ export function createRoadmapService({
       return structuredClone(row)
     },
 
+    /**
+     * The decision state of one exact revision (M3.2).
+     * @param {{ projectId: string, revisionId: string }} query @returns {DecisionView}
+     */
+    getDecision({ projectId, revisionId }) {
+      const revision = api.getRevision({ projectId, revisionId })
+      if (decisions === undefined || decisions === null) throw new RoadmapError('unavailable', 'Decision storage is unavailable.', 503)
+      return decisionView(revision, ownDecisionRow(revision))
+    },
+
+    /**
+     * Record a human decision on one exact revision (M3.2). The decision is
+     * keyed by the revision ID only, so it never applies to another revision.
+     * `expectedVersion` is the decision version the caller's view showed; a
+     * mismatch means the view is stale and nothing is written.
+     * @param {{ projectId: string, revisionId: string, decision: unknown, reason?: unknown, expectedVersion: unknown }} input
+     * @param {string} [actor]
+     * @returns {Promise<DecisionView>}
+     */
+    async decideRevision({ projectId, revisionId, decision, reason, expectedVersion }, actor = 'human') {
+      const revision = api.getRevision({ projectId, revisionId })
+      if (!DECISIONS.has(decision)) {
+        throw new RoadmapError('invalid-decision', 'A decision is "approve" or "request-changes".', 400)
+      }
+      if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
+        throw new RoadmapError('invalid-decision', 'expectedVersion must be the decision version shown to you (0 when undecided).', 400)
+      }
+      if (reason !== undefined && reason !== null && (typeof reason !== 'string' || reason.length > MAX_DECISION_REASON)) {
+        throw new RoadmapError('invalid-decision', `A reason must be a string of at most ${MAX_DECISION_REASON} characters.`, 400)
+      }
+      const text = typeof reason === 'string' && reason.trim() !== '' ? reason : null
+      if (decision === 'request-changes' && text === null) {
+        throw new RoadmapError('decision-reason-required', 'Requesting changes needs a nonblank reason.', 400)
+      }
+      if (decisions === undefined || decisions === null) throw new RoadmapError('unavailable', 'Decision storage is unavailable.', 503)
+      return serialize(revision.projectId, async () => {
+        const row = ownDecisionRow(revision)
+        const current = row?.entries.length ?? 0
+        if (expectedVersion !== current) {
+          throw new RoadmapError('stale-decision',
+            `The decision on revision ${revision.id} changed since your view (now version ${current}); reload and decide again.`,
+            409, { currentVersion: current })
+        }
+        /** @type {DecisionEntry} */
+        const entry = { version: current + 1, decision: /** @type {DecisionKind} */ (decision), reason: text, actor, at: now() }
+        /** @type {DecisionRow} */
+        const next = { revisionId: revision.id, projectId: revision.projectId, taskId: revision.taskId, entries: [...(row?.entries ?? []), entry] }
+        await decisions.put(revision.id, next)
+        return decisionView(revision, next)
+      })
+    },
+
     async askQuestion(op, { text }) {
       const sessionId = op?.sessionId
       if (!isPlainString(sessionId)) throw fail('invalid-transition', 'the tool call has no session id')
@@ -1156,6 +1249,8 @@ export function createRoadmapService({
  * @property {(op: Caller & { milestoneId?: string }) => Promise<StatusOpResult>} status
  * @property {(op: Caller, input: { type: unknown, content: unknown }) => Promise<Revision>} submitRevision
  * @property {(query: { projectId: string, revisionId: string }) => Revision} getRevision
+ * @property {(query: { projectId: string, revisionId: string }) => DecisionView} getDecision
+ * @property {(input: { projectId: string, revisionId: string, decision: unknown, reason?: unknown, expectedVersion: unknown }, actor?: string) => Promise<DecisionView>} decideRevision
  * @property {(op: Caller, input: { text: string }) => Promise<Question>} askQuestion
  * @property {(op: Caller, input: { taskId: string, questionId: string, text: string }) => Promise<Question>} acknowledgeQuestion
  * @property {(op: BoardCaller) => Question[]} listQuestions
