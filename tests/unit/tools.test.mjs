@@ -48,7 +48,7 @@ function setup({ config = {}, cwd = WT_A, deliverFeedback } = {}) {
   const table = memoryTable()
   const resolved = resolveConfig(config)
   table.put(REPO.projectId, newProjectRecord({ ...REPO, baseBranch: 'main', roadmapPath: 'ROADMAP.md' }, 1))
-  const service = createRoadmapService({ table, config: resolved, git: fakeGit(), deliverFeedback })
+  const service = createRoadmapService({ table, revisions: memoryTable(), config: resolved, git: fakeGit(), deliverFeedback })
   const tools = createTools({ service, config: resolved, cwdOf: () => cwd })
   const tool = (name) => {
     const found = tools.find((entry) => entry.name === name)
@@ -62,10 +62,10 @@ function setup({ config = {}, cwd = WT_A, deliverFeedback } = {}) {
 
 // ── shape ──────────────────────────────────────────────────────────────────
 
-test('six tools with the documented shape', () => {
+test('nine tools with the documented shape', () => {
   const { tools } = setup()
   assert.deepEqual(tools.map((tool) => tool.name), [
-    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock',
+    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_submit_revision', 'roadmap_block', 'roadmap_unblock', 'roadmap_ask', 'roadmap_acknowledge',
   ])
   for (const tool of tools) {
     assert.equal(typeof tool.description, 'string')
@@ -74,8 +74,8 @@ test('six tools with the documented shape', () => {
     assert.equal(tool.parameters.additionalProperties, false)
     assert.deepEqual(tool.output.schema, { type: 'string' })
     assert.equal(typeof tool.presentCall, 'function')
-    const rendered = tool.output.render({}, 'text')
-    assert.deepEqual(rendered, [{ type: 'text', text: 'text' }])
+    const rendered = tool.output.render({}, 'Error example: no result')
+    assert.deepEqual(rendered, [{ type: 'text', text: 'Error example: no result' }])
   }
 })
 
@@ -332,4 +332,123 @@ test('tool schemas use milestone_id / task_id with M-id examples', () => {
   }
   assert.match(props('roadmap_status').milestone_id.description, /"M1"/)
   assert.match(props('roadmap_claim').task_id.description, /"M1\.2"/)
+})
+
+
+test('roadmap_ask accepts only text and derives the active claim from its execution session', async () => {
+  const { service, tool, exec } = setup()
+  const ask = tool('roadmap_ask')
+  assert.deepEqual(Object.keys(ask.parameters.properties), ['text'])
+  assert.deepEqual(ask.parameters.required, ['text'])
+  await service.claim({ cwd: WT_A, sessionId: 'sess-a', taskId: 'M1.1' })
+  const args = { text: '  Which option?\n', sessionId: 'sess-a', task_id: 'M1.2' }
+  assert.match(await ask.execute(args, exec('sess-b')), /not-claim-holder/)
+  assert.match(await ask.execute(args, { agent: { id: 'sess-a' } }), /needs a session id/)
+  assert.match(await ask.execute({ text: ' ' }, exec('sess-a')), /invalid-text/)
+  const result = await ask.execute(args, exec('sess-a'))
+  const [question] = service.listQuestions({ projectId: REPO.projectId })
+  assert.ok(result.includes(question.id), result)
+  assert.deepEqual([question.text, question.taskId, question.sessionId], [args.text, 'M1.1', 'sess-a'])
+})
+
+test('roadmap_ask rejects a child claim based only on trusted session origin', async () => {
+  const { service, tool, exec } = setup()
+  const child = exec('child')
+  child.agent.session.header.origin = 'subagent'
+  assert.match(await tool('roadmap_claim').execute({ task_id: 'M1.1' }, child), /^Claimed/)
+  const ask = tool('roadmap_ask')
+  assert.match(await ask.execute({ text: 'Child question', origin: 'user' }, child), /unsupported-session/)
+  assert.deepEqual(service.listQuestions({ projectId: REPO.projectId }), [])
+  assert.match(await ask.execute({ text: 'Ordinary question', origin: 'subagent' }, exec('child')), /^Question .* recorded/)
+})
+
+test('immediate acknowledgment waits for the delivery state write and survives replay', async () => {
+  const table = memoryTable()
+  table.put(REPO.projectId, newProjectRecord({ ...REPO, baseBranch: 'main', roadmapPath: 'ROADMAP.md' }, 1))
+  const git = fakeGit()
+  const resolveProject = git.resolveProject
+  const resolvingAck = Promise.withResolvers()
+  const savingDelivery = Promise.withResolvers()
+  const releaseDelivery = Promise.withResolvers()
+  let ackStarted = false
+  git.resolveProject = async cwd => {
+    if (ackStarted) resolvingAck.resolve()
+    return resolveProject(cwd)
+  }
+  const service = createRoadmapService({
+    config: resolveConfig(), git,
+    table: { ...table, async put(key, record) {
+      if (record.questions?.[0]?.reply?.status === 'delivered' && !record.questions[0].acknowledgment) {
+        savingDelivery.resolve()
+        await releaseDelivery.promise
+      }
+      await table.put(key, record)
+    } },
+    questionDelivery: { prepare: () => ({ ok: true, send() {} }), hasMessage: () => true },
+  })
+  const caller = { cwd: WT_A, sessionId: 'sess-a' }
+  await service.claim({ ...caller, taskId: 'M1.1' })
+  const q = await service.askQuestion(caller, { text: 'Which option?' })
+  const input = { taskId: q.taskId, questionId: q.id, text: 'I will use A.' }
+  const reply = service.replyQuestion(REPO, { questionId: q.id, text: 'Use A.' })
+  let acknowledgment
+  try {
+    await Promise.race([savingDelivery.promise, reply.then(() => assert.fail('Delivery bypassed the persistence barrier'))])
+    ackStarted = true
+    acknowledgment = Promise.resolve().then(() => service.acknowledgeQuestion(caller, input))
+    // An unlocked acknowledgment can complete against the old row while the
+    // write is paused. Wait one turn after project resolution to detect that.
+    const race = await Promise.race([resolvingAck.promise.then(() => new Promise(resolve => setImmediate(() => resolve('queued')))), acknowledgment.then(() => 'completed')])
+    assert.equal(race, 'queued')
+    assert.equal(service.listQuestions(REPO)[0].reply.status, 'in_progress')
+  } finally {
+    releaseDelivery.resolve()
+  }
+  await reply
+  const acknowledged = await acknowledgment
+  assert.equal(acknowledged.acknowledgment.text, input.text)
+  assert.deepEqual(await service.acknowledgeQuestion(caller, input), acknowledged)
+  assert.deepEqual(service.listQuestions(REPO), [acknowledged])
+  await service.release({ projectId: REPO.projectId, taskId: q.taskId, sessionId: caller.sessionId })
+  await assert.rejects(service.acknowledgeQuestion(caller, input), { code: 'not-claim-holder' })
+  assert.deepEqual(service.listQuestions(REPO), [acknowledged])
+})
+
+test('roadmap_submit_revision derives the author and task from trusted execution context', async () => {
+  const { service, tool, exec } = setup()
+  const submit = tool('roadmap_submit_revision')
+  assert.deepEqual(submit.parameters.required, ['type', 'content'])
+  assert.deepEqual(Object.keys(submit.parameters.properties), ['type', 'content'])
+  assert.deepEqual(submit.parameters.properties.type.enum, ['spec', 'plan'])
+  assert.match(await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec()), /^Claimed/)
+
+  const content = '  # Plan\n\n- First step  \n'
+  const args = { type: 'plan', content, author: 'sess-b', taskId: 'M1.2', cwd: '/tmp' }
+  assert.match(await submit.execute(args, exec('sess-b')), /^Error not-claim-holder:/)
+  assert.match(await submit.execute(args, { agent: { id: 'sess-a' } }), /^Error invalid-transition:/)
+  assert.match(await submit.execute({ type: 'draft', content }, exec()), /^Error invalid-revision:/)
+  assert.match(await submit.execute({ type: 'plan', content: ' \n' }, exec()), /^Error invalid-revision:/)
+
+  const text = await submit.execute(args, exec())
+  assert.equal(typeof text, 'string')
+  const id = /revision ([0-9a-f-]{36}) /.exec(text)?.[1]
+  assert.ok(id, text)
+  assert.match(text, /^Stored plan revision .* on M1\.1 by sess-a /)
+  assert.ok(text.includes(`GET /api/roadmap-board/projects/${REPO.projectId}/revisions/${id}`), text)
+  assert.deepEqual(service.getRevision({ projectId: REPO.projectId, revisionId: id }),
+    { id, projectId: REPO.projectId, taskId: 'M1.1', type: 'plan', author: 'sess-a', content })
+
+  await service.release({ projectId: REPO.projectId, taskId: 'M1.1' })
+  assert.match(await submit.execute(args, exec()), /^Error not-claim-holder:/)
+})
+
+test('roadmap_submit_revision stores long content whole but keeps the tool result bounded', async () => {
+  const { service, tool, exec } = setup({ config: { toolResultMaxChars: 500 } })
+  await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec())
+  const content = '# Spec\n' + '- line\n'.repeat(2000)
+  const text = await tool('roadmap_submit_revision').execute({ type: 'spec', content }, exec())
+  assert.ok(text.length <= 500, `result length ${text.length}`)
+  assert.ok(!text.includes('- line'), 'the result does not echo the content')
+  const id = /revision ([0-9a-f-]{36}) /.exec(text)?.[1]
+  assert.equal(service.getRevision({ projectId: REPO.projectId, revisionId: id }).content, content)
 })

@@ -15,7 +15,7 @@
  *             worktree?: string, branch?: string, text?: string, at: number }} LedgerEvent
  * @typedef {{ sessionId: string, worktree: string|null, branch: string|null, at: number }} Claim
  * @typedef {{ status: Status, claim: Claim|null, lastSummary: string|null,
- *             lastFeedback: string|null, lastClaimant: string|null,
+ *             lastFeedback: string|null, lastClaimant: string|null, blockerReason?: string,
  *             updatedAt: number, events: LedgerEvent[] }} TaskState
  * A compact checkpoint (P2.2): the folded state of one task plus `seq`, the
  * high-water mark of events already archived (never replayed), and the
@@ -145,11 +145,11 @@ function step(prev, ev) {
     }
     case 'block': {
       if (prev.status !== 'in_progress') return null
-      return applied(prev, ev, { status: 'blocked' })
+      return applied(prev, ev, { status: 'blocked', blockerReason: ev.text })
     }
     case 'unblock': {
       if (prev.status !== 'blocked') return null
-      return applied(prev, ev, { status: 'in_progress' })
+      return applied(prev, ev, { status: 'in_progress', blockerReason: undefined })
     }
     case 'approve': {
       if (prev.status !== 'review') return null
@@ -161,7 +161,7 @@ function step(prev, ev) {
     }
     case 'release': {
       if (!ACTIVE.has(prev.status)) return null
-      return applied(prev, ev, { status: 'todo', claim: null })
+      return applied(prev, ev, { status: 'todo', claim: null, blockerReason: undefined })
     }
     case 'reopen': {
       if (prev.status !== 'done') return null

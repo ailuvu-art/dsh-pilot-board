@@ -84,9 +84,9 @@ function fakeGit(options = {}) {
  * is registered as a session's first tool call would: on first sight.
  * @param {{ config?: object, git?: ReturnType<typeof fakeGit>, now?: () => number,
  *           deliverFeedback?: Function, sessionExists?: Function, registered?: boolean,
- *           table?: ReturnType<typeof memoryTable>, archives?: { get: Function, put: Function } }} [options]
+ *           table?: ReturnType<typeof memoryTable>, revisions?: ReturnType<typeof memoryTable>, archives?: { get: Function, put: Function } }} [options]
  */
-function setup({ config = {}, git = fakeGit(), now, deliverFeedback, sessionExists, registered = true, table = memoryTable(), archives } = {}) {
+function setup({ config = {}, git = fakeGit(), now, deliverFeedback, sessionExists, registered = true, table = memoryTable(), revisions = memoryTable(), archives } = {}) {
   const resolved = resolveConfig(config)
   const record = newProjectRecord({ ...REPO, baseBranch: resolved.baseBranch, roadmapPath: resolved.roadmapPath }, 1)
   if (registered) table.put(REPO.projectId, record)
@@ -99,9 +99,10 @@ function setup({ config = {}, git = fakeGit(), now, deliverFeedback, sessionExis
     deliverFeedback,
     sessionExists,
     archives,
+    revisions,
     logger: { info() {}, warn: (message) => notices.push(String(message)) },
   })
-  return { table, service, git, notices, projectId: REPO.projectId }
+  return { table, revisions, service, git, notices, projectId: REPO.projectId }
 }
 
 const COMPACT_ROADMAP = '# Roadmap: Flat\n\n## M1: A\n### M1.1: one\n### M1.2: two\n### M1.3: three\n### M1.4: four\n'
@@ -198,6 +199,7 @@ test('refresh derives the view from parser + fold: title, milestones, progress, 
     status: 'todo',
     claim: null,
     lastSummary: null,
+    blockerReason: null,
     timeline: [],
   })
   assert.equal(git.state.readCalls, 1)
@@ -909,6 +911,22 @@ test('an open board checks the base head every pollIntervalMs and stops on last 
   }
 })
 
+test('the current blocker reason survives more than 50 subsequent notes', async () => {
+  const { service, projectId } = setup()
+  const op = { ...A(), taskId: 'M1.1' }
+  await service.claim(op)
+  await service.block({ ...op, text: 'Previous reason' })
+  await service.unblock(op)
+  await service.block({ ...op, text: 'Awaiting approval' })
+  for (let i = 0; i < 51; i++) await service.note({ ...op, text: `note ${i}` })
+  const blocked = task(await service.refresh(projectId, { force: true }), op.taskId)
+  assert.equal(blocked.timeline.length, 50)
+  assert.ok(blocked.timeline.every(event => event.kind === 'note'))
+  assert.equal(blocked.blockerReason, 'Awaiting approval')
+  await service.unblock(op)
+  assert.equal(task(service.view(projectId), op.taskId).blockerReason, null)
+})
+
 // ── ledger compaction ──────────────────────────────────────────────────────
 test('archive failure leaves the active record unchanged; retry preserves recent timeline and reopen metadata', async () => {
   const archives = archiveSpy()
@@ -1007,4 +1025,77 @@ test('repeated completion cycles bound the checkpoint and claim feedback crosses
     { seq: checkpoint.seq + 10_000, taskId, kind: 'feedback', actor: 'human', text: 'unpublished', at: 0 })
   const result = await step('claim', { ...A('final-claimant'), taskId })
   assert.deepEqual(result.feedback, Array.from({ length: 12 }, (_, i) => `review ${i}: ${'x'.repeat(250)}`))
+})
+
+const revisionMarkdown = '\r\n# Spec 🧪\r\n\r\n\tIndented with trailing spaces  \r\n'
+
+test('revision submissions preserve exact Markdown, trusted ownership, and independent immutable rows', async () => {
+  const { service, projectId } = setup()
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  const input = { type: 'spec', content: revisionMarkdown, author: 'spoofed', projectId: 'other', taskId: 'M99.1' }
+  const first = await service.submitRevision(A(), input)
+  assert.match(first.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  assert.deepEqual(first, { id: first.id, projectId, taskId: 'M1.1', type: 'spec', author: A().sessionId, content: revisionMarkdown })
+  const second = await service.submitRevision(A(), { type: 'spec', content: '# Spec v2' })
+  assert.notEqual(second.id, first.id)
+  assert.deepEqual(service.getRevision({ projectId, revisionId: first.id }), first)
+  second.content = 'tampered'
+  const read = service.getRevision({ projectId, revisionId: second.id })
+  assert.equal(read.content, '# Spec v2')
+  read.author = 'tampered'
+  assert.equal(service.getRevision({ projectId, revisionId: second.id }).author, A().sessionId)
+})
+
+test('revision submissions require the originating session to hold an in-progress claim', async () => {
+  const { service, projectId, revisions } = setup()
+  const submit = (caller = A()) => service.submitRevision(caller, { type: 'plan', content: '# Plan' })
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  await assert.rejects(() => submit({ ...A(), sessionId: 'same-checkout-other-session' }), { code: 'not-claim-holder' })
+  await service.block({ ...A(), taskId: 'M1.1', text: 'Waiting' })
+  await assert.rejects(() => submit(), { code: 'not-claim-holder' })
+  await service.release({ projectId, taskId: 'M1.1' })
+  await assert.rejects(() => submit(), { code: 'not-claim-holder' })
+  assert.equal(revisions.size, 0)
+})
+
+test('revision submissions reject unsupported types and blank or non-string content without writing', async () => {
+  const { service, revisions } = setup()
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  for (const input of [{ type: 'Spec', content: 'valid' }, { type: 'plan', content: '\t\r\n ' }, { type: 'spec', content: 1 }]) {
+    await assert.rejects(() => service.submitRevision(A(), input), { status: 400 })
+  }
+  assert.equal(revisions.size, 0)
+})
+
+test('revision reads do not disclose other projects or unknown IDs and reject malformed IDs', async () => {
+  const { service, projectId } = setup()
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  const { id } = await service.submitRevision(A(), { type: 'plan', content: '# Plan' })
+  assert.throws(() => service.getRevision({ projectId: 'another-project', revisionId: id }), { status: 404 })
+  assert.throws(() => service.getRevision({ projectId, revisionId: '00000000-0000-4000-8000-000000000001' }), { status: 404 })
+  assert.throws(() => service.getRevision({ projectId, revisionId: ` ${id}` }), { status: 400 })
+})
+
+test('concurrent revision submissions each retain their own plan and ID', async () => {
+  const { service, projectId } = setup()
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  const [first, second] = await Promise.all(['# Plan 1', '# Plan 2'].map(content => service.submitRevision(A(), { type: 'plan', content })))
+  assert.notEqual(first.id, second.id)
+  assert.equal(service.getRevision({ projectId, revisionId: first.id }).content, '# Plan 1')
+  assert.equal(service.getRevision({ projectId, revisionId: second.id }).content, '# Plan 2')
+})
+
+test('a failed revision write rejects and does not disturb prior revisions', async () => {
+  const revisions = memoryTable()
+  const put = revisions.put
+  const { service, projectId } = setup({ revisions })
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  const first = await service.submitRevision(A(), { type: 'plan', content: '# Plan 1' })
+  revisions.put = async () => { throw Error('injected write failure') }
+  await assert.rejects(() => service.submitRevision(A(), { type: 'plan', content: '# Plan 2' }), /injected write failure/)
+  assert.equal(revisions.size, 1)
+  assert.deepEqual(service.getRevision({ projectId, revisionId: first.id }), first)
+  revisions.put = put
+  const second = await service.submitRevision(A(), { type: 'plan', content: '# Plan 2' })
+  assert.equal(service.getRevision({ projectId, revisionId: second.id }).content, '# Plan 2')
 })

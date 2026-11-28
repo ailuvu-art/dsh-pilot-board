@@ -1,5 +1,5 @@
 /**
- * The six `roadmap_*` agent tools (SPEC §6; CONTRACTS.md `src/tools.mjs`).
+ * The `roadmap_*` agent tools (SPEC §6; CONTRACTS.md `src/tools.mjs`).
  *
  * They are thin: every rule (claims, dependencies, review) lives in the
  * service and the ledger, so a tool can only translate arguments and render the
@@ -15,6 +15,7 @@
  *             presentCall: (args: any) => string, execute: (args: any, exec: any) => Promise<string> }} ToolDefinition
  */
 
+import { BASE_PATH } from './api.mjs'
 import { RoadmapError } from './errors.mjs'
 
 /** Longest description excerpt shown in a tool result. */
@@ -200,6 +201,21 @@ export function renderWrite(kind, task) {
   }
 }
 
+/**
+ * A stored revision as bounded text: its identity and where to read it, never
+ * the content itself (SPEC §6: plain text, no raw JSON; a long body would only
+ * echo back what the agent just sent).
+ * @param {import('./service.mjs').Revision} revision
+ * @returns {string}
+ */
+export function renderRevision(revision) {
+  return [
+    `Stored ${revision.type} revision ${revision.id} on ${revision.taskId} by ${revision.author} (${revision.content.length} characters, stored exactly as sent).`,
+    'Revisions are immutable: to change it, submit a new revision; this one stays readable by its ID.',
+    `Board HTTP read route (needs the board's connection, not for agent calls): GET ${BASE_PATH}/projects/${revision.projectId}/revisions/${revision.id}`,
+  ].join('\n')
+}
+
 /** @param {BoardView} view @param {string} taskId @returns {TaskView|null} */
 function findTask(view, taskId) {
   for (const milestone of view.milestones) for (const task of milestone.tasks) if (task.id === taskId) return task
@@ -220,11 +236,11 @@ export function renderError(error) {
 }
 
 /**
- * Create the six tool definitions.
+ * Create the tool definitions.
  * @param {object} options
  * @param {RoadmapService} options.service
  * @param {ReturnType<import('./config.mjs').resolveConfig>} options.config
- * @param {(exec: any) => string} options.cwdOf
+ * @param {(exec: any, strict?: boolean) => string|undefined} options.cwdOf
  * @returns {ToolDefinition[]}
  */
 export function createTools({ service, config, cwdOf }) {
@@ -238,15 +254,15 @@ export function createTools({ service, config, cwdOf }) {
    * bounded (CONTRACTS).
    * @param {(context: { sessionId: string, cwd: string }) => Promise<string>} body
    */
-  const run = async (exec, body) => {
+  const run = async (exec, body, strict = false) => {
     try {
-      const sessionId = exec?.agent?.session?.header?.id ?? exec?.agent?.id
+      const sessionId = exec?.agent?.session?.header?.id ?? exec?.agent?.session?.id ?? (strict ? undefined : exec?.agent?.id)
       if (typeof sessionId !== 'string' || sessionId === '') {
         return clampText('Error invalid-transition: this tool needs a session id.', max)
       }
       let cwd
       try {
-        cwd = cwdOf(exec)
+        cwd = cwdOf(exec, strict)
       } catch (error) {
         return clampText(renderError(error), max)
       }
@@ -385,6 +401,29 @@ export function createTools({ service, config, cwdOf }) {
       },
     },
     {
+      name: 'roadmap_submit_revision',
+      description:
+        'Submit an immutable spec or plan revision for the task this session holds in progress. Each call stores a new revision with its own ID; '
+        + 'earlier revisions are never changed. The author and task come from this session\'s claim. Returns the new revision ID and where to read it.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['type', 'content'],
+        properties: {
+          type: { type: 'string', enum: ['spec', 'plan'], description: 'Revision type.' },
+          content: { type: 'string', description: 'Full Markdown content, stored exactly as given.' },
+        },
+      },
+      output,
+      presentCall: (args) => `Submit ${String(args?.type ?? '')} revision`,
+      async execute(args, exec) {
+        return run(exec, async (caller) => {
+          const revision = await service.submitRevision(caller, { type: args?.type, content: args?.content })
+          return renderRevision(revision)
+        }, true)
+      },
+    },
+    {
       name: 'roadmap_block',
       description:
         'Mark the claimed task blocked when you cannot continue, for example because of a missing decision, a broken environment, or a dependency '
@@ -439,6 +478,53 @@ export function createTools({ service, config, cwdOf }) {
           })
           return renderWrite('unblock', task)
         })
+      },
+    },
+    {
+      name: 'roadmap_ask',
+      description: 'Record a question for the human about this session’s active roadmap claim. A reply is sent back to this session as a follow-up message.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text'],
+        properties: { text: { type: 'string', description: 'The question for the human.' } },
+      },
+      output,
+      presentCall: () => 'Ask about the active roadmap claim',
+      async execute(args, exec) {
+        return run(exec, async (caller) => {
+          if (exec.agent.session.header?.origin === 'subagent') {
+            throw new RoadmapError('unsupported-session', 'Roadmap questions cannot receive durable replies in subagent sessions. Ask from an ordinary session with an active claim.')
+          }
+          const question = await service.askQuestion(caller, { text: args?.text })
+          return `Question ${question.id} recorded on ${question.taskId}. A reply will arrive as a follow-up message.`
+        }, true)
+      },
+    },
+    {
+      name: 'roadmap_acknowledge',
+      description: 'Acknowledge a delivered roadmap reply from the session that asked the question and still holds the task claim.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['taskId', 'questionId', 'text'],
+        properties: {
+          taskId: { type: 'string', description: 'Task ID from the reply.' },
+          questionId: { type: 'string', description: 'Question ID from the reply.' },
+          text: { type: 'string', description: 'A short acknowledgment of how you will use the reply.' },
+        },
+      },
+      output,
+      presentCall: args => `Acknowledge roadmap reply on ${String(args?.taskId ?? '')}`,
+      async execute(args, exec) {
+        return run(exec, async caller => {
+          const question = await service.acknowledgeQuestion(caller, {
+            taskId: requireString(args?.taskId, 'taskId'),
+            questionId: requireString(args?.questionId, 'questionId'),
+            text: args?.text,
+          })
+          return `Acknowledged reply to question ${question.id} on ${question.taskId}.`
+        }, true)
       },
     },
   ]

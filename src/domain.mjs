@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module'
 import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC } from './store.mjs'
 import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './feedback.mjs'
+import { REPLY_STATES } from './questions.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -66,12 +67,34 @@ export function roadmapDomainSpec() {
     updatedAt: z.number().int(),
     checkpoints: z.array(checkpoint).optional(),
     sequenceFloor: z.number().int().optional(),
+    questions: z.array(z.object({
+      id: z.string(),
+      taskId: z.string(),
+      sessionId: z.string(),
+      text: z.string(),
+      at: z.number().int(),
+      reply: z.object({
+        text: z.string(),
+        messageId: z.string(),
+        status: z.enum(REPLY_STATES),
+        reason: z.string().nullable(),
+      }).nullable(),
+      acknowledgment: z.object({ text: z.string(), at: z.number().int() }).optional(),
+    })).optional(),
+  })
+  const revision = z.object({
+    id: z.string().uuid(),
+    projectId: z.string(),
+    taskId: z.string(),
+    type: z.enum(['spec', 'plan']),
+    author: z.string(),
+    content: z.string().refine(content => content.trim() !== ''),
   })
   return storageDomain.defineDomain({
     name: DOMAIN_SPEC.name,
     version: DOMAIN_SPEC.version,
     layout: 'per-record',
-    tables: { projects: storageDomain.domainTable(projectRecord) },
+    tables: { projects: storageDomain.domainTable(projectRecord), revisions: storageDomain.domainTable(revision) },
   })
 }
 

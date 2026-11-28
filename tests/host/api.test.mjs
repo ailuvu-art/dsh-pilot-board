@@ -916,3 +916,28 @@ test('feedback: without a feedback service the routes are 503', async () => {
   assert.equal(result.status, 503)
   assert.equal(result.body.code, 'feedback-unavailable')
 })
+
+test('question routes use shared authentication, method and body validation', async () => {
+  const h = await startServer({ rejection: req => req.headers.authorization === 'test' ? undefined : 401 })
+  try {
+    const url = `${h.origin}${BASE_PATH}/questions`
+    for (const route of ['', '/id/reply', '/id/retry']) {
+      assert.equal((await fetch(url + route)).status, 401)
+      const wrongMethod = await fetch(url + route, { method: 'PUT', headers: { authorization: 'test' } })
+      assert.equal(wrongMethod.status, 405)
+      assert.equal(wrongMethod.headers.get('allow'), route === '' ? 'GET' : 'POST')
+    }
+    assert.equal((await fetch(url, { headers: { authorization: 'test' } })).status, 400)
+    const headers = { authorization: 'test', 'content-type': 'application/json' }
+    for (const [route, body, status] of [
+      ['/id/reply', { projectId: 'proj-a', text: '  ' }, 400],
+      ['/id/retry', {}, 400],
+      ['/%ZZ/retry', { projectId: 'proj-a' }, 400],
+    ]) {
+      const result = await fetch(url + route, { headers, method: 'POST', body: JSON.stringify(body) })
+      assert.equal(result.status, status)
+    }
+  } finally {
+    await h.stop()
+  }
+})

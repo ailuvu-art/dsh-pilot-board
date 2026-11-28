@@ -47,9 +47,8 @@ export function installHost(ctx, config, domainSpecs) {
   // the storage domain, and awaits the close so a quick reload can re-open it.
   ctx.effect(() => async () => {
     host.disposed = true
-    service?.close()
     await host.ready?.catch(() => {})
-    service?.close()
+    await service?.close()
     await store?.close?.()
   }, 'roadmap-board: service')
   host.ready = (async () => {
@@ -63,9 +62,11 @@ export function installHost(ctx, config, domainSpecs) {
     service = createRoadmapService({
       table: store.table,
       archives: store.archives,
+      revisions: store.revisions,
       config,
       // Live sessions only: reopen hands a task back to a session that can act now.
       sessionExists: (id) => sessions?.get?.(id) !== undefined,
+      questionDelivery: lifecycle.createQuestionDelivery(ctx, () => host.disposed),
       deliverFeedback: lifecycle.createFeedbackDelivery(ctx, log),
       logger: { info: m => ctx.logger?.info?.(m), warn: log },
     })
@@ -84,7 +85,7 @@ export function installHost(ctx, config, domainSpecs) {
     // the HTTP API unregistered after a restart; inject waits for them instead.
     whenAvailable(ctx, ['tools'], (scope) => {
       const tools = scope.get('tools')
-      const cwdOf = (exec) => ctx.get('workingDirectory')?.get(exec.agent.session) ?? process.cwd()
+      const cwdOf = (exec, strict) => ctx.get('workingDirectory')?.get(exec.agent.session) ?? (strict ? undefined : process.cwd())
       for (const def of createTools({ service, config, cwdOf })) {
         scope.effect(() => tools.register(def), `roadmap-board: tool ${def.name}`)
       }
@@ -163,7 +164,7 @@ async function openTable(ctx, domainSpecs) {
   const facility = ctx.get('storageDomain')
   if (facility === undefined) {
     const table = memoryTable()
-    return { table, archives: memoryTable(), feedback: feedbackTable(memoryTable()) }
+    return { table, archives: memoryTable(), feedback: feedbackTable(memoryTable()), revisions: memoryTable() }
   }
   const specs = { ...await import('./src/domain.mjs'), ...domainSpecs }
   const open = spec => facility.open(spec)

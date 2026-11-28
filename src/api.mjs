@@ -331,6 +331,31 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, { feedback: await feedback.resolve(projectId, itemId, { version, targetTaskId, reason }, BOARD_ACTOR) })
     }
 
+    if (rest === '/questions') {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      const projectId = requiredQuery(url, 'projectId')
+      return sendJson(res, 200, { questions: service.listQuestions({ projectId }) })
+    }
+    const question = /^\/questions\/([^/]+)\/(reply|retry|reconcile)$/.exec(rest)
+    if (question !== null) {
+      if (method !== 'POST') return methodNotAllowed('POST')
+      const questionId = pathParam(question[1])
+      const body = await readBody(req)
+      const projectId = requiredString(body, 'projectId')
+      const result = question[2] === 'reply'
+        ? await service.replyQuestion({ projectId }, { questionId, text: requiredString(body, 'text') })
+        : question[2] === 'retry'
+          ? await service.retryQuestion({ projectId }, { questionId })
+          : await service.reconcileQuestion({ projectId }, { questionId })
+      return sendJson(res, 200, result)
+    }
+
+    const revision = /^\/projects\/([^/]+)\/revisions\/([^/]+)$/.exec(rest)
+    if (revision !== null) {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      return sendJson(res, 200, service.getRevision({ projectId: pathParam(revision[1]), revisionId: pathParam(revision[2]) }))
+    }
+
     if (rest === '/capabilities') {
       if (method !== 'GET') return methodNotAllowed('GET')
       return sendJson(res, 200, { start: startAvailable?.() ?? Boolean(starter) })

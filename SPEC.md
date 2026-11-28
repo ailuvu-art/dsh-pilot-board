@@ -148,6 +148,9 @@ All tools resolve the project from the calling session's working directory. They
 | `roadmap_submit` | `task_id`, `summary` | Confirmation; tells the agent to wait for review |
 | `roadmap_block` | `task_id`, `reason` | Confirmation |
 | `roadmap_unblock` | `task_id`, `text?` | Confirmation |
+| `roadmap_submit_revision` | `type` (`spec`\|`plan`), `content` | New revision ID, type, task, author, content length and its read route; never the content |
+
+- Revisions (M3.1) are append-only rows in their own `revisions` table, outside the compactable ledger. The caller must hold the task `in_progress`; author and task come from that claim. Content is stored exactly. Read one with `GET /projects/:projectId/revisions/:revisionId` (lowercase canonical UUID). Codes: `invalid-revision` (400, bad type or blank content), `invalid-revision-id` (400), `unknown-revision` (404, also for another project's revision), `revision-id-collision` (500), `unavailable` (503, no revision storage).
 
 - The claim records `sessionId`, worktree path (repository toplevel of the caller), branch (`git branch --show-current`, or `HEAD@<sha7>` when detached), and time.
 - Results are plain text, bounded to `toolResultMaxChars` (config, default 6000), never raw JSON.

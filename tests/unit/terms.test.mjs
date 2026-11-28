@@ -15,11 +15,32 @@ const files = [
 ]
 const OLD = /phase|(?<!ex)plan|kế hoạch|\bpha\b/i
 
-test('no phase/plan term in shipped code, locales, or docs', () => {
+// `plan` is also an approved immutable revision type, not the old task name.
+const REVISION_TERMS = new Map([
+  ['src/store.mjs', new Set(['*   Table `revisions` holds immutable spec/plan rows keyed by UUID.'])],
+  ['src/domain.mjs', new Set(["type: z.enum(['spec', 'plan']),"])],
+  ['src/service.mjs', new Set([
+    "* @typedef {{ id: string, projectId: string, taskId: string, type: 'spec'|'plan', author: string, content: string }} Revision",
+    "if ((type !== 'spec' && type !== 'plan') || typeof content !== 'string' || content.trim() === '') {",
+    "throw new RoadmapError('invalid-revision', 'A revision needs a spec or plan type and nonblank Markdown content.', 400)",
+  ])],
+  ['README.md', new Set([
+    '| `roadmap_submit_revision(type, content)` | Store an immutable `spec` or `plan` revision on the task this session holds in progress; returns its ID and read route, never the content |',
+  ])],
+  ['SPEC.md', new Set([
+    '| `roadmap_submit_revision` | `type` (`spec`\\|`plan`), `content` | New revision ID, type, task, author, content length and its read route; never the content |',
+  ])],
+  ['src/tools.mjs', new Set([
+    "'Submit an immutable spec or plan revision for the task this session holds in progress. Each call stores a new revision with its own ID; '",
+    "type: { type: 'string', enum: ['spec', 'plan'], description: 'Revision type.' },",
+  ])],
+])
+
+test('no legacy phase/plan terminology in shipped code, locales, or docs', () => {
   const hits = []
   for (const file of files) {
     readFileSync(`${root}${file}`, 'utf8').split('\n').forEach((line, index) => {
-      if (OLD.test(line)) hits.push(`${file}:${index + 1}: ${line.trim()}`)
+      if (OLD.test(line) && !REVISION_TERMS.get(file)?.has(line.trim())) hits.push(`${file}:${index + 1}: ${line.trim()}`)
     })
   }
   assert.deepEqual(hits, [])
