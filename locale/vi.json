@@ -217,5 +217,9 @@
   "error.feedback-conflict": "Mục này vừa thay đổi và đang hiển thị trạng thái mới nhất. Nội dung bạn nhập vẫn được giữ.",
   "error.invalid-feedback": "Host từ chối dữ liệu này.",
   "error.unknown-feedback": "Mục phản hồi này không còn tồn tại.",
-  "error.unknown-milestone": "Cột mốc đó không có trong lộ trình."
+  "error.unknown-milestone": "Cột mốc đó không có trong lộ trình.",
+  "feedback.kind.collision": "Trùng mã nhiệm vụ",
+  "feedback.kind.duplicate-marker": "Dòng đánh dấu bị trùng",
+  "feedback.kind.misplaced-marker": "Dòng đánh dấu sai chỗ",
+  "feedback.kind.duplicate-task": "Mã nhiệm vụ bị trùng"
 }

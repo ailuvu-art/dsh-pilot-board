@@ -217,5 +217,9 @@
   "error.feedback-conflict": "This item changed meanwhile and now shows its latest state. Your text is kept.",
   "error.invalid-feedback": "The Host rejected this input.",
   "error.unknown-feedback": "This feedback item no longer exists.",
-  "error.unknown-milestone": "That milestone is not in the roadmap."
+  "error.unknown-milestone": "That milestone is not in the roadmap.",
+  "feedback.kind.collision": "Task id collision",
+  "feedback.kind.duplicate-marker": "Duplicate marker",
+  "feedback.kind.misplaced-marker": "Misplaced marker",
+  "feedback.kind.duplicate-task": "Duplicate task id"
 }

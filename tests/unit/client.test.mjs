@@ -130,8 +130,13 @@ const hookNames = [
   'useLayoutEffect', 'useId', 'useTransition', 'useDeferredValue', 'useContext', 'useReducer',
 ]
 const stubReact = { Fragment: Symbol('Fragment'), createElement }
+/** The default hooks: every hook returns its initial value and no effect runs. */
+const STUB_HOOKS = {}
+/** What the bundle's hooks call right now; a test may swap in `hookHarness()` (the bundle destructures React once). */
+let currentHooks = STUB_HOOKS
 for (const name of hookNames) {
-  stubReact[name] = {
+  stubReact[name] = (...args) => currentHooks[name](...args)
+  STUB_HOOKS[name] = {
     useCallback: (fn) => fn,
     useEffect: () => undefined,
     useLayoutEffect: () => undefined,
@@ -1991,7 +1996,7 @@ test('capture from a done task prefills the source task and posts text, category
     await posting
     assert.deepEqual(box.state.items.map(item => item.id), ['fb-9'])
     assert.equal(box.state.drafts.has('capture'), false, 'the form closes after saving')
-    assert.equal(box.changed, 1, 'counts refresh')
+    assert.equal(box.changed, 2, 'counts refresh after the listing and after the add')
   })
   assert.deepEqual(calls.map(call => `${call.method} ${call.url}`), [`GET ${LIST}`, `POST ${LIST}`])
   assert.deepEqual(calls[1].body, { text: 'CI is slow', category: 'bug', sourceTaskId: 'M1.1' })
@@ -2005,7 +2010,7 @@ test('a milestone capture omits the source task and a blank category', async () 
     box.controls.draft('capture', { text: '  docs are thin  ' })
     await box.controls.submit('add')
   })
-  assert.deepEqual(calls.at(-1).body, { text: '  docs are thin  ' })
+  assert.deepEqual(calls.find(call => call.method === 'POST').body, { text: '  docs are thin  ' })
 })
 
 test('the inbox shows pending items by default and linked/closed ones in history', async () => {
@@ -2381,4 +2386,254 @@ test('the inbox renders in Vietnamese', () => {
   const tree = inboxTree({ ...hooks.emptyInbox(), loaded: true, items: [fbItem('fb-1')] }, { dict: locales.vi })
   assert.ok(buttonNamed(tree, 'Tạo nhiệm vụ tiếp theo'))
   assert.ok(buttonsOf(tree).find(node => /Đang chờ \(1\)/.test(textOf(node))))
+})
+
+/* ── review fixes: hook harness for one component at a time ─────────────── */
+
+/**
+ * A minimal hook runtime for ONE function component: state and refs persist
+ * across `render()` calls (in hook order), effects run on `flush()` when
+ * their deps changed. Child components stay unrendered elements.
+ */
+function hookHarness() {
+  const slots = []
+  let cursor = 0
+  let queue = []
+  const changed = (before, deps) => before === undefined || deps === undefined || deps.length !== before.length || deps.some((dep, i) => !Object.is(dep, before[i]))
+  const hooksImpl = {
+    ...STUB_HOOKS,
+    useState(initial) {
+      const at = cursor++
+      if (!(at in slots)) slots[at] = { value: typeof initial === 'function' ? initial() : initial }
+      const slot = slots[at]
+      return [slot.value, (next) => { slot.value = typeof next === 'function' ? next(slot.value) : next }]
+    },
+    useRef(initial) {
+      const at = cursor++
+      if (!(at in slots)) slots[at] = { current: initial }
+      return slots[at]
+    },
+    useCallback(fn, deps) {
+      const at = cursor++
+      if (!(at in slots) || changed(slots[at].deps, deps)) slots[at] = { fn, deps }
+      return slots[at].fn
+    },
+    useEffect(fn, deps) {
+      const at = cursor++
+      const before = slots[at]
+      if (before !== undefined && !changed(before.deps, deps)) return
+      slots[at] = { deps, cleanup: before?.cleanup }
+      queue.push(() => {
+        before?.cleanup?.()
+        const cleanup = fn()
+        slots[at].cleanup = typeof cleanup === 'function' ? cleanup : undefined
+      })
+    },
+  }
+  return {
+    render(fn) {
+      const previous = currentHooks
+      currentHooks = hooksImpl
+      cursor = 0
+      try {
+        return fn()
+      } finally {
+        currentHooks = previous
+      }
+    },
+    flush() {
+      const run = queue
+      queue = []
+      for (const effect of run) effect()
+    },
+    unmount() {
+      for (const slot of slots) slot?.cleanup?.()
+    },
+  }
+}
+
+test('opening an inbox whose draft the Host links during the first listing reloads the board and recounts', async () => {
+  const item = preparedItem('fb-1', { state: 'awaiting-publication' })
+  const linkedOnHost = { ...item, status: 'linked', version: 3, publication: undefined, preview: undefined, resolution: { actor: 'human', at: 3, targetTaskId: 'M1.3' }, targetAvailable: true, target: null }
+  const manual = fbItem('fb-2', { status: 'linked', version: 2, resolution: { actor: 'human', at: 2, targetTaskId: 'M2.1' }, targetAvailable: true, target: null })
+  let answer = [linkedOnHost, manual]
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: answer }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    assert.equal(box.linked, 1, 'a follow-up linked by the Host while listing changed the roadmap')
+    assert.equal(box.changed, 1, 'every successful listing recounts')
+    await box.controls.refresh()
+    assert.equal(box.linked, 1, 'an item already seen linked does not reload again')
+    assert.equal(box.changed, 2)
+    const only = inbox()
+    answer = [manual]
+    await only.controls.refresh()
+    assert.equal(only.linked, 0, 'a manual link from the past is not a fresh publication')
+  })
+})
+
+test('a mutation during the first listing still ends with a loaded inbox', async () => {
+  let releaseList
+  let lists = 0
+  const { fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'POST') return { feedback: fbItem('fb-9', { text: 'new' }) }
+    lists += 1
+    if (lists === 1) return new Promise((resolve) => { releaseList = () => resolve({ feedback: [] }) })
+    return { feedback: [fbItem('fb-9', { text: 'new' })] }
+  })
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    const first = box.controls.refresh()
+    box.controls.openCapture(null)
+    box.controls.draft('capture', { text: 'new' })
+    await box.controls.submit('add')
+    releaseList()
+    await first
+    await flush()
+    assert.equal(box.state.loaded, true, 'not stuck on Loading')
+    assert.deepEqual(box.state.items.map(item => item.id), ['fb-9'])
+  })
+})
+
+test('closing an inbox mid-request still reloads the board and recounts', async () => {
+  let release
+  const linked = fbItem('fb-1', { status: 'linked', version: 2, resolution: { actor: 'human', at: 2, targetTaskId: 'M2.1' }, targetAvailable: true, target: null })
+  const { fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET'
+    ? { feedback: [fbItem('fb-1')] }
+    : new Promise((resolve) => { release = () => resolve({ feedback: linked }) })))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    const changedBefore = box.changed
+    box.controls.openForm('fb-1', 'link')
+    box.controls.draft('link:fb-1', { targetTaskId: 'M2.1' })
+    const posting = box.controls.submit('link', 'fb-1')
+    box.controls.dispose()
+    release()
+    await posting
+    assert.equal(box.linked, 1)
+    assert.equal(box.changed, changedBefore + 1)
+  })
+})
+
+test('conflict kinds have localized labels', () => {
+  for (const [dict, label] of [[locales.en, /Duplicate marker/], [locales.vi, /Dòng đánh dấu bị trùng/]]) {
+    const item = preparedItem('fb-1', { state: 'conflict', conflict: { kind: 'duplicate-marker', message: 'two markers' } })
+    const text = textOf(inboxTree({ ...hooks.emptyInbox(), loaded: true, items: [item] }, { dict }))
+    assert.match(text, label)
+    assert.doesNotMatch(text, /\(duplicate-marker\)/)
+  }
+  for (const kind of ['collision', 'duplicate-marker', 'misplaced-marker', 'duplicate-task']) {
+    for (const locale of ['en', 'vi']) assert.equal(typeof locales[locale][`feedback.kind.${kind}`], 'string', `${locale} ${kind}`)
+  }
+})
+
+test('a single-line Done when keeps the row layout; only multi-line criteria stack', () => {
+  const view = feedbackView()
+  const tr = translate(locales.en)
+  const cardFor = (doneWhen) => {
+    view.milestones[1].tasks[0].doneWhen = doneWhen
+    hooks.renderSnapshot(view, tr, 'fb-criteria-row')
+    const row = findComponent(hooks.board({ sessionId: 'fb-criteria-row', t: tr }), 'MilestoneRow')
+    const card = walk(row.type({ ...row.props, milestone: view.milestones[1], open: true })).find(node => node.type?.name === 'TaskCard')
+    return walk(card.type(card.props)).find(node => /rb-task-meta/.test(node.props?.className ?? '') && /Done when/.test(textOf(node)))
+  }
+  const single = cardFor('pipeline green')
+  assert.doesNotMatch(single.props.className, /rb-criteria\b/)
+  assert.match(textOf(single), /pipeline green/)
+  assert.match(cardFor('one\ntwo').props.className, /rb-criteria\b/)
+})
+
+test('Give feedback focuses the capture field and scrolls it into view', async () => {
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const harness = hookHarness()
+    const view = feedbackView()
+    const props = (nonce) => ({
+      projectId: 'p1', milestone: view.milestones[0], milestones: view.milestones, index: hooks.taskIndex(view),
+      baseBranch: 'main', roadmapPath: 'ROADMAP.md', capture: { nonce, sourceTaskId: 'M1.1' }, t: translate(locales.en),
+    })
+    harness.render(() => hooks.feedbackInboxComponent(props(0)))
+    harness.flush()
+    await flush()
+    harness.render(() => hooks.feedbackInboxComponent(props(1)))
+    harness.flush()
+    const element = harness.render(() => hooks.feedbackInboxComponent(props(1)))
+    assert.equal(element.props.state.drafts.get('capture')?.sourceTaskId, 'M1.1')
+    const calls = []
+    element.props.captureRef.current = { focus: () => calls.push('focus'), scrollIntoView: (options) => calls.push(['scroll', options]) }
+    harness.flush()
+    assert.deepEqual(calls, ['focus', ['scroll', { block: 'nearest' }]])
+    const form = walk(expand(element)).find(node => node.type === 'textarea' && node.props.name === 'text')
+    assert.equal(form.props.ref, element.props.captureRef, 'the capture textarea carries the focus ref')
+    harness.render(() => hooks.feedbackInboxComponent(props(1)))
+    harness.flush()
+    assert.equal(calls.length, 2, 'focus happens once per Give feedback')
+    harness.unmount()
+  })
+})
+
+/** Board-level wiring with real state: render RoadmapBoard through the harness. */
+function boardHarness(sessionId, view = feedbackView()) {
+  const tr = translate(locales.en)
+  hooks.renderSnapshot(view, tr, sessionId)
+  const harness = hookHarness()
+  const render = () => harness.render(() => hooks.boardComponent({ sessionId, t: tr }))
+  const rows = (tree) => walk(tree).filter(node => node.type?.name === 'MilestoneRow')
+  return { harness, render, rows }
+}
+
+test('board wiring: the inbox toggle and Give feedback open the milestone inbox; Linked reloads and recounts', async () => {
+  const { render, rows } = boardHarness('fb-wiring')
+  let tree = render()
+  let [m1] = rows(tree)
+  assert.equal(m1.props.inboxOpen, false)
+  assert.equal(m1.props.inbox, null)
+  m1.props.onToggleInbox('M1')
+  tree = render();
+  [m1] = rows(tree)
+  assert.equal(m1.props.inboxOpen, true)
+  assert.equal(m1.props.inbox.type.name, 'FeedbackInbox')
+  assert.equal(m1.props.inbox.props.capture.nonce, 0, 'the toggle does not open the capture form')
+  m1.props.onToggleInbox('M1')
+  tree = render();
+  [m1] = rows(tree)
+  assert.equal(m1.props.inboxOpen, false, 'the toggle closes it again')
+
+  m1.props.handlers.openFeedback('M1', 'M1.1')
+  tree = render();
+  [m1] = rows(tree)
+  assert.deepEqual({ ...m1.props.inbox.props.capture }, { nonce: 1, sourceTaskId: 'M1.1' })
+  m1.props.handlers.openFeedback('M1', 'M1.2')
+  tree = render();
+  [m1] = rows(tree)
+  assert.deepEqual({ ...m1.props.inbox.props.capture }, { nonce: 2, sourceTaskId: 'M1.2' })
+
+  const { calls, fetchImpl } = scriptedFetch((url) => (url.endsWith('/reload') ? feedbackView() : { counts: { M1: { pending: 0, linked: 1, closed: 0, prepared: 0 } } }))
+  await withFetch(fetchImpl, async () => {
+    m1.props.inbox.props.onLinked()
+    await flush()
+  })
+  assert.deepEqual(calls.map(call => `${call.method} ${call.url}`), [
+    'POST /api/roadmap-board/reload',
+    'GET /api/roadmap-board/projects/p1/feedback',
+  ])
+  assert.deepEqual(calls[0].body, { projectId: 'p1' })
+  tree = render();
+  [m1] = rows(tree)
+  assert.equal(m1.props.feedbackCount, 0, 'the recount reaches the row')
+})
+
+test('board wiring: open inboxes reset when the project changes', () => {
+  const { render, rows } = boardHarness('fb-project')
+  let [m1] = rows(render())
+  m1.props.onToggleInbox('M1')
+  ;[m1] = rows(render())
+  assert.equal(m1.props.inboxOpen, true)
+  const other = feedbackView()
+  other.project = { ...other.project, projectId: 'p2' }
+  hooks.seedView(hooks.store('fb-project'), other)
+  ;[m1] = rows(render())
+  assert.equal(m1.props.inboxOpen, false, 'another project starts with every inbox closed')
 })

@@ -208,6 +208,10 @@ window.__ModuleLoader__.load({
         'feedback.awaiting': 'Not on {base} yet — waiting for publication.',
         'feedback.conflict': 'Publication conflict ({kind})',
         'feedback.collision': 'Task id {id} is already taken on {base}. If that task is this follow-up, add the marker line inside it and check again; otherwise regenerate a new id.',
+        'feedback.kind.collision': 'Task id collision',
+        'feedback.kind.duplicate-marker': 'Duplicate marker',
+        'feedback.kind.misplaced-marker': 'Misplaced marker',
+        'feedback.kind.duplicate-task': 'Duplicate task id',
         'feedback.marker': 'Marker line:',
         'feedback.likelySame': 'The task on {base} has the same title, so it is probably this follow-up: add the marker line inside it.',
         'feedback.publicationError': 'Could not check publication ({code}); try again.',
@@ -429,6 +433,10 @@ window.__ModuleLoader__.load({
         'feedback.awaiting': 'Chưa có trên {base} — đang chờ công bố.',
         'feedback.conflict': 'Xung đột khi công bố ({kind})',
         'feedback.collision': 'Mã nhiệm vụ {id} đã được dùng trên {base}. Nếu đó chính là nhiệm vụ này, hãy thêm dòng đánh dấu vào bên trong rồi kiểm tra lại; nếu không, hãy tạo lại mã mới.',
+        'feedback.kind.collision': 'Trùng mã nhiệm vụ',
+        'feedback.kind.duplicate-marker': 'Dòng đánh dấu bị trùng',
+        'feedback.kind.misplaced-marker': 'Dòng đánh dấu sai chỗ',
+        'feedback.kind.duplicate-task': 'Mã nhiệm vụ bị trùng',
         'feedback.marker': 'Dòng đánh dấu:',
         'feedback.likelySame': 'Nhiệm vụ trên {base} có cùng tên, nên nhiều khả năng chính là nhiệm vụ này: hãy thêm dòng đánh dấu vào bên trong nó.',
         'feedback.publicationError': 'Không kiểm tra được việc công bố ({code}); hãy thử lại.',
@@ -1345,6 +1353,9 @@ window.__ModuleLoader__.load({
     /** A pending item with a prepared follow-up task: link/close are locked until it resolves. */
     const isConverting = item => item?.status === 'pending' && item.conversion !== undefined && item.conversion !== null
     /** 503s and a silent Host are worth retrying as they are; 4xx answers are not. */
+    /** A linked item whose target is its own prepared follow-up task (linked by publication, not by hand). */
+    const isPublishedFollowUp = item => item?.status === 'linked' && typeof item.conversion?.taskId === 'string'
+      && item.conversion.taskId === item.resolution?.targetTaskId
     const isRetryable = error => error?.code === 'network' || (typeof error?.status === 'number' && error.status >= 500)
 
     const emptyInbox = () => ({
@@ -1371,6 +1382,7 @@ window.__ModuleLoader__.load({
       const lastAction = new Map()
       let active = true
       let listing = null
+      let listingEpoch = -1
       let epoch = 0
       const project = encodeURIComponent(projectId)
       const listPath = `/projects/${project}/milestones/${encodeURIComponent(milestoneId)}/feedback`
@@ -1401,22 +1413,23 @@ window.__ModuleLoader__.load({
 
       function refresh() {
         if (!active || state.busy !== null) return Promise.resolve()
-        if (listing !== null) return listing
+        // A listing started before a mutation is dropped on arrival: list again after it.
+        if (listing !== null) return listingEpoch === epoch ? listing : listing.then(() => refresh())
         const started = epoch
+        listingEpoch = started
         listing = request(listPath).then((payload) => {
           if (!active || started !== epoch) return
           if (!Array.isArray(payload?.feedback)) throw new BoardError('request', 'Invalid feedback list.')
           const before = new Map(state.items.map(item => [item.id, item]))
           state.items = payload.feedback.filter(item => item !== null && typeof item === 'object' && typeof item.id === 'string')
-          // Listing reconciles prepared drafts on the Host: a draft that became linked changed the roadmap.
-          const linkedNow = state.loaded && state.items.some(item => item.status === 'linked' && isConverting(before.get(item.id)))
+          // Listing reconciles prepared drafts on the Host, the first listing too: a follow-up
+          // task that became linked here changed the roadmap.
+          const linkedNow = state.items.some(item => isPublishedFollowUp(item) && before.get(item.id)?.status !== 'linked')
           state.loaded = true
           state.loadError = null
           publish()
-          if (linkedNow) {
-            call(onLinked)
-            call(onChanged)
-          }
+          if (linkedNow) call(onLinked)
+          call(onChanged)
         }).catch((error) => {
           if (!active || started !== epoch) return
           state.loadError = failure(error)
@@ -1531,7 +1544,7 @@ window.__ModuleLoader__.load({
         let changed = false
         try {
           const result = await request(path, { method: 'POST', body })
-          if (!active) return
+          // A closed inbox still reports what happened: the board reloads and recounts.
           linked = adopt(result?.feedback) || result?.state === 'linked'
           changed = true
           if (action === 'add') state.drafts.delete('capture')
@@ -1542,7 +1555,6 @@ window.__ModuleLoader__.load({
           if (action === 'reconcile') state.notices.set(key, 'checked')
           lastAction.delete(key)
         } catch (error) {
-          if (!active) return
           state.errors.set(key, failure(error))
           const latest = error?.details?.feedback
           if (latest !== undefined) {
@@ -1555,6 +1567,8 @@ window.__ModuleLoader__.load({
         }
         if (linked) call(onLinked)
         if (changed) call(onChanged)
+        // A listing dropped by this mutation never loaded the inbox: list now.
+        if (active && !state.loaded) void refresh()
       }
 
       /** Resend the last failed action of `key` ('capture' or an item id) with the text it still holds. */
@@ -2090,12 +2104,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }
 
       if (doneWhen !== null) {
-        // Multi-line criteria (continuation lines) keep one line per criterion.
-        children.push(h('div', { key: 'done-when', className: 'rb-task-meta rb-criteria' },
+        // Multi-line criteria (continuation lines) stack one line per criterion; one line stays inline.
+        const lines = doneWhen.split('\n').filter(line => line.trim() !== '')
+        children.push(h('div', { key: 'done-when', className: `rb-task-meta${lines.length > 1 ? ' rb-criteria' : ''}` },
           h('span', { className: 'rb-caption' }, `${t('task.doneWhen')}:`),
-          h('div', { className: 'rb-criteria-lines' }, doneWhen.split('\n').filter(line => line.trim() !== '').map((line, position) => h('span', {
-            key: `criterion-${position}`, className: 'rb-criteria-line',
-          }, line)))))
+          lines.length > 1
+            ? h('div', { className: 'rb-criteria-lines' }, lines.map((line, position) => h('span', {
+                key: `criterion-${position}`, className: 'rb-criteria-line',
+              }, line)))
+            : h('span', { className: 'rb-criteria-line' }, lines[0] ?? '')))
       }
 
       // Post-acceptance feedback starts from an accepted task, prefilled with it.
@@ -2289,7 +2306,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** The capture form: text (required), optional category, optional done source task. */
-    function CaptureForm({ milestone, state, controls, t }) {
+    function CaptureForm({ milestone, state, controls, captureRef, t }) {
       const values = state.drafts.get('capture')
       const busy = state.busy === 'capture'
       const locked = state.busy !== null
@@ -2318,7 +2335,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         FEEDBACK_CATEGORIES.map(category => h('option', { key: category, value: category }, t(`feedback.category.${category}`))))),
       h('label', { className: 'rb-label' }, t('feedback.textLabel'),
         h('textarea', {
-          className: 'rb-input', name: 'text', rows: 3, value: String(values.text ?? ''), disabled: busy,
+          className: 'rb-input', name: 'text', rows: 3, value: String(values.text ?? ''), disabled: busy, ref: captureRef,
           placeholder: t('feedback.textPlaceholder'), 'aria-label': t('feedback.textLabel'),
           onChange: (event) => controls?.draft('capture', { text: String(event.target.value ?? '') }),
         })),
@@ -2418,7 +2435,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
         status.push(h('p', { key: 'awaiting', className: 'rb-notice', role: 'status' }, t('feedback.awaiting', { base })))
       } else if (publication.state === 'conflict' && conflict !== null) {
         status.push(h('div', { key: 'conflict', className: 'rb-notice rb-notice-error rb-feedback-error', role: 'status' },
-          h('span', null, t('feedback.conflict', { kind: String(conflict.kind ?? '') })),
+          h('span', null, t('feedback.conflict', {
+            kind: hasCopy(t, `feedback.kind.${conflict.kind}`) ? t(`feedback.kind.${conflict.kind}`) : String(conflict.kind ?? ''),
+          })),
           h('span', { className: 'rb-feedback-text' }, String(conflict.message ?? '')),
           conflict.kind === 'collision' ? h('span', null, t('feedback.collision', { id: taskId, base })) : null,
           typeof conflict.marker === 'string' && conflict.marker !== ''
@@ -2513,7 +2532,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * error and kept text stay in view), History for linked and closed items.
      * Every user or Host string is a text child; nothing is parsed as HTML.
      */
-    function FeedbackInboxContent({ milestone, milestones, index, baseBranch, roadmapPath, state, controls, t }) {
+    function FeedbackInboxContent({ milestone, milestones, index, baseBranch, roadmapPath, state, controls, captureRef, t }) {
       const items = Array.isArray(state.items) ? state.items : []
       const pending = items.filter(item => item.status === 'pending')
       const history = items.filter(item => item.status !== 'pending')
@@ -2532,13 +2551,23 @@ textarea.rb-input{min-height:54px;resize:vertical}
             type: 'button', className: 'rb-btn', disabled: state.busy !== null, onClick: () => controls?.openCapture(null),
           }, t('feedback.add'))),
         h('p', { className: 'rb-caption rb-feedback-text' }, t('feedback.hint')),
-        state.drafts.has('capture') ? h(CaptureForm, { milestone, state, controls, t }) : null,
+        state.drafts.has('capture') ? h(CaptureForm, { milestone, state, controls, captureRef, t }) : null,
         state.loadError === null ? null : h(FeedbackError, { error: state.loadError, t, onRetry: () => { void controls?.refresh() } }),
         !state.loaded && state.loadError === null ? h('p', { className: 'rb-caption', role: 'status' }, t('feedback.loading')) : null,
         state.loaded && shown.length === 0
           ? h('p', { className: 'rb-notice' }, state.filter === 'history' ? t('feedback.emptyHistory') : t('feedback.emptyPending'))
           : null,
         shown.map(item => h(FeedbackItem, { key: item.id, item, milestones, index, baseBranch, roadmapPath, state, controls, t })))
+    }
+
+    /** Focus a field and scroll it into view without jumping the whole sidebar. */
+    function focusField(element) {
+      try {
+        element?.focus?.()
+        element?.scrollIntoView?.({ block: 'nearest' })
+      } catch {
+        // Focus is a convenience; a detached node must not break the inbox.
+      }
     }
 
     /** The mounted inbox of one milestone: owns its controller, like AttentionSection. */
@@ -2559,11 +2588,22 @@ textarea.rb-input{min-height:54px;resize:vertical}
           control.current = null
         }
       }, [projectId, milestone.id])
-      // "Give feedback" on a done task (or "Add feedback") opens the capture form, prefilled.
+      const captureRef = useRef(null)
+      const wantFocus = useRef(false)
+      // "Give feedback" on a done task opens the capture form, prefilled; the field may be far below.
       useEffect(() => {
-        if (Number(open?.nonce) > 0) control.current?.openCapture(open.sourceTaskId ?? null)
+        if (Number(open?.nonce) > 0) {
+          wantFocus.current = true
+          control.current?.openCapture(open.sourceTaskId ?? null)
+        }
       }, [open?.nonce])
-      return h(FeedbackInboxContent, { milestone, milestones, index, baseBranch, roadmapPath, state, controls: control.current, t })
+      // Once the field is mounted (the render after openCapture), focus it and bring it into view.
+      useEffect(() => {
+        if (!wantFocus.current || captureRef.current === null) return
+        wantFocus.current = false
+        focusField(captureRef.current)
+      })
+      return h(FeedbackInboxContent, { milestone, milestones, index, baseBranch, roadmapPath, state, controls: control.current, captureRef, t })
     }
 
     function RemovedTasks({ tasks, now, disabled, handlers, t }) {
@@ -2704,7 +2744,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
       const [startingId, setStartingId] = useState(null)
       // Open feedback inboxes by milestone id: `{ nonce, sourceTaskId }` (nonce > 0 opens the capture form).
-      const [inboxes, setInboxes] = useState({})
+      // Kept with the project they belong to, so switching projects starts with every inbox closed.
+      const [inboxState, setInboxState] = useState(() => ({ projectId: null, open: {} }))
       const [, setCountsVersion] = useState(0)
       // The navigation retry of the latest Start; cancelled by the next Start or on unmount.
       const startRun = useRef({ cancelled: false })
@@ -2778,6 +2819,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
         )
       }, [])
 
+      const inboxes = inboxState.projectId === projectId ? inboxState.open : {}
+      /** Change this project's open inboxes (an older project's are dropped). */
+      const updateInboxes = (change) => setInboxState(current => ({
+        projectId, open: change(current.projectId === projectId ? current.open : {}),
+      }))
       const view = state.view
       const index = taskIndex(view)
       const milestones = usableMilestones(view)
@@ -2792,7 +2838,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The claimant session could not be opened.')),
         ownTaskId: null,
         startingId,
-        openFeedback: (milestoneId, taskId) => setInboxes(current => ({
+        openFeedback: (milestoneId, taskId) => updateInboxes(current => ({
           ...current, [milestoneId]: { nonce: Number(current[milestoneId]?.nonce ?? 0) + 1, sourceTaskId: taskId ?? null },
         })),
       }
@@ -2902,7 +2948,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
                 onToggle: (id) => setOpenMilestones(current => ({ ...current, [id]: current[id] !== true })),
                 feedbackCount: counts === null ? undefined : Number(counts[milestone.id]?.pending ?? 0),
                 inboxOpen: inboxes[milestone.id] !== undefined,
-                onToggleInbox: (id) => setInboxes((current) => {
+                onToggleInbox: (id) => updateInboxes((current) => {
                   const next = { ...current }
                   if (next[id] === undefined) next[id] = { nonce: 0, sourceTaskId: null }
                   else delete next[id]
@@ -3133,6 +3179,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
         /** The inbox body for a controller state (props: milestone, milestones, index, baseBranch, state, controls, t). */
         feedbackContent: (props) => FeedbackInboxContent(props),
         emptyInbox: () => emptyInbox(),
+        /** Call the mounted inbox component itself (for a hook harness). */
+        feedbackInboxComponent: (props) => FeedbackInbox(props),
+        /** Call the board component itself (for a hook harness). */
+        boardComponent: (props) => RoadmapBoard(props),
         /** The board element itself; `initialProjectId` opens it on a picked project. */
         board: (props) => h(RoadmapBoard, props),
         /** Seed any store (a picked one too) with a BoardView and publish it. */

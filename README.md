@@ -110,7 +110,7 @@ flowchart LR
   2. Merge the branch into the base branch through your normal Git process.
   3. Choose **Check publication**. The plugin links the item once the marker appears inside the reserved task on the base branch. The board then reloads, and the new `todo` task counts toward its milestone's progress.
   
-  Opening an inbox also checks its drafts. Feature branches and uncommitted edits are never read.
+  Opening an inbox also checks its drafts. A draft found published there is linked, and the board reloads as well. Feature branches and uncommitted edits are never read.
 - **Conflicts.**
   - **Collision**: the reserved ID is already taken on the base branch. The inbox shows the server's message and the marker line. If that task has the same title, it's probably your follow-up: add the marker line inside it and check again. Otherwise, choose **Regenerate task id** to reserve a new ID against the latest base.
   - **Duplicate or misplaced marker**: the message explains how to fix the roadmap.
