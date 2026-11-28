@@ -33,4 +33,4 @@ Record each gate result with `roadmap_note` as it happens.
 ## Repo rules
 
 - Work on a task branch in its own worktree (`../dsh-roadmap-board-worktrees/<id>`), never directly on `main`. The installed plugin is linked to this checkout.
-- Do not delete records, worktrees, or branches, and do not change the installed plugin or profile, without explicit human approval.
+- Do not delete records, worktrees, or branches, and do not change the installed plugin or profile, without explicit human approval. Approving or merging a task on the board is that approval for exactly the worktree and branch its confirmation names; the board then merges and cleans up. Agents never merge to main or delete them themselves.

@@ -80,6 +80,20 @@ A `todo` task whose dependencies are done shows two controls:
 
 Start never deletes anything: if the branch or path already exists it stops with `worktree-exists`, and a later failure keeps the worktree and session and names them in the error. Both controls need the DSH session controller and working-directory service; without them `GET /api/roadmap-board/capabilities` reports `start: false` and the controls are hidden.
 
+## Approve merges the task
+
+When a task in `review` has a branch of its own (the claim's branch, not the base branch), **Approve** answers `202` and merges it in the background, one task per project at a time:
+
+1. **Preflight**: the main working tree must be on the base branch, clean, with no merge, rebase, or cherry-pick in progress; the task worktree likewise on its branch. Otherwise the attempt is `blocked` and nothing changes.
+2. **Rebase** the task branch onto the base branch in its worktree. A stop is aborted (`conflict`).
+3. **Check**: when the rebase changed the branch, run the project's check command (board settings, `verifyCommand`) with `/bin/sh -c` in the worktree, bounded by `verifyTimeoutMs`. A failure (`check-failed`) keeps the rebase and merges nothing.
+4. **Merge** `--no-ff` into the base branch in the main working tree. A stop is aborted (`conflict`).
+5. **Clean up** with git's safe commands: `git worktree remove` (no `--force`) and `git branch -d`. Whatever git refuses is kept and named. Sessions are kept.
+
+Every attempt is an `integrate` event on the timeline; conflicts and failed checks show on the card with their detail, and the task stays in `review`. A task without its own branch is approved as before. A `done` task whose branch is still unmerged shows **Merge**, which runs the same steps without changing its status.
+
+Limits: the check runs with the Host's environment; the board never pushes; a Host restart mid-run can leave a rebase or merge in progress, which the next attempt reports as `blocked`; macOS/Linux only (`/bin/sh`).
+
 ## Install (web profile)
 
 ```bash
@@ -99,6 +113,7 @@ or the `plugin_manager` tool with `action: install_bundle`, `target: /absolute/p
 | `maxEventsPerProject` | `5000` | Soft ledger cap; only notes are trimmed |
 | `toolResultMaxChars` | `6000` | Bound of every tool result |
 | `autoReleaseOnError` | `true` | Release a claim when its turn ends with an error |
+| `verifyTimeoutMs` | `600000` | Timeout of the check command before a merge (min 1000) |
 
 ## Ledger retention and rollback
 

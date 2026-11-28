@@ -73,7 +73,7 @@ Delivery uses the same path as feedback delivery: `sessionController.resolveAgen
 
 - Check that the task is claimable before any side effect. If it is not, report the reason and do nothing.
 - If the branch or path already exists, return `worktree-exists`. Nothing is created.
-- If session creation or the claim fails after the worktree was created, keep the worktree and report its path. The plugin never deletes worktrees, branches, or sessions automatically.
+- If session creation or the claim fails after the worktree was created, keep the worktree and report its path. The plugin never deletes worktrees, branches, or sessions automatically. Since M8 (`2026-11-28-integrate-on-approval-design.md`), a human-confirmed Approve or Merge removes the task's worktree and deletes its branch with git's safe commands; sessions are still kept.
 - Send the kickoff message only after a successful claim. If the kickoff fails, the claim stays and the error is reported.
 - When `sessionController` is unavailable, hide both controls.
 
