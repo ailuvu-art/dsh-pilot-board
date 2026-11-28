@@ -119,6 +119,6 @@ Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`. Pla
 - Depends: —
 
 ### M8.2: Approve and merge from the board
-- Done when: in the live GUI, Approve shows the confirmation, progress and the merged result; a conflict shows its files; Merge on a done task integrates its branch (M1.2 is merged this way); the check command is set in settings; everything survives a reload. Evidence: GUI captures, the merge commits, and `git worktree list` / `git branch` before and after.
+- Done when: in the live GUI, Approve shows the confirmation, progress and the merged result; a conflict shows its files; Merge on a done task integrates its branch (tried on M1.2: merged, or its conflict shown with nothing changed); the check command is set in settings; everything survives a reload. Evidence: GUI captures, the merge commits, and `git worktree list` / `git branch` before and after.
 - Depends: M8.1
 ```
