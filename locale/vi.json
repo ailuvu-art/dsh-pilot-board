@@ -221,5 +221,6 @@
   "feedback.kind.collision": "Trùng mã nhiệm vụ",
   "feedback.kind.duplicate-marker": "Dòng đánh dấu bị trùng",
   "feedback.kind.misplaced-marker": "Dòng đánh dấu sai chỗ",
-  "feedback.kind.duplicate-task": "Mã nhiệm vụ bị trùng"
+  "feedback.kind.duplicate-task": "Mã nhiệm vụ bị trùng",
+  "feedback.keptDrafts": "Bản nháp phản hồi chưa gửi của {milestones} vẫn được giữ; chúng sẽ hiện lại khi đọc được lộ trình."
 }

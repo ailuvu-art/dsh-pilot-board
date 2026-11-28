@@ -116,7 +116,7 @@ flowchart LR
   - **Duplicate or misplaced marker**: the message explains how to fix the roadmap.
   - **Cancel draft** drops the draft so you can link, close, or prepare it again. A cancelled ID is never reused. If the marker is already published correctly, the item is linked instead.
 - **Linked items** show the target task's ID, title, and current status from the board. If the target leaves the roadmap, the inbox reports that the task is no longer in the roadmap. If the roadmap can't be read, the inbox reports that the status is unknown.
-- **Errors and retry.** Errors appear inline in the inbox, and your typed text is kept. If someone else changed the item first (409), the item shows its latest state, and your unsent text stays available to copy. If the Host can't reach feedback storage or the roadmap (503), choose **Try again** to resend the same request.
+- **Errors and retry.** Errors appear inline in the inbox, and your typed text is kept. Unsent text in an inbox form is also kept in page memory while the board cannot show the milestone, for example when the base branch is briefly unreadable. A note says so, and the inbox reopens with your text when the roadmap is back. Saving or choosing Cancel clears it; reloading the page drops it. If someone else changed the item first (409), the item shows its latest state, and your unsent text stays available to copy. If the Host can't reach feedback storage or the roadmap (503), choose **Try again** to resend the same request.
 - Counts come from `GET /api/roadmap-board/projects/<projectId>/feedback`. This single request reads feedback storage, not Git. A published draft stays pending until you check publication or open its inbox.
 
 ## Install (web profile)

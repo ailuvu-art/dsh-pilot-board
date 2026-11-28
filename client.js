@@ -212,6 +212,7 @@ window.__ModuleLoader__.load({
         'feedback.kind.duplicate-marker': 'Duplicate marker',
         'feedback.kind.misplaced-marker': 'Misplaced marker',
         'feedback.kind.duplicate-task': 'Duplicate task id',
+        'feedback.keptDrafts': 'Unsent feedback drafts are kept for {milestones}; they come back when the roadmap can be read again.',
         'feedback.marker': 'Marker line:',
         'feedback.likelySame': 'The task on {base} has the same title, so it is probably this follow-up: add the marker line inside it.',
         'feedback.publicationError': 'Could not check publication ({code}); try again.',
@@ -437,6 +438,7 @@ window.__ModuleLoader__.load({
         'feedback.kind.duplicate-marker': 'Dòng đánh dấu bị trùng',
         'feedback.kind.misplaced-marker': 'Dòng đánh dấu sai chỗ',
         'feedback.kind.duplicate-task': 'Mã nhiệm vụ bị trùng',
+        'feedback.keptDrafts': 'Bản nháp phản hồi chưa gửi của {milestones} vẫn được giữ; chúng sẽ hiện lại khi đọc được lộ trình.',
         'feedback.marker': 'Dòng đánh dấu:',
         'feedback.likelySame': 'Nhiệm vụ trên {base} có cùng tên, nên nhiều khả năng chính là nhiệm vụ này: hãy thêm dòng đánh dấu vào bên trong nó.',
         'feedback.publicationError': 'Không kiểm tra được việc công bố ({code}); hãy thử lại.',
@@ -1348,6 +1350,32 @@ window.__ModuleLoader__.load({
       return counts
     }
 
+    /**
+     * Unsent inbox drafts by `projectId\nmilestoneId`, in page memory: an inbox
+     * unmounts when its milestone disappears (e.g. the base branch is briefly
+     * unreadable), and the next inbox of that milestone restores its forms and
+     * text. `nonce` is the last Give-feedback request already opened, so a
+     * remount does not replay it. A save or an explicit cancel forgets a draft.
+     * @type {Map<string, { drafts: Map<string, object>, forms: Map<string, string>, filter: string, nonce: number }>}
+     */
+    const FEEDBACK_DRAFTS = new Map()
+    /** Open inboxes per project (`{ [milestoneId]: { nonce, sourceTaskId } }`), kept across a board remount. */
+    const OPEN_INBOXES = new Map()
+    const draftKey = (projectId, milestoneId) => `${projectId}\n${milestoneId}`
+    /** Whether a saved inbox holds text the user typed. */
+    const hasUnsentText = saved => [...(saved?.drafts?.values() ?? [])].some(values => Object.entries(values ?? {})
+      .some(([field, value]) => field !== 'sourceTaskId' && field !== 'destinationMilestoneId' && field !== 'category' && nonBlankText(value)))
+    const nonBlankText = value => typeof value === 'string' && value.trim() !== ''
+    /** Milestones of `projectId` with unsent feedback text, in insertion order. */
+    function keptDraftMilestones(projectId) {
+      const out = []
+      for (const [key, saved] of FEEDBACK_DRAFTS) {
+        const cut = key.indexOf('\n')
+        if (key.slice(0, cut) === projectId && hasUnsentText(saved)) out.push(key.slice(cut + 1))
+      }
+      return out
+    }
+
     const FEEDBACK_CATEGORIES = ['bug', 'addition', 'change']
     const nonBlank = value => typeof value === 'string' && value.trim() !== ''
     /** A pending item with a prepared follow-up task: link/close are locked until it resolves. */
@@ -1379,6 +1407,26 @@ window.__ModuleLoader__.load({
      */
     function createFeedbackInbox(projectId, milestoneId, onChange, { onLinked, onChanged } = {}) {
       const state = emptyInbox()
+      const memoryKey = draftKey(projectId, milestoneId)
+      const saved = FEEDBACK_DRAFTS.get(memoryKey)
+      if (saved !== undefined) {
+        state.drafts = new Map([...saved.drafts].map(([key, values]) => [key, { ...values }]))
+        state.forms = new Map(saved.forms)
+        state.filter = saved.filter === 'history' ? 'history' : 'pending'
+      }
+      let handledNonce = saved?.nonce ?? 0
+      /** Mirror the drafts into page memory (only while this inbox is the live one). */
+      const remember = () => {
+        if (state.drafts.size === 0 && state.forms.size === 0 && state.filter === 'pending' && handledNonce === 0) FEEDBACK_DRAFTS.delete(memoryKey)
+        else FEEDBACK_DRAFTS.set(memoryKey, { drafts: new Map([...state.drafts].map(([key, values]) => [key, { ...values }])), forms: new Map(state.forms), filter: state.filter, nonce: handledNonce })
+      }
+      /** A request that finished after this inbox closed still forgets the draft it sent. */
+      const forget = (key, formId) => {
+        const entry = FEEDBACK_DRAFTS.get(memoryKey)
+        if (entry === undefined) return
+        entry.drafts.delete(key)
+        if (formId !== undefined) entry.forms.delete(formId)
+      }
       const lastAction = new Map()
       let active = true
       let listing = null
@@ -1389,6 +1437,7 @@ window.__ModuleLoader__.load({
       const itemPath = (id, action) => `/projects/${project}/feedback/${encodeURIComponent(id)}/${action}`
       const publish = () => {
         if (active) {
+          remember()
           onChange({
             ...state, items: [...state.items], errors: new Map(state.errors), drafts: new Map(state.drafts),
             forms: new Map(state.forms), notices: new Map(state.notices),
@@ -1453,6 +1502,14 @@ window.__ModuleLoader__.load({
         state.drafts.set('capture', { ...current, sourceTaskId: typeof sourceTaskId === 'string' ? sourceTaskId : '' })
         state.errors.delete('capture')
         publish()
+      }
+
+      /** A Give-feedback request (`nonce`), opened once even across remounts. True when it opened now. */
+      function captureRequested(nonce, sourceTaskId) {
+        if (!active || !(Number(nonce) > handledNonce)) return false
+        handledNonce = Number(nonce)
+        openCapture(sourceTaskId)
+        return true
       }
 
       function cancelCapture() {
@@ -1547,10 +1604,14 @@ window.__ModuleLoader__.load({
           // A closed inbox still reports what happened: the board reloads and recounts.
           linked = adopt(result?.feedback) || result?.state === 'linked'
           changed = true
-          if (action === 'add') state.drafts.delete('capture')
+          if (action === 'add') {
+            state.drafts.delete('capture')
+            forget('capture')
+          }
           if (action === 'link' || action === 'close' || action === 'convert') {
             state.drafts.delete(`${action}:${id}`)
             state.forms.delete(id)
+            forget(`${action}:${id}`, id)
           }
           if (action === 'reconcile') state.notices.set(key, 'checked')
           lastAction.delete(key)
@@ -1595,7 +1656,10 @@ window.__ModuleLoader__.load({
         publish()
       }
 
-      return { refresh, setFilter, openCapture, cancelCapture, openForm, closeForm, draft, submit, retry, copy, dispose: () => {
+      // A restored inbox shows its drafts before the first listing answers.
+      if (saved !== undefined) publish()
+
+      return { refresh, setFilter, openCapture, captureRequested, cancelCapture, openForm, closeForm, draft, submit, retry, copy, dispose: () => {
         active = false
       } }
     }
@@ -2592,9 +2656,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const wantFocus = useRef(false)
       // "Give feedback" on a done task opens the capture form, prefilled; the field may be far below.
       useEffect(() => {
-        if (Number(open?.nonce) > 0) {
+        if (Number(open?.nonce) > 0 && control.current?.captureRequested(open.nonce, open.sourceTaskId ?? null) === true) {
           wantFocus.current = true
-          control.current?.openCapture(open.sourceTaskId ?? null)
         }
       }, [open?.nonce])
       // Once the field is mounted (the render after openCapture), focus it and bring it into view.
@@ -2744,8 +2807,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
       const [startingId, setStartingId] = useState(null)
       // Open feedback inboxes by milestone id: `{ nonce, sourceTaskId }` (nonce > 0 opens the capture form).
-      // Kept with the project they belong to, so switching projects starts with every inbox closed.
-      const [inboxState, setInboxState] = useState(() => ({ projectId: null, open: {} }))
+      // Open inboxes are remembered per project: another project has its own set.
+      // (the open map itself lives in OPEN_INBOXES; this state only re-renders on a change)
+      const [, setInboxState] = useState(null)
       const [, setCountsVersion] = useState(0)
       // The navigation retry of the latest Start; cancelled by the next Start or on unmount.
       const startRun = useRef({ cancelled: false })
@@ -2819,11 +2883,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
         )
       }, [])
 
-      const inboxes = inboxState.projectId === projectId ? inboxState.open : {}
-      /** Change this project's open inboxes (an older project's are dropped). */
-      const updateInboxes = (change) => setInboxState(current => ({
-        projectId, open: change(current.projectId === projectId ? current.open : {}),
-      }))
+      // Open inboxes live in page memory per project, so a board remount or a
+      // project switch and back restores them; the state only re-renders.
+      const inboxes = projectId === null ? {} : (OPEN_INBOXES.get(projectId) ?? {})
+      /** Change this project's open inboxes. */
+      const updateInboxes = (change) => {
+        if (projectId === null) return
+        const next = change(OPEN_INBOXES.get(projectId) ?? {})
+        OPEN_INBOXES.set(projectId, next)
+        setInboxState({ projectId, open: next })
+      }
       const view = state.view
       const index = taskIndex(view)
       const milestones = usableMilestones(view)
@@ -2924,6 +2993,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       })
 
       const counts = projectId === null ? null : (FEEDBACK_COUNTS.get(projectId) ?? null)
+      // Unsent inbox text of milestones the board cannot show right now (kept in memory).
+      const keptDrafts = projectId === null ? [] : keptDraftMilestones(projectId).filter(id => !milestones.some(milestone => milestone.id === id))
       /** A feedback link changed the roadmap: re-read it now (GET /view is throttled), then recount. */
       const forceReload = () => {
         reloadProject(store, projectId).catch(() => {})
@@ -2939,6 +3010,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h(ErrorsBlock, { key: 'errors', errors: view.errors, t }),
           projectId === null || view.project?.projectId !== projectId ? null
             : h(AttentionSection, { key: `attention:${projectId}`, projectId, view, index, t }),
+          keptDrafts.length === 0 ? null : h('p', { key: 'kept-drafts', className: 'rb-notice', role: 'status' },
+            t('feedback.keptDrafts', { milestones: keptDrafts.join(', ') })),
           milestones.length === 0
             ? h('p', { key: 'empty', className: 'rb-notice' }, t('milestones.empty'))
             : h('div', { key: 'milestones', style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, milestones.map(milestone => h(MilestoneRow, {
@@ -3066,6 +3139,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         workHandler = null
         CAPABILITIES = null
         FEEDBACK_COUNTS.clear()
+        FEEDBACK_DRAFTS.clear()
+        OPEN_INBOXES.clear()
       }, 'roadmap-board: stores')
 
       // A Host that was unreachable (fetch throws, streams never open) recovers
@@ -3179,6 +3254,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
         /** The inbox body for a controller state (props: milestone, milestones, index, baseBranch, state, controls, t). */
         feedbackContent: (props) => FeedbackInboxContent(props),
         emptyInbox: () => emptyInbox(),
+        /** Forget every unsent inbox draft and open inbox (a test's clean slate). */
+        clearFeedbackDrafts: () => {
+          FEEDBACK_DRAFTS.clear()
+          OPEN_INBOXES.clear()
+        },
         /** Call the mounted inbox component itself (for a hook harness). */
         feedbackInboxComponent: (props) => FeedbackInbox(props),
         /** Call the board component itself (for a hook harness). */
@@ -3255,6 +3335,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           workHandler = null
           CAPABILITIES = null
           FEEDBACK_COUNTS.clear()
+          FEEDBACK_DRAFTS.clear()
+          OPEN_INBOXES.clear()
         },
         /** What the transport does after a browser "online" event. */
         recover: () => recoverAll(),

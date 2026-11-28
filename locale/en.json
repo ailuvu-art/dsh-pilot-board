@@ -221,5 +221,6 @@
   "feedback.kind.collision": "Task id collision",
   "feedback.kind.duplicate-marker": "Duplicate marker",
   "feedback.kind.misplaced-marker": "Misplaced marker",
-  "feedback.kind.duplicate-task": "Duplicate task id"
+  "feedback.kind.duplicate-task": "Duplicate task id",
+  "feedback.keptDrafts": "Unsent feedback drafts are kept for {milestones}; they come back when the roadmap can be read again."
 }

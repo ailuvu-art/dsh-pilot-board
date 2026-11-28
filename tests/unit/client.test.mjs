@@ -1906,7 +1906,9 @@ async function withFetch(fetchImpl, fn) {
 }
 
 /** An inbox controller over `items`, with its last published state. */
-function inbox(milestoneId = 'M1', callbacks = {}) {
+function inbox(milestoneId = 'M1', callbacks = {}, { keepDrafts = false } = {}) {
+  // Unsent drafts outlive an inbox (module memory); each test starts clean unless it tests that.
+  if (!keepDrafts) hooks.clearFeedbackDrafts()
   const box = { state: null, linked: 0, changed: 0 }
   box.controls = hooks.feedbackInbox('p1', milestoneId, (value) => { box.state = value }, {
     onLinked: () => { box.linked += 1 }, onChanged: () => { box.changed += 1 }, ...callbacks,
@@ -2575,7 +2577,8 @@ test('Give feedback focuses the capture field and scrolls it into view', async (
 })
 
 /** Board-level wiring with real state: render RoadmapBoard through the harness. */
-function boardHarness(sessionId, view = feedbackView()) {
+function boardHarness(sessionId, view = feedbackView(), { keepDrafts = false } = {}) {
+  if (!keepDrafts) hooks.clearFeedbackDrafts()
   const tr = translate(locales.en)
   hooks.renderSnapshot(view, tr, sessionId)
   const harness = hookHarness()
@@ -2636,4 +2639,149 @@ test('board wiring: open inboxes reset when the project changes', () => {
   hooks.seedView(hooks.store('fb-project'), other)
   ;[m1] = rows(render())
   assert.equal(m1.props.inboxOpen, false, 'another project starts with every inbox closed')
+})
+
+/* ── unsent drafts survive an inbox unmount (QA: roadmap-missing hides milestones) ── */
+
+test('unsent capture and per-item drafts are restored by the next inbox of the same milestone', async () => {
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: [fbItem('fb-1'), fbItem('fb-2')] }))
+  await withFetch(fetchImpl, async () => {
+    const first = inbox()
+    await first.controls.refresh()
+    first.controls.openCapture('M1.1')
+    first.controls.draft('capture', { text: 'Typed but not saved', category: 'change' })
+    first.controls.openForm('fb-1', 'convert')
+    first.controls.draft('convert:fb-1', { title: 'T', criteria: 'C', destinationMilestoneId: 'M2' })
+    first.controls.openForm('fb-2', 'close')
+    first.controls.draft('close:fb-2', { reason: 'Because' })
+    first.controls.dispose()
+
+    const second = inbox('M1', {}, { keepDrafts: true })
+    assert.deepEqual(second.state?.drafts.get('capture'), { text: 'Typed but not saved', category: 'change', sourceTaskId: 'M1.1' }, 'restored at once')
+    await second.controls.refresh()
+    assert.deepEqual(second.state.drafts.get('convert:fb-1'), { title: 'T', criteria: 'C', destinationMilestoneId: 'M2' })
+    assert.equal(second.state.forms.get('fb-1'), 'convert')
+    assert.equal(second.state.forms.get('fb-2'), 'close')
+    const tree = inboxTree(second.state, { controls: second.controls })
+    assert.equal(walk(tree).find(node => node.type === 'textarea' && node.props.name === 'text').props.value, 'Typed but not saved')
+    assert.equal(walk(tree).find(node => node.type === 'textarea' && node.props.name === 'reason').props.value, 'Because')
+
+    const other = inbox('M2', {}, { keepDrafts: true })
+    assert.equal(other.state?.drafts.has('capture') ?? false, false, 'drafts are per milestone')
+    second.controls.dispose()
+  })
+})
+
+test('a saved or cancelled draft is forgotten; a draft finished after the inbox closed too', async () => {
+  let release
+  const { fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'GET') return { feedback: [fbItem('fb-1')] }
+    if (url.endsWith('/resolve')) return new Promise((resolve) => { release = () => resolve({ feedback: fbItem('fb-1', { status: 'closed', version: 2, resolution: { actor: 'human', at: 1, reason: 'r' } }) }) })
+    return { feedback: fbItem('fb-9', { text: 'saved' }) }
+  })
+  await withFetch(fetchImpl, async () => {
+    const first = inbox()
+    await first.controls.refresh()
+    first.controls.openCapture(null)
+    first.controls.draft('capture', { text: 'saved' })
+    await first.controls.submit('add')
+    first.controls.openForm('fb-1', 'link')
+    first.controls.closeForm('fb-1')
+    first.controls.dispose()
+    const second = inbox('M1', {}, { keepDrafts: true })
+    assert.equal(second.state?.drafts.size ?? 0, 0, 'nothing left after a save and an explicit cancel')
+    await second.controls.refresh()
+    second.controls.openForm('fb-1', 'close')
+    second.controls.draft('close:fb-1', { reason: 'r' })
+    const closing = second.controls.submit('close', 'fb-1')
+    second.controls.dispose()
+    release()
+    await closing
+    const third = inbox('M1', {}, { keepDrafts: true })
+    assert.equal(third.state?.drafts.has('close:fb-1') ?? false, false, 'a request that succeeded after unmount clears its draft')
+    third.controls.dispose()
+  })
+})
+
+test('board wiring: hidden milestones keep the open inbox and its unsent text, with a note; they come back with the roadmap', async () => {
+  hooks.clearFeedbackDrafts()
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const { render, rows } = boardHarness('fb-kept')
+    let [m1] = rows(render())
+    m1.props.onToggleInbox('M1')
+    ;[m1] = rows(render())
+    // Mount the inbox, open the capture form and type without saving.
+    const inboxHarness = hookHarness()
+    inboxHarness.render(() => m1.props.inbox.type(m1.props.inbox.props))
+    inboxHarness.flush()
+    await flush()
+    let element = inboxHarness.render(() => m1.props.inbox.type(m1.props.inbox.props))
+    element.props.controls.openCapture(null)
+    element.props.controls.draft('capture', { text: 'Do not lose me' })
+
+    // The base branch goes missing: every milestone disappears and the inbox unmounts.
+    const missing = { ...feedbackView(), milestones: [], errors: [{ code: 'roadmap-missing', message: 'no branch' }] }
+    hooks.seedView(hooks.store('fb-kept'), missing)
+    inboxHarness.unmount()
+    const hidden = render()
+    assert.equal(rows(hidden).length, 0)
+    assert.match(textOf(hidden), /Unsent feedback drafts are kept/)
+    assert.match(textOf(hidden), /M1/)
+
+    // The roadmap is back: the inbox is open again with the form and the text.
+    hooks.seedView(hooks.store('fb-kept'), feedbackView())
+    const back = render()
+    assert.doesNotMatch(textOf(back), /Unsent feedback drafts are kept/)
+    ;[m1] = rows(back)
+    assert.equal(m1.props.inboxOpen, true)
+    const again = hookHarness()
+    again.render(() => m1.props.inbox.type(m1.props.inbox.props))
+    again.flush()
+    await flush()
+    element = again.render(() => m1.props.inbox.type(m1.props.inbox.props))
+    assert.equal(element.props.state.drafts.get('capture')?.text, 'Do not lose me')
+    const field = walk(expand(element)).find(node => node.type === 'textarea' && node.props.name === 'text')
+    assert.equal(field.props.value, 'Do not lose me')
+    again.unmount()
+  })
+})
+
+test('the board remembers open inboxes per project across a remount', () => {
+  hooks.clearFeedbackDrafts()
+  const first = boardHarness('fb-remount')
+  let [m1] = first.rows(first.render())
+  m1.props.handlers.openFeedback('M1', 'M1.1')
+  const second = boardHarness('fb-remount', feedbackView(), { keepDrafts: true })
+  ;[m1] = second.rows(second.render())
+  assert.equal(m1.props.inboxOpen, true)
+  assert.deepEqual({ ...m1.props.inbox.props.capture }, { nonce: 1, sourceTaskId: 'M1.1' })
+})
+
+test('a remounted inbox does not replay an old Give feedback over a cancelled capture', async () => {
+  hooks.clearFeedbackDrafts()
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const view = feedbackView()
+    const props = { projectId: 'p1', milestone: view.milestones[0], milestones: view.milestones, index: hooks.taskIndex(view), baseBranch: 'main', roadmapPath: 'ROADMAP.md', capture: { nonce: 1, sourceTaskId: 'M1.1' }, t: translate(locales.en) }
+    const one = hookHarness()
+    one.render(() => hooks.feedbackInboxComponent(props))
+    one.flush()
+    let element = one.render(() => hooks.feedbackInboxComponent(props))
+    assert.equal(element.props.state.drafts.has('capture'), true)
+    element.props.controls.cancelCapture()
+    one.unmount()
+    const two = hookHarness()
+    two.render(() => hooks.feedbackInboxComponent(props))
+    two.flush()
+    element = two.render(() => hooks.feedbackInboxComponent(props))
+    assert.equal(element.props.state.drafts.has('capture'), false, 'the same request is not opened twice')
+    two.unmount()
+    await flush()
+  })
+})
+
+test('the kept-drafts note has Vietnamese copy', () => {
+  assert.match(locales.vi['feedback.keptDrafts'], /\{milestones\}/)
+  assert.match(locales.en['feedback.keptDrafts'], /\{milestones\}/)
 })
