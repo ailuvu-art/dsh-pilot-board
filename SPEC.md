@@ -306,7 +306,7 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | GET | `/view` | `?projectId=` or `?sessionId=` | `BoardView` |
 | GET | `/stream` | `?projectId=` | SSE of `BoardView` |
 | POST | `/reload` | `{ projectId }` | `BoardView` |
-| POST | `/tasks/:taskId/approve` | `{ projectId }` | `BoardView`; 202 + `BoardView` when the task has its own branch (§10.3) |
+| POST | `/tasks/:taskId/approve` | `{ projectId, merge? }` | `BoardView`; 202 + `BoardView` when the task has its own branch (§10.3); `merge: false` (boolean) approves without merging |
 | POST | `/tasks/:taskId/merge` | `{ projectId }` | 202 + `BoardView` (§10.3) |
 | PUT | `/projects/:projectId/settings` | `{ baseBranch?, roadmapPath?, verifyCommand? }` | `BoardView` |
 | POST | `/tasks/:taskId/feedback` | `{ projectId, text }` | `BoardView` |

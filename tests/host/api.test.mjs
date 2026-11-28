@@ -1086,3 +1086,18 @@ test('approve with an integrator answers 202 when it merges, 200 when it does no
   assert.equal((await request(origin, 'POST', '/tasks/M1.1/merge', { projectId: 'proj-a' })).status, 202)
   assert.deepEqual(calls, [['approve', 'M1.1'], ['approve', 'M1.2'], ['merge', 'M1.1']])
 })
+
+test('approve with merge:false skips the integrator; a non-boolean merge is a 400', async () => {
+  const calls = []
+  const integrator = {
+    approve: async ({ taskId }) => { calls.push(['approve', taskId]); return true },
+    merge: async () => {},
+  }
+  const { origin, service } = await server({ integrator })
+  assert.equal((await request(origin, 'POST', '/tasks/M1.1/approve', { projectId: 'proj-a', merge: false })).status, 200)
+  assert.equal(service.lastCall('approve').args[0].taskId, 'M1.1')
+  const bad = await request(origin, 'POST', '/tasks/M1.1/approve', { projectId: 'proj-a', merge: 'no' })
+  assert.equal(bad.status, 400)
+  assert.equal(bad.body.code, 'bad-request')
+  assert.deepEqual(calls, [])
+})

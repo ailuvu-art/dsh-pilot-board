@@ -325,3 +325,23 @@ test('unload during resolve persists a retryable refusal before closing storage'
   assert.deepEqual(await second.host.service.retryQuestion(board, request), retried)
   assert.equal(durable.length, 1)
 })
+
+test('dispose stops the integrator and awaits its runs before closing the service', async (t) => {
+  const r = repo()
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
+  const f = fakeCtx({ s1: r.main })
+  const host = installHost(f.ctx, resolveConfig())
+  await host.ready
+  const order = []
+  const settled = Promise.withResolvers()
+  host.integrator.stop = () => { order.push('stop') }
+  host.integrator.settledAll = () => { order.push('settledAll'); return settled.promise }
+  const close = host.service.close.bind(host.service)
+  host.service.close = async () => { order.push('close'); return close() }
+  const disposed = f.dispose()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.deepEqual(order, ['stop', 'settledAll'], 'the service stays open while a run finishes')
+  settled.resolve()
+  await disposed
+  assert.deepEqual(order, ['stop', 'settledAll', 'close'])
+})

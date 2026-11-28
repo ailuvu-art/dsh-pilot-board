@@ -355,6 +355,13 @@ export function createRoadmapService({
     return state
   }
 
+  /** Refuse a human change to a task while the integrator merges it (M8.1). @param {string} projectId @param {string} taskId */
+  function assertNotIntegrating(projectId, taskId) {
+    if (live.get(projectId)?.integrating?.taskId === taskId) {
+      throw fail('integration-running', `Task ${taskId} is being merged; wait for it to finish.`)
+    }
+  }
+
   /** @param {string} baseBranch @param {string} roadmapPath @returns {BoardView} */
   function emptyView(baseBranch, roadmapPath) {
     return {
@@ -1143,12 +1150,14 @@ export function createRoadmapService({
       }])
     },
 
-    feedback({ projectId, taskId, text }) {
+    async feedback({ projectId, taskId, text }) {
+      assertNotIntegrating(String(projectId ?? ''), String(taskId ?? ''))
       return feedbackOp(String(projectId ?? ''), String(taskId ?? ''), String(text ?? ''))
     },
 
     release({ projectId, taskId, text }) {
       requireRecord(projectId)
+      assertNotIntegrating(projectId, String(taskId ?? ''))
       /** @type {object} */
       const command = { kind: 'release', taskId: String(taskId ?? ''), actor: 'human' }
       if (typeof text === 'string' && text.trim() !== '') command.text = text
@@ -1157,6 +1166,7 @@ export function createRoadmapService({
 
     reopen({ projectId, taskId }) {
       requireRecord(projectId)
+      assertNotIntegrating(projectId, String(taskId ?? ''))
       return commit(projectId, [{ kind: 'reopen', taskId: String(taskId ?? ''), actor: 'human' }])
     },
 
@@ -1175,9 +1185,16 @@ export function createRoadmapService({
           // SPEC §5: a task in `review` is never auto-released; the work is
           // submitted and waits for the human (who may Release it by hand).
           // Removed tasks are included so their claims do not pin a session.
+          const merging = live.get(projectId)?.integrating?.taskId
           const targets = [...states.entries()]
             .filter(([, state]) => state.claim?.sessionId === sessionId && (state.status === 'in_progress' || state.status === 'blocked'))
             .map(([taskId]) => taskId)
+            .filter((taskId) => {
+              // A task being merged keeps its state until the merge is over (M8.1).
+              if (taskId !== merging) return true
+              logger?.warn?.(`roadmap-board: not auto-releasing ${taskId} (${reason}): it is being merged`)
+              return false
+            })
           if (targets.length === 0) return 0
           /** @type {LedgerEvent[]} */
           const appended = []

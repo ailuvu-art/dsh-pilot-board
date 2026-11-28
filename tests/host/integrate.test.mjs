@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
+import * as gitModule from '../../src/git.mjs'
 import { resolveConfig } from '../../src/config.mjs'
 import { createIntegrator, runCheck } from '../../src/integrate.mjs'
 import { createRoadmapService } from '../../src/service.mjs'
@@ -159,7 +160,7 @@ test('a task without its own branch is approved the old way', async (t) => {
   await f.service.claim({ sessionId: 's2', cwd: f.main, taskId: 'M1.2' })
   await f.service.submit({ sessionId: 's2', cwd: f.main, taskId: 'M1.2', text: 'done' })
   assert.equal(await f.integrator.approve({ projectId: f.projectId, taskId: 'M1.2' }), false)
-  await assert.rejects(f.integrator.merge({ projectId: f.projectId, taskId: 'M1.2' }), error => error.code === 'invalid-transition' || error.code === 'not-integrable')
+  await assert.rejects(f.integrator.merge({ projectId: f.projectId, taskId: 'M1.2' }), error => error.code === 'invalid-transition')
 })
 
 test('a retry after a merge whose approve failed only approves', async (t) => {
@@ -265,4 +266,126 @@ test('runCheck: exit codes, output, and output over the cap', async () => {
   assert.equal(big.ok, false)
   assert.match(big.output, /^output exceeded 16 MB/)
   assert.ok(big.output.length <= 4000)
+})
+
+/** Wait until the project's running integration reaches `step`. */
+async function untilStep(f, step) {
+  for (let i = 0; i < 200; i += 1) {
+    if (f.service.view(f.projectId).integrating?.step === step) return
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  throw new Error(`integration never reached ${step}`)
+}
+
+test('Release and Feedback are refused while the task is being merged', async (t) => {
+  const f = await fixture(t, { verifyCommand: 'sleep 1' })
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  f.commit(f.main, 'c.txt', 'c\n', 'main moved')
+  assert.equal(await f.integrator.approve({ projectId: f.projectId, taskId: 'M1.1' }), true)
+  await untilStep(f, 'check')
+  await assert.rejects(async () => f.service.release({ projectId: f.projectId, taskId: 'M1.1' }), error => error.code === 'integration-running' && error.status === 409)
+  await assert.rejects(async () => f.service.feedback({ projectId: f.projectId, taskId: 'M1.1', text: 'wait' }), error => error.code === 'integration-running')
+  await f.integrator.settled(f.projectId)
+  const task = await f.taskNow()
+  assert.deepEqual([task.status, task.integration.outcome], ['done', 'merged'])
+})
+
+test('Reopen is refused while a done task is being merged', async (t) => {
+  const f = await fixture(t, { verifyCommand: 'sleep 1' })
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  await f.service.approve({ projectId: f.projectId, taskId: 'M1.1' })
+  f.commit(f.main, 'c.txt', 'c\n', 'main moved')
+  await f.integrator.merge({ projectId: f.projectId, taskId: 'M1.1' })
+  await untilStep(f, 'check')
+  await assert.rejects(async () => f.service.reopen({ projectId: f.projectId, taskId: 'M1.1' }), error => error.code === 'integration-running')
+  await f.integrator.settled(f.projectId)
+  assert.deepEqual([(await f.taskNow()).status, (await f.taskNow()).integration.outcome], ['done', 'merged'])
+})
+
+test('a task that left review before the merge step is not merged', async (t) => {
+  const f = await fixture(t)
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  const head = f.run(f.main, 'rev-parse', 'HEAD')
+  let reads = 0
+  const service = Object.create(f.service)
+  service.integrationTarget = async (op) => {
+    const target = await f.service.integrationTarget(op)
+    reads += 1
+    return reads === 1 ? target : { ...target, task: { ...target.task, status: 'todo' } }
+  }
+  const warnings = []
+  const integrator = createIntegrator({ service, config: resolveConfig({ gitTimeoutMs: 20_000 }), logger: { warn: m => warnings.push(m) } })
+  assert.equal(await integrator.approve({ projectId: f.projectId, taskId: 'M1.1' }), true)
+  await integrator.settled(f.projectId)
+  assert.equal(f.run(f.main, 'rev-parse', 'HEAD'), head)
+  assert.notEqual(f.run(f.main, 'branch', '--list', f.branch), '')
+  assert.ok(warnings.some(m => /M1\.1 is todo, not review/.test(m)), warnings.join('\n'))
+  assert.equal((await f.taskNow()).integration, null)
+})
+
+test('a branch merged and deleted by hand is blocked, then approved without merging', async (t) => {
+  const f = await fixture(t)
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  f.run(f.main, 'merge', '--no-ff', '-qm', 'merged by hand', f.branch)
+  f.run(f.main, 'worktree', 'remove', f.wt)
+  f.run(f.main, 'branch', '-d', f.branch)
+  const blocked = await f.approve()
+  assert.deepEqual([blocked.status, blocked.integration.outcome], ['review', 'blocked'])
+  assert.equal(blocked.integration.text, `Branch ${f.branch} does not exist. Nothing was changed. If it was merged by hand, approve without merging.`)
+  await f.service.approve({ projectId: f.projectId, taskId: 'M1.1' })
+  assert.equal((await f.taskNow()).status, 'done')
+})
+
+test('stop() during a check kills it, merges nothing, and settles promptly', async (t) => {
+  const f = await fixture(t, { verifyCommand: 'sleep 3' })
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  f.commit(f.main, 'c.txt', 'c\n', 'main moved')
+  const head = f.run(f.main, 'rev-parse', 'HEAD')
+  assert.equal(await f.integrator.approve({ projectId: f.projectId, taskId: 'M1.1' }), true)
+  await untilStep(f, 'check')
+  const started = Date.now()
+  f.integrator.stop()
+  await f.integrator.settledAll()
+  assert.ok(Date.now() - started < 1500, `settled in ${Date.now() - started} ms`)
+  assert.equal(f.run(f.main, 'rev-parse', 'HEAD'), head)
+  const task = await f.taskNow()
+  assert.equal(task.status, 'review')
+  assert.equal(task.integration, null, 'a stopped run records nothing')
+})
+
+test('stop() after the merge lets the run finish and record', async (t) => {
+  const f = await fixture(t)
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  let integrator
+  const git = { ...gitModule, removeWorktree: (...args) => { integrator.stop(); return gitModule.removeWorktree(...args) } }
+  integrator = createIntegrator({ service: f.service, config: resolveConfig({ gitTimeoutMs: 20_000 }), git, logger: { warn() {} } })
+  assert.equal(await integrator.approve({ projectId: f.projectId, taskId: 'M1.1' }), true)
+  await integrator.settledAll()
+  const task = await f.taskNow()
+  assert.deepEqual([task.status, task.integration.outcome], ['done', 'merged'])
+  assert.equal(fs.existsSync(f.wt), false)
+})
+
+test('a task without its own branch is approved the old way while another task merges', async (t) => {
+  const f = await fixture(t, { verifyCommand: 'sleep 1' })
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  await f.service.claim({ sessionId: 's2', cwd: f.main, taskId: 'M1.2' })
+  await f.service.submit({ sessionId: 's2', cwd: f.main, taskId: 'M1.2', text: 'done' })
+  f.commit(f.main, 'c.txt', 'c\n', 'main moved')
+  assert.equal(await f.integrator.approve({ projectId: f.projectId, taskId: 'M1.1' }), true)
+  await untilStep(f, 'check')
+  assert.equal(await f.integrator.approve({ projectId: f.projectId, taskId: 'M1.2' }), false)
+  await f.integrator.settled(f.projectId)
+})
+
+test('runCheck decodes a multi-byte character split across chunks', async () => {
+  const result = await runCheck("printf '\\303'; sleep 0.3; printf '\\251\\n'", os.tmpdir(), { timeoutMs: 5000 })
+  assert.deepEqual(result, { ok: true, output: 'é\n' })
 })

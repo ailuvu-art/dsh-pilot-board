@@ -1160,3 +1160,18 @@ test('approvalMessage reports the merge and the cleanup', () => {
   assert.equal(approvalMessage({ id: 'M1.1', title: 'CI' }, { base: 'main', commit: 'abcdef1234', notes: ['Removed worktree /wt.', 'Deleted branch task/m1-1.'] }),
     `${base}\nMerged into main as abcdef1.\nRemoved worktree /wt.\nDeleted branch task/m1-1.`)
 })
+
+test('a task being merged is never released, sent feedback or reopened', async () => {
+  const { service, projectId, notices } = setup()
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  service.setIntegrating(projectId, { taskId: 'M1.1', step: 'check' })
+  assert.equal(await service.releaseSession('sess-a', 'workspace/session-archived'), 0)
+  assert.ok(notices.some(m => /M1\.1.*being merged/.test(m)), notices.join('\n'))
+  const refused = error => error instanceof RoadmapError && error.code === 'integration-running' && error.status === 409
+  await assert.rejects(async () => service.release({ projectId, taskId: 'M1.1' }), refused)
+  await assert.rejects(async () => service.feedback({ projectId, taskId: 'M1.1', text: 'x' }), refused)
+  await assert.rejects(async () => service.reopen({ projectId, taskId: 'M1.1' }), refused)
+  assert.equal(task(await service.refresh(projectId, { force: true }), 'M1.1').status, 'in_progress')
+  service.setIntegrating(projectId, null)
+  assert.equal(await service.releaseSession('sess-a', 'error'), 1, 'released once the merge is over')
+})

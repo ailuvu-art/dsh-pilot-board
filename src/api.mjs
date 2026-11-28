@@ -393,7 +393,10 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       const body = await readBody(req)
       const projectId = requiredString(body, 'projectId')
       if (action === 'approve') {
-        if (integrator !== undefined && integrator !== null && await integrator.approve({ projectId, taskId })) {
+        // `merge: false`: the human approves without merging, e.g. a branch merged by hand.
+        if (body.merge !== undefined && typeof body.merge !== 'boolean') throw badRequest('merge must be a boolean.')
+        const merge = body.merge !== false
+        if (merge && integrator !== undefined && integrator !== null && await integrator.approve({ projectId, taskId })) {
           return sendJson(res, 202, service.view(projectId))
         }
         return sendJson(res, 200, await service.approve({ projectId, taskId }))

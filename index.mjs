@@ -40,7 +40,7 @@ export async function apply(ctx, rawConfig = {}) {
 
 export function installHost(ctx, config, domainSpecs) {
   const log = (m) => ctx.logger?.warn?.(m)
-  const host = { config, service: null, feedback: null, api: null, ready: null, disposed: false }
+  const host = { config, service: null, feedback: null, integrator: null, api: null, ready: null, disposed: false }
   /** @type {null | { close?: () => Promise<void> }} */
   let store = null
   let service = null
@@ -49,6 +49,15 @@ export function installHost(ctx, config, domainSpecs) {
   ctx.effect(() => async () => {
     host.disposed = true
     await host.ready?.catch(() => {})
+    // Stop merges that have not merged yet; let one past its merge record (M8.1).
+    if (host.integrator) {
+      host.integrator.stop()
+      let timer
+      await Promise.race([
+        host.integrator.settledAll(),
+        new Promise((resolve) => { timer = setTimeout(resolve, 30_000) }),
+      ]).finally(() => clearTimeout(timer))
+    }
     await service?.close()
     await store?.close?.()
   }, 'roadmap-board: service')

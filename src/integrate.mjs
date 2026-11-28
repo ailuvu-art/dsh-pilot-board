@@ -25,10 +25,10 @@ export function tail(text, max = DETAIL_MAX) {
 
 /**
  * Run the project's check in a shell in `cwd`. Never throws.
- * @param {string} command @param {string} cwd @param {{ timeoutMs: number }} options
+ * @param {string} command @param {string} cwd @param {{ timeoutMs: number, signal?: AbortSignal }} options
  * @returns {Promise<{ ok: boolean, output: string }>}
  */
-export function runCheck(command, cwd, { timeoutMs }) {
+export function runCheck(command, cwd, { timeoutMs, signal }) {
   return new Promise((resolve) => {
     /** @type {string|null} why the run was stopped early */
     let stopped = null
@@ -40,6 +40,7 @@ export function runCheck(command, cwd, { timeoutMs }) {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
       resolve(result)
     }
     let child
@@ -59,13 +60,20 @@ export function runCheck(command, cwd, { timeoutMs }) {
       }
     }
     const timer = setTimeout(() => stop(`timed out after ${timeoutMs} ms`), timeoutMs)
-    const collect = (/** @type {'out'|'err'} */ stream) => (/** @type {Buffer} */ chunk) => {
+    const onAbort = () => stop('stopped')
+    if (signal?.aborted) onAbort()
+    else signal?.addEventListener('abort', onAbort, { once: true })
+    // Decoded streams keep a multi-byte character split across chunks whole;
+    // the cap therefore counts characters (UTF-16 code units).
+    const collect = (/** @type {'out'|'err'} */ stream) => (/** @type {string} */ chunk) => {
       if (stopped !== null) return
       size += chunk.length
       if (size > CHECK_OUTPUT_MAX) return stop('output exceeded 16 MB')
-      if (stream === 'out') stdout += chunk.toString()
-      else stderr += chunk.toString()
+      if (stream === 'out') stdout += chunk
+      else stderr += chunk
     }
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
     child.stdout.on('data', collect('out'))
     child.stderr.on('data', collect('err'))
     child.on('error', error => finish(failure(`could not start: ${String(error?.message ?? error)}`, `${stdout}${stderr}`)))
@@ -101,6 +109,10 @@ export function createIntegrator({ service, config, git = gitModule, check = run
   const gitOptions = { timeoutMs: config.gitTimeoutMs }
   /** @type {Map<string, Promise<void>>} */
   const running = new Map()
+  /** Set by stop(): runs that have not merged yet stop before their next step. */
+  let stopped = false
+  /** @type {Set<AbortController>} aborts the running checks on stop() */
+  const checks = new Set()
 
   /**
    * Check the board side, then start the run in the background.
@@ -108,7 +120,6 @@ export function createIntegrator({ service, config, git = gitModule, check = run
    * @returns {Promise<boolean>} false when the task has no own branch (approve only)
    */
   async function begin(projectId, taskId, mode) {
-    if (running.has(projectId)) throw fail('integration-running', 'Another task of this project is being merged; wait for it to finish.')
     const { task, project } = await service.integrationTarget({ projectId, taskId })
     const wanted = mode === 'approve' ? 'review' : 'done'
     if (task.status !== wanted) throw fail('invalid-transition', `Task ${task.id} is ${task.status}, not ${wanted}.`)
@@ -139,6 +150,15 @@ export function createIntegrator({ service, config, git = gitModule, check = run
     const base = project.baseBranch
     const step = name => service.setIntegrating(projectId, { taskId: task.id, step: name })
     const record = (outcome, text, extra = {}) => service.recordIntegration({ projectId, taskId: task.id, outcome, text, ...extra })
+    const wanted = mode === 'approve' ? 'review' : 'done'
+    /** Whether stop() was called; nothing has merged yet, so the run ends without acting. @param {string} before */
+    const halted = (before) => {
+      if (!stopped) return false
+      logger?.warn?.(`roadmap-board: merging ${task.id} stopped before ${before}: the plugin is unloading. Nothing was merged.`)
+      return true
+    }
+
+    if (halted('preflight')) return
 
     const root = git.mainWorktreeRoot(project.commonDir)
     if (root === null) return record('blocked', 'The repository has no main working tree (bare repository). Nothing was changed.')
@@ -150,7 +170,7 @@ export function createIntegrator({ service, config, git = gitModule, check = run
       if (await mergedEarlier(root, task, base)) {
         return approveMerged(projectId, task, mode, { base, commit: task.integration.commit, notes: ['Already merged earlier; nothing else to clean up.'] })
       }
-      return record('blocked', `Branch ${branch} does not exist. Nothing was changed.`)
+      return record('blocked', `Branch ${branch} does not exist. Nothing was changed. If it was merged by hand, approve without merging.`)
     }
     const tree = typeof worktree === 'string' && worktree !== '' ? await git.worktreeStatus(worktree, gitOptions) : { exists: false }
     if (tree.exists) {
@@ -161,17 +181,37 @@ export function createIntegrator({ service, config, git = gitModule, check = run
     const already = await git.isAncestor(root, branch, base, gitOptions)
     let rebased = false
     if (!already && tree.exists) {
+      if (halted('rebase')) return
       step('rebase')
       const result = await git.rebaseOnto(worktree, base, gitOptions)
       if (!result.ok) return record('conflict', `Rebasing ${branch} onto ${base} stopped; it was aborted and nothing changed.`, { detail: conflictDetail(result) })
       rebased = result.changed
     }
     if (rebased && project.verifyCommand !== '') {
+      if (halted('check')) return
       step('check')
-      const checked = await check(project.verifyCommand, worktree, { timeoutMs: config.verifyTimeoutMs })
+      const controller = new AbortController()
+      checks.add(controller)
+      let checked
+      try {
+        checked = await check(project.verifyCommand, worktree, { timeoutMs: config.verifyTimeoutMs, signal: controller.signal })
+      } finally {
+        checks.delete(controller)
+      }
+      if (halted('the merge')) return
       if (!checked.ok) return record('check-failed', `The check failed after rebasing ${branch} onto ${base}; nothing was merged. The branch keeps the rebase.`, { detail: checked.output })
     }
 
+    // The board may have moved on meanwhile; a merge is only recorded in the wanted state.
+    if (halted('the merge')) return
+    const { task: current } = await service.integrationTarget({ projectId, taskId: task.id })
+    if (current.status !== wanted) {
+      logger?.warn?.(`roadmap-board: not merging ${task.id}: task ${task.id} is ${current.status}, not ${wanted}. Nothing was merged.`)
+      return
+    }
+    if (halted('the merge')) return
+
+    // From here on the run is not interrupted: merge, cleanup, record and approve belong together.
     let commit
     if (already) {
       commit = await git.branchHead(root, base, gitOptions)
@@ -228,5 +268,15 @@ export function createIntegrator({ service, config, git = gitModule, check = run
     },
     /** Resolves when the project's running integration (if any) has finished. */
     settled: projectId => running.get(String(projectId)) ?? Promise.resolve(),
+    /** Resolves when every running integration has finished. */
+    settledAll: () => Promise.all([...running.values()]).then(() => {}),
+    /**
+     * Stop for an unload: runs that have not merged yet end before their next
+     * step and their checks are killed; a run past its merge finishes.
+     */
+    stop() {
+      stopped = true
+      for (const controller of checks) controller.abort()
+    },
   }
 }
