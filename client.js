@@ -1361,6 +1361,14 @@ window.__ModuleLoader__.load({
     const FEEDBACK_DRAFTS = new Map()
     /** Open inboxes per project (`{ [milestoneId]: { nonce, sourceTaskId } }`), kept across a board remount. */
     const OPEN_INBOXES = new Map()
+    /** Give-feedback requests, numbered page-wide: closing an inbox never makes a new click look already handled. */
+    let captureRequests = 0
+    /**
+     * The live inbox per draft key: a request that a closed inbox finishes
+     * drops the saved draft from the inbox that restored it meanwhile.
+     * @type {Map<string, { dropSent: (key: string, formId: string | undefined, sent: string) => void }>}
+     */
+    const LIVE_INBOXES = new Map()
     const draftKey = (projectId, milestoneId) => `${projectId}\n${milestoneId}`
     /** Whether a saved inbox holds text the user typed. */
     const hasUnsentText = saved => [...(saved?.drafts?.values() ?? [])].some(values => Object.entries(values ?? {})
@@ -1420,13 +1428,31 @@ window.__ModuleLoader__.load({
         if (state.drafts.size === 0 && state.forms.size === 0 && state.filter === 'pending' && handledNonce === 0) FEEDBACK_DRAFTS.delete(memoryKey)
         else FEEDBACK_DRAFTS.set(memoryKey, { drafts: new Map([...state.drafts].map(([key, values]) => [key, { ...values }])), forms: new Map(state.forms), filter: state.filter, nonce: handledNonce })
       }
-      /** A request that finished after this inbox closed still forgets the draft it sent. */
-      const forget = (key, formId) => {
+      /**
+       * A request that finished after this inbox closed still forgets the
+       * draft it sent: in page memory and in the live inbox that restored it,
+       * unless that copy was edited since (`sent` is the draft as sent).
+       */
+      const forget = (key, formId, sent) => {
+        const live = LIVE_INBOXES.get(memoryKey)
+        if (live !== undefined && live !== self) {
+          live.dropSent(key, formId, sent)
+          return
+        }
         const entry = FEEDBACK_DRAFTS.get(memoryKey)
         if (entry === undefined) return
         entry.drafts.delete(key)
         if (formId !== undefined) entry.forms.delete(formId)
       }
+      const self = {
+        dropSent(key, formId, sent) {
+          if (!active || JSON.stringify(state.drafts.get(key) ?? null) !== sent) return
+          state.drafts.delete(key)
+          if (formId !== undefined) state.forms.delete(formId)
+          publish()
+        },
+      }
+      LIVE_INBOXES.set(memoryKey, self)
       const lastAction = new Map()
       let active = true
       let listing = null
@@ -1591,6 +1617,8 @@ window.__ModuleLoader__.load({
         const next = requestFor(action, id)
         if (next === null) return
         const { key, path, body } = next
+        const formKey = action === 'add' ? 'capture' : `${action}:${id}`
+        const sent = JSON.stringify(state.drafts.get(formKey) ?? null)
         lastAction.set(key, { action, id })
         epoch += 1
         state.busy = key
@@ -1606,12 +1634,12 @@ window.__ModuleLoader__.load({
           changed = true
           if (action === 'add') {
             state.drafts.delete('capture')
-            forget('capture')
+            forget('capture', undefined, sent)
           }
           if (action === 'link' || action === 'close' || action === 'convert') {
             state.drafts.delete(`${action}:${id}`)
             state.forms.delete(id)
-            forget(`${action}:${id}`, id)
+            forget(`${action}:${id}`, id, sent)
           }
           if (action === 'reconcile') state.notices.set(key, 'checked')
           lastAction.delete(key)
@@ -1661,6 +1689,7 @@ window.__ModuleLoader__.load({
 
       return { refresh, setFilter, openCapture, captureRequested, cancelCapture, openForm, closeForm, draft, submit, retry, copy, dispose: () => {
         active = false
+        if (LIVE_INBOXES.get(memoryKey) === self) LIVE_INBOXES.delete(memoryKey)
       } }
     }
 
@@ -2908,7 +2937,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         ownTaskId: null,
         startingId,
         openFeedback: (milestoneId, taskId) => updateInboxes(current => ({
-          ...current, [milestoneId]: { nonce: Number(current[milestoneId]?.nonce ?? 0) + 1, sourceTaskId: taskId ?? null },
+          ...current, [milestoneId]: { nonce: ++captureRequests, sourceTaskId: taskId ?? null },
         })),
       }
       const scope = claimScope(sessionStore, store, sessionId)
@@ -3141,6 +3170,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         FEEDBACK_COUNTS.clear()
         FEEDBACK_DRAFTS.clear()
         OPEN_INBOXES.clear()
+        LIVE_INBOXES.clear()
       }, 'roadmap-board: stores')
 
       // A Host that was unreachable (fetch throws, streams never open) recovers
@@ -3258,6 +3288,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         clearFeedbackDrafts: () => {
           FEEDBACK_DRAFTS.clear()
           OPEN_INBOXES.clear()
+          LIVE_INBOXES.clear()
         },
         /** Call the mounted inbox component itself (for a hook harness). */
         feedbackInboxComponent: (props) => FeedbackInbox(props),
@@ -3337,6 +3368,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           FEEDBACK_COUNTS.clear()
           FEEDBACK_DRAFTS.clear()
           OPEN_INBOXES.clear()
+          LIVE_INBOXES.clear()
         },
         /** What the transport does after a browser "online" event. */
         recover: () => recoverAll(),

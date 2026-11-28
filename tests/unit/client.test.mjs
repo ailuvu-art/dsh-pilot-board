@@ -1881,26 +1881,51 @@ const preparedItem = (id, publication, extra = {}) => fbItem(id, {
 })
 
 /** A fetch scripted by `route(url, init)` → body (or a Response-like with ok:false), recording calls. */
+/** Requests a scripted fetch received after its test's withFetch had returned (checked by the last test). */
+const lateCalls = []
+
 function scriptedFetch(route) {
   const calls = []
   const fetchImpl = async (url, init = {}) => {
-    calls.push({ url, method: init.method ?? 'GET', body: init.body === undefined ? undefined : JSON.parse(init.body) })
-    const answer = await route(url, init)
-    if (answer !== null && typeof answer === 'object' && answer.__status !== undefined) {
-      const { __status, ...payload } = answer
-      return { ok: false, status: __status, statusText: 'Error', json: async () => payload }
+    if (fetchImpl.closed) {
+      lateCalls.push(`${init.method ?? 'GET'} ${url}`)
+      throw new Error(`late request after the test: ${url}`)
     }
-    return { ok: true, status: 200, statusText: 'OK', json: async () => answer }
+    calls.push({ url, method: init.method ?? 'GET', body: init.body === undefined ? undefined : JSON.parse(init.body) })
+    fetchImpl.inFlight += 1
+    try {
+      const answer = await route(url, init)
+      if (answer !== null && typeof answer === 'object' && answer.__status !== undefined) {
+        const { __status, ...payload } = answer
+        return { ok: false, status: __status, statusText: 'Error', json: async () => payload }
+      }
+      return { ok: true, status: 200, statusText: 'OK', json: async () => answer }
+    } finally {
+      fetchImpl.inFlight -= 1
+    }
   }
+  fetchImpl.inFlight = 0
+  fetchImpl.closed = false
   return { calls, fetchImpl }
 }
 
+/**
+ * Run `fn` with `fetchImpl` as the page's fetch, then let fire-and-forget work
+ * (count refreshes, forced reloads, follow-up listings) settle before the
+ * fetch is restored: no request of this test can land in a later one.
+ */
 async function withFetch(fetchImpl, fn) {
   const old = globalThis.fetch
   globalThis.fetch = fetchImpl
   try {
     return await fn()
   } finally {
+    for (let round = 0; round < 20; round += 1) {
+      await flush()
+      if (!(fetchImpl.inFlight > 0)) break
+    }
+    await flush()
+    fetchImpl.closed = true
     globalThis.fetch = old
   }
 }
@@ -2607,11 +2632,14 @@ test('board wiring: the inbox toggle and Give feedback open the milestone inbox;
   m1.props.handlers.openFeedback('M1', 'M1.1')
   tree = render();
   [m1] = rows(tree)
-  assert.deepEqual({ ...m1.props.inbox.props.capture }, { nonce: 1, sourceTaskId: 'M1.1' })
+  const firstNonce = m1.props.inbox.props.capture.nonce
+  assert.ok(firstNonce > 0)
+  assert.equal(m1.props.inbox.props.capture.sourceTaskId, 'M1.1')
   m1.props.handlers.openFeedback('M1', 'M1.2')
   tree = render();
   [m1] = rows(tree)
-  assert.deepEqual({ ...m1.props.inbox.props.capture }, { nonce: 2, sourceTaskId: 'M1.2' })
+  assert.ok(m1.props.inbox.props.capture.nonce > firstNonce, 'every Give feedback is a new request')
+  assert.equal(m1.props.inbox.props.capture.sourceTaskId, 'M1.2')
 
   const { calls, fetchImpl } = scriptedFetch((url) => (url.endsWith('/reload') ? feedbackView() : { counts: { M1: { pending: 0, linked: 1, closed: 0, prepared: 0 } } }))
   await withFetch(fetchImpl, async () => {
@@ -2755,7 +2783,8 @@ test('the board remembers open inboxes per project across a remount', () => {
   const second = boardHarness('fb-remount', feedbackView(), { keepDrafts: true })
   ;[m1] = second.rows(second.render())
   assert.equal(m1.props.inboxOpen, true)
-  assert.deepEqual({ ...m1.props.inbox.props.capture }, { nonce: 1, sourceTaskId: 'M1.1' })
+  assert.ok(m1.props.inbox.props.capture.nonce > 0)
+  assert.equal(m1.props.inbox.props.capture.sourceTaskId, 'M1.1')
 })
 
 test('a remounted inbox does not replay an old Give feedback over a cancelled capture', async () => {
@@ -2784,4 +2813,98 @@ test('a remounted inbox does not replay an old Give feedback over a cancelled ca
 test('the kept-drafts note has Vietnamese copy', () => {
   assert.match(locales.vi['feedback.keptDrafts'], /\{milestones\}/)
   assert.match(locales.en['feedback.keptDrafts'], /\{milestones\}/)
+})
+
+/* ── review of 45893e1 ──────────────────────────────────────────────────── */
+
+/** Board + one mounted inbox for milestone M1, driven like the page: render, flush effects, re-render. */
+function liveInbox(sessionId) {
+  const board = boardHarness(sessionId)
+  let inboxHarness = null
+  const m1 = () => board.rows(board.render())[0]
+  const mountInbox = async () => {
+    const row = m1()
+    if (inboxHarness === null) inboxHarness = hookHarness()
+    inboxHarness.render(() => row.props.inbox.type(row.props.inbox.props))
+    inboxHarness.flush()
+    await flush()
+    const element = inboxHarness.render(() => row.props.inbox.type(row.props.inbox.props))
+    inboxHarness.flush()
+    return element
+  }
+  const unmountInbox = () => {
+    inboxHarness?.unmount()
+    inboxHarness = null
+  }
+  return { m1, mountInbox, unmountInbox }
+}
+
+test('Give feedback opens the form again after the inbox was closed (cancel or save in between)', async () => {
+  const { fetchImpl } = scriptedFetch((url, init) => (init.method === 'POST' ? { feedback: fbItem('fb-7', { sourceTaskId: 'M1.1' }) } : { feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const page = liveInbox('fb-nonce')
+    page.m1().props.handlers.openFeedback('M1', 'M1.1')
+    let element = await page.mountInbox()
+    assert.equal(element.props.state.drafts.get('capture')?.sourceTaskId, 'M1.1')
+    element.props.controls.cancelCapture()
+    page.m1().props.onToggleInbox('M1')
+    page.unmountInbox()
+    assert.equal(page.m1().props.inboxOpen, false)
+
+    page.m1().props.handlers.openFeedback('M1', 'M1.2')
+    element = await page.mountInbox()
+    assert.equal(element.props.state.drafts.get('capture')?.sourceTaskId, 'M1.2', 'the form opens again, prefilled with the new task')
+
+    element.props.controls.draft('capture', { text: 'saved one' })
+    await element.props.controls.submit('add')
+    page.m1().props.onToggleInbox('M1')
+    page.unmountInbox()
+    page.m1().props.handlers.openFeedback('M1', 'M1.1')
+    element = await page.mountInbox()
+    assert.deepEqual(element.props.state.drafts.get('capture'), { text: '', category: '', sourceTaskId: 'M1.1' }, 'a fresh form after a save')
+    page.unmountInbox()
+  })
+})
+
+test('a draft saved by a closed inbox is dropped from the live inbox that restored it (unless edited since)', async () => {
+  let release
+  const { fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET'
+    ? { feedback: [] }
+    : new Promise((resolve) => { release = () => resolve({ feedback: fbItem('fb-8', { text: 'once' }) }) })))
+  await withFetch(fetchImpl, async () => {
+    const first = inbox()
+    await first.controls.refresh()
+    first.controls.openCapture(null)
+    first.controls.draft('capture', { text: 'once' })
+    const saving = first.controls.submit('add')
+    first.controls.dispose()
+    const second = inbox('M1', {}, { keepDrafts: true })
+    await second.controls.refresh()
+    assert.equal(second.state.drafts.get('capture')?.text, 'once', 'restored while the save is in flight')
+    release()
+    await saving
+    await flush()
+    assert.equal(second.state.drafts.has('capture'), false, 'the saved text is not offered again')
+    second.controls.dispose()
+
+    // Edited in the live inbox meanwhile: kept.
+    const third = inbox()
+    await third.controls.refresh()
+    third.controls.openCapture(null)
+    third.controls.draft('capture', { text: 'v1' })
+    const again = third.controls.submit('add')
+    third.controls.dispose()
+    const fourth = inbox('M1', {}, { keepDrafts: true })
+    fourth.controls.draft('capture', { text: 'v2, edited' })
+    release()
+    await again
+    await flush()
+    assert.equal(fourth.state.drafts.get('capture')?.text, 'v2, edited')
+    fourth.controls.dispose()
+  })
+})
+
+// Keep this last: every scripted request happened inside its own test.
+test('no scripted request outlived its test', () => {
+  assert.deepEqual(lateCalls, [])
 })
