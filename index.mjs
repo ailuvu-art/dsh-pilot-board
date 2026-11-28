@@ -17,6 +17,7 @@ try {
     roadmapPath: z.string().default('ROADMAP.md'),
     pollIntervalMs: z.number().min(250).default(5000),
     gitTimeoutMs: z.number().min(250).default(5000),
+    verifyTimeoutMs: z.number().min(1000).default(600000),
     maxEventsPerProject: z.number().min(10).default(5000),
     toolResultMaxChars: z.number().min(500).default(6000),
     autoReleaseOnError: z.boolean().default(true),

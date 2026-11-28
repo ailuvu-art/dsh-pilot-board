@@ -4,12 +4,13 @@ export const DEFAULT_CONFIG = Object.freeze({
   roadmapPath: 'ROADMAP.md',
   pollIntervalMs: 5000,
   gitTimeoutMs: 5000,
+  verifyTimeoutMs: 600_000,
   maxEventsPerProject: 5000,
   toolResultMaxChars: 6000,
   autoReleaseOnError: true,
 })
 
-const NUMBERS = [['pollIntervalMs', 250], ['gitTimeoutMs', 250], ['maxEventsPerProject', 10], ['toolResultMaxChars', 500]]
+const NUMBERS = [['pollIntervalMs', 250], ['gitTimeoutMs', 250], ['maxEventsPerProject', 10], ['toolResultMaxChars', 500], ['verifyTimeoutMs', 1000]]
 const STRINGS = ['baseBranch', 'roadmapPath']
 const BOOLEANS = ['autoReleaseOnError']
 

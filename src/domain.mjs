@@ -70,6 +70,7 @@ export function roadmapDomainSpec() {
     updatedAt: z.number().int(),
     checkpoints: z.array(checkpoint).optional(),
     sequenceFloor: z.number().int().optional(),
+    verifyCommand: z.string().optional(),
     questions: z.array(z.object({
       id: z.string(),
       taskId: z.string(),

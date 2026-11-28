@@ -300,12 +300,13 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       const patch = {
         baseBranch: optionalString(body, 'baseBranch'),
         roadmapPath: optionalString(body, 'roadmapPath'),
+        verifyCommand: optionalString(body, 'verifyCommand'),
       }
-      if (patch.baseBranch === undefined && patch.roadmapPath === undefined) {
-        throw badRequest('Provide "baseBranch" or "roadmapPath".')
+      if (patch.baseBranch === undefined && patch.roadmapPath === undefined && patch.verifyCommand === undefined) {
+        throw badRequest('Provide "baseBranch", "roadmapPath" or "verifyCommand".')
       }
-      for (const [field, value] of Object.entries(patch)) {
-        if (value !== undefined && value.trim() === '') throw badRequest(`"${field}" must not be empty.`)
+      for (const field of ['baseBranch', 'roadmapPath']) {
+        if (patch[field] !== undefined && patch[field].trim() === '') throw badRequest(`"${field}" must not be empty.`)
       }
       return sendJson(res, 200, await service.setProjectSettings(projectId, patch))
     }

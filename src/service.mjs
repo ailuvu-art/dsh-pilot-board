@@ -16,17 +16,20 @@
  * @typedef {import('./ledger.mjs').Claim} Claim
  * @typedef {'todo'|'in_progress'|'blocked'|'review'|'done'} Status
  * @typedef {{ id: string, title: string, description: string, doneWhen: string|null, depends: string[],
- *             status: Status, claim: Claim|null, lastSummary: string|null, blockerReason: string|null, timeline: LedgerEvent[] }} TaskView
+ *             status: Status, claim: Claim|null, lastSummary: string|null, blockerReason: string|null, timeline: LedgerEvent[],
+ *             target: { branch: string, worktree: string|null }|null,
+ *             integration: { outcome: string|null, text: string, at: number, commit?: string, detail?: string }|null,
+ *             mergeable: boolean }} TaskView
  * @typedef {{ id: string, title: string, description: string, progress: { done: number, total: number },
  *             tasks: TaskView[] }} MilestoneView
  * @typedef {{ code: string, message: string, line?: number }} ViewError
  * @typedef {{ projectId: string, repoName: string, baseBranch: string, roadmapPath: string,
- *             baseCommit: string|null }} ProjectView
+ *             baseCommit: string|null, verifyCommand: string }} ProjectView
  * @typedef {{ v: 1, project: ProjectView, title: string|null, errors: ViewError[], milestones: MilestoneView[],
- *             removedTasks: TaskView[], updatedAt: number }} BoardView
+ *             removedTasks: TaskView[], updatedAt: number, integrating: { taskId: string, step: string }|null }} BoardView
  * @typedef {{ projectId: string, commonDir: string, repoName: string, baseBranch: string, roadmapPath: string,
  *             events: LedgerEvent[], updatedAt: number, sequenceFloor?: number,
- *             checkpoints?: import('./ledger.mjs').Checkpoint[], questions?: Question[] }} ProjectRecord
+ *             checkpoints?: import('./ledger.mjs').Checkpoint[], questions?: Question[], verifyCommand?: string }} ProjectRecord
  * @typedef {import('./questions.mjs').Question} Question
  * @typedef {import('./questions.mjs').QuestionDelivery} QuestionDelivery
  * @typedef {{ projectId: string }} BoardCaller
@@ -35,7 +38,7 @@
  * @typedef {{ get: (key: string) => ProjectRecord|undefined, entries: () => IterableIterator<[string, ProjectRecord]>,
  *             put: (key: string, value: ProjectRecord) => Promise<void> }} Table
  * @typedef {typeof import('./git.mjs')} GitModule
- * @typedef {{ parsed: ReturnType<import('./parser.mjs').parseRoadmap>, commit: string|null, missing: boolean }} Telemetry
+ * @typedef {{ parsed: ReturnType<import('./parser.mjs').parseRoadmap>, commit: string|null, missing: boolean, unmerged: string[] }} Telemetry
  * @typedef {{ sessionId: string, cwd: string }} Caller
  * @typedef {{ id: string, projectId: string, taskId: string, type: 'spec'|'plan', author: string, content: string }} Revision
  * @typedef {{ get: (key: string) => Revision|undefined, put: (key: string, value: Revision) => Promise<void> }} RevisionTable
@@ -110,10 +113,13 @@ export function feedbackMessage(task, text) {
 /**
  * Text of the follow-up message delivered to the claimant when a human approves its task.
  * @param {{ id: string, title: string }} task
+ * @param {{ base: string, commit: string, notes?: string[] }} [merged] the merge, when the board merged the branch
  * @returns {string}
  */
-export function approvalMessage(task) {
-  return `[Roadmap review] Approved ${task.id} "${task.title}": the task is done and your claim is released. Do not change this task further.`
+export function approvalMessage(task, merged) {
+  const head = `[Roadmap review] Approved ${task.id} "${task.title}": the task is done and your claim is released. Do not change this task further.`
+  if (merged === undefined || merged === null) return head
+  return [head, `Merged into ${merged.base} as ${String(merged.commit).slice(0, 7)}.`, ...(merged.notes ?? [])].join('\n')
 }
 
 /**
@@ -171,6 +177,35 @@ function isPlainString(id) {
   return typeof id === 'string' && id.trim() !== ''
 }
 
+/** A recorded branch, unless it is a detached HEAD marker. @param {unknown} branch */
+const ownBranch = branch => (typeof branch === 'string' && branch !== '' && !branch.startsWith('HEAD@') ? branch : null)
+
+/**
+ * The branch and worktree a task's work lives on: its claim, or for a task
+ * without one (done, released) its last claim, archived or not.
+ * @param {TaskState|undefined} state @param {import('./ledger.mjs').Checkpoint|undefined} checkpoint
+ */
+function targetOf(state, checkpoint) {
+  const claimant = state?.lastClaimant ?? null
+  const claim = state?.claim ?? (claimant === null ? null : (findRawClaim(state.events, claimant) ?? checkpointClaim(checkpoint, claimant) ?? null))
+  const branch = ownBranch(claim?.branch)
+  if (branch === null) return null
+  return { branch, worktree: typeof claim.worktree === 'string' && claim.worktree !== '' ? claim.worktree : null }
+}
+
+/** The last integrate event of a task, as the card shows it. @param {TaskState|undefined} state */
+function integrationOf(state) {
+  const event = state?.events?.findLast(ev => ev.kind === 'integrate')
+  if (event === undefined) return null
+  return {
+    outcome: event.outcome ?? null,
+    text: event.text ?? '',
+    at: event.at,
+    ...(typeof event.commit === 'string' ? { commit: event.commit } : {}),
+    ...(typeof event.detail === 'string' ? { detail: event.detail } : {}),
+  }
+}
+
 /**
  * Derive a `BoardView` from a parsed roadmap and a project record. The only
  * input for status is `fold(record.events, record.checkpoints)` (SPEC §9).
@@ -196,6 +231,9 @@ function deriveView(parsed, record) {
       lastSummary: state?.lastSummary ?? null,
       blockerReason: state?.status === 'blocked' ? state.blockerReason ?? null : null,
       timeline: (state?.events ?? []).slice(-TIMELINE_LIMIT),
+      target: targetOf(state, record.checkpoints?.find(entry => entry.taskId === task.id)),
+      integration: integrationOf(state),
+      mergeable: false,
     }
   }
 
@@ -235,6 +273,9 @@ function deriveView(parsed, record) {
       lastSummary: state?.lastSummary ?? null,
       blockerReason: state?.status === 'blocked' ? state.blockerReason ?? null : null,
       timeline: (state?.events ?? []).slice(-TIMELINE_LIMIT),
+      target: targetOf(state, record.checkpoints?.find(entry => entry.taskId === taskId)),
+      integration: integrationOf(state),
+      mergeable: false,
     })
   }
 
@@ -246,12 +287,14 @@ function deriveView(parsed, record) {
       baseBranch: record.baseBranch,
       roadmapPath: record.roadmapPath,
       baseCommit: null,
+      verifyCommand: record.verifyCommand ?? '',
     },
     title: parsed.title,
     errors,
     milestones,
     removedTasks,
     updatedAt: record.updatedAt,
+    integrating: null,
   }
 }
 
@@ -295,6 +338,7 @@ export function createRoadmapService({
    * @property {Set<(view: BoardView) => void>} subscribers
    * @property {boolean} headChecked whether `baseHead` ran since the last force
    * @property {number} lastHeadCheck clock value of that run
+   * @property {{ taskId: string, step: string }|null} integrating progress of the running integration
    */
   /** @type {Map<string, LiveState>} */
   const live = new Map()
@@ -305,7 +349,7 @@ export function createRoadmapService({
   function liveOf(projectId) {
     let state = live.get(projectId)
     if (state === undefined) {
-      state = { view: emptyView(config.baseBranch, config.roadmapPath), subscribers: new Set(), headChecked: false, lastHeadCheck: -Infinity }
+      state = { view: emptyView(config.baseBranch, config.roadmapPath), subscribers: new Set(), headChecked: false, lastHeadCheck: -Infinity, integrating: null }
       live.set(projectId, state)
     }
     return state
@@ -315,12 +359,13 @@ export function createRoadmapService({
   function emptyView(baseBranch, roadmapPath) {
     return {
       v: VIEW_VERSION,
-      project: { projectId: '', repoName: '', baseBranch, roadmapPath, baseCommit: null },
+      project: { projectId: '', repoName: '', baseBranch, roadmapPath, baseCommit: null, verifyCommand: '' },
       title: null,
       errors: [],
       milestones: [],
       removedTasks: [],
       updatedAt: 0,
+      integrating: null,
     }
   }
 
@@ -337,15 +382,16 @@ export function createRoadmapService({
    */
   function publish(projectId, view) {
     const state = liveOf(projectId)
-    state.view = view
+    const shown = { ...view, integrating: state.integrating ?? null }
+    state.view = shown
     for (const fn of [...state.subscribers]) {
       try {
-        fn(view)
+        fn(shown)
       } catch (error) {
         logger?.warn?.(`roadmap-board: subscriber failed: ${String(error?.message ?? error)}`)
       }
     }
-    return view
+    return shown
   }
 
   /**
@@ -354,6 +400,14 @@ export function createRoadmapService({
    * @param {ProjectRecord} record @returns {Promise<Telemetry>}
    */
   async function readRoadmap(record) {
+    let unmerged = []
+    if (typeof git.unmergedBranches === 'function') {
+      try {
+        unmerged = await git.unmergedBranches(record.commonDir, record.baseBranch, gitOptions)
+      } catch (error) {
+        logger?.warn?.(`roadmap-board: cannot list unmerged branches: ${String(error?.message ?? error)}`)
+      }
+    }
     let file = null
     try {
       file = await git.readBaseFile(record.commonDir, record.baseBranch, record.roadmapPath, gitOptions)
@@ -361,9 +415,9 @@ export function createRoadmapService({
       logger?.warn?.(`roadmap-board: cannot read ${record.roadmapPath} on ${record.baseBranch}: ${String(error?.message ?? error)}`)
     }
     if (file === null || file === undefined || typeof file.text !== 'string') {
-      return { parsed: blankRoadmap(), commit: null, missing: true }
+      return { parsed: blankRoadmap(), commit: null, missing: true, unmerged }
     }
-    return { parsed: parseRoadmap(file.text), commit: file.commit ?? null, missing: false }
+    return { parsed: parseRoadmap(file.text), commit: file.commit ?? null, missing: false, unmerged }
   }
 
   /**
@@ -373,6 +427,10 @@ export function createRoadmapService({
   function viewOf(record, telemetry) {
     const view = deriveView(telemetry.parsed, record)
     view.project.baseCommit = telemetry.commit
+    const unmerged = new Set(telemetry.unmerged ?? [])
+    for (const task of [...view.milestones.flatMap(milestone => milestone.tasks), ...view.removedTasks]) {
+      task.mergeable = task.status === 'done' && task.target !== null && task.target.branch !== record.baseBranch && unmerged.has(task.target.branch)
+    }
     if (telemetry.missing) {
       view.errors.unshift(viewError('roadmap-missing', `No ${record.roadmapPath} on branch ${record.baseBranch}.`))
       view.milestones = []
@@ -840,6 +898,10 @@ export function createRoadmapService({
       }
     },
 
+    /**
+     * @param {string} projectId
+     * @param {{ baseBranch?: string, roadmapPath?: string, verifyCommand?: string }} [settings]
+     */
     async setProjectSettings(projectId, settings = {}) {
       requireRecord(projectId)
       return serialize(projectId, async () => {
@@ -859,6 +921,14 @@ export function createRoadmapService({
             throw new TypeError(`dsh-roadmap-board: invalid roadmapPath: ${JSON.stringify(settings.roadmapPath)}`)
           }
           next.roadmapPath = roadmapPath
+        }
+        if (settings.verifyCommand !== undefined) {
+          const command = settings.verifyCommand
+          if (typeof command !== 'string' || command.length > 1000 || /[\0\r\n]/.test(command)) {
+            throw new RoadmapError('bad-request', 'verifyCommand must be one line of at most 1000 characters.', 400)
+          }
+          if (command.trim() === '') delete next.verifyCommand
+          else next.verifyCommand = command.trim()
         }
         await table.put(projectId, next)
         const state = liveOf(projectId)
@@ -1026,7 +1096,7 @@ export function createRoadmapService({
     },
 
     // ── human ops (board) ─────────────────────────────────────────────────
-    async approve({ projectId, taskId }) {
+    async approve({ projectId, taskId, merged }) {
       const record = requireRecord(projectId)
       const id = String(taskId ?? '')
       // Approval clears the claim, so read the claimant before committing.
@@ -1036,13 +1106,41 @@ export function createRoadmapService({
       if (claimant !== null && typeof deliverFeedback === 'function') {
         const title = findTask(view, id)?.task?.title ?? id
         try {
-          const result = await deliverFeedback(claimant, approvalMessage({ id, title }))
+          const result = await deliverFeedback(claimant, approvalMessage({ id, title }, merged))
           if (result?.ok !== true) logger?.warn?.(`roadmap-board: approval of ${id} not delivered (${String(result?.code ?? 'unknown')})`)
         } catch (error) {
           logger?.warn?.(`roadmap-board: approval of ${id} not delivered (${String(error?.message ?? error)})`)
         }
       }
       return view
+    },
+
+    /** In-memory progress of the running integration (spec §3); republishes the view. */
+    setIntegrating(projectId, value) {
+      requireRecord(projectId)
+      const state = liveOf(projectId)
+      state.integrating = value === null || value === undefined ? null : { taskId: String(value.taskId), step: String(value.step) }
+      return publish(projectId, state.view)
+    },
+
+    /** The task and project facts an integration needs, read now. */
+    async integrationTarget({ projectId, taskId }) {
+      const record = requireRecord(projectId)
+      const view = await refresh(projectId, { force: true })
+      const { task } = findTask(view, String(taskId ?? ''))
+      return { task, project: { commonDir: record.commonDir, baseBranch: record.baseBranch, verifyCommand: record.verifyCommand ?? '' } }
+    },
+
+    /**
+     * Record one integration attempt on the task's timeline. The parameter is
+     * renamed so it does not shadow the service's `commit` function.
+     */
+    recordIntegration({ projectId, taskId, outcome, text, commit: mergeCommit, detail }) {
+      return commit(projectId, [{
+        kind: 'integrate', taskId: String(taskId ?? ''), actor: 'human', outcome, text,
+        ...(mergeCommit === undefined ? {} : { commit: mergeCommit }),
+        ...(detail === undefined ? {} : { detail }),
+      }])
     },
 
     feedback({ projectId, taskId, text }) {
@@ -1147,7 +1245,7 @@ export function createRoadmapService({
  * @property {(projectId: string) => Promise<BoardView>} readView
  * @property {() => { projectId: string, repoName: string }[]} listProjects
  * @property {(projectId: string, fn: (view: BoardView) => void) => (() => void)} subscribe
- * @property {(projectId: string, settings: { baseBranch?: string, roadmapPath?: string }) => Promise<BoardView>} setProjectSettings
+ * @property {(projectId: string, settings: { baseBranch?: string, roadmapPath?: string, verifyCommand?: string }) => Promise<BoardView>} setProjectSettings
  * @property {(op: Caller & { taskId: string }) => Promise<ClaimOpResult>} claim
  * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} note
  * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} submit
@@ -1162,7 +1260,10 @@ export function createRoadmapService({
  * @property {(op: BoardCaller, input: { questionId: string, text: string }) => Promise<Question>} replyQuestion
  * @property {(op: BoardCaller, input: { questionId: string }) => Promise<Question>} retryQuestion
  * @property {(op: BoardCaller, input: { questionId: string }) => Promise<Question>} reconcileQuestion
- * @property {(op: { projectId: string, taskId: string }) => Promise<BoardView>} approve
+ * @property {(op: { projectId: string, taskId: string, merged?: { base: string, commit: string, notes?: string[] } }) => Promise<BoardView>} approve
+ * @property {(projectId: string, value: { taskId: string, step: string }|null) => BoardView} setIntegrating
+ * @property {(op: { projectId: string, taskId: string }) => Promise<{ task: TaskView, project: { commonDir: string, baseBranch: string, verifyCommand: string } }>} integrationTarget
+ * @property {(op: { projectId: string, taskId: string, outcome: string, text: string, commit?: string, detail?: string }) => Promise<BoardView>} recordIntegration
  * @property {(op: { projectId: string, taskId: string, text: string }) => Promise<BoardView>} feedback
  * @property {(op: { projectId: string, taskId: string, text?: string }) => Promise<BoardView>} release
  * @property {(op: { projectId: string, taskId: string }) => Promise<BoardView>} reopen
