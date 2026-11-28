@@ -7,7 +7,10 @@
  * - `dsh_roadmap_board_archive_v2`: table `archives`, key = a deterministic
  *   encoding of `[projectId, taskId, seq]`, value = the archived LedgerEvent.
  *
- * The archive is opened lazily, on the first write or explicit history read:
+ * - `dsh_roadmap_board_feedback_v1`: table `feedback`, key = a deterministic
+ *   encoding of `[projectId, feedbackId]`, value = one milestone feedback record.
+ *
+ * The archive and feedback domains are opened lazily, on the first write or explicit history read:
  * DSH validates and loads every declared table of a domain at `open`, so an
  * eagerly opened archive table would hold every archived event in memory on
  * every normal load.
@@ -22,6 +25,72 @@
 export const DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_v2', version: 1 })
 /** Archive domain identity (P2.2); `_v2` for the same reason. */
 export const ARCHIVE_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_archive_v2', version: 1 })
+
+/** Milestone feedback domain identity (M6.1); kept apart from the task ledger. */
+export const FEEDBACK_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_feedback_v1', version: 1 })
+
+/**
+ * Physical storage key of one feedback record: `[projectId, id]` encoded like
+ * {@link archiveKey}, so any id is valid on every backend.
+ * @param {string} projectId @param {string} id @returns {string}
+ */
+export function feedbackKey(projectId, id) {
+  return `fb_${Buffer.from(JSON.stringify([projectId, id]), 'utf8').toString('base64url')}`
+}
+
+/**
+ * The feedback service's table over a key/value table (`memoryTable()` in
+ * tests, the opened domain's `feedback` table in production): one row per
+ * `(projectId, id)`.
+ * @param {{ get: (key: string) => any, entries: () => Iterable<[string, any]>, put: (key: string, value: any) => Promise<void> }} kv
+ */
+export function feedbackTable(kv) {
+  return {
+    /** @param {string} projectId @returns {Promise<any[]>} */
+    list: async projectId => Array.from(kv.entries(), ([key, row]) =>
+      row?.projectId === projectId && key === feedbackKey(projectId, row.id) ? row : null).filter(row => row !== null),
+    /** @param {string} projectId @param {string} id */
+    get: async (projectId, id) => {
+      const row = kv.get(feedbackKey(projectId, id))
+      return row?.projectId === projectId && row.id === id ? row : undefined
+    },
+    /** @param {{ projectId: string, id: string }} row */
+    put: async row => { await kv.put(feedbackKey(row.projectId, row.id), row) },
+  }
+}
+
+/**
+ * A feedback table whose domain opens on first use, so a normal board load
+ * never reads it. A failed open is not cached, so a retry can succeed.
+ * @param {ArchiveOpener} opener
+ */
+export function lazyFeedbackTable(opener) {
+  /** @type {Promise<ReturnType<typeof feedbackTable>> | null} */
+  let pending = null
+  let opened = null
+  const ensure = () => {
+    pending ??= Promise.resolve()
+      .then(() => opener.open(opener.spec()))
+      .then((handle) => {
+        opened = handle
+        return feedbackTable(handle.table('feedback'))
+      }, (error) => {
+        pending = null
+        throw error
+      })
+    return pending
+  }
+  return {
+    list: async projectId => (await ensure()).list(projectId),
+    get: async (projectId, id) => (await ensure()).get(projectId, id),
+    put: async row => (await ensure()).put(row),
+    isOpen: () => opened !== null,
+    close: async () => {
+      await pending?.catch(() => {})
+      await opened?.close?.()
+    },
+  }
+}
 
 /**
  * Physical storage key of one archived event: a deterministic, reversible
@@ -85,9 +154,11 @@ export function archiveTable(domain) {
  * @param {{ table: (name: string) => any, close?: () => Promise<void> }} domain opened active domain
  * @returns the active table plus the lazy archive binding; `close` closes both domains
  * @param {ArchiveOpener} [archives] how to open the archive domain; omit for none
+ * @param {ArchiveOpener} [feedbackDomain] how to open the feedback domain; omit for none
  */
-export function fromDomain(domain, archives) {
+export function fromDomain(domain, archives, feedbackDomain) {
   const active = domain.table('projects')
+  const feedback = feedbackDomain === undefined ? undefined : lazyFeedbackTable(feedbackDomain)
   /** @type {Promise<any> | null} */
   let pending = null
   let opened = null
@@ -122,7 +193,9 @@ export function fromDomain(domain, archives) {
       /** Whether the archive domain has been opened (diagnostics; opening is a read of the medium). */
       isOpen: () => archive !== null,
     },
+    feedback,
     close: async () => {
+      await feedback?.close()
       await pending?.catch(() => {})
       await opened?.close?.()
       await domain.close?.()
