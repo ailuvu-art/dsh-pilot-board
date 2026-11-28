@@ -17,6 +17,8 @@
  * Real handles come from `ctx.storageDomain.open`; tests use `memoryTable()`.
  */
 
+import { fail } from './errors.mjs'
+
 /**
  * Active domain identity. `_v2` since the Milestone/Task rename (P3.1): records
  * now store `taskId`, so the old `dsh_roadmap_board` domain (with the pre-rename
@@ -60,8 +62,18 @@ export function feedbackTable(kv) {
 }
 
 /**
+ * Storage error codes after which a domain handle can no longer be used: DSH
+ * reports `closed` after teardown and `unknown-state` once a write left the
+ * medium unverifiable (the domain rejects every later call).
+ */
+const DEAD_HANDLE_CODES = new Set(['closed', 'unknown-state'])
+
+/**
  * A feedback table whose domain opens on first use, so a normal board load
- * never reads it. A failed open is not cached, so a retry can succeed.
+ * never reads it. Every storage failure (open or table call) surfaces as a
+ * retryable `feedback-unavailable` (503), never a generic 500. A failed open
+ * is not cached; a handle that reports `closed` or `unknown-state` is closed
+ * and dropped, so the next call reopens the domain.
  * @param {ArchiveOpener} opener
  */
 export function lazyFeedbackTable(opener) {
@@ -80,10 +92,32 @@ export function lazyFeedbackTable(opener) {
       })
     return pending
   }
+  const unavailable = error => fail('feedback-unavailable', `Feedback storage is unavailable; retry. (${String(error?.code ?? error?.message ?? error)})`)
+  /** @template T @param {(rows: ReturnType<typeof feedbackTable>) => Promise<T>} fn @returns {Promise<T>} */
+  async function call(fn) {
+    let rows
+    const current = ensure()
+    try {
+      rows = await current
+    } catch (error) {
+      throw unavailable(error)
+    }
+    try {
+      return await fn(rows)
+    } catch (error) {
+      if (DEAD_HANDLE_CODES.has(error?.code) && pending === current && opened !== null) {
+        const dead = opened
+        pending = null
+        opened = null
+        await Promise.resolve().then(() => dead.close?.()).catch(() => {})
+      }
+      throw unavailable(error)
+    }
+  }
   return {
-    list: async projectId => (await ensure()).list(projectId),
-    get: async (projectId, id) => (await ensure()).get(projectId, id),
-    put: async row => (await ensure()).put(row),
+    list: projectId => call(rows => rows.list(projectId)),
+    get: (projectId, id) => call(rows => rows.get(projectId, id)),
+    put: row => call(rows => rows.put(row)),
     isOpen: () => opened !== null,
     close: async () => {
       await pending?.catch(() => {})

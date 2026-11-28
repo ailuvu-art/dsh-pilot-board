@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { RoadmapError } from '../../src/errors.mjs'
 import assert from 'node:assert/strict'
 import { archiveKey, feedbackKey, feedbackTable, memoryTable, newProjectRecord, fromDomain, DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC } from '../../src/store.mjs'
 
@@ -115,4 +116,70 @@ test('the feedback domain opens lazily on first use, retries a failed open, and 
   assert.equal(kv.get(feedbackKey('p', 'a')).id, 'a')
   await h.close()
   assert.equal(closed, 1)
+})
+
+/** A feedback domain double whose open and table calls can be made to fail. */
+function failingFeedbackDomain() {
+  const state = { opens: 0, closes: 0, openError: null, opError: null }
+  const kv = memoryTable()
+  const opener = {
+    spec: () => ({ name: FEEDBACK_DOMAIN_SPEC.name }),
+    open: async () => {
+      state.opens += 1
+      if (state.openError) throw state.openError
+      const fail = () => { if (state.opError) throw state.opError }
+      return {
+        table: () => ({
+          get: key => { fail(); return kv.get(key) },
+          entries: () => { fail(); return kv.entries() },
+          put: async (key, value) => { fail(); await kv.put(key, value) },
+        }),
+        close: async () => { state.closes += 1 },
+      }
+    },
+  }
+  return { state, opener }
+}
+
+const storageError = (code) => Object.assign(new Error(`storage says ${code}`), { code })
+
+const unavailable = (error) => {
+  assert.ok(error instanceof RoadmapError, `expected RoadmapError, got ${error}`)
+  assert.equal(error.code, 'feedback-unavailable')
+  assert.equal(error.status, 503)
+  return true
+}
+
+test('feedback storage: a failed open is a retryable feedback-unavailable 503', async () => {
+  const { state, opener } = failingFeedbackDomain()
+  const h = fromDomain({ table: () => ({}), close: async () => {} }, undefined, opener)
+  state.openError = storageError('already-open')
+  await assert.rejects(h.feedback.list('p'), unavailable)
+  state.openError = null
+  assert.deepEqual(await h.feedback.list('p'), [])
+  assert.equal(state.opens, 2)
+})
+
+test('feedback storage: a table failure is 503; closed or unknown-state drops the handle so the next call reopens', async () => {
+  const { state, opener } = failingFeedbackDomain()
+  const h = fromDomain({ table: () => ({}), close: async () => {} }, undefined, opener)
+  await h.feedback.put({ id: 'a', projectId: 'p' })
+  assert.equal(state.opens, 1)
+
+  state.opError = storageError('io-error')
+  await assert.rejects(h.feedback.get('p', 'a'), unavailable)
+  state.opError = null
+  assert.equal((await h.feedback.get('p', 'a')).id, 'a')
+  assert.equal(state.opens, 1, 'an ordinary failure keeps the open handle')
+
+  for (const code of ['closed', 'unknown-state']) {
+    const before = state.opens
+    state.opError = storageError(code)
+    await assert.rejects(h.feedback.put({ id: 'b', projectId: 'p' }), unavailable)
+    state.opError = null
+    assert.equal(h.feedback.isOpen(), false, `${code} drops the cached handle`)
+    assert.deepEqual((await h.feedback.list('p')).map(row => row.id), ['a'])
+    assert.equal(state.opens, before + 1, `${code}: the next call reopens`)
+  }
+  assert.equal(state.closes, 2, 'each dropped handle is closed before reopening')
 })
