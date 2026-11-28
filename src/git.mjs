@@ -264,6 +264,15 @@ export async function isAncestor(dir, branch, baseBranch, opts = {}) {
   return res.ok
 }
 
+/** Whether the full sha `commit` is `baseBranch`'s head or one of its ancestors. */
+export async function commitInBranch(dir, commit, baseBranch, opts = {}) {
+  assertDirectory(dir, 'dir')
+  if (typeof commit !== 'string' || !/^[0-9a-f]{40,64}$/.test(commit)) throw new TypeError('commit must be a full hex sha')
+  await assertBaseBranch(baseBranch, dir, opts)
+  const res = await git(dir, ['merge-base', '--is-ancestor', commit, `refs/heads/${baseBranch}`], opts)
+  return res.ok
+}
+
 /** Local branches not contained in `baseBranch`. */
 export async function unmergedBranches(dir, baseBranch, opts = {}) {
   assertDirectory(dir, 'dir')

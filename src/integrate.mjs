@@ -5,11 +5,17 @@
  * One integration runs per project; it continues after the HTTP answer and
  * reports its step through `service.setIntegrating`.
  */
-import { execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
 
 import { fail } from './errors.mjs'
 import * as gitModule from './git.mjs'
 import { DETAIL_MAX } from './ledger.mjs'
+
+/** Most output a check may print before it is stopped. */
+const CHECK_OUTPUT_MAX = 16 * 1024 * 1024
+
+/** A failure reason followed by as much of the output's end as fits. @param {string} reason @param {string} output */
+const failure = (reason, output) => ({ ok: false, output: `${reason}\n${tail(output, DETAIL_MAX - reason.length - 1)}` })
 
 /** The end of a long text, at most `max` characters. */
 export function tail(text, max = DETAIL_MAX) {
@@ -24,11 +30,50 @@ export function tail(text, max = DETAIL_MAX) {
  */
 export function runCheck(command, cwd, { timeoutMs }) {
   return new Promise((resolve) => {
-    execFile('/bin/sh', ['-c', command], { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
-      const output = `${stdout ?? ''}${stderr ?? ''}`
-      if (error === null) return resolve({ ok: true, output: tail(output) })
-      const reason = error.killed || error.signal ? `timed out after ${timeoutMs} ms` : `exit code ${String(error.code)}`
-      resolve({ ok: false, output: tail(`${reason}\n${output}`) })
+    /** @type {string|null} why the run was stopped early */
+    let stopped = null
+    let settled = false
+    let size = 0
+    let stdout = ''
+    let stderr = ''
+    const finish = (/** @type {{ ok: boolean, output: string }} */ result) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(result)
+    }
+    let child
+    try {
+      // Own process group, so a timeout also stops anything the check started.
+      child = spawn('/bin/sh', ['-c', command], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    } catch (error) {
+      return resolve(failure(`could not start: ${String(error?.message ?? error)}`, ''))
+    }
+    const stop = (/** @type {string} */ reason) => {
+      if (stopped !== null) return
+      stopped = reason
+      try {
+        process.kill(-child.pid, 'SIGKILL')
+      } catch (error) {
+        if (error?.code !== 'ESRCH') child.kill('SIGKILL')
+      }
+    }
+    const timer = setTimeout(() => stop(`timed out after ${timeoutMs} ms`), timeoutMs)
+    const collect = (/** @type {'out'|'err'} */ stream) => (/** @type {Buffer} */ chunk) => {
+      if (stopped !== null) return
+      size += chunk.length
+      if (size > CHECK_OUTPUT_MAX) return stop('output exceeded 16 MB')
+      if (stream === 'out') stdout += chunk.toString()
+      else stderr += chunk.toString()
+    }
+    child.stdout.on('data', collect('out'))
+    child.stderr.on('data', collect('err'))
+    child.on('error', error => finish(failure(`could not start: ${String(error?.message ?? error)}`, `${stdout}${stderr}`)))
+    child.on('close', (code, signal) => {
+      const output = `${stdout}${stderr}`
+      if (stopped !== null) return finish(failure(stopped, output))
+      if (code === 0) return finish({ ok: true, output: tail(output) })
+      finish(failure(code === null ? `killed by ${signal}` : `exit code ${code}`, output))
     })
   })
 }
@@ -77,8 +122,13 @@ export function createIntegrator({ service, config, git = gitModule, check = run
       .catch(error => logger?.warn?.(`roadmap-board: merging ${task.id} failed: ${String(error?.stack ?? error)}`))
       .finally(() => {
         running.delete(projectId)
-        service.setIntegrating(projectId, null)
+        try {
+          service.setIntegrating(projectId, null)
+        } catch (error) {
+          logger?.warn?.(`roadmap-board: clearing the merge progress of ${task.id} failed: ${String(error?.message ?? error)}`)
+        }
       })
+      .catch(() => {})
     running.set(projectId, job)
     return true
   }
@@ -95,7 +145,13 @@ export function createIntegrator({ service, config, git = gitModule, check = run
     const main = await git.worktreeStatus(root, gitOptions)
     const mainProblem = notReady(main, base)
     if (mainProblem !== null) return record('blocked', `The main working tree ${root} is not ready: ${mainProblem}. Nothing was changed.`)
-    if (await git.branchHead(root, branch, gitOptions) === null) return record('blocked', `Branch ${branch} does not exist. Nothing was changed.`)
+    if (await git.branchHead(root, branch, gitOptions) === null) {
+      // A retry after a merge whose approval failed: only the approval is left (spec §2).
+      if (await mergedEarlier(root, task, base)) {
+        return approveMerged(projectId, task, mode, { base, commit: task.integration.commit, notes: ['Already merged earlier; nothing else to clean up.'] })
+      }
+      return record('blocked', `Branch ${branch} does not exist. Nothing was changed.`)
+    }
     const tree = typeof worktree === 'string' && worktree !== '' ? await git.worktreeStatus(worktree, gitOptions) : { exists: false }
     if (tree.exists) {
       const problem = notReady(/** @type {any} */ (tree), branch)
@@ -136,12 +192,30 @@ export function createIntegrator({ service, config, git = gitModule, check = run
     notes.push(deleted.ok ? `Deleted branch ${branch}.` : `Kept branch ${branch}: ${deleted.message}`)
 
     await record('merged', already ? `${branch} was already in ${base}.` : `Merged ${branch} into ${base} as ${String(commit).slice(0, 7)}.`, { commit, detail: notes.join('\n') })
-    if (mode === 'approve') {
-      try {
-        await service.approve({ projectId, taskId: task.id, merged: { base, commit, notes } })
-      } catch (error) {
-        logger?.warn?.(`roadmap-board: ${task.id} was merged but could not be approved: ${String(error?.message ?? error)}`)
-      }
+    await approveMerged(projectId, task, mode, { base, commit, notes })
+  }
+
+  /**
+   * Whether the task's last integration merged a commit that the base branch still contains.
+   * @param {string} root @param {any} task @param {string} base
+   */
+  async function mergedEarlier(root, task, base) {
+    const last = task.integration
+    if (last?.outcome !== 'merged' || typeof last.commit !== 'string' || !/^[0-9a-f]{40,64}$/.test(last.commit)) return false
+    return git.commitInBranch(root, last.commit, base, gitOptions)
+  }
+
+  /**
+   * In approve mode, approve the merged task. A failure leaves it in review, and a retry only approves.
+   * @param {string} projectId @param {any} task @param {'approve'|'merge'} mode
+   * @param {{ base: string, commit: string, notes: string[] }} merged
+   */
+  async function approveMerged(projectId, task, mode, merged) {
+    if (mode !== 'approve') return
+    try {
+      await service.approve({ projectId, taskId: task.id, merged })
+    } catch (error) {
+      logger?.warn?.(`roadmap-board: ${task.id} was merged but could not be approved: ${String(error?.message ?? error)}`)
     }
   }
 

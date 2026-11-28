@@ -7,7 +7,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 
 import { resolveConfig } from '../../src/config.mjs'
-import { createIntegrator } from '../../src/integrate.mjs'
+import { createIntegrator, runCheck } from '../../src/integrate.mjs'
 import { createRoadmapService } from '../../src/service.mjs'
 import { memoryTable } from '../../src/store.mjs'
 
@@ -160,4 +160,109 @@ test('a task without its own branch is approved the old way', async (t) => {
   await f.service.submit({ sessionId: 's2', cwd: f.main, taskId: 'M1.2', text: 'done' })
   assert.equal(await f.integrator.approve({ projectId: f.projectId, taskId: 'M1.2' }), false)
   await assert.rejects(f.integrator.merge({ projectId: f.projectId, taskId: 'M1.2' }), error => error.code === 'invalid-transition' || error.code === 'not-integrable')
+})
+
+test('a retry after a merge whose approve failed only approves', async (t) => {
+  const f = await fixture(t)
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  const original = f.service.approve
+  let failures = 1
+  f.service.approve = async (op) => {
+    if (failures-- > 0) throw new Error('storage went away')
+    return original(op)
+  }
+  const first = await f.approve()
+  assert.deepEqual([first.status, first.integration.outcome], ['review', 'merged'])
+  assert.equal(f.run(f.main, 'branch', '--list', f.branch), '')
+  const events = first.timeline.length
+  const second = await f.approve()
+  assert.deepEqual([second.status, second.integration.outcome], ['done', 'merged'])
+  assert.deepEqual(second.timeline.slice(events).map(event => event.kind), ['approve'], 'no blocked integrate event')
+})
+
+test('a merge conflict at merge time is aborted; the task stays in review', async (t) => {
+  const f = await fixture(t)
+  f.commit(f.wt, 'a.txt', 'two\n', 'task edit')
+  await f.submitTask()
+  f.run(f.main, 'worktree', 'remove', f.wt)
+  f.commit(f.main, 'a.txt', 'three\n', 'main edit')
+  const head = f.run(f.main, 'rev-parse', 'HEAD')
+  const task = await f.approve()
+  assert.deepEqual([task.status, task.integration.outcome], ['review', 'conflict'])
+  assert.match(task.integration.detail, /conflict: a\.txt/)
+  assert.equal(f.run(f.main, 'rev-parse', 'HEAD'), head)
+  assert.throws(() => f.run(f.main, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'))
+  assert.notEqual(f.run(f.main, 'branch', '--list', f.branch), '')
+})
+
+test('a missing task worktree with a clean merge merges and deletes the branch', async (t) => {
+  const f = await fixture(t)
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  f.run(f.main, 'worktree', 'remove', f.wt)
+  const task = await f.approve()
+  assert.deepEqual([task.status, task.integration.outcome], ['done', 'merged'])
+  assert.ok(fs.existsSync(path.join(f.main, 'b.txt')))
+  assert.equal(f.run(f.main, 'branch', '--list', f.branch), '')
+})
+
+test('two simultaneous approvals start exactly one integration', async (t) => {
+  const f = await fixture(t)
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  const results = await Promise.allSettled([
+    f.integrator.approve({ projectId: f.projectId, taskId: 'M1.1' }),
+    f.integrator.approve({ projectId: f.projectId, taskId: 'M1.1' }),
+  ])
+  await f.integrator.settled(f.projectId)
+  assert.deepEqual(results.filter(r => r.status === 'fulfilled').map(r => r.value), [true])
+  assert.deepEqual(results.filter(r => r.status === 'rejected').map(r => r.reason.code), ['integration-running'])
+  assert.equal((await f.taskNow()).status, 'done')
+})
+
+test('a failing cleanup of the progress marker never rejects the job', async (t) => {
+  const f = await fixture(t)
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  const warnings = []
+  const service = Object.create(f.service)
+  service.setIntegrating = (projectId, value) => {
+    if (value === null) throw new Error('store closed')
+    return f.service.setIntegrating(projectId, value)
+  }
+  const integrator = createIntegrator({ service, config: resolveConfig({ gitTimeoutMs: 20_000 }), logger: { warn: m => warnings.push(m) } })
+  const unhandled = []
+  const onUnhandled = reason => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+  t.after(() => process.off('unhandledRejection', onUnhandled))
+  assert.equal(await integrator.approve({ projectId: f.projectId, taskId: 'M1.1' }), true)
+  await integrator.settled(f.projectId)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(unhandled, [])
+  assert.ok(warnings.some(m => /store closed/.test(m)))
+  await assert.rejects(integrator.approve({ projectId: f.projectId, taskId: 'M1.1' }), error => error.code === 'invalid-transition', 'the run itself finished and freed the project')
+})
+
+test('runCheck: a timeout kills the whole process group', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-check-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const started = Date.now()
+  const result = await runCheck('(sleep 3; touch late.txt) & sleep 3', dir, { timeoutMs: 300 })
+  assert.equal(result.ok, false)
+  assert.match(result.output, /timed out after 300 ms/)
+  assert.ok(Date.now() - started < 2000, 'answered at the timeout')
+  await new Promise(resolve => setTimeout(resolve, 3500))
+  assert.equal(fs.existsSync(path.join(dir, 'late.txt')), false, 'the background child was killed too')
+})
+
+test('runCheck: exit codes, output, and output over the cap', async () => {
+  const dir = os.tmpdir()
+  assert.deepEqual(await runCheck('echo fine', dir, { timeoutMs: 5000 }), { ok: true, output: 'fine\n' })
+  const failed = await runCheck('echo boom >&2; exit 3', dir, { timeoutMs: 5000 })
+  assert.deepEqual(failed, { ok: false, output: 'exit code 3\nboom\n' })
+  const big = await runCheck("head -c 17000000 /dev/zero | tr '\\0' a; sleep 5", dir, { timeoutMs: 5000 })
+  assert.equal(big.ok, false)
+  assert.match(big.output, /^output exceeded 16 MB/)
+  assert.ok(big.output.length <= 4000)
 })

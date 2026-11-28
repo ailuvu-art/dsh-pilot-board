@@ -197,3 +197,17 @@ test('a merge that git() throws on is still aborted, and the error is rethrown',
   assert.equal(f.run(f.main, 'rev-parse', 'HEAD'), head)
   assert.equal(fs.readFileSync(path.join(f.main, 'a.txt'), 'utf8'), 'three\n')
 })
+
+test('commitInBranch: a full sha contained in the base branch', async (t) => {
+  const f = fixture(t)
+  const first = f.run(f.main, 'rev-parse', 'HEAD')
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  const task = f.run(f.wt, 'rev-parse', 'HEAD')
+  assert.equal(await git.commitInBranch(f.main, first, 'main', OPTS), true, 'the head itself counts')
+  assert.equal(await git.commitInBranch(f.main, task, 'main', OPTS), false)
+  f.commit(f.main, 'c.txt', 'c\n', 'main moved')
+  assert.equal(await git.commitInBranch(f.main, first, 'main', OPTS), true, 'an ancestor counts')
+  assert.equal(await git.commitInBranch(f.main, 'f'.repeat(40), 'main', OPTS), false, 'an unknown commit is not contained')
+  await assert.rejects(git.commitInBranch(f.main, 'HEAD', 'main', OPTS), TypeError)
+  await assert.rejects(git.commitInBranch(f.main, first.slice(0, 7), 'main', OPTS), TypeError)
+})
