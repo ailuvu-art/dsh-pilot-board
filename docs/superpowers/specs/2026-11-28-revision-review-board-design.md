@@ -11,7 +11,7 @@ v1, v2 … are successive submissions of one type on one task. New revision rows
 - `number` — 1 + the count of earlier revisions of that task and type, assigned inside the project write slot, so concurrent submissions get distinct numbers.
 - `at` — submission time (ms).
 
-Both fields are optional in the domain schema, so M3.1 rows without them stay valid (no domain version bump; older readers strip unknown keys). Listing sorts by `(number ?? 0, at ?? 0, id)` within a task and type and reports the position as the version, so a mix of old and new rows still reads v1, v2 … in order.
+Both fields are optional in the domain schema, so M3.1 rows without them stay valid (no domain version bump; older readers strip unknown keys). Listing sorts by `(number ?? 0, at ?? 0, id)` within a task and type and reports the position as the version, so old rows come before new ones (several old rows of one task and type are ordered by ID, since they carry no submission order; the live profile has none).
 
 ## Listing
 

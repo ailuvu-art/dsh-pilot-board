@@ -188,5 +188,5 @@
   "error.invalid-decision": "Quyết định không được chấp nhận; hãy kiểm tra lý do.",
   "error.unknown-revision": "Bảng không còn biết bản sửa đổi này.",
   "error.invalid-revision-id": "Mã bản sửa đổi không hợp lệ.",
-  "error.unavailable": "Host này không có nơi lưu bản sửa đổi."
+  "error.unavailable": "Nơi lưu trữ trên Host này hiện không dùng được."
 }

@@ -243,7 +243,7 @@ window.__ModuleLoader__.load({
         'error.invalid-decision': 'The decision was not accepted; check the reason.',
         'error.unknown-revision': 'That revision is no longer known to the board.',
         'error.invalid-revision-id': 'That revision ID is not valid.',
-        'error.unavailable': 'Revision storage is not available on this Host.',
+        'error.unavailable': 'Storage on this Host is not available right now.',
       }
     }
 
@@ -436,7 +436,7 @@ window.__ModuleLoader__.load({
         'error.invalid-decision': 'Quyết định không được chấp nhận; hãy kiểm tra lý do.',
         'error.unknown-revision': 'Bảng không còn biết bản sửa đổi này.',
         'error.invalid-revision-id': 'Mã bản sửa đổi không hợp lệ.',
-        'error.unavailable': 'Host này không có nơi lưu bản sửa đổi.',
+        'error.unavailable': 'Nơi lưu trữ trên Host này hiện không dùng được.',
       }
     }
 
@@ -1270,8 +1270,8 @@ window.__ModuleLoader__.load({
     /** Above this many line pairs the comparison shows a notice instead of a diff. */
     const MAX_DIFF_CELLS = 4_000_000
 
-    const emptyRevisions = () => ({
-      list: [], loaded: false, loadError: null, contents: new Map(), drafts: new Map(), pending: null, errors: new Map(), decided: new Map(),
+    const emptyRevisions = (projectId = null) => ({
+      projectId, list: [], loaded: false, pendingDecision: null, loadError: null, contents: new Map(), drafts: new Map(), pending: null, errors: new Map(), decided: new Map(),
     })
 
     /**
@@ -1282,11 +1282,13 @@ window.__ModuleLoader__.load({
      * list is re-read instead of overwriting a newer decision.
      */
     function createRevisions(projectId, onChange, timeoutMs = 10_000) {
-      const state = emptyRevisions()
+      const state = emptyRevisions(projectId)
       const base = `/projects/${encodeURIComponent(projectId)}/revisions`
       const loading = new Map()
       let active = true
       let listing = null
+      // A refresh asked for while a read is in flight: that read may predate the change.
+      let dirty = false
       let mutation = null
       const publish = () => {
         if (active) {
@@ -1304,7 +1306,11 @@ window.__ModuleLoader__.load({
 
       function refresh() {
         if (!active || state.pending !== null) return Promise.resolve()
-        if (listing !== null) return listing.done
+        if (listing !== null) {
+          dirty = true
+          return listing.done
+        }
+        dirty = false
         const read = boundedAttentionRequest(base, timeoutMs)
         listing = read
         read.done = read.result.then((payload) => {
@@ -1319,7 +1325,9 @@ window.__ModuleLoader__.load({
           state.loadError = error
           publish()
         }).finally(() => {
-          if (listing === read) listing = null
+          if (listing !== read) return
+          listing = null
+          if (dirty) return refresh()
         })
         return read.done
       }
@@ -1363,6 +1371,7 @@ window.__ModuleLoader__.load({
         if (decision !== 'approve' && (decision !== 'request-changes' || reason.trim() === '')) return
         stopListing()
         state.pending = id
+        state.pendingDecision = decision
         state.errors.delete(id)
         state.decided.delete(id)
         publish()
@@ -1382,6 +1391,7 @@ window.__ModuleLoader__.load({
         } finally {
           mutation = null
           state.pending = null
+          state.pendingDecision = null
           publish()
           // Also after an error: a stale row needs the newer decision; a lost answer may have saved.
           await refresh()
@@ -1899,7 +1909,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
      */
     function RevisionRowView({ row, expanded, onToggle, state, controls, t }) {
       const pending = state.pending === row.id
-      const locked = state.pending !== null
+      // Without decision storage there is no version to decide against.
+      const decidable = Number.isSafeInteger(row.decision?.version)
+      const locked = state.pending !== null || !decidable
       const draft = state.drafts.get(row.id) ?? ''
       const label = revisionLabel(row, t)
       const history = Array.isArray(row.decision?.history) ? [...row.decision.history].reverse() : []
@@ -1926,7 +1938,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           history.length === 0
             ? h('p', { className: 'rb-caption' }, t('revision.noDecision'))
             : h('ul', { className: 'rb-timeline' }, history.map(entry => h('li', { key: `d-${entry.version}`, className: 'rb-timeline-row' },
-                h('span', { className: 'rb-mono rb-caption' }, clockTime(entry.at)),
+                h('span', { className: 'rb-mono rb-caption', title: new Date(Number(entry.at)).toISOString?.() ?? '' }, clockTime(entry.at)),
                 h('span', null, `${t('actor.human')} · ${t(`revision.status.${entry.decision === 'approve' ? 'approve' : 'request-changes'}`)}`),
                 h('span'),
                 h('span', { className: 'rb-timeline-text' }, typeof entry.reason === 'string' && entry.reason !== '' ? entry.reason : t('revision.noReason'))))),
@@ -1943,9 +1955,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
               h('button', {
                 type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked,
                 onClick: () => { void controls?.decide(row.id, 'approve') },
-              }, pending ? t('revision.deciding') : t('revision.approve', { label })),
+              }, pending && state.pendingDecision === 'approve' ? t('revision.deciding') : t('revision.approve', { label })),
               h('button', { type: 'submit', className: 'rb-btn', disabled: locked || draft.trim() === '' },
-                t('revision.requestChanges', { label })))),
+                pending && state.pendingDecision === 'request-changes' ? t('revision.deciding') : t('revision.requestChanges', { label })))),
           h('p', { className: 'rb-caption', role: 'status' }, decided === undefined ? '' : t(`revision.decided.${decided}`, { label })),
           h(ErrorLine, { error: state.errors.get(row.id) ?? null, t })) : null)
     }
@@ -1961,6 +1973,18 @@ textarea.rb-input{min-height:54px;resize:vertical}
       })
     }
 
+    /** Revisions never change, so a diff is cached by its two IDs (a few recent pairs). */
+    const DIFF_CACHE = new Map()
+    function cachedDiff(from, to, before, after) {
+      const key = `${from.id}>${to.id}`
+      const hit = DIFF_CACHE.get(key)
+      if (hit !== undefined && hit.before === before && hit.after === after) return hit.ops
+      const ops = lineDiff(before, after)
+      DIFF_CACHE.set(key, { before, after, ops })
+      if (DIFF_CACHE.size > 8) DIFF_CACHE.delete(DIFF_CACHE.keys().next().value)
+      return ops
+    }
+
     /** The changes from one revision to another of the same type. */
     function DiffView({ from, to, state, t }) {
       const before = state.contents.get(from.id)
@@ -1969,7 +1993,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         const failed = before?.error ?? after?.error
         return failed === undefined ? h('p', { className: 'rb-caption', role: 'status' }, t('revision.loading')) : h(ErrorLine, { error: failed, t })
       }
-      const ops = lineDiff(before.content, after.content)
+      const ops = cachedDiff(from, to, before.content, after.content)
       if (ops === null) return h('p', { className: 'rb-notice' }, t('revision.diffTooLarge'))
       const added = ops.filter(op => op.kind === 'add').length
       const removed = ops.filter(op => op.kind === 'del').length
@@ -2439,7 +2463,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         if (typeof projectId !== 'string' || projectId === '') return undefined
         const active = createRevisions(projectId, setRevisionState)
         revisionControl.current = active
-        setRevisionState(emptyRevisions())
+        setRevisionState(emptyRevisions(projectId))
         return () => {
           active.dispose()
           if (revisionControl.current === active) revisionControl.current = null
@@ -2518,7 +2542,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The claimant session could not be opened.')),
         ownTaskId: null,
         startingId,
-        revisions: projectId !== null && view?.project?.projectId === projectId
+        revisions: projectId !== null && view?.project?.projectId === projectId && revisionState.projectId === projectId
           ? { state: revisionState, controls: revisionControl.current } : undefined,
       }
       const scope = claimScope(sessionStore, store, sessionId)
@@ -2833,7 +2857,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         attention: createAttention,
         attentionContent: AttentionContent,
         revisions: createRevisions,
-        emptyRevisions: () => emptyRevisions(),
+        emptyRevisions: (projectId) => emptyRevisions(projectId),
         revisionGroups: (list, taskId) => revisionGroups(list, taskId),
         revisionSection: RevisionSectionView,
         revisionRow: RevisionRowView,

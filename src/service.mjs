@@ -808,10 +808,6 @@ export function createRoadmapService({
   let closed = false
 
   /**
-   * The stored decision row of a revision, ignoring a row that does not match it.
-   * @param {Revision} revision @returns {DecisionRow|undefined}
-   */
-  /**
    * Every well-formed revision row of one project (M3.3), as stored.
    * @param {string} projectId @returns {StoredRevision[]}
    */
@@ -823,6 +819,10 @@ export function createRoadmapService({
       .filter(row => row !== null)
   }
 
+  /**
+   * The stored decision row of a revision, ignoring a row that does not match it.
+   * @param {Revision} revision @returns {DecisionRow|undefined}
+   */
   function ownDecisionRow(revision) {
     const row = decisions?.get(revision.id)
     if (row === undefined) return undefined

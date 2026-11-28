@@ -2031,3 +2031,42 @@ test('a task card shows its revisions only when the board has some for it, in ev
     assert.equal(walk(none).some(node => node.type?.name === 'RevisionSection'), false)
   }
 })
+
+test('a refresh asked for during a list read reads once more afterwards', async () => {
+  const oldFetch = globalThis.fetch
+  const answers = []
+  let reads = 0
+  globalThis.fetch = () => { reads += 1; return new Promise(resolve => answers.push(resolve)) }
+  try {
+    let state
+    const controls = hooks.revisions('p', value => { state = value })
+    const first = controls.refresh()
+    void controls.refresh()
+    void controls.refresh()
+    assert.equal(reads, 1)
+    answers.shift()(jsonResponse({ revisions: [] }))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(reads, 2, 'the merged refresh reads again')
+    answers.shift()(jsonResponse({ revisions: [summary(PLAN1, 'plan', 1)] }))
+    await first
+    assert.deepEqual(state.list.map(row => row.id), [PLAN1])
+    assert.equal(state.projectId, 'p')
+    controls.dispose()
+  } finally { globalThis.fetch = oldFetch }
+})
+
+test('without decision storage a revision shows no usable decision form', () => {
+  const t = translate(locales.en)
+  const row = summary(PLAN1, 'plan', 1, null)
+  const tree = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: revisionState({ list: [row], drafts: new Map([[PLAN1, 'why']]) }), controls: {}, t })
+  assert.equal(buttonNamed(tree, 'Approve Plan v1').props.disabled, true)
+  assert.equal(buttonNamed(tree, 'Request changes to Plan v1').props.disabled, true)
+})
+
+test('only the pending decision button reads Saving…', () => {
+  const t = translate(locales.en)
+  const row = summary(PLAN1, 'plan', 1)
+  const tree = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: revisionState({ list: [row], pending: PLAN1, pendingDecision: 'request-changes' }), controls: {}, t })
+  assert.ok(buttonNamed(tree, 'Approve Plan v1'))
+  assert.ok(buttonNamed(tree, 'Saving…'))
+})

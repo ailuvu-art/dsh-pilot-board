@@ -188,5 +188,5 @@
   "error.invalid-decision": "The decision was not accepted; check the reason.",
   "error.unknown-revision": "That revision is no longer known to the board.",
   "error.invalid-revision-id": "That revision ID is not valid.",
-  "error.unavailable": "Revision storage is not available on this Host."
+  "error.unavailable": "Storage on this Host is not available right now."
 }
