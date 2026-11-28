@@ -80,6 +80,45 @@ A `todo` task whose dependencies are done shows two controls:
 
 Start never deletes anything: if the branch or path already exists it stops with `worktree-exists`, and a later failure keeps the worktree and session and names them in the error. Both controls need the DSH session controller and working-directory service; without them `GET /api/roadmap-board/capabilities` reports `start: false` and the controls are hidden.
 
+## Milestone feedback inbox
+
+Feedback on accepted work (a bug, an addition, a change) goes to the milestone's **Feedback inbox**, not back into the accepted task. Accepted tasks stay `done`. Feedback isn't scheduled work until you create or link a task. Only humans use the inbox: there are no agent tools for it.
+
+```mermaid
+flowchart LR
+  F[Pending feedback] -->|Link to task| L[Linked]
+  F -->|Close + reason| C[Closed]
+  F -->|Create follow-up| D[Draft: task id + Markdown]
+  D -->|you merge it into the base branch| P[Check publication]
+  P -->|marker found in the task| L
+  P -->|not yet| D
+  P -->|id collision| R[Regenerate] --> D
+  D -->|Cancel draft| F
+```
+
+- **Collect.** Every milestone row, including a milestone at 100%, has a **Feedback inbox** button with its pending count. Inside the inbox, choose **Add feedback**. A `done` task card offers **Give feedback**, which pre-fills that task as the source. Only non-blank text is required. The category (bug, addition, or change) is optional.
+- **Triage.** The inbox opens on **Pending**. **History** lists linked and closed items. For a pending item, you can:
+  - **Link to task**: pick any task in the roadmap, for example when the work is already tracked.
+  - **Close**: enter a reason. The reason is required.
+  - **Create follow-up**: create a new task. See the next item.
+- **Create a follow-up task.** Enter a one-line title and the done criteria, one per line.
+  - The destination is the item's milestone by default. You can select any other milestone in the roadmap.
+  - **Prepare task** reserves the next free task ID. The inbox then shows the ID, the base commit, and the exact Markdown block, including the line `<!-- roadmap-feedback:<id> -->`.
+  - While a draft exists, you can't link or close the item.
+- **Publish it yourself.** The plugin never writes to the repository.
+  1. On a branch from the base branch, add the copied block under the destination milestone in `ROADMAP.md`. Keep the marker line exactly as it is.
+  2. Merge the branch into the base branch through your normal Git process.
+  3. Choose **Check publication**. The plugin links the item once the marker appears inside the reserved task on the base branch. The board then reloads, and the new `todo` task counts toward its milestone's progress.
+  
+  Opening an inbox also checks its drafts. Feature branches and uncommitted edits are never read.
+- **Conflicts.**
+  - **Collision**: the reserved ID is already taken on the base branch. The inbox shows the server's message and the marker line. If that task has the same title, it's probably your follow-up: add the marker line inside it and check again. Otherwise, choose **Regenerate task id** to reserve a new ID against the latest base.
+  - **Duplicate or misplaced marker**: the message explains how to fix the roadmap.
+  - **Cancel draft** drops the draft so you can link, close, or prepare it again. A cancelled ID is never reused. If the marker is already published correctly, the item is linked instead.
+- **Linked items** show the target task's ID, title, and current status from the board. If the target leaves the roadmap, the inbox reports that the task is no longer in the roadmap. If the roadmap can't be read, the inbox reports that the status is unknown.
+- **Errors and retry.** Errors appear inline in the inbox, and your typed text is kept. If someone else changed the item first (409), the item shows its latest state, and your unsent text stays available to copy. If the Host can't reach feedback storage or the roadmap (503), choose **Try again** to resend the same request.
+- Counts come from `GET /api/roadmap-board/projects/<projectId>/feedback`. This single request reads feedback storage, not Git. A published draft stays pending until you check publication or open its inbox.
+
 ## Install (web profile)
 
 ```bash

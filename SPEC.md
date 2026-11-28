@@ -203,6 +203,7 @@ The follow-up is a user message in the session log, so it is reconstructable fro
 - **Review cards**: summary from `submit`, **Approve** and **Feedback** (text box) buttons.
 - **Actions menu** per card: Release, Reopen (when allowed).
 - **Timeline**: per task inside the card, and a project-wide view (newest first, filter by milestone).
+- **Feedback inbox** (§10.2): every milestone row has an inbox entry with its pending count (one `GET /projects/:projectId/feedback` per board view); a `done` task card offers Give feedback with the task pre-filled. Pending/History views, link, close with a reason, create follow-up (prepare, publication instructions, Check publication, Regenerate on collision, Cancel draft). A link forces `POST /reload`. Multi-line done criteria render one line per criterion.
 - **Errors**: validation errors from §4 at the top, with line numbers.
 - **Live update**: the board subscribes to an SSE stream; every mutation pushes a new view. No client polling.
 - Strings come from the `roadmapBoard` locale namespace (`en`, `vi`); colours only from `--dsw-alias-*` tokens.
