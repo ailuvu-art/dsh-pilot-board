@@ -1840,3 +1840,545 @@ test('a different concurrently saved reply preserves a recoverable unsent draft 
     assert.equal(buttonNamed(tree, 'Send reply'), undefined)
   } finally { globalThis.fetch = oldFetch }
 })
+
+/* ── milestone feedback inbox (M6.3) ─────────────────────────────────────── */
+
+/** A 100% milestone M1 (M1.1 done, M1.2 done) and an open M2. */
+function feedbackView() {
+  const task = (id, status, extra = {}) => ({
+    id, title: `Task ${id}`, description: '', doneWhen: null, depends: [], status, claim: null, lastSummary: null, timeline: [], ...extra,
+  })
+  return {
+    v: 1,
+    project: { projectId: 'p1', repoName: 'repo', baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abcdef1234567890' },
+    title: 'Demo', errors: [],
+    milestones: [
+      { id: 'M1', title: 'Foundation', progress: { done: 2, total: 2 }, tasks: [task('M1.1', 'done'), task('M1.2', 'done')] },
+      { id: 'M2', title: 'Later', progress: { done: 0, total: 1 }, tasks: [task('M2.1', 'in_progress')] },
+    ],
+    removedTasks: [], updatedAt: 5,
+  }
+}
+
+const fbItem = (id, extra = {}) => ({
+  id, projectId: 'p1', milestoneId: 'M1', sourceTaskId: null, text: `Feedback ${id}`, category: null, actor: 'human',
+  createdAt: 1_800_000_000_000, version: 1, status: 'pending', resolution: null, ...extra,
+})
+const preparedItem = (id, publication, extra = {}) => fbItem(id, {
+  version: 2,
+  conversion: { destinationMilestoneId: 'M1', title: 'Fix it', criteria: 'works\nand is tested', taskId: 'M1.3', baseCommit: 'abcdef1234567890', actor: 'human', createdAt: 1 },
+  preview: {
+    taskId: 'M1.3', baseCommit: 'abcdef1234567890', destinationMilestoneId: 'M1',
+    markdown: `### M1.3: Fix it\n- Done when: works\n  and is tested\n- Depends: —\n<!-- roadmap-feedback:${id} -->\n`,
+  },
+  publication,
+  ...extra,
+})
+
+/** A fetch scripted by `route(url, init)` → body (or a Response-like with ok:false), recording calls. */
+function scriptedFetch(route) {
+  const calls = []
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url, method: init.method ?? 'GET', body: init.body === undefined ? undefined : JSON.parse(init.body) })
+    const answer = await route(url, init)
+    if (answer !== null && typeof answer === 'object' && answer.__status !== undefined) {
+      const { __status, ...payload } = answer
+      return { ok: false, status: __status, statusText: 'Error', json: async () => payload }
+    }
+    return { ok: true, status: 200, statusText: 'OK', json: async () => answer }
+  }
+  return { calls, fetchImpl }
+}
+
+async function withFetch(fetchImpl, fn) {
+  const old = globalThis.fetch
+  globalThis.fetch = fetchImpl
+  try {
+    return await fn()
+  } finally {
+    globalThis.fetch = old
+  }
+}
+
+/** An inbox controller over `items`, with its last published state. */
+function inbox(milestoneId = 'M1', callbacks = {}) {
+  const box = { state: null, linked: 0, changed: 0 }
+  box.controls = hooks.feedbackInbox('p1', milestoneId, (value) => { box.state = value }, {
+    onLinked: () => { box.linked += 1 }, onChanged: () => { box.changed += 1 }, ...callbacks,
+  })
+  return box
+}
+
+/** A tree with every function component rendered (the hooks are stubs), so walk() sees nested elements. */
+function expand(node, depth = 0) {
+  if (Array.isArray(node)) return node.map(child => expand(child, depth))
+  if (node === null || typeof node !== 'object' || !('type' in node) || depth > 60) return node
+  if (typeof node.type === 'function') return expand(node.type(node.props ?? {}), depth + 1)
+  return { ...node, props: { ...node.props, children: expand(node.props?.children, depth + 1) } }
+}
+
+function inboxTree(state, { milestoneId = 'M1', controls = {}, dict = locales.en, view = feedbackView() } = {}) {
+  const milestone = view.milestones.find(entry => entry.id === milestoneId)
+  return expand(hooks.feedbackContent({
+    milestone, milestones: view.milestones, index: hooks.taskIndex(view), baseBranch: view.project.baseBranch,
+    state, controls, t: translate(dict),
+  }))
+}
+
+const LIST = '/api/roadmap-board/projects/p1/milestones/M1/feedback'
+
+test('feedback counts come from one project-wide request and show on a 100% milestone', async () => {
+  const { calls, fetchImpl } = scriptedFetch(() => ({ counts: { M1: { pending: 2, linked: 1, closed: 0, prepared: 1 } } }))
+  const counts = await withFetch(fetchImpl, () => hooks.requests.feedbackCounts('p &1'))
+  assert.deepEqual(calls.map(call => `${call.method} ${call.url}`), ['GET /api/roadmap-board/projects/p%20%261/feedback'])
+  assert.deepEqual(counts.M1, { pending: 2, linked: 1, closed: 0, prepared: 1 })
+
+  await withFetch(scriptedFetch(() => ({ counts: { M1: { pending: 2, linked: 1, closed: 0, prepared: 1 } } })).fetchImpl,
+    () => hooks.requests.feedbackCounts('p1'))
+  const tr = translate(locales.en)
+  hooks.renderSnapshot(feedbackView(), tr, 'fb-render')
+  const board = hooks.board({ sessionId: 'fb-render', t: tr })
+  const row = findComponent(board, 'MilestoneRow')
+  assert.equal(row.props.milestone.id, 'M1')
+  assert.deepEqual(row.props.milestone.progress, { done: 2, total: 2 })
+  const tree = row.type(row.props)
+  const entry = buttonsOf(tree).find(node => /Feedback inbox/.test(textOf(node)))
+  assert.ok(entry, 'a 100% milestone still has a Feedback inbox entry point')
+  assert.match(textOf(entry), /2 pending/)
+  // Collapsed or not, the entry point renders; zero is shown too.
+  const other = row.type({ ...row.props, milestone: feedbackView().milestones[1], feedbackCount: 0 })
+  assert.match(textOf(buttonsOf(other).find(node => /Feedback inbox/.test(textOf(node)))), /0 pending/)
+})
+
+test('a done task offers Give feedback with its task id; other tasks do not', () => {
+  const tr = translate(locales.en)
+  const opened = []
+  hooks.renderSnapshot(feedbackView(), tr, 'fb-card')
+  const board = hooks.board({ sessionId: 'fb-card', t: tr })
+  const row = findComponent(board, 'MilestoneRow')
+  const handlers = { ...row.props.handlers, openFeedback: (milestoneId, taskId) => opened.push([milestoneId, taskId]) }
+  const cards = walk(row.type({ ...row.props, open: true, handlers })).filter(node => node.type?.name === 'TaskCard')
+  const done = cards.find(card => card.props.task.id === 'M1.1')
+  const button = buttonNamed(done.type(done.props), 'Give feedback')
+  assert.ok(button, 'done task has Give feedback')
+  button.props.onClick()
+  assert.deepEqual(opened, [['M1', 'M1.1']])
+  const m2 = findComponent(board, 'MilestoneRow')
+  const active = walk(m2.type({ ...m2.props, milestone: feedbackView().milestones[1], open: true, handlers }))
+    .find(node => node.type?.name === 'TaskCard')
+  assert.equal(buttonNamed(active.type(active.props), 'Give feedback'), undefined, 'not for an unfinished task')
+})
+
+test('capture from a done task prefills the source task and posts text, category and sourceTaskId', async () => {
+  const added = fbItem('fb-9', { sourceTaskId: 'M1.1', category: 'bug', text: 'CI is slow' })
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'POST' ? { feedback: added } : { feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openCapture('M1.1')
+    let tree = inboxTree(box.state, { controls: box.controls })
+    const source = walk(tree).find(node => node.type === 'select' && node.props.name === 'sourceTaskId')
+    assert.equal(source.props.value, 'M1.1', 'the source task is prefilled')
+    assert.deepEqual(walk(source).filter(node => node.type === 'option').map(node => node.props.value), ['', 'M1.1', 'M1.2'], 'only done tasks of this milestone')
+    const save = buttonNamed(tree, 'Save feedback')
+    assert.equal(save.props.disabled, true, 'blank text cannot be saved')
+    box.controls.draft('capture', { text: 'CI is slow', category: 'bug' })
+    tree = inboxTree(box.state, { controls: box.controls })
+    assert.equal(buttonNamed(tree, 'Save feedback').props.disabled, false)
+    const posting = box.controls.submit('add')
+    assert.equal(box.state.busy, 'capture', 'in flight')
+    assert.equal(buttonNamed(inboxTree(box.state, { controls: box.controls }), 'Saving…').props.disabled, true)
+    await posting
+    assert.deepEqual(box.state.items.map(item => item.id), ['fb-9'])
+    assert.equal(box.state.drafts.has('capture'), false, 'the form closes after saving')
+    assert.equal(box.changed, 1, 'counts refresh')
+  })
+  assert.deepEqual(calls.map(call => `${call.method} ${call.url}`), [`GET ${LIST}`, `POST ${LIST}`])
+  assert.deepEqual(calls[1].body, { text: 'CI is slow', category: 'bug', sourceTaskId: 'M1.1' })
+})
+
+test('a milestone capture omits the source task and a blank category', async () => {
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'POST' ? { feedback: fbItem('fb-1') } : { feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    box.controls.openCapture(null)
+    box.controls.draft('capture', { text: '  docs are thin  ' })
+    await box.controls.submit('add')
+  })
+  assert.deepEqual(calls.at(-1).body, { text: '  docs are thin  ' })
+})
+
+test('the inbox shows pending items by default and linked/closed ones in history', async () => {
+  const items = [
+    fbItem('fb-1'),
+    fbItem('fb-2', { status: 'closed', version: 2, resolution: { actor: 'human', at: 2, reason: 'Not a bug' } }),
+    fbItem('fb-3', { status: 'linked', version: 2, resolution: { actor: 'human', at: 2, targetTaskId: 'M2.1' }, targetAvailable: true, target: { taskId: 'M2.1', title: 'Task M2.1', status: 'todo', milestoneId: 'M2' } }),
+  ]
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: items }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    let tree = inboxTree(box.state, { controls: box.controls })
+    let text = textOf(tree)
+    assert.match(text, /Feedback fb-1/)
+    assert.doesNotMatch(text, /Feedback fb-2|Feedback fb-3/)
+    assert.ok(buttonsOf(tree).find(node => /Pending \(1\)/.test(textOf(node))))
+    assert.ok(buttonsOf(tree).find(node => /History \(2\)/.test(textOf(node))))
+    box.controls.setFilter('history')
+    tree = inboxTree(box.state, { controls: box.controls })
+    text = textOf(tree)
+    assert.doesNotMatch(text, /Feedback fb-1/)
+    assert.match(text, /Feedback fb-2/)
+    assert.match(text, /Closed/)
+    assert.match(text, /Not a bug/)
+    assert.match(text, /Linked/)
+    // The target's status comes from the board's canonical state (in_progress), not the stale item (todo).
+    assert.match(text, /M2\.1.*Task M2\.1.*In progress/)
+  })
+})
+
+test('link and close post the item version; a link forces a board reload', async () => {
+  const linked = fbItem('fb-1', { status: 'linked', version: 2, resolution: { actor: 'human', at: 2, targetTaskId: 'M2.1' }, targetAvailable: true, target: null })
+  const closed = fbItem('fb-2', { status: 'closed', version: 4, resolution: { actor: 'human', at: 2, reason: 'dup' } })
+  const { calls, fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'GET') return { feedback: [fbItem('fb-1'), fbItem('fb-2', { version: 3 })] }
+    return { feedback: JSON.parse(init.body).targetTaskId ? linked : closed }
+  })
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openForm('fb-1', 'link')
+    let tree = inboxTree(box.state, { controls: box.controls })
+    const select = walk(tree).find(node => node.type === 'select' && node.props.name === 'targetTaskId')
+    assert.deepEqual(walk(select).filter(node => node.type === 'option').map(node => node.props.value), ['', 'M1.1', 'M1.2', 'M2.1'])
+    assert.equal(buttonNamed(tree, 'Link task').props.disabled, true, 'pick a task first')
+    box.controls.draft('link:fb-1', { targetTaskId: 'M2.1' })
+    await box.controls.submit('link', 'fb-1')
+    assert.equal(box.linked, 1, 'a manual link forces the board reload')
+
+    box.controls.openForm('fb-2', 'close')
+    tree = inboxTree(box.state, { controls: box.controls })
+    assert.equal(buttonNamed(tree, 'Close item').props.disabled, true, 'a reason is required')
+    box.controls.draft('close:fb-2', { reason: '   ' })
+    await box.controls.submit('close', 'fb-2')
+    box.controls.draft('close:fb-2', { reason: 'dup' })
+    await box.controls.submit('close', 'fb-2')
+    assert.equal(box.linked, 1, 'closing does not reload the board')
+    assert.deepEqual(box.state.items.map(item => item.status), ['linked', 'closed'])
+  })
+  const posts = calls.filter(call => call.method === 'POST')
+  assert.deepEqual(posts.map(call => call.url), [
+    '/api/roadmap-board/projects/p1/feedback/fb-1/resolve',
+    '/api/roadmap-board/projects/p1/feedback/fb-2/resolve',
+  ], 'a blank reason is never sent')
+  assert.deepEqual(posts.map(call => call.body), [{ version: 1, targetTaskId: 'M2.1' }, { version: 3, reason: 'dup' }])
+})
+
+test('create follow-up defaults to the source milestone and can target another one', async () => {
+  const { calls, fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'GET') return { feedback: [fbItem('fb-1'), fbItem('fb-2')] }
+    const id = url.includes('fb-1') ? 'fb-1' : 'fb-2'
+    const item = preparedItem(id, { state: 'awaiting-publication' })
+    return { feedback: item, preview: item.preview }
+  })
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openForm('fb-1', 'convert')
+    let tree = inboxTree(box.state, { controls: box.controls })
+    const destination = walk(tree).find(node => node.type === 'select' && node.props.name === 'destinationMilestoneId')
+    assert.equal(destination.props.value, 'M1', 'the source milestone by default')
+    assert.deepEqual(walk(destination).filter(node => node.type === 'option').map(node => node.props.value), ['M1', 'M2'])
+    assert.equal(buttonNamed(tree, 'Prepare task').props.disabled, true, 'title and criteria are required')
+    box.controls.draft('convert:fb-1', { title: 'Two\nlines', criteria: 'ok' })
+    tree = inboxTree(box.state, { controls: box.controls })
+    assert.equal(buttonNamed(tree, 'Prepare task').props.disabled, true, 'the title is one line')
+    box.controls.draft('convert:fb-1', { title: 'Fix it', criteria: 'works\nand is tested' })
+    await box.controls.submit('convert', 'fb-1')
+    box.controls.openForm('fb-2', 'convert')
+    box.controls.draft('convert:fb-2', { title: 'Elsewhere', criteria: 'done', destinationMilestoneId: 'M2' })
+    await box.controls.submit('convert', 'fb-2')
+  })
+  const posts = calls.filter(call => call.method === 'POST')
+  assert.deepEqual(posts.map(call => call.url), [
+    '/api/roadmap-board/projects/p1/feedback/fb-1/conversion',
+    '/api/roadmap-board/projects/p1/feedback/fb-2/conversion',
+  ])
+  assert.deepEqual(posts[0].body, { version: 1, title: 'Fix it', criteria: 'works\nand is tested', destinationMilestoneId: 'M1' })
+  assert.deepEqual(posts[1].body, { version: 1, title: 'Elsewhere', criteria: 'done', destinationMilestoneId: 'M2' })
+})
+
+test('a prepared draft shows the task id, base commit, Markdown as text and publication steps; Check publication waits', async () => {
+  const item = preparedItem('fb-1', { state: 'awaiting-publication' })
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET'
+    ? { feedback: [item] }
+    : { state: 'awaiting-publication', feedback: item }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    let tree = inboxTree(box.state, { controls: box.controls })
+    const text = textOf(tree)
+    assert.match(text, /M1\.3/)
+    assert.match(text, /abcdef1/)
+    assert.match(text, /ROADMAP\.md/)
+    assert.match(text, /main/)
+    assert.match(text, /marker line/)
+    const pre = walk(tree).find(node => node.type === 'pre' && /roadmap-feedback:fb-1/.test(textOf(node)))
+    assert.equal(textOf(pre), item.preview.markdown, 'the exact Markdown, as text')
+    assert.ok(buttonNamed(tree, 'Copy Markdown'))
+    assert.match(text, /Not on main yet/)
+    assert.equal(buttonNamed(tree, 'Regenerate task id'), undefined, 'no regenerate without a collision')
+    for (const label of ['Link to task', 'Close', 'Create follow-up']) assert.equal(buttonNamed(tree, label), undefined, `${label} is locked while a draft is prepared`)
+    await box.controls.submit('reconcile', 'fb-1')
+    assert.equal(box.linked, 0)
+    tree = inboxTree(box.state, { controls: box.controls })
+    assert.match(textOf(tree), /Not on main yet/)
+  })
+  assert.deepEqual(calls.at(-1), { url: '/api/roadmap-board/projects/p1/feedback/fb-1/reconcile', method: 'POST', body: {} })
+})
+
+test('Check publication links once published and forces a board reload', async () => {
+  const item = preparedItem('fb-1', { state: 'awaiting-publication' })
+  const linked = { ...item, status: 'linked', version: 3, publication: undefined, preview: undefined, resolution: { actor: 'human', at: 3, targetTaskId: 'M1.3' }, targetAvailable: true, target: { taskId: 'M1.3', title: 'Fix it', status: 'todo', milestoneId: 'M1' } }
+  const { fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET' ? { feedback: [item] } : { state: 'linked', feedback: linked }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    await box.controls.submit('reconcile', 'fb-1')
+    assert.equal(box.linked, 1)
+    assert.equal(box.state.items[0].status, 'linked')
+  })
+})
+
+test('a listing that reconciled a prepared item to linked also reloads the board', async () => {
+  let linkedNow = false
+  const item = preparedItem('fb-1', { state: 'awaiting-publication' })
+  const linked = { ...item, status: 'linked', version: 3, resolution: { actor: 'human', at: 3, targetTaskId: 'M1.3' }, targetAvailable: true, target: null }
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: [linkedNow ? linked : item] }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    assert.equal(box.linked, 0)
+    linkedNow = true
+    await box.controls.refresh()
+    assert.equal(box.linked, 1)
+  })
+})
+
+test('a collision shows the server message, the marker line, the likely-same hint and Regenerate', async () => {
+  const conflict = { kind: 'collision', message: 'M1.3 is already on main without the marker.', marker: '<!-- roadmap-feedback:fb-1 -->', likelySame: true }
+  const item = preparedItem('fb-1', { state: 'conflict', conflict })
+  const regenerated = preparedItem('fb-1', { state: 'awaiting-publication' }, { version: 3 })
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET' ? { feedback: [item] } : { feedback: regenerated, preview: regenerated.preview }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    const tree = inboxTree(box.state, { controls: box.controls })
+    const text = textOf(tree)
+    assert.match(text, /already on main without the marker/)
+    assert.ok(walk(tree).some(node => (node.type === 'pre' || node.type === 'code') && textOf(node) === conflict.marker), 'the marker line is shown verbatim')
+    assert.match(text, /same title/)
+    const regenerate = buttonNamed(tree, 'Regenerate task id')
+    assert.ok(regenerate)
+    await box.controls.submit('regenerate', 'fb-1')
+    assert.equal(box.state.items[0].version, 3)
+  })
+  assert.deepEqual(calls.at(-1).body, { version: 2, regenerate: true })
+  assert.equal(calls.at(-1).url, '/api/roadmap-board/projects/p1/feedback/fb-1/conversion')
+})
+
+test('other publication conflicts show their message without Regenerate', () => {
+  const item = preparedItem('fb-1', { state: 'conflict', conflict: { kind: 'misplaced-marker', message: 'The marker sits under M2.1; move it into M1.3.' } })
+  const tree = inboxTree({ ...hooks.emptyInbox(), loaded: true, items: [item] })
+  assert.match(textOf(tree), /move it into M1\.3/)
+  assert.equal(buttonNamed(tree, 'Regenerate task id'), undefined)
+  const errored = preparedItem('fb-1', { state: 'error', error: { code: 'roadmap-missing', message: 'ROADMAP.md is missing on main.' } })
+  assert.match(textOf(inboxTree({ ...hooks.emptyInbox(), loaded: true, items: [errored] })), /ROADMAP\.md is missing on main/)
+})
+
+test('Cancel draft posts cancel with the version and unlocks the item; a linked answer reloads the board', async () => {
+  const item = preparedItem('fb-1', { state: 'awaiting-publication' })
+  let answer = { state: 'cancelled', feedback: fbItem('fb-1', { version: 3, conversion: null, retiredTaskIds: ['M1.3'] }) }
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET' ? { feedback: [item] } : answer))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    assert.ok(buttonNamed(inboxTree(box.state, { controls: box.controls }), 'Cancel draft'))
+    await box.controls.submit('cancel', 'fb-1')
+    const tree = inboxTree(box.state, { controls: box.controls })
+    assert.ok(buttonNamed(tree, 'Create follow-up'), 'the item is pending again')
+    assert.equal(box.linked, 0)
+    answer = { state: 'linked', feedback: { ...item, status: 'linked', version: 3, resolution: { actor: 'human', at: 3, targetTaskId: 'M1.3' }, targetAvailable: true, target: null } }
+    await box.controls.refresh()
+    await box.controls.submit('cancel', 'fb-1')
+    assert.equal(box.linked, 1)
+  })
+  assert.deepEqual(calls.filter(call => call.method === 'POST')[0].body, { version: 2, cancel: true })
+})
+
+test('a linked target that left the roadmap and one that is unknown render distinctly', () => {
+  const base = { status: 'linked', version: 2, resolution: { actor: 'human', at: 2, targetTaskId: 'M7.7' } }
+  const state = (extra) => ({ ...hooks.emptyInbox(), loaded: true, filter: 'history', items: [fbItem('fb-1', { ...base, ...extra })] })
+  const gone = textOf(inboxTree(state({ targetAvailable: false, target: null })))
+  const unknown = textOf(inboxTree(state({ targetAvailable: null, target: null })))
+  assert.match(gone, /M7\.7/)
+  assert.match(gone, /no longer in the roadmap/)
+  assert.match(unknown, /M7\.7/)
+  assert.match(unknown, /status unknown/)
+  assert.doesNotMatch(unknown, /no longer in the roadmap/)
+})
+
+test('a 409 keeps the entered text and refreshes the item from the returned latest record', async () => {
+  const latest = fbItem('fb-1', { status: 'closed', version: 2, resolution: { actor: 'human', at: 2, reason: 'someone else closed it' } })
+  const { fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET'
+    ? { feedback: [fbItem('fb-1')] }
+    : { __status: 409, code: 'feedback-conflict', message: 'Feedback fb-1 is already closed.', feedback: latest }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openForm('fb-1', 'convert')
+    box.controls.draft('convert:fb-1', { title: 'My title', criteria: 'My criteria' })
+    await box.controls.submit('convert', 'fb-1')
+    assert.equal(box.state.items[0].version, 2, 'the latest record replaced the stale one')
+    assert.equal(box.state.items[0].status, 'closed')
+    assert.deepEqual(box.state.drafts.get('convert:fb-1'), { title: 'My title', criteria: 'My criteria', destinationMilestoneId: 'M1' })
+    assert.equal(box.state.errors.get('fb-1')?.code, 'feedback-conflict')
+    const tree = inboxTree(box.state, { controls: box.controls })
+    const text = textOf(tree)
+    assert.match(text, /Feedback fb-1/, 'the conflicted item stays visible in the pending view')
+    assert.match(text, /already closed/)
+    const kept = walk(tree).filter(node => node.type === 'textarea' && node.props.readOnly).map(node => node.props.value)
+    assert.ok(kept.some(value => /My title/.test(value) && /My criteria/.test(value)), 'the unsent text stays copyable')
+  })
+})
+
+test('a 409 on a still-pending item keeps the form open with the draft for a retry at the new version', async () => {
+  let fail = true
+  const { calls, fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'GET') return { feedback: [fbItem('fb-1')] }
+    if (fail) {
+      fail = false
+      return { __status: 409, code: 'feedback-conflict', message: 'changed', feedback: fbItem('fb-1', { version: 5 }) }
+    }
+    return { feedback: fbItem('fb-1', { status: 'closed', version: 6, resolution: { actor: 'human', at: 1, reason: 'Kept reason' } }) }
+  })
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openForm('fb-1', 'close')
+    box.controls.draft('close:fb-1', { reason: 'Kept reason' })
+    await box.controls.submit('close', 'fb-1')
+    const tree = inboxTree(box.state, { controls: box.controls })
+    const field = walk(tree).find(node => node.type === 'textarea' && node.props.name === 'reason')
+    assert.equal(field.props.value, 'Kept reason')
+    await box.controls.submit('close', 'fb-1')
+  })
+  assert.deepEqual(calls.filter(call => call.method === 'POST').map(call => call.body.version), [1, 5])
+})
+
+test('a 503 is a retryable inline error; Try again resends the same request', async () => {
+  let down = true
+  const { calls, fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'GET') return { feedback: [] }
+    if (down) return { __status: 503, code: 'feedback-unavailable', message: 'storage closed' }
+    return { feedback: fbItem('fb-1', { text: 'Keep me' }) }
+  })
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openCapture(null)
+    box.controls.draft('capture', { text: 'Keep me' })
+    await box.controls.submit('add')
+    assert.equal(box.state.errors.get('capture')?.code, 'feedback-unavailable')
+    assert.equal(box.state.drafts.get('capture').text, 'Keep me')
+    const tree = inboxTree(box.state, { controls: box.controls })
+    assert.match(textOf(tree), /could not be reached.*try again/i)
+    const again = buttonNamed(tree, 'Try again')
+    assert.ok(again)
+    down = false
+    again.props.onClick()
+    await flush()
+    assert.deepEqual(box.state.items.map(item => item.text), ['Keep me'])
+    assert.equal(box.state.errors.has('capture'), false)
+  })
+  assert.equal(calls.filter(call => call.method === 'POST').length, 2)
+})
+
+test('a failed inbox listing shows the error with Try again', async () => {
+  let down = true
+  const { fetchImpl } = scriptedFetch(() => (down ? { __status: 503, code: 'roadmap-missing', message: 'no roadmap' } : { feedback: [fbItem('fb-1')] }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    const tree = inboxTree(box.state, { controls: box.controls })
+    assert.equal(box.state.loadError?.code, 'roadmap-missing')
+    down = false
+    buttonNamed(tree, 'Try again').props.onClick()
+    await flush()
+    assert.equal(box.state.loadError, null)
+    assert.equal(box.state.items.length, 1)
+  })
+})
+
+test('only one inbox request runs at a time', async () => {
+  let release
+  let posts = 0
+  const { fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'GET') return { feedback: [fbItem('fb-1'), fbItem('fb-2')] }
+    posts += 1
+    return new Promise((resolve) => { release = () => resolve({ feedback: fbItem('fb-1', { status: 'closed', version: 2, resolution: { actor: 'human', at: 1, reason: 'r' } }) }) })
+  })
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openForm('fb-1', 'close')
+    box.controls.draft('close:fb-1', { reason: 'r' })
+    box.controls.openForm('fb-2', 'close')
+    box.controls.draft('close:fb-2', { reason: 'r' })
+    const first = box.controls.submit('close', 'fb-1')
+    await box.controls.submit('close', 'fb-2')
+    const tree = inboxTree(box.state, { controls: box.controls })
+    assert.ok(buttonsOf(tree).filter(node => /Close item|Closing…/.test(textOf(node))).every(node => node.props.disabled === true))
+    assert.equal(posts, 1)
+    release()
+    await first
+  })
+})
+
+test('feedback text, reasons and Markdown render as text, never as HTML', () => {
+  const evil = '<img src=x onerror=alert(1)> **bold**'
+  const items = [
+    fbItem('fb-1', { text: evil }),
+    preparedItem('fb-2', { state: 'awaiting-publication' }, { text: evil, preview: { taskId: 'M1.3', baseCommit: null, destinationMilestoneId: 'M1', markdown: `### M1.3: ${evil}\n` } }),
+  ]
+  const tree = inboxTree({ ...hooks.emptyInbox(), loaded: true, items })
+  const strings = []
+  const collect = (node) => {
+    if (typeof node === 'string') strings.push(node)
+    else if (Array.isArray(node)) node.forEach(collect)
+    else if (node && typeof node === 'object') collect(node.props?.children)
+  }
+  collect(tree)
+  assert.ok(strings.includes(evil), 'the raw text is one text child, unparsed')
+  assert.ok(strings.includes(`### M1.3: ${evil}\n`), 'Markdown is shown verbatim')
+  assert.equal(walk(tree).some(node => node.props?.dangerouslySetInnerHTML !== undefined), false)
+})
+
+test('multi-line done-when criteria keep their line breaks on every task card', () => {
+  const view = feedbackView()
+  view.milestones[1].tasks[0].doneWhen = 'first line\nsecond line\nthird line'
+  const tr = translate(locales.en)
+  hooks.renderSnapshot(view, tr, 'fb-criteria')
+  const board = hooks.board({ sessionId: 'fb-criteria', t: tr })
+  const row = findComponent(board, 'MilestoneRow')
+  const card = walk(row.type({ ...row.props, milestone: view.milestones[1], open: true })).find(node => node.type?.name === 'TaskCard')
+  const tree = card.type(card.props)
+  const lines = walk(tree).filter(node => node.props?.className === 'rb-criteria-line').map(node => textOf(node))
+  assert.deepEqual(lines, ['first line', 'second line', 'third line'])
+})
+
+test('the inbox renders in Vietnamese', () => {
+  const tree = inboxTree({ ...hooks.emptyInbox(), loaded: true, items: [fbItem('fb-1')] }, { dict: locales.vi })
+  assert.ok(buttonNamed(tree, 'Tạo nhiệm vụ tiếp theo'))
+  assert.ok(buttonsOf(tree).find(node => /Đang chờ \(1\)/.test(textOf(node))))
+})
