@@ -13,17 +13,22 @@
  * @typedef {'pending'|'linked'|'closed'} FeedbackStatus
  * @typedef {'bug'|'addition'|'change'} FeedbackCategory
  * @typedef {{ actor: string, at: number, targetTaskId?: string, reason?: string }} FeedbackResolution
+ * @typedef {import('./feedback-roadmap.mjs').Conversion} Conversion
  * @typedef {{ id: string, projectId: string, milestoneId: string, sourceTaskId: string|null, text: string,
  *             category: FeedbackCategory|null, actor: string, createdAt: number, version: number,
- *             status: FeedbackStatus, resolution: FeedbackResolution|null }} FeedbackRecord
+ *             status: FeedbackStatus, resolution: FeedbackResolution|null, conversion?: Conversion|null,
+ *             retiredTaskIds?: string[] }} FeedbackRecord
  * @typedef {{ list: (projectId: string) => Promise<FeedbackRecord[]>,
  *             get: (projectId: string, id: string) => Promise<FeedbackRecord|undefined>,
  *             put: (row: FeedbackRecord) => Promise<void> }} FeedbackTable
- * @typedef {import('./service.mjs').BoardView} BoardView
+ * @typedef {import('./service.mjs').BoardView & { feedbackMarkers?: import('./parser.mjs').FeedbackMarker[] }} BoardView
+ * @typedef {{ state: 'awaiting-publication'|'published' } | { state: 'conflict', conflict: { kind: string, message: string } }
+ *         | { state: 'error', error: { code: string, message: string } }} Publication
  */
 
 import { randomUUID } from 'node:crypto'
 import { fail } from './errors.mjs'
+import { checkPublication, nextTaskId, normalizeDraft, renderTaskMarkdown, verifyTaskMarkdown } from './feedback-roadmap.mjs'
 
 /** The single source of the category and status vocabularies (the storage schema derives from these). */
 export const FEEDBACK_CATEGORIES = Object.freeze(['bug', 'addition', 'change'])
@@ -31,6 +36,25 @@ export const FEEDBACK_STATUSES = Object.freeze(['pending', 'linked', 'closed'])
 
 const nonBlank = value => typeof value === 'string' && value.trim() !== ''
 const absent = value => value === undefined || value === null
+/** A pending item with a prepared follow-up task (link/close are locked). */
+const converting = row => row.status === 'pending' && !absent(row.conversion)
+const roadmapMissing = view => view.errors?.find(error => error.code === 'roadmap-missing')
+
+/** @param {FeedbackRecord} row @returns {import('./feedback-roadmap.mjs').ConversionPreview} */
+function previewOf(row) {
+  const { taskId, baseCommit, destinationMilestoneId, title, criteria } = row.conversion
+  return { taskId, baseCommit, markdown: renderTaskMarkdown({ taskId, title, criteria, feedbackId: row.id }), destinationMilestoneId }
+}
+
+/**
+ * The conversion's publication state against a view.
+ * @param {FeedbackRecord} row @param {BoardView} view @returns {Publication}
+ */
+function publicationOf(row, view) {
+  const missing = roadmapMissing(view)
+  if (missing !== undefined) return { state: 'error', error: { code: 'roadmap-missing', message: missing.message } }
+  return checkPublication(row, view)
+}
 
 /**
  * The roadmap must be readable to validate a milestone or task: an unreadable
@@ -80,9 +104,12 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
   /**
    * A record as the board sees it: a linked item carries its target's current
    * state, or `targetAvailable: false` once the target left the roadmap.
-   * @param {FeedbackRecord} row @param {BoardView} view
+   * A pending conversion adds its `preview` (the Markdown to publish) and
+   * `publication` state; `publication` overrides the computed one.
+   * @param {FeedbackRecord} row @param {BoardView} view @param {Publication} [publication]
    */
-  function present(row, view) {
+  function present(row, view, publication) {
+    if (converting(row)) return { ...row, preview: previewOf(row), publication: publication ?? publicationOf(row, view) }
     if (row.status !== 'linked') return { ...row }
     // An unreadable roadmap says nothing about the target: unknown, not gone.
     if (view.errors?.some(error => error.code === 'roadmap-missing')) return { ...row, targetAvailable: null, target: null }
@@ -94,6 +121,74 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
     }
   }
 
+  /**
+   * Reconcile one pending conversion against a readable view, inside the
+   * project queue: link it when the roadmap holds exactly its task.
+   * @param {FeedbackRecord} row @param {BoardView} view
+   * @returns {Promise<{ state: 'linked'|'awaiting-publication'|'conflict'|'error', feedback: object, conflict?: object, error?: object }>}
+   */
+  async function reconcileRow(row, view) {
+    const publication = publicationOf(row, view)
+    if (publication.state !== 'published') {
+      return { state: publication.state, feedback: present(row, view, publication),
+        ...(publication.state === 'conflict' ? { conflict: publication.conflict } : {}),
+        ...(publication.state === 'error' ? { error: publication.error } : {}) }
+    }
+    /** @type {FeedbackRecord} */
+    const next = {
+      ...row,
+      version: row.version + 1,
+      status: 'linked',
+      resolution: { actor: row.conversion.actor, at: now(), targetTaskId: row.conversion.taskId },
+    }
+    await table.put(next)
+    return { state: 'linked', feedback: present(next, view) }
+  }
+
+  /**
+   * Verify, persist and answer one draft (the reservation is saved before
+   * returning). Runs inside the project queue.
+   * @param {FeedbackRecord} current @param {BoardView} view
+   * @param {{ milestoneId: string, taskId: string, title: string, criteria: string }} draft @param {string} by
+   */
+  async function save(current, view, { milestoneId, taskId, title: draftTitle, criteria: draftCriteria }, by) {
+    verifyTaskMarkdown(renderTaskMarkdown({ taskId, title: draftTitle, criteria: draftCriteria, feedbackId: current.id }),
+      { milestoneId, taskId, title: draftTitle, criteria: draftCriteria, feedbackId: current.id })
+    /** @type {FeedbackRecord} */
+    const next = {
+      ...current,
+      version: current.version + 1,
+      conversion: {
+        destinationMilestoneId: milestoneId,
+        title: draftTitle,
+        criteria: draftCriteria,
+        taskId,
+        baseCommit: view.project?.baseCommit ?? null,
+        actor: by,
+        createdAt: now(),
+      },
+    }
+    await table.put(next)
+    return { feedback: present(next, view), preview: previewOf(next) }
+  }
+
+  /**
+   * Every task id a new draft must avoid: roadmap tasks, removed tasks that
+   * still hold ledger state, the task id of every other draft, and every
+   * id retired by a cancel.
+   * @param {string} projectId @param {BoardView} view
+   */
+  async function takenIds(projectId, view) {
+    const taken = new Set()
+    for (const milestone of view.milestones) for (const task of milestone.tasks) taken.add(task.id)
+    for (const task of view.removedTasks ?? []) taken.add(task.id)
+    for (const row of await table.list(projectId)) {
+      if (!absent(row.conversion?.taskId)) taken.add(row.conversion.taskId)
+      for (const retired of row.retiredTaskIds ?? []) taken.add(retired)
+    }
+    return taken
+  }
+
   return {
     /**
      * Every feedback item of one milestone, oldest first.
@@ -101,9 +196,31 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
      */
     async list(projectId, milestoneId) {
       const view = await readView(projectId)
-      const rows = (await table.list(projectId)).filter(row => row.milestoneId === milestoneId)
-      rows.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-      return rows.map(row => present(row, view))
+      const ofMilestone = async () => {
+        const rows = (await table.list(projectId)).filter(row => row.milestoneId === milestoneId)
+        rows.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        return rows
+      }
+      const rows = await ofMilestone()
+      if (!rows.some(converting)) return rows.map(row => present(row, view))
+      // Prepared conversions reconcile on load, on the project queue. A
+      // failure is that item's state, never a failed listing.
+      return serialize(String(projectId), async () => {
+        const fresh = await readView(projectId)
+        const out = []
+        for (const row of await ofMilestone()) {
+          if (!converting(row)) {
+            out.push(present(row, fresh))
+            continue
+          }
+          try {
+            out.push((await reconcileRow(row, fresh)).feedback)
+          } catch (error) {
+            out.push(present(row, fresh, { state: 'error', error: { code: String(error?.code ?? 'internal'), message: String(error?.message ?? error) } }))
+          }
+        }
+        return out
+      })
     },
 
     /**
@@ -166,6 +283,11 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
         const view = await readView(projectId)
         const current = await table.get(projectId, String(id))
         if (current === undefined) throw fail('unknown-feedback', `unknown feedback: ${String(id)}`)
+        if (converting(current)) {
+          throw fail('feedback-conflict',
+            `Feedback ${current.id} has a prepared follow-up task ${current.conversion.taskId}; publish it and reconcile before linking or closing.`,
+            { feedback: present(current, view) })
+        }
         if (current.status !== 'pending' || current.version !== version) {
           throw fail('feedback-conflict',
             current.status !== 'pending'
@@ -185,6 +307,123 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
         }
         await table.put(next)
         return present(next, view)
+      })
+    },
+
+    /**
+     * Prepare (or return the already prepared) follow-up task for a pending
+     * item: reserve the next task id in the destination milestone and persist
+     * the draft before answering. Nothing is written to the repository; the
+     * human publishes `preview.markdown` through the normal Git process.
+     * `regenerate: true` re-allocates against the latest base, and only after
+     * reconciliation reported a task id collision.
+     * @param {string} projectId @param {string} id
+     * @param {{ version: number, destinationMilestoneId?: string|null, title?: string, criteria?: string, regenerate?: boolean }} input
+     * @param {string} actor trusted board actor
+     */
+    prepareConversion(projectId, id, { version, destinationMilestoneId, title, criteria, regenerate } = {}, actor) {
+      return serialize(String(projectId), async () => {
+        if (!Number.isInteger(version)) throw fail('invalid-feedback', 'version must be an integer.')
+        if (!absent(regenerate) && typeof regenerate !== 'boolean') throw fail('invalid-feedback', 'regenerate must be a boolean.')
+        if (!absent(destinationMilestoneId) && !nonBlank(destinationMilestoneId)) throw fail('invalid-feedback', 'destinationMilestoneId must be a milestone id.')
+        const view = await readView(projectId)
+        const current = await table.get(projectId, String(id))
+        if (current === undefined) throw fail('unknown-feedback', `unknown feedback: ${String(id)}`)
+        const conflictWith = message => fail('feedback-conflict', message, { feedback: present(current, view) })
+        if (current.status !== 'pending') throw conflictWith(`Feedback ${current.id} is already ${current.status}.`)
+
+        if (regenerate === true) {
+          if (!converting(current)) throw conflictWith(`Feedback ${current.id} has no prepared follow-up task to regenerate.`)
+          if (current.version !== version) throw conflictWith(`Feedback ${current.id} changed (version ${current.version}, not ${version}); reload and retry.`)
+          requireRoadmap(view)
+          const check = checkPublication(current, view)
+          if (check.state !== 'conflict' || check.conflict.kind !== 'collision') {
+            throw conflictWith(`Task ${current.conversion.taskId} of feedback ${current.id} has no id collision (${check.state === 'conflict' ? check.conflict.kind : check.state}); only a collision can be regenerated.`)
+          }
+          const { destinationMilestoneId: milestoneId, title: draftTitle, criteria: draftCriteria } = current.conversion
+          if (!view.milestones.some(entry => entry.id === milestoneId)) throw fail('unknown-milestone', `unknown milestone: ${milestoneId}`)
+          const taskId = nextTaskId(milestoneId, await takenIds(projectId, view))
+          return save(current, view, { milestoneId, taskId, title: draftTitle, criteria: draftCriteria }, actor)
+        }
+
+        const draft = normalizeDraft({ title, criteria })
+        const milestoneId = absent(destinationMilestoneId) ? current.milestoneId : destinationMilestoneId
+        if (converting(current)) {
+          const prepared = current.conversion
+          if (prepared.destinationMilestoneId === milestoneId && prepared.title === draft.title && prepared.criteria === draft.criteria) {
+            // A retry of the same preparation: the same draft, never a second one.
+            return { feedback: present(current, view), preview: previewOf(current) }
+          }
+          throw conflictWith(`Feedback ${current.id} already has a prepared follow-up task ${prepared.taskId}; publish it and reconcile.`)
+        }
+        if (current.version !== version) throw conflictWith(`Feedback ${current.id} changed (version ${current.version}, not ${version}); reload and retry.`)
+        requireRoadmap(view)
+        if (!view.milestones.some(entry => entry.id === milestoneId)) throw fail('unknown-milestone', `unknown milestone: ${String(milestoneId)}`)
+        const taskId = nextTaskId(milestoneId, await takenIds(projectId, view))
+        return save(current, view, { milestoneId, taskId, ...draft }, actor)
+      })
+    },
+
+    /**
+     * Check the latest committed base-branch roadmap for a prepared task and
+     * link the item when exactly its task holds the marker. Retry-safe: an
+     * item already linked to its prepared task answers `linked` again.
+     * @param {string} projectId @param {string} id
+     */
+    reconcileConversion(projectId, id) {
+      return serialize(String(projectId), async () => {
+        const view = await readView(projectId)
+        const current = await table.get(projectId, String(id))
+        if (current === undefined) throw fail('unknown-feedback', `unknown feedback: ${String(id)}`)
+        if (current.status === 'linked' && !absent(current.conversion) && current.resolution?.targetTaskId === current.conversion.taskId) {
+          return { state: 'linked', feedback: present(current, view) }
+        }
+        if (!converting(current)) {
+          throw fail('feedback-conflict',
+            current.status !== 'pending' ? `Feedback ${current.id} is already ${current.status}.` : `Feedback ${current.id} has no prepared follow-up task.`,
+            { feedback: present(current, view) })
+        }
+        requireRoadmap(view)
+        return reconcileRow(current, view)
+      })
+    },
+
+    /**
+     * Drop a prepared follow-up task so link, close or a new preparation are
+     * possible again. The base branch is re-read first: when the item's
+     * marker is already published correctly, the item is linked instead
+     * (`state: 'linked'`); when a marker is on the base branch but misplaced
+     * or duplicated, the cancel is `feedback-conflict` (fix the roadmap first).
+     * A block that is still only on an unmerged branch is not tracked after a
+     * cancel: merging it later adds an ordinary task that no feedback links.
+     * @param {string} projectId @param {string} id @param {{ version: number }} input
+     * @returns {Promise<{ state: 'cancelled'|'linked', feedback: object }>}
+     */
+    cancelConversion(projectId, id, { version } = {}) {
+      return serialize(String(projectId), async () => {
+        if (!Number.isInteger(version)) throw fail('invalid-feedback', 'version must be an integer.')
+        const view = await readView(projectId)
+        const current = await table.get(projectId, String(id))
+        if (current === undefined) throw fail('unknown-feedback', `unknown feedback: ${String(id)}`)
+        const conflictWith = message => fail('feedback-conflict', message, { feedback: present(current, view) })
+        if (!converting(current)) {
+          throw conflictWith(current.status !== 'pending' ? `Feedback ${current.id} is already ${current.status}.` : `Feedback ${current.id} has no prepared follow-up task to cancel.`)
+        }
+        if (current.version !== version) throw conflictWith(`Feedback ${current.id} changed (version ${current.version}, not ${version}); reload and retry.`)
+        requireRoadmap(view)
+        const check = checkPublication(current, view)
+        if (check.state === 'published') {
+          const linked = await reconcileRow(current, view)
+          return { state: 'linked', feedback: linked.feedback }
+        }
+        if (check.state === 'conflict' && check.conflict.kind !== 'collision') {
+          throw conflictWith(`Cannot cancel: the marker of feedback ${current.id} is on the base branch (${check.conflict.kind}). ${check.conflict.message}`)
+        }
+        /** @type {FeedbackRecord} */
+        // The cancelled id stays reserved: a stale block merged later must surface as a conflict, never link.
+        const next = { ...current, version: current.version + 1, conversion: null, retiredTaskIds: [...(current.retiredTaskIds ?? []), current.conversion.taskId] }
+        await table.put(next)
+        return { state: 'cancelled', feedback: present(next, view) }
       })
     },
   }

@@ -311,7 +311,7 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
     }
 
     const milestoneFeedback = /^\/projects\/([^/]+)\/milestones\/([^/]+)\/feedback$/.exec(rest)
-    const resolveFeedback = /^\/projects\/([^/]+)\/feedback\/([^/]+)\/resolve$/.exec(rest)
+    const resolveFeedback = /^\/projects\/([^/]+)\/feedback\/([^/]+)\/(resolve|conversion|reconcile)$/.exec(rest)
     if (milestoneFeedback !== null || resolveFeedback !== null) {
       const allow = milestoneFeedback !== null ? 'GET, POST' : 'POST'
       if (!allow.split(', ').includes(method)) return methodNotAllowed(allow)
@@ -327,6 +327,17 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
         const { text, sourceTaskId, category } = body
         return sendJson(res, 201, { feedback: await feedback.add(projectId, { milestoneId: itemId, text, sourceTaskId, category }, BOARD_ACTOR) })
       }
+      const action = resolveFeedback[3]
+      if (action === 'conversion') {
+        const { version, destinationMilestoneId, title, criteria, regenerate, cancel } = body
+        if (cancel !== undefined && cancel !== null) {
+          if (typeof cancel !== 'boolean') throw fail('invalid-feedback', 'cancel must be a boolean.')
+          if (cancel && regenerate !== undefined && regenerate !== null && regenerate !== false) throw fail('invalid-feedback', 'Give at most one of cancel and regenerate.')
+          if (cancel) return sendJson(res, 200, await feedback.cancelConversion(projectId, itemId, { version }))
+        }
+        return sendJson(res, 200, await feedback.prepareConversion(projectId, itemId, { version, destinationMilestoneId, title, criteria, regenerate }, BOARD_ACTOR))
+      }
+      if (action === 'reconcile') return sendJson(res, 200, await feedback.reconcileConversion(projectId, itemId))
       const { version, targetTaskId, reason } = body
       return sendJson(res, 200, { feedback: await feedback.resolve(projectId, itemId, { version, targetTaskId, reason }, BOARD_ACTOR) })
     }

@@ -9,6 +9,7 @@
  * @property {'duplicate-id'|'task-outside-milestone'|'unknown-dependency'|'dependency-cycle'|'legacy-id'} code
  * @property {string} message
  * @property {number} [line] 1-based line in the source text
+ * @property {string} [id] the repeated id (`duplicate-id` only)
  *
  * @typedef {object} ParsedTask
  * @property {string} id
@@ -25,10 +26,18 @@
  * @property {number} line
  * @property {ParsedTask[]} tasks
  *
+ * @typedef {object} FeedbackMarker
+ * @property {string} feedbackId id inside `<!-- roadmap-feedback:<id> -->`
+ * @property {string|null} milestoneId milestone the marker sits in, or null
+ * @property {string|null} taskId task the marker sits in, or null (milestone text, duplicate heading, outside)
+ * @property {string} [duplicateTaskId] set when the marker sits under a duplicate heading of this task id
+ * @property {number} line 1-based line in the source text
+ *
  * @typedef {object} ParsedRoadmap
  * @property {string|null} title
  * @property {ParsedMilestone[]} milestones
  * @property {ParseError[]} errors
+ * @property {FeedbackMarker[]} feedbackMarkers milestone feedback markers, in source order
  */
 
 /** Placeholder values accepted for `Depends:` (SPEC §4). */
@@ -43,6 +52,12 @@ const TASK_HEADING = /^(M\d+\.\d+)\s*:\s*(.*)$/
 /** Old `P` headings (before the Milestone/Task rename). */
 const LEGACY_MILESTONE_HEADING = /^P\d+\s*:/
 const LEGACY_TASK_HEADING = /^P\d+\.\d+\s*:/
+
+/**
+ * A milestone feedback marker on its own line (≤ 3 leading spaces): links a
+ * published follow-up task to its feedback item. Never shown as content.
+ */
+export const FEEDBACK_MARKER = /^ {0,3}<!--[ \t]*roadmap-feedback:([A-Za-z0-9_][A-Za-z0-9_.-]*)[ \t]*-->[ \t]*$/
 
 /** Any ATX heading; recognized with at most 3 leading spaces (CommonMark). */
 const ATX_HEADING = /^ {0,3}(#{1,6})[ \t]+(.*)$/
@@ -238,12 +253,14 @@ function detectCycles(byId, errors) {
  */
 export function parseRoadmap(text) {
   /** @type {ParsedRoadmap} */
-  const empty = { title: null, milestones: [], errors: [] }
+  const empty = { title: null, milestones: [], errors: [], feedbackMarkers: [] }
   if (typeof text !== 'string') return empty
 
   const lines = normalizeText(text).split('\n')
   /** @type {ParseError[]} */
   const errors = []
+  /** @type {FeedbackMarker[]} */
+  const feedbackMarkers = []
 
   /** @type {{ id: string, title: string, line: number, lines: string[], tasks: { id: string, title: string, line: number, lines: string[], doneWhen: string|null, doneWhenSeen: boolean, depends: string[], dependsLine: number|null }[] }[]} */
   const milestones = []
@@ -262,6 +279,14 @@ export function parseRoadmap(text) {
   let fence = null
   /** Whether the previous source line was blank (or this is the first line). */
   let prevBlank = true
+  /**
+   * The `Done when:` bullet the previous line belonged to: a non-blank line
+   * indented past its marker continues the criteria (a list item paragraph).
+   * @type {{ node: { doneWhen: string|null }, minIndent: number } | null}
+   */
+  let continuation = null
+  /** Id of the duplicate task heading whose (ignored) content follows, if any. */
+  let duplicateHeading = null
 
   /** @param {string} line */
   const addContent = (line) => {
@@ -278,6 +303,8 @@ export function parseRoadmap(text) {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]
     const lineNo = i + 1
+    const continuing = continuation
+    continuation = null
 
     if (fence) {
       const close = CODE_FENCE.exec(line)
@@ -308,15 +335,34 @@ export function parseRoadmap(text) {
       continue
     }
 
+    const marker = indented ? null : FEEDBACK_MARKER.exec(line)
+    if (marker) {
+      feedbackMarkers.push({
+        feedbackId: marker[1],
+        milestoneId: currentMilestone?.id ?? null,
+        taskId: target?.kind === 'task' ? target.node.id : null,
+        ...(duplicateHeading !== null && target === null ? { duplicateTaskId: duplicateHeading } : {}),
+        line: lineNo,
+      })
+      continue
+    }
+
     const heading = indented ? null : ATX_HEADING.exec(line)
     if (indented || !heading) {
       const meta = indented ? null : target?.kind === 'task' ? matchMetaBullet(line) : null
+      if (!meta && continuing && line.trim() !== '' && leadingIndent(line) >= continuing.minIndent) {
+        const text = line.trim()
+        continuing.node.doneWhen = continuing.node.doneWhen === null ? text : `${continuing.node.doneWhen}\n${text}`
+        continuation = continuing
+        continue
+      }
       if (meta) {
         const value = meta.value.trim()
         if (meta.label === 'done when') {
           if (!target.node.doneWhenSeen) {
             target.node.doneWhenSeen = true
             target.node.doneWhen = value || null
+            continuation = { node: target.node, minIndent: leadingIndent(line) + 2 }
           }
         } else {
           if (target.node.dependsLine === null) target.node.dependsLine = lineNo
@@ -332,6 +378,8 @@ export function parseRoadmap(text) {
 
     const level = heading[1].length
     const headingText = cleanHeadingText(heading[2])
+    // A structural heading ends the content of an earlier duplicate task heading.
+    if (level <= 2 || (level === 3 && (TASK_HEADING.test(headingText) || LEGACY_TASK_HEADING.test(headingText)))) duplicateHeading = null
 
     if (level === 1) {
       if (!titleSeen) {
@@ -360,7 +408,7 @@ export function parseRoadmap(text) {
       const milestoneTitle = milestoneHeading[2].trim()
 
       if (seenIds.has(id)) {
-        errors.push({ code: 'duplicate-id', message: `Duplicate milestone id ${id}.`, line: lineNo })
+        errors.push({ code: 'duplicate-id', message: `Duplicate milestone id ${id}.`, line: lineNo, id })
         const existing = milestoneById.get(id)
         if (existing) {
           appendMilestoneSeparator(existing)
@@ -396,7 +444,8 @@ export function parseRoadmap(text) {
       target = null
 
       if (seenIds.has(id)) {
-        errors.push({ code: 'duplicate-id', message: `Duplicate task id ${id}.`, line: lineNo })
+        errors.push({ code: 'duplicate-id', message: `Duplicate task id ${id}.`, line: lineNo, id })
+        duplicateHeading = id
         continue
       }
 
@@ -480,6 +529,7 @@ export function parseRoadmap(text) {
       })),
     })),
     errors,
+    feedbackMarkers,
   }
 }
 

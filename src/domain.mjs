@@ -141,6 +141,18 @@ export function roadmapFeedbackDomainSpec() {
     version: z.number().int(),
     status: z.enum([...FEEDBACK_STATUSES]),
     resolution: resolution.nullable(),
+    // M6.2: the prepared follow-up task. Optional, so M6.1 records validate unchanged.
+    conversion: z.object({
+      destinationMilestoneId: z.string(),
+      title: z.string(),
+      criteria: z.string(),
+      taskId: z.string(),
+      baseCommit: z.string().nullable(),
+      actor: z.string(),
+      createdAt: z.number().int(),
+    }).nullable().optional(),
+    // Task ids of cancelled drafts, never reallocated. Optional for older records.
+    retiredTaskIds: z.array(z.string()).optional(),
   })
   return storageDomain.defineDomain({
     name: FEEDBACK_DOMAIN_SPEC.name,

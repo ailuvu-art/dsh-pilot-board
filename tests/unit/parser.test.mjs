@@ -64,9 +64,9 @@ test('taskIndex maps every task with its milestoneId', () => {
 })
 
 test('empty input yields an empty roadmap', () => {
-  assert.deepEqual(parseRoadmap(''), { title: null, milestones: [], errors: [] })
-  assert.deepEqual(parseRoadmap(), { title: null, milestones: [], errors: [] })
-  assert.deepEqual(parseRoadmap(null), { title: null, milestones: [], errors: [] })
+  assert.deepEqual(parseRoadmap(''), { title: null, milestones: [], errors: [], feedbackMarkers: [] })
+  assert.deepEqual(parseRoadmap(), { title: null, milestones: [], errors: [], feedbackMarkers: [] })
+  assert.deepEqual(parseRoadmap(null), { title: null, milestones: [], errors: [], feedbackMarkers: [] })
 })
 
 test('title: only the first heading is used and the Roadmap: prefix is stripped', () => {
@@ -534,4 +534,84 @@ test('a legacy task heading under an M milestone is not added to it', () => {
   assert.deepEqual(codes(parsed), ['legacy-id'])
   assert.doesNotMatch(parsed.milestones[0].description, /P1\.1|Old body/)
   assert.deepEqual(parsed.milestones[0].tasks.map((task) => task.id), ['M1.1'])
+})
+
+test('feedback marker: recorded with its task and milestone, never in a description', () => {
+  const parsed = parseRoadmap([
+    '## M1: A',
+    '<!-- roadmap-feedback:fb-0 -->',
+    '### M1.1: X',
+    'Body.',
+    '- Done when: works',
+    '- Depends: —',
+    '<!-- roadmap-feedback:fb-1 -->',
+    '',
+    '### M1.2: Y',
+    '   <!--  roadmap-feedback:fb-2  -->',
+    '## Notes',
+    '<!-- roadmap-feedback:fb-3 -->',
+  ].join('\n'))
+  assert.deepEqual(parsed.feedbackMarkers, [
+    { feedbackId: 'fb-0', milestoneId: 'M1', taskId: null, line: 2 },
+    { feedbackId: 'fb-1', milestoneId: 'M1', taskId: 'M1.1', line: 7 },
+    { feedbackId: 'fb-2', milestoneId: 'M1', taskId: 'M1.2', line: 10 },
+    { feedbackId: 'fb-3', milestoneId: null, taskId: null, line: 12 },
+  ])
+  const [x, y] = parsed.milestones[0].tasks
+  assert.equal(x.description, 'Body.')
+  assert.equal(x.doneWhen, 'works')
+  assert.equal(y.description, '')
+  assert.equal(parsed.milestones[0].description, '')
+  assert.deepEqual(parsed.errors, [])
+})
+
+test('feedback marker: inside a code block it is literal content, not a marker', () => {
+  const parsed = parseRoadmap('## M1: A\n### M1.1: X\n```\n<!-- roadmap-feedback:fb-1 -->\n```\n\n    <!-- roadmap-feedback:fb-2 -->\n')
+  assert.deepEqual(parsed.feedbackMarkers, [])
+  assert.match(parsed.milestones[0].tasks[0].description, /fb-1[\s\S]*fb-2/)
+})
+
+test('feedback marker: a marker after a duplicate task heading belongs to no task', () => {
+  const parsed = parseRoadmap('## M1: A\n### M1.1: X\n### M1.1: Again\n<!-- roadmap-feedback:fb-1 -->\n')
+  assert.deepEqual(parsed.feedbackMarkers, [{ feedbackId: 'fb-1', milestoneId: 'M1', taskId: null, duplicateTaskId: 'M1.1', line: 4 }])
+})
+
+test('done when: indented continuation lines extend the criteria', () => {
+  const parsed = parseRoadmap([
+    '## M1: A',
+    '### M1.1: X',
+    '- Done when: first line',
+    '  second line',
+    '    third line',
+    '- Depends: —',
+    'Not criteria.',
+    '### M1.2: Y',
+    '- Done when: only',
+    'unindented is description',
+    '  still description',
+  ].join('\n'))
+  const [x, y] = parsed.milestones[0].tasks
+  assert.equal(x.doneWhen, 'first line\nsecond line\nthird line')
+  assert.equal(x.description, 'Not criteria.')
+  assert.equal(y.doneWhen, 'only')
+  assert.equal(y.description, 'unindented is description\n  still description')
+})
+
+test('done when: a continuation never starts after a blank line', () => {
+  const parsed = parseRoadmap('## M1: A\n### M1.1: X\n- Done when: one\n\n  two\n')
+  assert.equal(parsed.milestones[0].tasks[0].doneWhen, 'one')
+  assert.equal(parsed.milestones[0].tasks[0].description, '  two')
+})
+
+test('duplicate-id: the error names the repeated id', () => {
+  const parsed = parseRoadmap('## M1: A\n### M1.1: X\n### M1.1: Again\n## M1: B\n')
+  assert.deepEqual(parsed.errors.map((error) => [error.code, error.id]), [['duplicate-id', 'M1.1'], ['duplicate-id', 'M1']])
+})
+
+test('feedback marker: under a duplicate task heading it names that heading', () => {
+  const parsed = parseRoadmap('## M1: A\n### M1.1: X\n### M1.1: Again\n<!-- roadmap-feedback:fb-1 -->\n### M1.2: Y\n<!-- roadmap-feedback:fb-2 -->\n')
+  assert.deepEqual(parsed.feedbackMarkers, [
+    { feedbackId: 'fb-1', milestoneId: 'M1', taskId: null, duplicateTaskId: 'M1.1', line: 4 },
+    { feedbackId: 'fb-2', milestoneId: 'M1', taskId: 'M1.2', line: 6 },
+  ])
 })
