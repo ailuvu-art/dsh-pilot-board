@@ -361,6 +361,17 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, result)
     }
 
+    // M3.3: the board's revision list (summaries without content).
+    const revisionList = /^\/projects\/([^/]+)\/revisions$/.exec(rest)
+    if (revisionList !== null) {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      const taskId = url.searchParams.get('taskId')
+      return sendJson(res, 200, service.listRevisions({
+        projectId: pathParam(revisionList[1]),
+        ...(taskId === null || taskId === '' ? {} : { taskId }),
+      }))
+    }
+
     // M3.2: the human decision on one exact revision. `expectedVersion` is the
     // decision version the board showed; a stale one is refused with 409.
     const decision = /^\/projects\/([^/]+)\/revisions\/([^/]+)\/decision$/.exec(rest)

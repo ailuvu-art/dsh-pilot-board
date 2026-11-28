@@ -192,7 +192,7 @@ async function scenario(t, useDurableStorage) {
     assert.deepEqual(finalV2, fresh.json)
     // The revision rows themselves are untouched by decisions.
     const row = await host.request(`/projects/${projectId}/revisions/${v2.id}`)
-    assert.deepEqual(row.json, { id: v2.id, projectId, taskId: 'M1.1', type: 'plan', author: 'decision-author', content: '# Revision v2\n' })
+    assert.deepEqual(row.json, { id: v2.id, projectId, taskId: 'M1.1', type: 'plan', author: 'decision-author', content: '# Revision v2\n', number: 2, at: row.json.at })
   } finally {
     await host.close()
   }

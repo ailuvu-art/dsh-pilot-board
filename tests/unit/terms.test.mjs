@@ -22,6 +22,7 @@ const REVISION_TERMS = new Map([
   ['src/service.mjs', new Set([
     "* @typedef {{ id: string, projectId: string, taskId: string, type: 'spec'|'plan', author: string, content: string }} Revision",
     "if ((type !== 'spec' && type !== 'plan') || typeof content !== 'string' || content.trim() === '') {",
+    "const REVISION_TYPES = Object.freeze(['spec', 'plan'])",
     "throw new RoadmapError('invalid-revision', 'A revision needs a spec or plan type and nonblank Markdown content.', 400)",
   ])],
   ['README.md', new Set([

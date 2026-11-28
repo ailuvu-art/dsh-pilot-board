@@ -38,13 +38,17 @@
  * @typedef {{ parsed: ReturnType<import('./parser.mjs').parseRoadmap>, commit: string|null, missing: boolean }} Telemetry
  * @typedef {{ sessionId: string, cwd: string }} Caller
  * @typedef {{ id: string, projectId: string, taskId: string, type: 'spec'|'plan', author: string, content: string }} Revision
- * @typedef {{ get: (key: string) => Revision|undefined, put: (key: string, value: Revision) => Promise<void> }} RevisionTable
+ * Since M3.3 a stored row also has `number` (v1, v2 … per task and type) and `at`; M3.1 rows lack both.
+ * @typedef {Revision & { number?: number, at?: number }} StoredRevision
+ * @typedef {{ get: (key: string) => StoredRevision|undefined, entries: () => Iterable<[string, StoredRevision]>,
+ *             put: (key: string, value: StoredRevision) => Promise<void> }} RevisionTable
  * @typedef {'approve'|'request-changes'} DecisionKind
  * @typedef {{ version: number, decision: DecisionKind, reason: string|null, actor: string, at: number }} DecisionEntry
  * @typedef {{ revisionId: string, projectId: string, taskId: string, entries: DecisionEntry[] }} DecisionRow
  * @typedef {{ revisionId: string, projectId: string, taskId: string, version: number,
  *             current: DecisionEntry|null, history: DecisionEntry[] }} DecisionView
  * @typedef {{ get: (key: string) => DecisionRow|undefined, put: (key: string, value: DecisionRow) => Promise<void> }} DecisionTable
+ * @typedef {Omit<StoredRevision, 'content'> & { version: number, length: number, decision: DecisionView|null }} RevisionSummary
  */
 
 import { randomUUID } from 'node:crypto'
@@ -73,6 +77,21 @@ const pendingRevisionIds = new Set()
 const DECISIONS = new Set(['approve', 'request-changes'])
 /** Bound on a decision reason, well inside the HTTP body limit. */
 const MAX_DECISION_REASON = 10_000
+
+/** The revision types (M3.1), in board order: spec before its implementation steps. */
+const REVISION_TYPES = Object.freeze(['spec', 'plan'])
+
+/** Code-unit order, locale independent. @param {string} a @param {string} b */
+const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * Submission order within one task and type (M3.3): the stored number, then
+ * the time, then the ID. M3.1 rows have neither field and sort first.
+ * @param {StoredRevision} a @param {StoredRevision} b
+ */
+function compareRevisions(a, b) {
+  return (a.number ?? 0) - (b.number ?? 0) || (a.at ?? 0) - (b.at ?? 0) || compareText(a.id, b.id)
+}
 
 /**
  * The read shape of a revision's decision row; an undecided revision is version 0.
@@ -792,6 +811,18 @@ export function createRoadmapService({
    * The stored decision row of a revision, ignoring a row that does not match it.
    * @param {Revision} revision @returns {DecisionRow|undefined}
    */
+  /**
+   * Every well-formed revision row of one project (M3.3), as stored.
+   * @param {string} projectId @returns {StoredRevision[]}
+   */
+  function revisionsOf(projectId) {
+    if (revisions === undefined || revisions === null) return []
+    return Array.from(revisions.entries(), ([key, row]) => (
+      row?.projectId === projectId && row.id === key && REVISION_TYPES.includes(row.type)
+        && typeof row.taskId === 'string' && typeof row.content === 'string' ? row : null))
+      .filter(row => row !== null)
+  }
+
   function ownDecisionRow(revision) {
     const row = decisions?.get(revision.id)
     if (row === undefined) return undefined
@@ -973,7 +1004,7 @@ export function createRoadmapService({
       }
     },
 
-    /** @param {Caller} op @param {{ type: unknown, content: unknown }} input @returns {Promise<Revision>} */
+    /** @param {Caller} op @param {{ type: unknown, content: unknown }} input @returns {Promise<StoredRevision>} */
     async submitRevision(op, { type, content }) {
       const sessionId = op?.sessionId
       if (!isPlainString(sessionId)) throw fail('invalid-transition', 'the tool call has no session id')
@@ -988,24 +1019,63 @@ export function createRoadmapService({
         if (taskId === null || findTask(view, taskId)?.task.status !== 'in_progress') {
           throw fail('not-claim-holder', 'An in-progress task claim is required to submit a revision.')
         }
-        if (revisions === undefined) throw new RoadmapError('unavailable', 'Revision storage is unavailable.', 503)
+        if (revisions === undefined || revisions === null) throw new RoadmapError('unavailable', 'Revision storage is unavailable.', 503)
         const id = randomUUID()
         if (pendingRevisionIds.has(id) || revisions.get(id) !== undefined) {
           throw new RoadmapError('revision-id-collision', 'Could not allocate a unique revision ID.', 500)
         }
-        /** @type {Revision} */
-        const row = { id, projectId, taskId, type, author: sessionId, content }
+        // M3.3: v1, v2 … per task and type, counted inside the project write slot.
+        const number = 1 + revisionsOf(projectId).filter(other => other.taskId === taskId && other.type === type).length
+        /** @type {StoredRevision} */
+        const row = { id, projectId, taskId, type, author: sessionId, content, number, at: now() }
         pendingRevisionIds.add(id)
         try {
           await revisions.put(id, row)
-          return structuredClone(row)
         } finally {
           pendingRevisionIds.delete(id)
         }
+        // An open board re-reads its revision list on the next frame.
+        publish(projectId, view)
+        return structuredClone(row)
       })
     },
 
-    /** @param {{ projectId: string, revisionId: string }} query @returns {Revision} */
+    /**
+     * The board's revision list (M3.3): every revision of the project, or of
+     * one task, without content, with its version and current decision.
+     * @param {{ projectId: string, taskId?: string }} query
+     * @returns {{ revisions: RevisionSummary[] }}
+     */
+    listRevisions({ projectId, taskId }) {
+      requireRecord(projectId)
+      if (revisions === undefined || revisions === null) throw new RoadmapError('unavailable', 'Revision storage is unavailable.', 503)
+      const rows = revisionsOf(projectId).filter(row => taskId === undefined || row.taskId === taskId)
+      const byTask = new Map()
+      for (const row of rows) {
+        const key = JSON.stringify([row.taskId, row.type])
+        if (!byTask.has(key)) byTask.set(key, [])
+        byTask.get(key).push(row)
+      }
+      const groups = [...byTask.values()].sort((a, b) => compareText(a[0].taskId, b[0].taskId)
+        || REVISION_TYPES.indexOf(a[0].type) - REVISION_TYPES.indexOf(b[0].type))
+      /** @type {RevisionSummary[]} */
+      const list = []
+      for (const group of groups) {
+        group.sort(compareRevisions)
+        group.forEach((row, position) => {
+          const { content, ...rest } = structuredClone(row)
+          list.push({
+            ...rest,
+            version: position + 1,
+            length: content.length,
+            decision: decisions === undefined || decisions === null ? null : decisionView(row, ownDecisionRow(row)),
+          })
+        })
+      }
+      return { revisions: list }
+    },
+
+    /** @param {{ projectId: string, revisionId: string }} query @returns {StoredRevision} */
     getRevision({ projectId, revisionId }) {
       if (typeof revisionId !== 'string' || revisionId.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(revisionId)) {
         throw new RoadmapError('invalid-revision-id', 'A canonical revision UUID is required.', 400)
@@ -1065,6 +1135,10 @@ export function createRoadmapService({
         /** @type {DecisionRow} */
         const next = { revisionId: revision.id, projectId: revision.projectId, taskId: revision.taskId, entries: [...(row?.entries ?? []), entry] }
         await decisions.put(revision.id, next)
+        // Every open board (another tab too) re-reads the revision list.
+        // Only a view of this project: a placeholder would blank the board.
+        const shown = live.get(revision.projectId)?.view
+        if (shown?.project?.projectId === revision.projectId) publish(revision.projectId, shown)
         return decisionView(revision, next)
       })
     },
@@ -1249,6 +1323,7 @@ export function createRoadmapService({
  * @property {(op: Caller & { milestoneId?: string }) => Promise<StatusOpResult>} status
  * @property {(op: Caller, input: { type: unknown, content: unknown }) => Promise<Revision>} submitRevision
  * @property {(query: { projectId: string, revisionId: string }) => Revision} getRevision
+ * @property {(query: { projectId: string, taskId?: string }) => { revisions: RevisionSummary[] }} listRevisions
  * @property {(query: { projectId: string, revisionId: string }) => DecisionView} getDecision
  * @property {(input: { projectId: string, revisionId: string, decision: unknown, reason?: unknown, expectedVersion: unknown }, actor?: string) => Promise<DecisionView>} decideRevision
  * @property {(op: Caller, input: { text: string }) => Promise<Question>} askQuestion
