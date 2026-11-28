@@ -131,13 +131,22 @@ export async function currentBranch(cwd, opts = {}) {
 }
 
 /**
+ * The main working tree of a repository: the parent of its `.git` directory.
+ * @param {string} commonDir realpath of the shared git directory
+ * @returns {string|null} null for a bare repository
+ */
+export function mainWorktreeRoot(commonDir) {
+  return path.basename(commonDir) === '.git' ? path.dirname(commonDir) : null
+}
+
+/**
  * Branch and path for a task's worktree (spec §1): `task/<id>-<slug>` at
  * `<parent of main worktree>/<repoName>-worktrees/<id>`. Pure.
  * @param {{ commonDir: string, repoName: string, taskId: string, title: string }} input
  * @returns {{ root: string, branch: string, path: string }}
  */
 export function worktreeTarget({ commonDir, repoName, taskId, title }) {
-  const root = path.basename(commonDir) === '.git' ? path.dirname(commonDir) : commonDir
+  const root = mainWorktreeRoot(commonDir) ?? commonDir
   const id = String(taskId).toLowerCase().replace(/\./g, '-')
   const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/g, '')
   return {
@@ -188,6 +197,124 @@ export async function addWorktree({ root, branch, path: dir, baseBranch }, opts 
     throw new Error(`dsh-roadmap-board: git worktree add failed: ${firstLine(added.stderr)}`)
   }
   return { branch, path: dir }
+}
+
+/* ── merging approved work (spec 2026-11-28-integrate-on-approval) ──────── */
+
+/** Rebase and merge can take longer than a read. */
+const INTEGRATION_TIMEOUT_MS = 120_000
+/** @param {GitOptions} opts */
+const slow = opts => ({ ...opts, timeoutMs: Math.max(opts.timeoutMs ?? 0, INTEGRATION_TIMEOUT_MS) })
+
+/** A task branch name, refused when it could become an option or a revision expression. @returns {string} */
+function assertBranchName(branch) {
+  if (typeof branch !== 'string' || branch === '' || branch === 'HEAD' || branch.startsWith('-') || REVISION_CHARS.test(branch) || /\s/.test(branch)) {
+    throw new TypeError(`dsh-roadmap-board: invalid branch: ${JSON.stringify(branch)}`)
+  }
+  return branch
+}
+
+/** Paths with unresolved conflicts. */
+async function unmergedPaths(dir, opts) {
+  const res = await git(dir, ['diff', '--name-only', '--diff-filter=U'], opts)
+  return res.ok ? res.stdout.split('\n').map(line => line.trim()).filter(Boolean) : []
+}
+
+/**
+ * Integration preconditions of one working tree.
+ * @param {string} dir @param {GitOptions} [opts]
+ * @returns {Promise<{ exists: boolean, branch: string|null, dirty: string[], operation: 'merge'|'rebase'|'cherry-pick'|null }>}
+ */
+export async function worktreeStatus(dir, opts = {}) {
+  assertDirectory(dir, 'dir')
+  const missing = { exists: false, branch: null, dirty: [], operation: null }
+  if (!(await fs.stat(dir).then(info => info.isDirectory(), () => false))) return missing
+  const top = await git(dir, ['rev-parse', '--show-toplevel'], opts)
+  if (!top.ok) return missing
+  const sym = await git(dir, ['symbolic-ref', '--quiet', '--short', 'HEAD'], opts)
+  const status = await git(dir, ['status', '--porcelain=v1', '--untracked-files=no'], opts)
+  const dirty = status.ok ? status.stdout.split('\n').map(line => line.slice(3).trim()).filter(Boolean) : ['(git status failed)']
+  /** @type {'merge'|'rebase'|'cherry-pick'|null} */
+  let operation = null
+  for (const [name, kind] of [['MERGE_HEAD', 'merge'], ['rebase-merge', 'rebase'], ['rebase-apply', 'rebase'], ['CHERRY_PICK_HEAD', 'cherry-pick']]) {
+    const marker = await git(dir, ['rev-parse', '--git-path', name], opts)
+    if (!marker.ok) continue
+    if (await fs.lstat(path.resolve(dir, marker.stdout.trim())).then(() => true, () => false)) {
+      operation = /** @type {any} */ (kind)
+      break
+    }
+  }
+  return { exists: true, branch: sym.ok && sym.stdout.trim() !== '' ? sym.stdout.trim() : null, dirty, operation }
+}
+
+/** Full sha of a local branch, or null. */
+export async function branchHead(dir, branch, opts = {}) {
+  assertDirectory(dir, 'dir')
+  return refCommit(dir, assertBranchName(branch), opts)
+}
+
+/** Whether `branch` is already contained in `baseBranch`. */
+export async function isAncestor(dir, branch, baseBranch, opts = {}) {
+  assertDirectory(dir, 'dir')
+  await assertBaseBranch(baseBranch, dir, opts)
+  const res = await git(dir, ['merge-base', '--is-ancestor', `refs/heads/${assertBranchName(branch)}`, `refs/heads/${baseBranch}`], opts)
+  return res.ok
+}
+
+/** Local branches not contained in `baseBranch`. */
+export async function unmergedBranches(dir, baseBranch, opts = {}) {
+  assertDirectory(dir, 'dir')
+  await assertBaseBranch(baseBranch, dir, opts)
+  const res = await git(dir, ['for-each-ref', `--no-merged=refs/heads/${baseBranch}`, '--format=%(refname:short)', 'refs/heads/'], opts)
+  return res.ok ? res.stdout.split('\n').map(line => line.trim()).filter(Boolean) : []
+}
+
+/**
+ * Rebase the worktree's branch onto the base branch. A stop is aborted, so the
+ * worktree is as before.
+ */
+export async function rebaseOnto(worktree, baseBranch, opts = {}) {
+  assertDirectory(worktree, 'worktree')
+  await assertBaseBranch(baseBranch, worktree, opts)
+  const o = slow(opts)
+  const before = (await git(worktree, ['rev-parse', 'HEAD'], o)).stdout.trim()
+  const res = await git(worktree, ['rebase', `refs/heads/${baseBranch}`], o)
+  if (!res.ok) {
+    const conflicts = await unmergedPaths(worktree, o)
+    await git(worktree, ['rebase', '--abort'], o)
+    return { ok: false, changed: false, conflicts, message: firstLine(res.stderr) || firstLine(res.stdout) }
+  }
+  const after = (await git(worktree, ['rev-parse', 'HEAD'], o)).stdout.trim()
+  return { ok: true, changed: before !== after, conflicts: [] }
+}
+
+/** `merge --no-ff` in the main working tree. A stop is aborted. */
+export async function mergeNoFf(root, branch, message, opts = {}) {
+  assertDirectory(root, 'root')
+  const o = slow(opts)
+  const res = await git(root, ['merge', '--no-ff', '--no-edit', '-m', String(message), `refs/heads/${assertBranchName(branch)}`], o)
+  if (!res.ok) {
+    const conflicts = await unmergedPaths(root, o)
+    await git(root, ['merge', '--abort'], o)
+    return { ok: false, commit: null, conflicts, message: firstLine(res.stderr) || firstLine(res.stdout) }
+  }
+  const head = await git(root, ['rev-parse', 'HEAD'], o)
+  return { ok: true, commit: head.stdout.trim(), conflicts: [] }
+}
+
+/** `git worktree remove` without --force: git refuses a dirty or locked tree. */
+export async function removeWorktree(root, dir, opts = {}) {
+  assertDirectory(root, 'root')
+  assertDirectory(dir, 'dir')
+  const res = await git(root, ['worktree', 'remove', dir], opts)
+  return { ok: res.ok, message: res.ok ? '' : firstLine(res.stderr) || 'git worktree remove refused' }
+}
+
+/** `git branch -d`: git refuses an unmerged or checked-out branch. */
+export async function deleteBranch(root, branch, opts = {}) {
+  assertDirectory(root, 'root')
+  const res = await git(root, ['branch', '-d', assertBranchName(branch)], opts)
+  return { ok: res.ok, message: res.ok ? '' : firstLine(res.stderr) || 'git branch -d refused' }
 }
 
 /**
