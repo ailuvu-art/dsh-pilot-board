@@ -205,12 +205,13 @@ export function renderWrite(kind, task) {
  * A stored revision as bounded text: its identity and where to read it, never
  * the content itself (SPEC §6: plain text, no raw JSON; a long body would only
  * echo back what the agent just sent).
- * @param {import('./service.mjs').Revision} revision
+ * @param {import('./service.mjs').StoredRevision} revision
  * @returns {string}
  */
 export function renderRevision(revision) {
+  const version = Number.isSafeInteger(revision.number) ? ` (v${revision.number})` : ''
   return [
-    `Stored ${revision.type} revision ${revision.id} on ${revision.taskId} by ${revision.author} (${revision.content.length} characters, stored exactly as sent).`,
+    `Stored ${revision.type} revision ${revision.id}${version} on ${revision.taskId} by ${revision.author} (${revision.content.length} characters, stored exactly as sent).`,
     'Revisions are immutable: to change it, submit a new revision; this one stays readable by its ID.',
     `Board HTTP read route (needs the board's connection, not for agent calls): GET ${BASE_PATH}/projects/${revision.projectId}/revisions/${revision.id}`,
   ].join('\n')

@@ -92,16 +92,17 @@ async function roundTrip(t, useDurableStorage) {
   let planV1Before
   try {
     assert.match(await host.call('roadmap_claim', { task_id: 'M1.1' }), /^Claimed M1\.1/)
-    for (const [type, content] of [
-      ['spec', '# Spec\n\nInitial scope.\n'],
-      ['plan', '  # Plan v1\n\n- First step  \n'],
-      ['plan', '# Plan v2\n\n- Changed step\r\n'],
+    for (const [type, content, number] of [
+      ['spec', '# Spec\n\nInitial scope.\n', 1],
+      ['plan', '  # Plan v1\n\n- First step  \n', 1],
+      ['plan', '# Plan v2\n\n- Changed step\r\n', 2],
     ]) {
       const text = await host.call('roadmap_submit_revision', { type, content })
       const [, projectId, id] = /\/projects\/([0-9a-f]+)\/revisions\/([0-9a-f-]{36})$/m.exec(text) ?? []
       assert.ok(id, text)
-      const row = { id, projectId, taskId: 'M1.1', type, author: 'revision-author', content }
-      const received = await get(host, row.projectId, row.id)
+      const received = await get(host, projectId, id)
+      assert.ok(Number.isSafeInteger(received.at), 'M3.3: a new row records its submission time')
+      const row = { id, projectId, taskId: 'M1.1', type, author: 'revision-author', content, number, at: received.at }
       assert.deepEqual(received, row)
       rows.push(row)
       if (rows.length === 2) planV1Before = received

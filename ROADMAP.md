@@ -89,3 +89,36 @@ Design: `docs/superpowers/specs/2026-11-28-milestone-feedback-design.md`. Plan: 
 ### M6.3: Deliver and verify the milestone feedback inbox on the board
 - Done when: from a 100% milestone or done task, a human can capture feedback, triage it, and track the linked task from the inbox after reload. Independent QA verifies same- and cross-milestone follow-ups, errors and retries in the live GUI. Evidence: captures and feedback/task IDs.
 - Depends: M6.2
+
+## M7: Agent directory and role-based delegation
+
+Design: `docs/superpowers/specs/2026-11-28-agent-directory-design.md`. Plan: `docs/superpowers/plans/2026-11-28-agent-directory.md`. The main agent in a task delegates to project agents defined in `.agent/`, each on the model the human mapped on the board.
+
+### M7.1: Manage project agents in `.agent/agents` on the board
+- Done when: in the live GUI a human creates, edits and removes an agent; the file has valid frontmatter and body; an invalid file is listed with its error and left unchanged; a save after an outside edit is rejected with `agent-conflict`. Evidence: GUI captures and file contents before and after.
+- Depends: —
+
+### M7.2: Map agents to available models
+- Done when: the dropdown offers exactly the live catalog plus "DSH default"; a mapping survives a host restart; a new agent is "not assigned"; a mapping to a route that no longer resolves shows "model unavailable" with its reason. Evidence: service tests and GUI captures.
+- Depends: M7.1
+
+### M7.3: Main agent delegates work to mapped agents
+Needs M1.2's activity tree merged into `main` (branch `task/m1-2-agent-activity-on-task-cards`) for the card labels.
+- Done when: after Start, the main agent runs on the DSH default model, receives the roster, and delegates to two different agents; each subagent runs in the task worktree on its mapped model, and the card shows both with agent name and model; delegation is refused for an unassigned, unavailable or unknown agent and for a session without a claim; the claim stays with the main agent. Evidence: live GUI recording plus integration results with session IDs and model routes.
+- Depends: M7.2
+
+### M7.4: Confirm `.agent` agents work in Codex and Claude Code
+- Done when: in a fresh clone of a fixture repository with committed links and a generated Codex TOML, Codex CLI 0.159.2 and Claude Code 2.1.252 each discover the same `.agent` agent and skill; a conflicting existing path stops the link action with `link-conflict` and leaves it unchanged. Evidence: discovery output from both CLIs and the link action results.
+- Depends: M7.1
+
+## M8: Merge approved work
+
+Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`. Plan: `docs/superpowers/plans/2026-11-28-integrate-on-approval.md`. Approving a task merges its branch into the base branch and removes its worktree and branch.
+
+### M8.1: Rebase, check, merge and clean up on approval
+- Done when: on real-Git fixtures, approving a task in review rebases its branch, runs the check only when the rebase changed commits, merges with --no-ff, removes the worktree and deletes the branch, then records `integrate` (merged) and `approve`; a rebase or merge conflict, a failed check, and a dirty or busy main tree leave the task in review with the reason recorded and nothing else changed; an already merged branch is only cleaned up; a refused cleanup is reported and kept. Evidence: integration test results.
+- Depends: —
+
+### M8.2: Approve and merge from the board
+- Done when: in the live GUI, Approve shows the confirmation, progress and the merged result; a conflict shows its files; Merge on a done task integrates its branch (tried on M1.2: merged, or its conflict shown with nothing changed); the check command is set in settings; everything survives a reload. Evidence: GUI captures, the merge commits, and `git worktree list` / `git branch` before and after.
+- Depends: M8.1

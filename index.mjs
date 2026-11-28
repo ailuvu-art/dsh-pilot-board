@@ -63,6 +63,7 @@ export function installHost(ctx, config, domainSpecs) {
       table: store.table,
       archives: store.archives,
       revisions: store.revisions,
+      decisions: store.decisions,
       config,
       // Live sessions only: reopen hands a task back to a session that can act now.
       sessionExists: (id) => sessions?.get?.(id) !== undefined,
@@ -168,7 +169,7 @@ async function openTable(ctx, domainSpecs) {
   const facility = ctx.get('storageDomain')
   if (facility === undefined) {
     const table = memoryTable()
-    return { table, archives: memoryTable(), feedback: feedbackTable(memoryTable()), revisions: memoryTable() }
+    return { table, archives: memoryTable(), feedback: feedbackTable(memoryTable()), revisions: memoryTable(), decisions: memoryTable() }
   }
   const specs = { ...await import('./src/domain.mjs'), ...domainSpecs }
   const open = spec => facility.open(spec)

@@ -368,6 +368,30 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, result)
     }
 
+    // M3.3: the board's revision list (summaries without content).
+    const revisionList = /^\/projects\/([^/]+)\/revisions$/.exec(rest)
+    if (revisionList !== null) {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      const taskId = url.searchParams.get('taskId')
+      return sendJson(res, 200, service.listRevisions({
+        projectId: pathParam(revisionList[1]),
+        ...(taskId === null || taskId === '' ? {} : { taskId }),
+      }))
+    }
+
+    // M3.2: the human decision on one exact revision. `expectedVersion` is the
+    // decision version the board showed; a stale one is refused with 409.
+    const decision = /^\/projects\/([^/]+)\/revisions\/([^/]+)\/decision$/.exec(rest)
+    if (decision !== null) {
+      if (method !== 'GET' && method !== 'POST') return methodNotAllowed('GET, POST')
+      const query = { projectId: pathParam(decision[1]), revisionId: pathParam(decision[2]) }
+      if (method === 'GET') return sendJson(res, 200, service.getDecision(query))
+      const body = await readBody(req)
+      return sendJson(res, 200, await service.decideRevision({
+        ...query, decision: body.decision, reason: body.reason, expectedVersion: body.expectedVersion,
+      }, BOARD_ACTOR))
+    }
+
     const revision = /^\/projects\/([^/]+)\/revisions\/([^/]+)$/.exec(rest)
     if (revision !== null) {
       if (method !== 'GET') return methodNotAllowed('GET')

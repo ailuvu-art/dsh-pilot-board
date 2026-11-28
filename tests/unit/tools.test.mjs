@@ -433,10 +433,11 @@ test('roadmap_submit_revision derives the author and task from trusted execution
   assert.equal(typeof text, 'string')
   const id = /revision ([0-9a-f-]{36}) /.exec(text)?.[1]
   assert.ok(id, text)
-  assert.match(text, /^Stored plan revision .* on M1\.1 by sess-a /)
+  assert.match(text, /^Stored plan revision [0-9a-f-]{36} \(v1\) on M1\.1 by sess-a /)
   assert.ok(text.includes(`GET /api/roadmap-board/projects/${REPO.projectId}/revisions/${id}`), text)
-  assert.deepEqual(service.getRevision({ projectId: REPO.projectId, revisionId: id }),
-    { id, projectId: REPO.projectId, taskId: 'M1.1', type: 'plan', author: 'sess-a', content })
+  const stored = service.getRevision({ projectId: REPO.projectId, revisionId: id })
+  assert.ok(Number.isSafeInteger(stored.at))
+  assert.deepEqual(stored, { id, projectId: REPO.projectId, taskId: 'M1.1', type: 'plan', author: 'sess-a', content, number: 1, at: stored.at })
 
   await service.release({ projectId: REPO.projectId, taskId: 'M1.1' })
   assert.match(await submit.execute(args, exec()), /^Error not-claim-holder:/)
