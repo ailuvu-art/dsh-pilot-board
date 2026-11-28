@@ -90,11 +90,29 @@ export function roadmapDomainSpec() {
     author: z.string(),
     content: z.string().refine(content => content.trim() !== ''),
   })
+  // M3.2: one row per decided revision, keyed by the revision UUID.
+  const decisionEntry = z.object({
+    version: z.number().int().positive(),
+    decision: z.enum(['approve', 'request-changes']),
+    reason: z.string().nullable(),
+    actor: z.string(),
+    at: z.number().int(),
+  })
+  const decision = z.object({
+    revisionId: z.string().uuid(),
+    projectId: z.string(),
+    taskId: z.string(),
+    entries: z.array(decisionEntry).min(1),
+  })
   return storageDomain.defineDomain({
     name: DOMAIN_SPEC.name,
     version: DOMAIN_SPEC.version,
     layout: 'per-record',
-    tables: { projects: storageDomain.domainTable(projectRecord), revisions: storageDomain.domainTable(revision) },
+    tables: {
+      projects: storageDomain.domainTable(projectRecord),
+      revisions: storageDomain.domainTable(revision),
+      decisions: storageDomain.domainTable(decision),
+    },
   })
 }
 

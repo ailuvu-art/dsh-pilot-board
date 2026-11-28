@@ -12,12 +12,14 @@ test('memory table round-trips records', async () => {
   assert.equal(t.size, 1)
 })
 
-test('fromDomain binds the project and revision tables separately', () => {
+test('fromDomain binds the project, revision and decision tables separately', () => {
   const projects = memoryTable()
   const revisions = memoryTable()
-  const h = fromDomain({ table: n => ({ projects, revisions })[n], close: async () => {} })
+  const decisions = memoryTable()
+  const h = fromDomain({ table: n => ({ projects, revisions, decisions })[n], close: async () => {} })
   assert.equal(h.table, projects)
   assert.equal(h.revisions, revisions)
+  assert.equal(h.decisions, decisions)
   assert.equal(typeof h.close, 'function')
 })
 
