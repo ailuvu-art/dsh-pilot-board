@@ -196,7 +196,10 @@ function deriveView(parsed, record) {
   })
 
   /** @type {ViewError[]} */
-  const errors = parsed.errors.map((error) => viewError(error.code, error.message, error.line))
+  // A `duplicate-id` keeps its `id` so readers (feedback reconciliation) never match message text.
+  const errors = parsed.errors.map((error) => (error.id === undefined
+    ? viewError(error.code, error.message, error.line)
+    : { ...viewError(error.code, error.message, error.line), id: error.id }))
   /** @type {TaskView[]} */
   const removedTasks = []
   for (const taskId of [...states.keys()].filter((id) => !index.has(id)).sort()) {

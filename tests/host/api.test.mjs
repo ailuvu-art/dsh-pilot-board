@@ -1011,3 +1011,22 @@ test('feedback: conversion and reconcile report bad input, unknown ids, conflict
   assert.equal(item.version, 3)
   assert.equal(item.conversion.taskId, 'M2.3')
 })
+
+test('feedback: POST /feedback/:id/conversion with cancel drops the draft; bad cancel input is 400', async () => {
+  const { feedback } = feedbackFixture()
+  const { origin } = await server({ feedback })
+  await request(origin, 'POST', FEEDBACK_PATH, { text: 'x' })
+  const CONVERSION = '/projects/proj-a/feedback/fb-1/conversion'
+  await request(origin, 'POST', CONVERSION, { version: 1, title: 't', criteria: 'c' })
+  assert.equal((await request(origin, 'POST', CONVERSION, { version: 2, cancel: 'yes' })).status, 400)
+  assert.equal((await request(origin, 'POST', CONVERSION, { version: 2, cancel: true, regenerate: true })).status, 400)
+  const stale = await request(origin, 'POST', CONVERSION, { version: 1, cancel: true })
+  assert.equal(stale.status, 409)
+  const cancelled = await request(origin, 'POST', CONVERSION, { version: 2, cancel: true })
+  assert.equal(cancelled.status, 200)
+  assert.equal(cancelled.body.state, 'cancelled')
+  assert.equal(cancelled.body.feedback.conversion, null)
+  assert.equal(cancelled.body.feedback.version, 3)
+  const closed = await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 3, reason: 'no' })
+  assert.equal(closed.status, 200)
+})

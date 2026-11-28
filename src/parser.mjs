@@ -9,6 +9,7 @@
  * @property {'duplicate-id'|'task-outside-milestone'|'unknown-dependency'|'dependency-cycle'|'legacy-id'} code
  * @property {string} message
  * @property {number} [line] 1-based line in the source text
+ * @property {string} [id] the repeated id (`duplicate-id` only)
  *
  * @typedef {object} ParsedTask
  * @property {string} id
@@ -29,6 +30,7 @@
  * @property {string} feedbackId id inside `<!-- roadmap-feedback:<id> -->`
  * @property {string|null} milestoneId milestone the marker sits in, or null
  * @property {string|null} taskId task the marker sits in, or null (milestone text, duplicate heading, outside)
+ * @property {string} [duplicateTaskId] set when the marker sits under a duplicate heading of this task id
  * @property {number} line 1-based line in the source text
  *
  * @typedef {object} ParsedRoadmap
@@ -283,6 +285,8 @@ export function parseRoadmap(text) {
    * @type {{ node: { doneWhen: string|null }, minIndent: number } | null}
    */
   let continuation = null
+  /** Id of the duplicate task heading whose (ignored) content follows, if any. */
+  let duplicateHeading = null
 
   /** @param {string} line */
   const addContent = (line) => {
@@ -337,6 +341,7 @@ export function parseRoadmap(text) {
         feedbackId: marker[1],
         milestoneId: currentMilestone?.id ?? null,
         taskId: target?.kind === 'task' ? target.node.id : null,
+        ...(duplicateHeading !== null && target === null ? { duplicateTaskId: duplicateHeading } : {}),
         line: lineNo,
       })
       continue
@@ -373,6 +378,8 @@ export function parseRoadmap(text) {
 
     const level = heading[1].length
     const headingText = cleanHeadingText(heading[2])
+    // A structural heading ends the content of an earlier duplicate task heading.
+    if (level <= 2 || (level === 3 && (TASK_HEADING.test(headingText) || LEGACY_TASK_HEADING.test(headingText)))) duplicateHeading = null
 
     if (level === 1) {
       if (!titleSeen) {
@@ -401,7 +408,7 @@ export function parseRoadmap(text) {
       const milestoneTitle = milestoneHeading[2].trim()
 
       if (seenIds.has(id)) {
-        errors.push({ code: 'duplicate-id', message: `Duplicate milestone id ${id}.`, line: lineNo })
+        errors.push({ code: 'duplicate-id', message: `Duplicate milestone id ${id}.`, line: lineNo, id })
         const existing = milestoneById.get(id)
         if (existing) {
           appendMilestoneSeparator(existing)
@@ -437,7 +444,8 @@ export function parseRoadmap(text) {
       target = null
 
       if (seenIds.has(id)) {
-        errors.push({ code: 'duplicate-id', message: `Duplicate task id ${id}.`, line: lineNo })
+        errors.push({ code: 'duplicate-id', message: `Duplicate task id ${id}.`, line: lineNo, id })
+        duplicateHeading = id
         continue
       }
 

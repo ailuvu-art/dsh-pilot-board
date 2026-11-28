@@ -573,7 +573,7 @@ test('feedback marker: inside a code block it is literal content, not a marker',
 
 test('feedback marker: a marker after a duplicate task heading belongs to no task', () => {
   const parsed = parseRoadmap('## M1: A\n### M1.1: X\n### M1.1: Again\n<!-- roadmap-feedback:fb-1 -->\n')
-  assert.deepEqual(parsed.feedbackMarkers, [{ feedbackId: 'fb-1', milestoneId: 'M1', taskId: null, line: 4 }])
+  assert.deepEqual(parsed.feedbackMarkers, [{ feedbackId: 'fb-1', milestoneId: 'M1', taskId: null, duplicateTaskId: 'M1.1', line: 4 }])
 })
 
 test('done when: indented continuation lines extend the criteria', () => {
@@ -601,4 +601,17 @@ test('done when: a continuation never starts after a blank line', () => {
   const parsed = parseRoadmap('## M1: A\n### M1.1: X\n- Done when: one\n\n  two\n')
   assert.equal(parsed.milestones[0].tasks[0].doneWhen, 'one')
   assert.equal(parsed.milestones[0].tasks[0].description, '  two')
+})
+
+test('duplicate-id: the error names the repeated id', () => {
+  const parsed = parseRoadmap('## M1: A\n### M1.1: X\n### M1.1: Again\n## M1: B\n')
+  assert.deepEqual(parsed.errors.map((error) => [error.code, error.id]), [['duplicate-id', 'M1.1'], ['duplicate-id', 'M1']])
+})
+
+test('feedback marker: under a duplicate task heading it names that heading', () => {
+  const parsed = parseRoadmap('## M1: A\n### M1.1: X\n### M1.1: Again\n<!-- roadmap-feedback:fb-1 -->\n### M1.2: Y\n<!-- roadmap-feedback:fb-2 -->\n')
+  assert.deepEqual(parsed.feedbackMarkers, [
+    { feedbackId: 'fb-1', milestoneId: 'M1', taskId: null, duplicateTaskId: 'M1.1', line: 4 },
+    { feedbackId: 'fb-2', milestoneId: 'M1', taskId: 'M1.2', line: 6 },
+  ])
 })

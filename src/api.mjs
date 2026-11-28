@@ -329,7 +329,12 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       }
       const action = resolveFeedback[3]
       if (action === 'conversion') {
-        const { version, destinationMilestoneId, title, criteria, regenerate } = body
+        const { version, destinationMilestoneId, title, criteria, regenerate, cancel } = body
+        if (cancel !== undefined && cancel !== null) {
+          if (typeof cancel !== 'boolean') throw fail('invalid-feedback', 'cancel must be a boolean.')
+          if (cancel && regenerate !== undefined && regenerate !== null && regenerate !== false) throw fail('invalid-feedback', 'Give at most one of cancel and regenerate.')
+          if (cancel) return sendJson(res, 200, await feedback.cancelConversion(projectId, itemId, { version }))
+        }
         return sendJson(res, 200, await feedback.prepareConversion(projectId, itemId, { version, destinationMilestoneId, title, criteria, regenerate }, BOARD_ACTOR))
       }
       if (action === 'reconcile') return sendJson(res, 200, await feedback.reconcileConversion(projectId, itemId))
