@@ -794,7 +794,7 @@ function feedbackFixture() {
     now: () => 1_800_000_000_000,
     createId: () => `fb-${(ids += 1)}`,
   })
-  return { feedback, rows }
+  return { feedback, rows, board }
 }
 
 const FEEDBACK_PATH = '/projects/proj-a/milestones/M1/feedback'
@@ -915,4 +915,99 @@ test('feedback: without a feedback service the routes are 503', async () => {
   const result = await request(origin, 'GET', FEEDBACK_PATH)
   assert.equal(result.status, 503)
   assert.equal(result.body.code, 'feedback-unavailable')
+})
+
+test('feedback: POST /feedback/:id/conversion prepares one draft with the board actor; /reconcile links once published', async () => {
+  const { feedback, board } = feedbackFixture()
+  const { origin, service } = await server({ feedback })
+  await request(origin, 'POST', FEEDBACK_PATH, { text: 'Follow up.' })
+  const CONVERSION = '/projects/proj-a/feedback/fb-1/conversion'
+  const input = { version: 1, title: 'Follow-up', criteria: 'works\nreally', actor: 'mallory' }
+  const prepared = await request(origin, 'POST', CONVERSION, input)
+  assert.equal(prepared.status, 200)
+  assert.deepEqual(prepared.body.preview, {
+    taskId: 'M1.2', baseCommit: 'abc1234', destinationMilestoneId: 'M1',
+    markdown: '### M1.2: Follow-up\n- Done when: works\n  really\n- Depends: —\n<!-- roadmap-feedback:fb-1 -->\n',
+  })
+  assert.equal(prepared.body.feedback.conversion.actor, 'human', 'the actor comes from the board, never from the payload')
+  assert.equal(prepared.body.feedback.version, 2)
+  assert.equal(prepared.body.feedback.publication.state, 'awaiting-publication')
+  const again = await request(origin, 'POST', CONVERSION, input)
+  assert.equal(again.status, 200)
+  assert.deepEqual(again.body.preview, prepared.body.preview)
+
+  const locked = await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 2, reason: 'no' })
+  assert.equal(locked.status, 409)
+  assert.equal(locked.body.code, 'feedback-conflict')
+  assert.equal(locked.body.feedback.conversion.taskId, 'M1.2')
+
+  const waiting = await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/reconcile', {})
+  assert.equal(waiting.status, 200)
+  assert.equal(waiting.body.state, 'awaiting-publication')
+  assert.equal(waiting.body.feedback.status, 'pending')
+
+  board.milestones[0].tasks.push({ id: 'M1.2', title: 'Follow-up', status: 'todo', depends: [] })
+  board.feedbackMarkers = [{ feedbackId: 'fb-1', milestoneId: 'M1', taskId: 'M1.2', line: 9 }]
+  const linked = await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/reconcile', {})
+  assert.equal(linked.status, 200)
+  assert.equal(linked.body.state, 'linked')
+  assert.equal(linked.body.feedback.status, 'linked')
+  assert.equal(linked.body.feedback.resolution.targetTaskId, 'M1.2')
+  assert.equal(linked.body.feedback.resolution.actor, 'human')
+  assert.deepEqual(service.calls, [], 'conversion never calls the roadmap service (no ledger writes)')
+})
+
+test('feedback: conversion and reconcile report bad input, unknown ids, conflicts, methods and auth', async () => {
+  const { feedback, board } = feedbackFixture()
+  const { origin } = await server({ feedback })
+  await request(origin, 'POST', FEEDBACK_PATH, { text: 'x' })
+  const CONVERSION = '/projects/proj-a/feedback/fb-1/conversion'
+  for (const body of [
+    { version: 1, title: ' ', criteria: 'c' },
+    { version: 1, title: 'a\nb', criteria: 'c' },
+    { version: 1, title: 't', criteria: '<!-- x -->' },
+    { version: '1', title: 't', criteria: 'c' },
+    { version: 1, title: 't', criteria: 'c', regenerate: 'yes' },
+  ]) {
+    const result = await request(origin, 'POST', CONVERSION, body)
+    assert.equal(result.status, 400, JSON.stringify(body))
+    assert.equal(result.body.code, 'invalid-feedback')
+  }
+  const unknownMilestone = await request(origin, 'POST', CONVERSION, { version: 1, destinationMilestoneId: 'M9', title: 't', criteria: 'c' })
+  assert.equal(unknownMilestone.status, 404)
+  assert.equal(unknownMilestone.body.code, 'unknown-milestone')
+  assert.equal((await request(origin, 'POST', '/projects/proj-a/feedback/fb-404/conversion', { version: 1, title: 't', criteria: 'c' })).body.code, 'unknown-feedback')
+  assert.equal((await request(origin, 'POST', '/projects/proj-a/feedback/fb-404/reconcile', {})).status, 404)
+  const stale = await request(origin, 'POST', CONVERSION, { version: 3, title: 't', criteria: 'c' })
+  assert.equal(stale.status, 409)
+  assert.equal(stale.body.feedback.version, 1)
+  const nothing = await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/reconcile', {})
+  assert.equal(nothing.status, 409, 'nothing prepared to reconcile')
+
+  // Into M2, then someone else publishes M2.2: a collision, then an explicit regeneration.
+  const prepared = await request(origin, 'POST', CONVERSION, { version: 1, destinationMilestoneId: 'M2', title: 't', criteria: 'c' })
+  assert.equal(prepared.body.preview.taskId, 'M2.2')
+  board.milestones[1].tasks.push({ id: 'M2.2', title: 'Theirs', status: 'todo', depends: [] })
+  const collision = await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/reconcile', {})
+  assert.equal(collision.status, 200)
+  assert.equal(collision.body.state, 'conflict')
+  assert.equal(collision.body.conflict.kind, 'collision')
+  const regenerated = await request(origin, 'POST', CONVERSION, { version: 2, regenerate: true })
+  assert.equal(regenerated.status, 200)
+  assert.equal(regenerated.body.preview.taskId, 'M2.3')
+
+  for (const route of ['conversion', 'reconcile']) {
+    const get = await request(origin, 'GET', `/projects/proj-a/feedback/fb-1/${route}`)
+    assert.equal(get.status, 405)
+    assert.equal(get.headers.get('allow'), 'POST')
+  }
+  const blocked = await server({ feedback, rejection: () => 403 })
+  for (const route of ['conversion', 'reconcile']) {
+    const result = await request(blocked.origin, 'POST', `/projects/proj-a/feedback/fb-1/${route}`, { version: 3, regenerate: true })
+    assert.equal(result.status, 403)
+    assert.equal(result.body, undefined)
+  }
+  const [item] = (await request(origin, 'GET', FEEDBACK_PATH)).body.feedback
+  assert.equal(item.version, 3)
+  assert.equal(item.conversion.taskId, 'M2.3')
 })
