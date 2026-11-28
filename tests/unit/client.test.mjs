@@ -1840,3 +1840,233 @@ test('a different concurrently saved reply preserves a recoverable unsent draft 
     assert.equal(buttonNamed(tree, 'Send reply'), undefined)
   } finally { globalThis.fetch = oldFetch }
 })
+
+/* ── M3.3: compare and review revisions ──────────────────────────────────── */
+
+const SPEC1 = '11111111-1111-4111-8111-111111111111'
+const PLAN1 = '22222222-2222-4222-8222-222222222222'
+const PLAN2 = '33333333-3333-4333-8333-333333333333'
+const undecided = (id) => ({ revisionId: id, projectId: 'p', taskId: 'M1.1', version: 0, current: null, history: [] })
+const decidedView = (id, entries) => ({ revisionId: id, projectId: 'p', taskId: 'M1.1', version: entries.length, current: entries.at(-1), history: entries })
+const summary = (id, type, version, decision = undecided(id)) => ({
+  id, projectId: 'p', taskId: 'M1.1', type, author: 'session-agent-123456789', number: version, at: 1_700_000_000_000 + version, version, length: 10, decision,
+})
+const revisionState = (patch = {}) => ({ ...hooks.emptyRevisions(), ...patch })
+/** Render nested function components too (hooks are stubs), so `walk` sees their elements. */
+const deep = (node, depth = 0) => {
+  if (Array.isArray(node)) return node.map(child => deep(child, depth))
+  if (node === null || typeof node !== 'object' || !('type' in node) || depth > 40) return node
+  if (typeof node.type === 'function') return deep(node.type(node.props ?? {}), depth + 1)
+  return { ...node, props: { ...node.props, children: deep(node.props?.children, depth + 1) } }
+}
+
+test('lineDiff marks removed, added and unchanged lines in order', () => {
+  assert.deepEqual(hooks.lineDiff('a\nb\nc', 'a\nB\nc\nd'), [
+    { kind: 'same', text: 'a' }, { kind: 'del', text: 'b' }, { kind: 'add', text: 'B' }, { kind: 'same', text: 'c' }, { kind: 'add', text: 'd' },
+  ])
+  assert.deepEqual(hooks.lineDiff('x\ny', 'x\ny'), [{ kind: 'same', text: 'x' }, { kind: 'same', text: 'y' }])
+  assert.deepEqual(hooks.lineDiff('', 'new'), [{ kind: 'del', text: '' }, { kind: 'add', text: 'new' }])
+  const big = Array.from({ length: 2100 }, (_, i) => `l${i}`).join('\n')
+  const other = Array.from({ length: 2100 }, (_, i) => `m${i}`).join('\n')
+  assert.equal(hooks.lineDiff(big, other), null, 'too many line pairs')
+  assert.equal(hooks.lineDiff(`${big}\nend`, `${big}\nEND`).filter(op => op.kind !== 'same').length, 2, 'a shared prefix is not counted')
+})
+
+test('revisionGroups keeps one task, spec before plan, in listed order', () => {
+  const list = [summary(PLAN1, 'plan', 1), summary(PLAN2, 'plan', 2), summary(SPEC1, 'spec', 1), { ...summary('x', 'plan', 1), taskId: 'M1.2' }, { ...summary('y', 'draft', 1) }]
+  const groups = hooks.revisionGroups(list, 'M1.1')
+  assert.deepEqual(groups.map(group => [group.type, group.rows.map(row => row.id)]), [['spec', [SPEC1]], ['plan', [PLAN1, PLAN2]]])
+  assert.deepEqual(hooks.revisionGroups(undefined, 'M1.1'), [])
+})
+
+test('the revision controller lists, loads, and decides with the version its row showed', async () => {
+  const oldFetch = globalThis.fetch
+  const calls = []
+  let list = [summary(SPEC1, 'spec', 1), summary(PLAN1, 'plan', 1), summary(PLAN2, 'plan', 2)]
+  globalThis.fetch = async (url, init) => {
+    calls.push([url, init.method, init.body])
+    if (url.endsWith('/decision')) {
+      const body = JSON.parse(init.body)
+      const id = url.split('/').at(-2)
+      const view = decidedView(id, [{ version: 1, decision: body.decision, reason: body.reason ?? null, actor: 'human', at: 5 }])
+      list = list.map(row => row.id === id ? { ...row, decision: view } : row)
+      return jsonResponse(view)
+    }
+    const id = url.split('/').at(-1)
+    if (id === 'revisions') return jsonResponse({ revisions: list })
+    return jsonResponse({ id, content: `# ${id}` })
+  }
+  try {
+    let state
+    const controls = hooks.revisions('p &/#', value => { state = value })
+    await controls.refresh()
+    assert.equal(state.list.length, 3)
+    await controls.load(PLAN1)
+    await controls.load(PLAN1)
+    assert.equal(state.contents.get(PLAN1).content, `# ${PLAN1}`)
+    await controls.decide(SPEC1, 'approve')
+    // A change request without a reason sends nothing.
+    await controls.decide(PLAN1, 'request-changes')
+    controls.draft(PLAN1, '  ')
+    await controls.decide(PLAN1, 'request-changes')
+    controls.draft(PLAN1, 'Split step 2.')
+    await controls.decide(PLAN1, 'request-changes')
+    assert.equal(state.drafts.has(PLAN1), false, 'a saved reason clears its draft')
+    assert.equal(state.decided.get(PLAN1), 'request-changes')
+    const base = '/api/roadmap-board/projects/p%20%26%2F%23/revisions'
+    assert.deepEqual(calls, [
+      [base, 'GET', undefined],
+      [`${base}/${PLAN1}`, 'GET', undefined],
+      [`${base}/${SPEC1}/decision`, 'POST', '{"decision":"approve","expectedVersion":0}'],
+      [base, 'GET', undefined],
+      [`${base}/${PLAN1}/decision`, 'POST', '{"decision":"request-changes","reason":"Split step 2.","expectedVersion":0}'],
+      [base, 'GET', undefined],
+    ])
+    assert.deepEqual(state.list.map(row => [row.id, row.decision.current?.decision ?? null, row.decision.current?.reason ?? null]), [
+      [SPEC1, 'approve', null], [PLAN1, 'request-changes', 'Split step 2.'], [PLAN2, null, null],
+    ])
+    controls.dispose()
+  } finally { globalThis.fetch = oldFetch }
+})
+
+test('a stale decision keeps the reason, shows the conflict, and re-reads the newer decision', async () => {
+  const oldFetch = globalThis.fetch
+  const newer = decidedView(PLAN2, [{ version: 1, decision: 'approve', reason: null, actor: 'human', at: 9 }])
+  let reads = 0
+  globalThis.fetch = async (url, init) => {
+    if (init.method === 'POST') {
+      return { ok: false, status: 409, statusText: 'Conflict', json: async () => ({ code: 'stale-decision', message: 'changed', currentVersion: 1 }) }
+    }
+    reads += 1
+    return jsonResponse({ revisions: [summary(PLAN2, 'plan', 2, reads === 1 ? undecided(PLAN2) : newer)] })
+  }
+  try {
+    let state
+    const controls = hooks.revisions('p', value => { state = value })
+    await controls.refresh()
+    controls.draft(PLAN2, 'Old view reason')
+    await controls.decide(PLAN2, 'request-changes')
+    assert.equal(state.errors.get(PLAN2).code, 'stale-decision')
+    assert.equal(state.drafts.get(PLAN2), 'Old view reason')
+    assert.equal(state.list[0].decision.version, 1, 'the newer decision is shown')
+    assert.equal(state.pending, null)
+    const t = translate(locales.en)
+    const tree = hooks.revisionRow({ row: state.list[0], expanded: true, onToggle() {}, state, controls, t })
+    assert.match(textOf(tree), /The decision changed since you loaded it/)
+    controls.dispose()
+  } finally { globalThis.fetch = oldFetch }
+})
+
+test('an open revision shows its ID, content, decision history with reasons, and the decision form', () => {
+  const t = translate(locales.en)
+  const history = [
+    { version: 1, decision: 'request-changes', reason: 'Split step 2.', actor: 'human', at: 1 },
+    { version: 2, decision: 'approve', reason: null, actor: 'human', at: 2 },
+  ]
+  const row = summary(PLAN1, 'plan', 1, decidedView(PLAN1, history))
+  const state = revisionState({ list: [row], contents: new Map([[PLAN1, { content: '# Steps\n<b>raw</b>' }]]) })
+  const tree = deep(hooks.revisionRow({ row, expanded: true, onToggle() {}, state, controls: {}, t }))
+  const text = textOf(tree)
+  assert.match(text, /Plan v1/)
+  assert.ok(text.includes(PLAN1), 'the full revision ID is shown')
+  assert.match(text, /Approved/)
+  assert.ok(text.indexOf('No reason given.') < text.indexOf('Split step 2.'), 'newest decision first')
+  assert.ok(walk(tree).some(node => node.type === 'pre' && textOf(node) === '# Steps\n<b>raw</b>'), 'content is plain text')
+  assert.equal(buttonNamed(tree, 'Approve Plan v1').props.disabled, false)
+  assert.equal(buttonNamed(tree, 'Request changes to Plan v1').props.disabled, true, 'no reason, no change request')
+  const withReason = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: { ...state, drafts: new Map([[PLAN1, 'why']]) }, controls: {}, t })
+  assert.equal(buttonNamed(withReason, 'Request changes to Plan v1').props.disabled, false)
+  const busy = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: { ...state, pending: SPEC1 }, controls: {}, t })
+  assert.ok(buttonsOf(busy).filter(node => /Approve|Request/.test(textOf(node))).every(node => node.props.disabled === true))
+  const closed = hooks.revisionRow({ row, expanded: false, onToggle() {}, state, controls: {}, t })
+  assert.equal(walk(closed).some(node => node.type === 'textarea'), false)
+})
+
+test('the revision section counts revisions awaiting a decision and offers Compare for two of a type', () => {
+  const t = translate(locales.en)
+  const list = [summary(SPEC1, 'spec', 1, decidedView(SPEC1, [{ version: 1, decision: 'approve', reason: null, actor: 'human', at: 1 }])), summary(PLAN1, 'plan', 1), summary(PLAN2, 'plan', 2)]
+  const groups = hooks.revisionGroups(list, 'M1.1')
+  const state = revisionState({ list })
+  const closed = hooks.revisionSection({ groups, open: false, onToggle() {}, state, controls: {}, t })
+  assert.match(textOf(closed), /Spec & plan revisions \(3, 2 awaiting decision\)/)
+  const open = hooks.revisionSection({ groups, open: true, onToggle() {}, state, controls: {}, t })
+  const compares = walk(open).filter(node => node.type?.name === 'CompareBox')
+  assert.equal(compares.length, 1, 'only the type with two revisions compares')
+  assert.deepEqual(compares[0].props.rows.map(row => row.id), [PLAN1, PLAN2])
+})
+
+test('Compare defaults to the previous and latest revision and shows the line diff', () => {
+  const t = translate(locales.en)
+  const rows = [summary(PLAN1, 'plan', 1), summary(PLAN2, 'plan', 2)]
+  const contents = new Map([[PLAN1, { content: '# Steps\n- a' }], [PLAN2, { content: '# Steps\n- a\n- b' }]])
+  const picks = []
+  const view = deep(hooks.compareView({ rows, open: true, fromId: null, toId: null, onPick: (...args) => picks.push(args), onToggle() {}, state: revisionState({ contents }), t }))
+  const selects = walk(view).filter(node => node.type === 'select')
+  assert.deepEqual(selects.map(node => node.props.value), [PLAN1, PLAN2])
+  selects[0].props.onChange({ target: { value: PLAN2 } })
+  assert.deepEqual(picks, [['from', PLAN2]])
+  const text = textOf(view)
+  assert.match(text, /1 lines added, 0 lines removed/)
+  const diff = walk(view).find(node => node.type === 'ol')
+  assert.equal(diff.props['aria-label'], 'Changes from Plan v1 to Plan v2')
+  assert.deepEqual(walk(diff).filter(node => node.type === 'li').map(node => node.props.className.split(' ').at(-1)), ['rb-diff-same', 'rb-diff-same', 'rb-diff-add'])
+  const loading = hooks.compareView({ rows, open: true, fromId: null, toId: null, onPick() {}, onToggle() {}, state: revisionState(), t })
+  assert.match(textOf(loading), /Loading…/)
+  const same = hooks.compareView({ rows, open: true, fromId: PLAN2, toId: PLAN2, onPick() {}, onToggle() {}, state: revisionState({ contents }), t })
+  assert.match(textOf(same), /Pick two different revisions/)
+})
+
+test('a task card shows its revisions only when the board has some for it, in every locale', () => {
+  for (const locale of ['en', 'vi']) {
+    const t = translate(locales[locale])
+    const task = { id: 'M1.1', title: 'One', status: 'in_progress', depends: [], timeline: [] }
+    const state = revisionState({ list: [summary(SPEC1, 'spec', 1), summary(PLAN1, 'plan', 1)] })
+    const card = hooks.taskCard({ task, index: new Map(), now: 0, handlers: { revisions: { state, controls: {} } }, t })
+    const section = walk(card).find(node => node.type?.name === 'RevisionSection')
+    assert.ok(section, locale)
+    assert.equal(section.props.groups.length, 2)
+    const view = hooks.revisionSection({ ...section.props, open: true, onToggle() {} })
+    assert.match(textOf(view), locale === 'en' ? /Spec.*Plan/s : /Đặc tả.*Kế hoạch/s)
+    const none = hooks.taskCard({ task: { ...task, id: 'M1.2' }, index: new Map(), now: 0, handlers: { revisions: { state, controls: {} } }, t })
+    assert.equal(walk(none).some(node => node.type?.name === 'RevisionSection'), false)
+  }
+})
+
+test('a refresh asked for during a list read reads once more afterwards', async () => {
+  const oldFetch = globalThis.fetch
+  const answers = []
+  let reads = 0
+  globalThis.fetch = () => { reads += 1; return new Promise(resolve => answers.push(resolve)) }
+  try {
+    let state
+    const controls = hooks.revisions('p', value => { state = value })
+    const first = controls.refresh()
+    void controls.refresh()
+    void controls.refresh()
+    assert.equal(reads, 1)
+    answers.shift()(jsonResponse({ revisions: [] }))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(reads, 2, 'the merged refresh reads again')
+    answers.shift()(jsonResponse({ revisions: [summary(PLAN1, 'plan', 1)] }))
+    await first
+    assert.deepEqual(state.list.map(row => row.id), [PLAN1])
+    assert.equal(state.projectId, 'p')
+    controls.dispose()
+  } finally { globalThis.fetch = oldFetch }
+})
+
+test('without decision storage a revision shows no usable decision form', () => {
+  const t = translate(locales.en)
+  const row = summary(PLAN1, 'plan', 1, null)
+  const tree = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: revisionState({ list: [row], drafts: new Map([[PLAN1, 'why']]) }), controls: {}, t })
+  assert.equal(buttonNamed(tree, 'Approve Plan v1').props.disabled, true)
+  assert.equal(buttonNamed(tree, 'Request changes to Plan v1').props.disabled, true)
+})
+
+test('only the pending decision button reads Saving…', () => {
+  const t = translate(locales.en)
+  const row = summary(PLAN1, 'plan', 1)
+  const tree = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: revisionState({ list: [row], pending: PLAN1, pendingDecision: 'request-changes' }), controls: {}, t })
+  assert.ok(buttonNamed(tree, 'Approve Plan v1'))
+  assert.ok(buttonNamed(tree, 'Saving…'))
+})

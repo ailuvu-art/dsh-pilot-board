@@ -1036,7 +1036,7 @@ test('revision submissions preserve exact Markdown, trusted ownership, and indep
   const input = { type: 'spec', content: revisionMarkdown, author: 'spoofed', projectId: 'other', taskId: 'M99.1' }
   const first = await service.submitRevision(A(), input)
   assert.match(first.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-  assert.deepEqual(first, { id: first.id, projectId, taskId: 'M1.1', type: 'spec', author: A().sessionId, content: revisionMarkdown })
+  assert.deepEqual(first, { id: first.id, projectId, taskId: 'M1.1', type: 'spec', author: A().sessionId, content: revisionMarkdown, number: 1, at: 1_700_000_000_000 })
   const second = await service.submitRevision(A(), { type: 'spec', content: '# Spec v2' })
   assert.notEqual(second.id, first.id)
   assert.deepEqual(service.getRevision({ projectId, revisionId: first.id }), first)
@@ -1210,4 +1210,81 @@ test('decisions without decision storage are unavailable', async () => {
   await service.claim({ ...A(), taskId: 'M1.1' })
   const { id } = await service.submitRevision(A(), { type: 'spec', content: '# S' })
   await assert.rejects(() => service.decideRevision({ projectId, revisionId: id, decision: 'approve', expectedVersion: 0 }), { code: 'unavailable', status: 503 })
+})
+
+// ── M3.3: listing revisions for the board ─────────────────────────────────
+
+test('new revisions carry a per-task, per-type number and a submission time', async () => {
+  let clock = 100
+  const { service, projectId } = setup({ now: () => clock++ })
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  const spec = await service.submitRevision(A(), { type: 'spec', content: '# Spec' })
+  const plan1 = await service.submitRevision(A(), { type: 'plan', content: '# Plan 1' })
+  const plan2 = await service.submitRevision(A(), { type: 'plan', content: '# Plan 2' })
+  assert.deepEqual([spec.number, plan1.number, plan2.number], [1, 1, 2])
+  assert.ok(Number.isSafeInteger(spec.at) && plan1.at > spec.at && plan2.at > plan1.at)
+  assert.deepEqual(service.getRevision({ projectId, revisionId: plan2.id }), plan2)
+})
+
+test('concurrent submissions of one type get distinct numbers', async () => {
+  const { service } = setup()
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  const rows = await Promise.all(['# A', '# B', '# C'].map(content => service.submitRevision(A(), { type: 'plan', content })))
+  assert.deepEqual(rows.map(row => row.number).sort(), [1, 2, 3])
+})
+
+test('listRevisions summarizes each revision with its version and decision, spec before plan', async () => {
+  const { service, projectId, v1, v2, decide } = await twoRevisions({ now: () => 7 })
+  const spec = await service.submitRevision(A(), { type: 'spec', content: '# Spec 🧪' })
+  await decide(v1, { decision: 'request-changes', reason: 'Split step 2.', expectedVersion: 0 })
+  const { revisions } = service.listRevisions({ projectId })
+  assert.deepEqual(revisions.map(row => [row.id, row.type, row.version]), [[spec.id, 'spec', 1], [v1.id, 'plan', 1], [v2.id, 'plan', 2]])
+  const [specRow, planRow] = revisions
+  assert.equal('content' in specRow, false)
+  assert.equal(specRow.length, '# Spec 🧪'.length)
+  assert.deepEqual(specRow.decision, { revisionId: spec.id, projectId, taskId: 'M1.1', version: 0, current: null, history: [] })
+  assert.equal(planRow.decision.current.reason, 'Split step 2.')
+  assert.equal(planRow.author, A().sessionId)
+  assert.equal(revisions[2].decision.version, 0)
+  // A returned summary is a copy.
+  planRow.decision.history.length = 0
+  assert.equal(service.listRevisions({ projectId }).revisions[1].decision.history.length, 1)
+})
+
+test('listRevisions filters by task, hides other projects, and orders legacy rows without a number first', async () => {
+  const revisions = memoryTable()
+  const { service, projectId } = setup({ revisions })
+  await revisions.put('00000000-0000-4000-8000-0000000000bb', { id: '00000000-0000-4000-8000-0000000000bb', projectId, taskId: 'M1.1', type: 'plan', author: 'old', content: 'legacy' })
+  await revisions.put('00000000-0000-4000-8000-0000000000cc', { id: '00000000-0000-4000-8000-0000000000cc', projectId: 'another-project', taskId: 'M1.1', type: 'plan', author: 'x', content: 'foreign', number: 1, at: 1 })
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  const next = await service.submitRevision(A(), { type: 'plan', content: '# New' })
+  assert.equal(next.number, 2, 'a legacy row counts as an earlier revision')
+  const list = service.listRevisions({ projectId }).revisions
+  assert.deepEqual(list.map(row => [row.id, row.version]), [['00000000-0000-4000-8000-0000000000bb', 1], [next.id, 2]])
+  assert.deepEqual(service.listRevisions({ projectId, taskId: 'M1.2' }).revisions, [])
+  assert.equal(service.listRevisions({ projectId, taskId: 'M1.1' }).revisions.length, 2)
+  assert.throws(() => service.listRevisions({ projectId: 'missing-project' }), { code: 'unknown-project' })
+})
+
+test('listRevisions without decision storage lists decisions as null; without revision storage it is unavailable', async () => {
+  const { service, projectId } = setup({ decisions: null })
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  await service.submitRevision(A(), { type: 'spec', content: '# S' })
+  assert.equal(service.listRevisions({ projectId }).revisions[0].decision, null)
+  const bare = setup({ revisions: null })
+  assert.throws(() => bare.service.listRevisions({ projectId }), { code: 'unavailable', status: 503 })
+})
+
+test('storing a revision and recording a decision republish the board view', async () => {
+  const { service, projectId } = setup()
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  const seen = []
+  service.subscribe(projectId, view => seen.push(view))
+  const { id } = await service.submitRevision(A(), { type: 'plan', content: '# P' })
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].project.projectId, projectId)
+  await service.decideRevision({ projectId, revisionId: id, decision: 'approve', expectedVersion: 0 })
+  assert.equal(seen.length, 2)
+  await assert.rejects(() => service.decideRevision({ projectId, revisionId: id, decision: 'approve', expectedVersion: 0 }), { code: 'stale-decision' })
+  assert.equal(seen.length, 2, 'a refused decision publishes nothing')
 })

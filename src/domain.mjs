@@ -89,6 +89,9 @@ export function roadmapDomainSpec() {
     type: z.enum(['spec', 'plan']),
     author: z.string(),
     content: z.string().refine(content => content.trim() !== ''),
+    // M3.3: submission order; optional so M3.1 rows stay valid.
+    number: z.number().int().positive().optional(),
+    at: z.number().int().optional(),
   })
   // M3.2: one row per decided revision, keyed by the revision UUID.
   const decisionEntry = z.object({
