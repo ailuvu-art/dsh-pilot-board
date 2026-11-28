@@ -39,7 +39,7 @@ export async function apply(ctx, rawConfig = {}) {
 
 export function installHost(ctx, config, domainSpecs) {
   const log = (m) => ctx.logger?.warn?.(m)
-  const host = { config, service: null, api: null, ready: null, disposed: false }
+  const host = { config, service: null, feedback: null, api: null, ready: null, disposed: false }
   /** @type {null | { close?: () => Promise<void> }} */
   let store = null
   let service = null
@@ -53,9 +53,9 @@ export function installHost(ctx, config, domainSpecs) {
     await store?.close?.()
   }, 'roadmap-board: service')
   host.ready = (async () => {
-    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule] = await Promise.all([
+    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }] = await Promise.all([
       import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/lifecycle.mjs'),
-      import('./src/start.mjs'), import('./src/git.mjs'),
+      import('./src/start.mjs'), import('./src/git.mjs'), import('./src/feedback.mjs'),
     ])
     store = await openTable(ctx, domainSpecs)
     if (host.disposed) return
@@ -70,6 +70,9 @@ export function installHost(ctx, config, domainSpecs) {
       logger: { info: m => ctx.logger?.info?.(m), warn: log },
     })
     host.service = service
+    // Human board feedback only: no agent tool reads or writes it.
+    const feedback = createFeedbackService({ table: store.feedback, readView: projectId => service.readView(projectId) })
+    host.feedback = feedback
     const tracker = lifecycle.createTurnTracker()
     lifecycle.wireLifecycle(ctx, { service, config, log, tracker })
 
@@ -102,6 +105,7 @@ export function installHost(ctx, config, domainSpecs) {
         cwdOfSession: (sessionId) => cwdOfSession(ctx, sessionId),
         starter,
         startAvailable: () => sessionsPort.available(),
+        feedback,
       })
       host.api = handler
       scope.effect(() => {
@@ -151,18 +155,23 @@ export async function cwdOfSession(ctx, sessionId) {
  * Memory only when no storage facility is mounted (tests). A facility that fails
  * (already-open, invalid-record) fails activation instead of silently starting
  * an empty, volatile ledger. Only the *active* domain opens here: the archive
- * domain opens lazily on the first compaction, so a normal load never reads it.
+ * domain opens lazily on the first compaction and the feedback domain on the
+ * first feedback request, so a normal load reads neither.
  */
 async function openTable(ctx, domainSpecs) {
-  const { memoryTable, fromDomain } = await import('./src/store.mjs')
+  const { memoryTable, fromDomain, feedbackTable } = await import('./src/store.mjs')
   const facility = ctx.get('storageDomain')
   if (facility === undefined) {
     const table = memoryTable()
-    return { table, archives: memoryTable() }
+    return { table, archives: memoryTable(), feedback: feedbackTable(memoryTable()) }
   }
-  const { roadmapDomainSpec, roadmapArchiveDomainSpec } = domainSpecs ?? await import('./src/domain.mjs')
-  return fromDomain(await facility.open(roadmapDomainSpec()), {
-    spec: roadmapArchiveDomainSpec,
-    open: spec => facility.open(spec),
+  const specs = { ...await import('./src/domain.mjs'), ...domainSpecs }
+  const open = spec => facility.open(spec)
+  return fromDomain(await facility.open(specs.roadmapDomainSpec()), {
+    spec: specs.roadmapArchiveDomainSpec,
+    open,
+  }, {
+    spec: specs.roadmapFeedbackDomainSpec,
+    open,
   })
 }

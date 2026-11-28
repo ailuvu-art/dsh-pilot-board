@@ -8,7 +8,7 @@
  * open tab and ended by `close()` when the plugin unloads.
  */
 
-import { RoadmapError } from './errors.mjs'
+import { RoadmapError, fail } from './errors.mjs'
 
 export const BASE_PATH = '/api/roadmap-board'
 /** Keep-alive interval inside an open SSE response. */
@@ -18,6 +18,13 @@ export const MAX_BODY_BYTES = 64 * 1024
 
 const JSON_TYPE = 'application/json; charset=utf-8'
 const SSE_TYPE = 'text/event-stream; charset=utf-8'
+
+/**
+ * The actor of every board action. The Host authenticates the board through
+ * `requestRejection` but identifies no individual user, so board actions are
+ * recorded as the ledger records them: `human`. Never read from the payload.
+ */
+export const BOARD_ACTOR = 'human'
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -60,10 +67,11 @@ const releaseChannel = (channels, projectId, channel) => {
  *   cwdOfSession?: (sessionId: string) => string | undefined | Promise<string | undefined>,
  *   starter?: { start: (input: { projectId: string, taskId: string, mode: string, sessionId?: string }) => Promise<object> } | null,
  *   startAvailable?: () => boolean,
+ *   feedback?: ReturnType<typeof import('./feedback.mjs').createFeedbackService> | null,
  * }} options
  * @returns {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>) & { close: () => void }}
  */
-export function createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable } = {}) {
+export function createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback } = {}) {
   if (service === undefined || service === null) throw new TypeError('createApiHandler needs a service')
   /** @type {Map<string, { listeners: Set<(view: object) => void>, unsubscribe?: () => void }>} */
   const channels = new Map()
@@ -302,6 +310,27 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, await service.setProjectSettings(projectId, patch))
     }
 
+    const milestoneFeedback = /^\/projects\/([^/]+)\/milestones\/([^/]+)\/feedback$/.exec(rest)
+    const resolveFeedback = /^\/projects\/([^/]+)\/feedback\/([^/]+)\/resolve$/.exec(rest)
+    if (milestoneFeedback !== null || resolveFeedback !== null) {
+      const allow = milestoneFeedback !== null ? 'GET, POST' : 'POST'
+      if (!allow.split(', ').includes(method)) return methodNotAllowed(allow)
+      const [, rawProject, rawItem] = milestoneFeedback ?? resolveFeedback
+      const projectId = pathParam(rawProject)
+      const itemId = pathParam(rawItem)
+      if (feedback === undefined || feedback === null) throw fail('feedback-unavailable', 'Milestone feedback is not available on this Host.')
+      if (milestoneFeedback !== null && method === 'GET') {
+        return sendJson(res, 200, { feedback: await feedback.list(projectId, itemId) })
+      }
+      const body = await readBody(req)
+      if (milestoneFeedback !== null) {
+        const { text, sourceTaskId, category } = body
+        return sendJson(res, 201, { feedback: await feedback.add(projectId, { milestoneId: itemId, text, sourceTaskId, category }, BOARD_ACTOR) })
+      }
+      const { version, targetTaskId, reason } = body
+      return sendJson(res, 200, { feedback: await feedback.resolve(projectId, itemId, { version, targetTaskId, reason }, BOARD_ACTOR) })
+    }
+
     if (rest === '/capabilities') {
       if (method !== 'GET') return methodNotAllowed('GET')
       return sendJson(res, 200, { start: startAvailable?.() ?? Boolean(starter) })
@@ -367,7 +396,7 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
         return
       }
       if (error instanceof RoadmapError) {
-        return sendJson(res, error.status, { code: error.code, message: error.message })
+        return sendJson(res, error.status, { ...(isObject(error.details) ? error.details : {}), code: error.code, message: error.message })
       }
       return sendJson(res, 500, { code: 'internal', message: 'Internal server error.' })
     }

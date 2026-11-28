@@ -1,11 +1,15 @@
 /** Typed failures shared by the service, tools, and HTTP API (SPEC §6, §10). */
 export class RoadmapError extends Error {
-  /** @param {string} code stable code from SPEC §6 @param {string} message @param {number} [status] */
-  constructor(code, message, status = 400) {
+  /**
+   * @param {string} code stable code from SPEC §6 @param {string} message @param {number} [status]
+   * @param {Record<string, unknown>} [details] extra JSON fields for the HTTP error body (e.g. the latest record on a conflict)
+   */
+  constructor(code, message, status = 400, details) {
     super(message)
     this.name = 'RoadmapError'
     this.code = code
     this.status = status
+    if (details !== undefined) this.details = details
   }
 }
 
@@ -25,7 +29,13 @@ export const STATUS_BY_CODE = Object.freeze({
   'start-unavailable': 503,
   'unknown-session': 404,
   'start-failed': 500,
+  'unknown-milestone': 404,
+  'invalid-feedback': 400,
+  'unknown-feedback': 404,
+  'feedback-conflict': 409,
+  'feedback-unavailable': 503,
+  'roadmap-missing': 503,
 })
 
-/** @param {keyof typeof STATUS_BY_CODE} code @param {string} message */
-export const fail = (code, message) => new RoadmapError(code, message, STATUS_BY_CODE[code] ?? 400)
+/** @param {keyof typeof STATUS_BY_CODE} code @param {string} message @param {Record<string, unknown>} [details] */
+export const fail = (code, message, details) => new RoadmapError(code, message, STATUS_BY_CODE[code] ?? 400, details)

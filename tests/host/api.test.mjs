@@ -14,6 +14,8 @@ import { afterEach, mock, test } from 'node:test'
 
 import { BASE_PATH, MAX_BODY_BYTES, createApiHandler } from '../../src/api.mjs'
 import { RoadmapError, fail } from '../../src/errors.mjs'
+import { createFeedbackService } from '../../src/feedback.mjs'
+import { feedbackTable, memoryTable } from '../../src/store.mjs'
 
 const view = (projectId, revision = 0) => ({
   v: 1,
@@ -116,9 +118,9 @@ function fakeService() {
 }
 
 /** Start a real server for one handler; returns helpers and closes it after the test. */
-async function startServer({ rejection, cwdOfSession = () => '/work/proj-a', starter, startAvailable } = {}) {
+async function startServer({ rejection, cwdOfSession = () => '/work/proj-a', starter, startAvailable, feedback } = {}) {
   const service = fakeService()
-  const handler = createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable })
+  const handler = createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback })
   /** Live sockets, so a hung SSE response cannot keep a test file open. */
   const sockets = new Set()
   const server = http.createServer(handler)
@@ -767,4 +769,150 @@ test('an encoded task id on the start route is decoded before the starter', asyn
   const response = await request(origin, 'POST', '/tasks/M1%2F1/start', { projectId: 'p', mode: 'new' })
   assert.equal(response.status, 200)
   assert.equal(calls[0].taskId, 'M1/1')
+})
+
+/**
+ * Milestone feedback routes over the real feedback service and an in-memory
+ * table; the roadmap is a fixed view where M1 is complete.
+ */
+function feedbackFixture() {
+  const board = {
+    ...view('proj-a'),
+    milestones: [
+      { id: 'M1', title: 'One', description: '', progress: { done: 1, total: 1 }, tasks: [{ id: 'M1.1', title: 'Done task', status: 'done', depends: [] }] },
+      { id: 'M2', title: 'Two', description: '', progress: { done: 0, total: 1 }, tasks: [{ id: 'M2.1', title: 'Todo task', status: 'todo', depends: [] }] },
+    ],
+  }
+  const rows = feedbackTable(memoryTable())
+  let ids = 0
+  const feedback = createFeedbackService({
+    table: rows,
+    readView: async (projectId) => {
+      if (projectId !== 'proj-a') throw fail('unknown-project', `Unknown project ${projectId}.`)
+      return board
+    },
+    now: () => 1_800_000_000_000,
+    createId: () => `fb-${(ids += 1)}`,
+  })
+  return { feedback, rows }
+}
+
+const FEEDBACK_PATH = '/projects/proj-a/milestones/M1/feedback'
+
+test('feedback: POST records milestone or done-task feedback with the board actor; GET lists it', async () => {
+  const { feedback } = feedbackFixture()
+  const { origin, service } = await server({ feedback })
+  const general = await request(origin, 'POST', FEEDBACK_PATH, { text: 'Docs are thin.', actor: 'mallory' })
+  assert.equal(general.status, 201)
+  assert.deepEqual(general.body.feedback, {
+    id: 'fb-1', projectId: 'proj-a', milestoneId: 'M1', sourceTaskId: null, text: 'Docs are thin.', category: null,
+    actor: 'human', createdAt: 1_800_000_000_000, version: 1, status: 'pending', resolution: null,
+  }, 'the actor comes from the board, never from the payload')
+  const fromTask = await request(origin, 'POST', FEEDBACK_PATH, { text: 'CI is slow.', sourceTaskId: 'M1.1', category: 'bug' })
+  assert.equal(fromTask.status, 201)
+  assert.equal(fromTask.body.feedback.sourceTaskId, 'M1.1')
+
+  const listed = await request(origin, 'GET', FEEDBACK_PATH)
+  assert.equal(listed.status, 200)
+  assert.deepEqual(listed.body.feedback.map(item => item.id), ['fb-1', 'fb-2'])
+  assert.deepEqual((await request(origin, 'GET', '/projects/proj-a/milestones/M2/feedback')).body, { feedback: [] })
+  assert.deepEqual(service.calls, [], 'feedback never calls the roadmap service (no ledger writes)')
+})
+
+test('feedback: POST /feedback/:id/resolve links or closes and answers the updated record', async () => {
+  const { feedback } = feedbackFixture()
+  const { origin } = await server({ feedback })
+  await request(origin, 'POST', FEEDBACK_PATH, { text: 'a' })
+  await request(origin, 'POST', FEEDBACK_PATH, { text: 'b' })
+  const linked = await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 1, targetTaskId: 'M2.1', actor: 'mallory' })
+  assert.equal(linked.status, 200)
+  assert.equal(linked.body.feedback.status, 'linked')
+  assert.equal(linked.body.feedback.version, 2)
+  assert.equal(linked.body.feedback.resolution.actor, 'human')
+  assert.deepEqual(linked.body.feedback.target, { taskId: 'M2.1', title: 'Todo task', status: 'todo', milestoneId: 'M2' })
+  const closed = await request(origin, 'POST', '/projects/proj-a/feedback/fb-2/resolve', { version: 1, reason: 'not needed' })
+  assert.equal(closed.status, 200)
+  assert.equal(closed.body.feedback.status, 'closed')
+  assert.equal(closed.body.feedback.resolution.reason, 'not needed')
+})
+
+test('feedback: bad input is 400, unknown milestone/project/item is 404', async () => {
+  const { feedback } = feedbackFixture()
+  const { origin } = await server({ feedback })
+  const blank = await request(origin, 'POST', FEEDBACK_PATH, { text: '  ' })
+  assert.equal(blank.status, 400)
+  assert.equal(blank.body.code, 'invalid-feedback')
+  const notDone = await request(origin, 'POST', '/projects/proj-a/milestones/M2/feedback', { text: 'x', sourceTaskId: 'M2.1' })
+  assert.equal(notDone.status, 400)
+  assert.equal((await request(origin, 'POST', FEEDBACK_PATH, { text: 'x', category: 'idea' })).status, 400)
+  assert.equal((await request(origin, 'POST', FEEDBACK_PATH, '[1]')).status, 400)
+  assert.equal((await request(origin, 'POST', FEEDBACK_PATH, 'not json')).status, 400)
+  const unknownMilestone = await request(origin, 'POST', '/projects/proj-a/milestones/M9/feedback', { text: 'x' })
+  assert.equal(unknownMilestone.status, 404)
+  assert.equal(unknownMilestone.body.code, 'unknown-milestone')
+  assert.equal((await request(origin, 'GET', '/projects/nope/milestones/M1/feedback')).body.code, 'unknown-project')
+  const unknownList = await request(origin, 'GET', '/projects/proj-a/milestones/M9/feedback')
+  assert.equal(unknownList.status, 200, 'history of an unknown or removed milestone stays readable')
+  assert.deepEqual(unknownList.body, { feedback: [] })
+
+  await request(origin, 'POST', FEEDBACK_PATH, { text: 'x' })
+  const both = await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 1, targetTaskId: 'M2.1', reason: 'r' })
+  assert.equal(both.status, 400)
+  assert.equal(both.body.code, 'invalid-feedback')
+  assert.equal((await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: '1', reason: 'r' })).status, 400)
+  assert.equal((await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 1, targetTaskId: 'M9.9' })).status, 400)
+  const missing = await request(origin, 'POST', '/projects/proj-a/feedback/fb-404/resolve', { version: 1, reason: 'r' })
+  assert.equal(missing.status, 404)
+  assert.equal(missing.body.code, 'unknown-feedback')
+  assert.equal((await request(origin, 'GET', FEEDBACK_PATH)).body.feedback[0].status, 'pending')
+})
+
+test('feedback: a stale version is 409 and carries the latest record', async () => {
+  const { feedback } = feedbackFixture()
+  const { origin } = await server({ feedback })
+  await request(origin, 'POST', FEEDBACK_PATH, { text: 'race' })
+  const [a, b] = await Promise.all([
+    request(origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 1, reason: 'first' }),
+    request(origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 1, targetTaskId: 'M2.1' }),
+  ])
+  assert.deepEqual([a.status, b.status].sort(), [200, 409])
+  const conflict = a.status === 409 ? a : b
+  assert.equal(conflict.body.code, 'feedback-conflict')
+  assert.equal(conflict.body.feedback.version, 2)
+  assert.equal(conflict.body.feedback.text, 'race')
+  const [stored] = (await request(origin, 'GET', FEEDBACK_PATH)).body.feedback
+  assert.equal(stored.version, 2)
+})
+
+test('feedback: routes are rejected before reading, enforce methods, and decode path params', async () => {
+  const { feedback } = feedbackFixture()
+  const blocked = await server({ feedback, rejection: () => 401 })
+  for (const [method, path, body] of [
+    ['GET', FEEDBACK_PATH], ['POST', FEEDBACK_PATH, { text: 'x' }],
+    ['POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 1, reason: 'r' }],
+  ]) {
+    const result = await request(blocked.origin, method, path, body)
+    assert.equal(result.status, 401, `${method} ${path}`)
+    assert.equal(result.body, undefined)
+  }
+
+  const { origin } = await server({ feedback })
+  assert.equal((await request(origin, 'GET', FEEDBACK_PATH)).body.feedback.length, 0, 'a rejected POST stored nothing')
+  const put = await request(origin, 'PUT', FEEDBACK_PATH, { text: 'x' })
+  assert.equal(put.status, 405)
+  assert.equal(put.headers.get('allow'), 'GET, POST')
+  const getResolve = await request(origin, 'GET', '/projects/proj-a/feedback/fb-1/resolve')
+  assert.equal(getResolve.status, 405)
+  assert.equal(getResolve.headers.get('allow'), 'POST')
+  assert.equal((await request(origin, 'POST', FEEDBACK_PATH, { text: 'x' }, { 'content-type': 'text/plain' })).status, 415)
+  assert.equal((await request(origin, 'GET', '/projects/proj-a/milestones/%ZZ/feedback')).status, 400)
+  const encoded = await request(origin, 'POST', `/projects/${encodeURIComponent('proj-a')}/milestones/${encodeURIComponent('M1')}/feedback`, { text: 'ok' })
+  assert.equal(encoded.status, 201)
+})
+
+test('feedback: without a feedback service the routes are 503', async () => {
+  const { origin } = await server()
+  const result = await request(origin, 'GET', FEEDBACK_PATH)
+  assert.equal(result.status, 503)
+  assert.equal(result.body.code, 'feedback-unavailable')
 })

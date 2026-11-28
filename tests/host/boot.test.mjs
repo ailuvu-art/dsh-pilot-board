@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { apply, installHost, resolveConfig } from '../../index.mjs'
-import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC } from '../../src/store.mjs'
+import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC } from '../../src/store.mjs'
 
 function repo() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-boot-'))
@@ -211,4 +211,54 @@ test('host boot: /capabilities reports start once a sessionController exists', a
   controller = { create: async () => ({ sessionId: 'S-new' }), resolveAgent: async () => ({ error: { code: 'session/not-found' } }) }
   assert.deepEqual(await (await fetch(url)).json(), { start: true }, 'a sessionController provided later is noticed')
   await f.dispose()
+})
+
+test('host boot: milestone feedback persists in its own lazily opened domain and survives a restart', async (t) => {
+  const r = repo()
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
+  const medium = new Map()
+  const specs = {
+    roadmapDomainSpec: () => fakeSpec(`${DOMAIN_SPEC.name}`, ['projects']),
+    roadmapArchiveDomainSpec: () => fakeSpec(`${ARCHIVE_DOMAIN_SPEC.name}`, ['archives']),
+    roadmapFeedbackDomainSpec: () => fakeSpec(`${FEEDBACK_DOMAIN_SPEC.name}`, ['feedback']),
+  }
+  async function start() {
+    const facility = fakeFacility(medium)
+    const f = fakeCtx({ s1: r.main })
+    const get = f.ctx.get
+    f.ctx.get = name => name === 'storageDomain' ? facility : get(name)
+    const host = installHost(f.ctx, resolveConfig(), specs)
+    await host.ready
+    const srv = http.createServer(f.routes[0].handler).listen(0)
+    await new Promise(res => srv.on('listening', res))
+    t.after(() => srv.close())
+    const base = `http://127.0.0.1:${srv.address().port}/api/roadmap-board`
+    const send = async (method, path, body) => {
+      const res = await fetch(`${base}${path}`, body === undefined ? { method } : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      return { status: res.status, body: await res.json() }
+    }
+    return { facility, f, host, send }
+  }
+
+  const first = await start()
+  const projectId = await first.host.service.projectForCwd(r.main)
+  const before = await first.host.service.readView(projectId)
+  assert.deepEqual(first.facility.opens, [`${DOMAIN_SPEC.name}`], 'a normal load does not open the feedback domain')
+  const path = `/projects/${encodeURIComponent(projectId)}/milestones/M1/feedback`
+  const created = await first.send('POST', path, { text: 'Needs docs.', category: 'change' })
+  assert.equal(created.status, 201)
+  assert.equal(created.body.feedback.actor, 'human')
+  assert.deepEqual(first.facility.opens, [`${DOMAIN_SPEC.name}`, `${FEEDBACK_DOMAIN_SPEC.name}`])
+  const closed = await first.send('POST', `/projects/${encodeURIComponent(projectId)}/feedback/${created.body.feedback.id}/resolve`, { version: 1, reason: 'later' })
+  assert.equal(closed.status, 200)
+  assert.equal(closed.body.feedback.status, 'closed')
+  await first.f.dispose()
+
+  const second = await start()
+  const listed = await second.send('GET', path)
+  assert.equal(listed.status, 200)
+  assert.deepEqual(listed.body.feedback.map(item => [item.text, item.status, item.version, item.resolution.reason]), [['Needs docs.', 'closed', 2, 'later']])
+  const after = await second.host.service.readView(projectId)
+  assert.deepEqual(after.milestones.map(m => [m.progress, m.tasks.map(task => task.status)]), before.milestones.map(m => [m.progress, m.tasks.map(task => task.status)]))
+  await second.f.dispose()
 })

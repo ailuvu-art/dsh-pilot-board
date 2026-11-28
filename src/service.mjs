@@ -739,6 +739,16 @@ export function createRoadmapService({
       return state.view
     },
 
+    /**
+     * A fresh view of the base-branch roadmap, read now and not published.
+     * For readers outside the ledger (milestone feedback) that need the
+     * current milestones and task states without causing a board update.
+     */
+    async readView(projectId) {
+      const record = requireRecord(projectId)
+      return viewOf(record, await readRoadmap(record))
+    },
+
     listProjects() {
       /** @type {{ projectId: string, repoName: string }[]} */
       const out = []
@@ -976,6 +986,7 @@ export function createRoadmapService({
  * @property {(cwd: string) => Promise<string>} projectForCwd
  * @property {(projectId: string, options?: { force?: boolean }) => Promise<BoardView>} refresh
  * @property {(projectId: string) => BoardView} view
+ * @property {(projectId: string) => Promise<BoardView>} readView
  * @property {() => { projectId: string, repoName: string }[]} listProjects
  * @property {(projectId: string, fn: (view: BoardView) => void) => (() => void)} subscribe
  * @property {(projectId: string, settings: { baseBranch?: string, roadmapPath?: string }) => Promise<BoardView>} setProjectSettings

@@ -70,6 +70,23 @@ export async function addWorktree({ root, branch, path, baseBranch }, opts) → 
 
 ## src/store.mjs  (lead)
 `memoryTable()` and `fromDomain(domain)` like dsh-working-note; table `projects`, key projectId, value `ProjectRecord` (SPEC §9).
+- `fromDomain(domain, archives?, feedbackDomain?)`: the archive (`dsh_roadmap_board_archive_v2`) and feedback (`dsh_roadmap_board_feedback_v1`, table `feedback`, key `feedbackKey(projectId, id)`) domains open lazily on first use.
+- `feedbackTable(kv)` → `{ list(projectId), get(projectId, id), put(row) }` (async) over a key/value table; `lazyFeedbackTable(opener)` adds lazy open. Every open or table failure becomes `feedback-unavailable` (503); a `closed` or `unknown-state` failure closes and drops the handle so the next call reopens.
+
+## src/feedback.mjs  (lead)
+
+```js
+export function createFeedbackService({ table, readView, now = Date.now, createId }) → {
+  list(projectId, milestoneId): Promise<FeedbackItem[]>   // unknown milestone → [] / its stored history, never 404;
+                                                           // linked target: targetAvailable true | false (left roadmap) | null (roadmap unreadable)
+  add(projectId, { milestoneId, sourceTaskId?, text, category? }, actor): Promise<FeedbackRecord>
+  resolve(projectId, id, { version, targetTaskId?, reason? }, actor): Promise<FeedbackItem>
+}
+// table: feedbackTable(...) ; readView(projectId) → BoardView (RoadmapService.readView: fresh read, not published)
+```
+- Validation, codes and shapes: SPEC §6 (feedback codes), §9 `FeedbackRecord`, §10.2. Add and link need a readable roadmap (`roadmap-missing` otherwise); close does not.
+- Mutations run on a per-project promise chain and re-read the stored record inside it. Never writes the task ledger.
+- `FEEDBACK_CATEGORIES` / `FEEDBACK_STATUSES` are the single source; the domain schema in `src/domain.mjs` derives its enums from them.
 
 ## src/service.mjs, tools.mjs, api.mjs, lifecycle.mjs, client.js
 Built after build step S1 against the contracts above (see later briefs).
@@ -144,7 +161,7 @@ export const BASE_PATH = '/api/roadmap-board'
 export function createApiHandler({ service, rejection, cwdOfSession }) → (req, res) => Promise<void>
 // rejection(req) → 401|403|undefined ; cwdOfSession(sessionId) → string|undefined (Host-provided)
 ```
-Routes exactly SPEC §10 plus `PUT /projects/:projectId/settings {baseBranch?, roadmapPath?}`. `GET /view?sessionId=` resolves the session's cwd → `service.projectForCwd` → `refresh`. SSE per docs/DSH-API.md §6 (initial frame, `: ping` every 15s, cleanup on close). Errors `{ code, message }` with `RoadmapError.status`; unknown → 500. Body limit 64 KiB, JSON only. Tests: `tests/host/api.test.mjs` with a real `http.createServer` + a fake service object.
+Routes exactly SPEC §10 (including the §10.2 feedback routes) plus `PUT /projects/:projectId/settings {baseBranch?, roadmapPath?}`. `createApiHandler` also takes `feedback` (the feedback service); without it the feedback routes answer `feedback-unavailable`. Feedback mutations pass the board actor `BOARD_ACTOR` (`'human'`), never a payload field. GET on an unknown milestone's feedback is 200 (history stays readable); POST is `unknown-milestone` 404. `GET /view?sessionId=` resolves the session's cwd → `service.projectForCwd` → `refresh`. SSE per docs/DSH-API.md §6 (initial frame, `: ping` every 15s, cleanup on close). Errors `{ code, message }` with `RoadmapError.status` (plus `RoadmapError.details` fields, e.g. `feedback` on `feedback-conflict`); unknown → 500. Body limit 64 KiB, JSON only. Tests: `tests/host/api.test.mjs` with a real `http.createServer` + a fake service object.
 
 ## client.js + locale/*.json + icon.svg  (owner: agent `ui`)
 Tab per SPEC §8 and docs/DSH-API.md §7. Talks only to the HTTP API above; renders BoardView. Opens claimant session via `ctx.uiWorkspace?.openSession?.(id)` (guarded).

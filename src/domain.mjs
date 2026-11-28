@@ -1,6 +1,7 @@
 /** Storage domain specs (SPEC §9, P2.2), built lazily so tests never need DSH packages. */
 import { createRequire } from 'node:module'
-import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC } from './store.mjs'
+import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC } from './store.mjs'
+import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './feedback.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -88,5 +89,40 @@ export function roadmapArchiveDomainSpec() {
     version: ARCHIVE_DOMAIN_SPEC.version,
     layout: 'per-record',
     tables: { archives: storageDomain.domainTable(ledgerEventSchema(z)) },
+  })
+}
+
+/**
+ * The feedback domain (M6.1): one record per milestone feedback item, keyed by
+ * the adapter's encoding of `[projectId, id]` (see `feedbackKey`). Kept apart
+ * from the task ledger and opened lazily on the first feedback request.
+ */
+export function roadmapFeedbackDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  const z = zodModule()
+  const resolution = z.object({
+    actor: z.string(),
+    at: z.number().int(),
+    targetTaskId: z.string().optional(),
+    reason: z.string().optional(),
+  })
+  const feedbackRecord = z.object({
+    id: z.string(),
+    projectId: z.string(),
+    milestoneId: z.string(),
+    sourceTaskId: z.string().nullable(),
+    text: z.string(),
+    category: z.enum([...FEEDBACK_CATEGORIES]).nullable(),
+    actor: z.string(),
+    createdAt: z.number().int(),
+    version: z.number().int(),
+    status: z.enum([...FEEDBACK_STATUSES]),
+    resolution: resolution.nullable(),
+  })
+  return storageDomain.defineDomain({
+    name: FEEDBACK_DOMAIN_SPEC.name,
+    version: FEEDBACK_DOMAIN_SPEC.version,
+    layout: 'per-record',
+    tables: { feedback: storageDomain.domainTable(feedbackRecord) },
   })
 }
