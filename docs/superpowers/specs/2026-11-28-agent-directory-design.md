@@ -172,7 +172,7 @@ Design: `docs/superpowers/specs/2026-11-28-agent-directory-design.md`. The main 
 - Depends: —
 
 ### M7.2: Map agents to available models
-- Done when: the dropdown offers exactly the live catalog (or the allowlist) plus "DSH default"; a mapping survives a host restart; a new agent is "not assigned"; a mapping to a route that no longer resolves shows "model unavailable" with its reason. Evidence: service tests and GUI captures.
+- Done when: the dropdown offers exactly the live catalog plus "DSH default"; a mapping survives a host restart; a new agent is "not assigned"; a mapping to a route that no longer resolves shows "model unavailable" with its reason. Evidence: service tests and GUI captures.
 - Depends: M7.1
 
 ### M7.3: Main agent delegates work to mapped agents
