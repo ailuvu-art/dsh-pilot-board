@@ -84,7 +84,7 @@ IDs are the stable keys: renaming a title keeps the status. Content outside thes
 
 **Validation errors** (shown on the board, project stays readable):
 
-- `duplicate-id` — the same milestone or task ID appears twice.
+- `duplicate-id` — the same milestone or task ID appears twice (the error also carries that `id`).
 - `task-outside-milestone` — a task ID does not start with the enclosing milestone ID.
 - `unknown-dependency` — `Depends` names an ID that does not exist.
 - `dependency-cycle` — dependencies form a cycle.
@@ -169,9 +169,9 @@ All tools resolve the project from the calling session's working directory. They
   | Code | HTTP | When |
   |---|---|---|
   | `unknown-milestone` | 404 | Adding feedback to, or preparing a follow-up task in, a milestone that is not in the roadmap |
-  | `invalid-feedback` | 400 | Blank text, unknown category, a source task outside the milestone or not `done`, or a resolve without exactly one of an existing `targetTaskId` and a nonblank `reason`, or a non-integer `version`; for a conversion: a blank or multi-line title, blank criteria, marker-like text (`<!--`, `-->`, `roadmap-feedback:`), a non-boolean `regenerate`, or a title/criteria whose Markdown would not read back as the same task |
+  | `invalid-feedback` | 400 | Blank text, unknown category, a source task outside the milestone or not `done`, or a resolve without exactly one of an existing `targetTaskId` and a nonblank `reason`, or a non-integer `version`; for a conversion: a blank or multi-line title, blank criteria, marker-like text (`<!--`, `-->`, `roadmap-feedback:`), a non-boolean `regenerate` or `cancel`, both `cancel` and `regenerate`, or a title/criteria whose Markdown would not read back as the same task |
   | `unknown-feedback` | 404 | No feedback item with that id in the project |
-  | `feedback-conflict` | 409 | The item is no longer `pending` or its `version` changed; link/close while a conversion is prepared; a second, different conversion; a regeneration without a task id collision; a reconcile with nothing prepared. The body also carries the latest `feedback` record |
+  | `feedback-conflict` | 409 | The item is no longer `pending` or its `version` changed; link/close while a conversion is prepared; a second, different conversion; a regeneration without a task id collision; a reconcile or cancel with nothing prepared; a cancel while the item's marker is on the base branch in the wrong place. The body also carries the latest `feedback` record |
   | `feedback-unavailable` | 503 | The feedback storage domain cannot be opened or used; retryable |
   | `roadmap-missing` | 503 | Adding feedback, linking a task, preparing or reconciling a conversion while the base-branch roadmap cannot be read; retryable |
 
@@ -243,10 +243,10 @@ interface FeedbackRecord {         // domain dsh_roadmap_board_feedback_v1, tabl
   category: 'bug' | 'addition' | 'change' | null
   actor: string                    // board actor ('human')
   createdAt: number
-  version: number                  // 1 when added; +1 on resolution, conversion preparation or regeneration
+  version: number                  // 1 when added; +1 on resolution, conversion preparation, regeneration or cancel
   status: 'pending' | 'linked' | 'closed'
   resolution: { actor: string; at: number; targetTaskId?: string; reason?: string } | null
-  conversion?: {                   // optional (absent on items never converted): the prepared follow-up task
+  conversion?: {                   // optional (absent on items never converted, null after a cancel): the prepared follow-up task
     destinationMilestoneId: string
     title: string
     criteria: string               // normalized: lines trimmed, blank lines dropped
@@ -302,8 +302,8 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | GET | `/projects/:projectId/milestones/:milestoneId/feedback` | — | `{ feedback: FeedbackItem[] }` |
 | POST | `/projects/:projectId/milestones/:milestoneId/feedback` | `{ text, sourceTaskId?, category? }` | 201 `{ feedback: FeedbackRecord }` |
 | POST | `/projects/:projectId/feedback/:id/resolve` | `{ version, targetTaskId?, reason? }` | `{ feedback: FeedbackItem }` |
-| POST | `/projects/:projectId/feedback/:id/conversion` | `{ version, title, criteria, destinationMilestoneId?, regenerate? }` | `{ feedback: FeedbackItem, preview: { taskId, baseCommit, markdown, destinationMilestoneId } }` |
-| POST | `/projects/:projectId/feedback/:id/reconcile` | `{}` | `{ state: 'linked' \| 'awaiting-publication' \| 'conflict', feedback: FeedbackItem, conflict?: { kind, message } }` |
+| POST | `/projects/:projectId/feedback/:id/conversion` | `{ version, title, criteria, destinationMilestoneId?, regenerate? }` or `{ version, cancel: true }` | `{ feedback: FeedbackItem, preview: { taskId, baseCommit, markdown, destinationMilestoneId } }`; with `cancel`: `{ state: 'cancelled' \| 'linked', feedback: FeedbackItem }` |
+| POST | `/projects/:projectId/feedback/:id/reconcile` | `{}` | `{ state: 'linked' \| 'awaiting-publication' \| 'conflict', feedback: FeedbackItem, conflict?: { kind, message, marker?, likelySame? } }` |
 
 Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404). An error may carry extra fields (`feedback-conflict` adds `feedback`).
 
@@ -317,8 +317,9 @@ Post-acceptance feedback (docs/superpowers/specs/2026-11-28-milestone-feedback-d
 - **Follow-up task (conversion).** The plugin never writes the repository; the human publishes the task through the project's normal Git process.
   - **Prepare** (`/conversion`) needs a `pending` item, its current `version`, a nonblank single-line `title` and nonblank `criteria` (one or more lines). `destinationMilestoneId` defaults to the item's milestone and may be any milestone in the roadmap. Under the project queue it reserves the next numeric task id in the destination after every roadmap task, every removed task with ledger state and every other draft's id (`M2.3` after `M2.2`), persists `conversion` (version +1), then answers the preview. The Markdown is `### <id>: <title>`, `- Done when: <first criteria line>` with further lines indented two spaces, `- Depends: —`, and `<!-- roadmap-feedback:<feedbackId> -->` on its own line inside the task; it is verified to parse back as exactly that task. A draft changes no task state, count or progress.
   - **Repeat** prepare with the same destination, title and criteria returns the same draft (any version); different input is `feedback-conflict`. While a conversion is prepared, link/close are `feedback-conflict`.
-  - **Reconcile** (`/reconcile`, and automatically for each prepared item when its inbox is listed) reads the latest committed base-branch roadmap. Exactly one marker for the item, inside the reserved task under the destination milestone → the item is `linked` to that task (version +1, `resolution.actor` = the preparing actor); a retry on a linked item answers `linked` again. No marker and no task with the reserved id → `awaiting-publication`, draft kept. Otherwise `conflict`, never resolved: `collision` (the reserved id was published without the marker), `duplicate-marker`, `misplaced-marker` (wrong task or milestone, or outside a task), `duplicate-task` (the reserved id appears twice). Feature branches and uncommitted edits are never read.
+  - **Reconcile** (`/reconcile`, and automatically for each prepared item when its inbox is listed) reads the latest committed base-branch roadmap. Exactly one marker for the item, inside the reserved task under the destination milestone → the item is `linked` to that task (version +1, `resolution.actor` = the preparing actor); a retry on a linked item answers `linked` again. No marker and no task with the reserved id → `awaiting-publication`, draft kept. Otherwise `conflict`, never resolved: `collision` (the reserved id is on the base branch without the marker; the conflict carries the exact `marker` line and `likelySame: true` when that task's title equals the draft's. If that task is this follow-up, add the marker line inside it and reconcile; otherwise regenerate), `duplicate-marker`, `misplaced-marker` (wrong task or milestone, outside a task, or under a duplicate heading of a task id, which the roadmap ignores; the message gives the recovery), `duplicate-task` (the reserved id appears twice, matched on the `duplicate-id` error's `id`). Feature branches and uncommitted edits are never read.
   - **Regenerate** (`/conversion` with `{ version, regenerate: true }`, current version) is allowed only while reconciliation reports `collision`: it re-allocates the id against the latest base, keeps title and criteria, and records the new `baseCommit` (version +1).
+  - **Cancel** (`/conversion` with `{ version, cancel: true }`, current version) re-reads the base branch first. If the item's marker is already published correctly, the item is linked instead (`state: 'linked'`). If a marker is on the base branch but misplaced or duplicated, it is `feedback-conflict` (fix the roadmap first). Otherwise (not yet published, a collision, or the destination milestone removed) `conversion` becomes `null` (version +1, `state: 'cancelled'`): link, close and a new preparation are possible again. A task block that is still only on an unmerged branch is not tracked after a cancel; merging it later adds an ordinary task that no feedback links (and if the same item is prepared again with the same id, its marker would link that block).
   - A prepared `FeedbackItem` adds `preview` and `publication: { state: 'awaiting-publication' | 'published' | 'conflict' | 'error', conflict?, error?: { code, message } }`. Listing never fails because of one item: an unreadable roadmap or a failed write is that item's `error` state, and the next list or reconcile retries. After a restart the persisted draft is reused; a second draft is never created.
 - **Retries are not idempotent (deferred).** A `feedback-unavailable` 503 after a storage `unknown-state` during **add** may follow a write that was saved, so a retry can create a duplicate item; the human closes the duplicate with a reason.
 

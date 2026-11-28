@@ -14,15 +14,15 @@ export function parseRoadmap(text) → {
                       tasks: Array<{ id, title, description: string, doneWhen: string|null,
                                      depends: string[], line: number }> }>,
   errors: Array<{ code: 'duplicate-id'|'task-outside-milestone'|'unknown-dependency'|'dependency-cycle'|'legacy-id',
-                  message: string, line?: number }>,
-  feedbackMarkers: Array<{ feedbackId: string, milestoneId: string|null, taskId: string|null, line: number }>
+                  message: string, line?: number, id?: string /* duplicate-id */ }>,
+  feedbackMarkers: Array<{ feedbackId: string, milestoneId: string|null, taskId: string|null, duplicateTaskId?: string, line: number }>
 }
 export function taskIndex(parsed) → Map<taskId, task & { milestoneId }>
 ```
 - Lines are 1-based. Description = trimmed Markdown under the heading excluding the `- Done when:` / `- Depends:` bullets.
 - `Depends: —`, `-`, `none`, or empty → `[]`. IDs split on `,` and whitespace.
 - Never throws on bad input; problems go into `errors`. `orphan-state` is NOT the parser's job.
-- `<!-- roadmap-feedback:<id> -->` on its own line (≤ 3 spaces, outside code) is a feedback marker (`FEEDBACK_MARKER`): recorded in `feedbackMarkers` with the enclosing milestone/task (null outside one, or after a duplicate task heading) and excluded from descriptions.
+- `<!-- roadmap-feedback:<id> -->` on its own line (≤ 3 spaces, outside code) is a feedback marker (`FEEDBACK_MARKER`): recorded in `feedbackMarkers` with the enclosing milestone/task (null outside one, or after a duplicate task heading) and excluded from descriptions; `duplicateTaskId` is set when it sits under an ignored duplicate task heading.
 - Non-blank lines right after a `- Done when:` bullet, indented ≥ 2 columns past the bullet's indent, continue `doneWhen` (trimmed, joined with `\n`).
 - Tests: `tests/unit/parser.test.mjs` (fixture `tests/fixtures/ROADMAP.md` + inline strings).
 
@@ -87,13 +87,15 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
   prepareConversion(projectId, id, { version, title, criteria, destinationMilestoneId?, regenerate? }, actor)
     : Promise<{ feedback: FeedbackItem, preview: { taskId, baseCommit, markdown, destinationMilestoneId } }>
   reconcileConversion(projectId, id)
-    : Promise<{ state: 'linked'|'awaiting-publication'|'conflict', feedback: FeedbackItem, conflict?: { kind, message } }>
+    : Promise<{ state: 'linked'|'awaiting-publication'|'conflict', feedback: FeedbackItem, conflict?: { kind, message, marker?, likelySame? } }>
+  cancelConversion(projectId, id, { version })
+    : Promise<{ state: 'cancelled'|'linked', feedback: FeedbackItem }>   // links instead when the marker is published; 409 when it is misplaced
 }
 // table: feedbackTable(...) ; readView(projectId) → BoardView & { feedbackMarkers } (RoadmapService.readView: fresh read, not published)
 ```
 - Validation, codes and shapes: SPEC §6 (feedback codes), §9 `FeedbackRecord`, §10.2. Add and link need a readable roadmap (`roadmap-missing` otherwise); close does not.
 - Mutations run on a per-project promise chain and re-read the stored record inside it. Never writes the task ledger.
-- Conversion rules (SPEC §10.2): `src/feedback-roadmap.mjs` exports the pure helpers `normalizeDraft`, `nextTaskId`, `renderTaskMarkdown`, `verifyTaskMarkdown` and `checkPublication(row, view)` → `{ state: 'published'|'awaiting-publication' } | { state: 'conflict', conflict: { kind: 'collision'|'duplicate-marker'|'misplaced-marker'|'duplicate-task', message } }`. `list` reconciles prepared items on the project queue and turns any per-item failure into `publication.state: 'error'`. Nothing here writes the repository or the task ledger.
+- Conversion rules (SPEC §10.2): `src/feedback-roadmap.mjs` exports the pure helpers `normalizeDraft`, `nextTaskId`, `renderTaskMarkdown`, `verifyTaskMarkdown` and `markerLine(feedbackId)`, and `checkPublication(row, view)` → `{ state: 'published'|'awaiting-publication' } | { state: 'conflict', conflict: { kind: 'collision'|'duplicate-marker'|'misplaced-marker'|'duplicate-task', message, marker?, likelySame? } }` (a view's `duplicate-id` errors keep their `id`). `list` reconciles prepared items on the project queue and turns any per-item failure into `publication.state: 'error'`. Nothing here writes the repository or the task ledger.
 - `FEEDBACK_CATEGORIES` / `FEEDBACK_STATUSES` are the single source; the domain schema in `src/domain.mjs` derives its enums from them.
 
 ## src/service.mjs, tools.mjs, api.mjs, lifecycle.mjs, client.js
