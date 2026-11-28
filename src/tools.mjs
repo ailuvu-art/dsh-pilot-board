@@ -210,9 +210,9 @@ export function renderWrite(kind, task) {
  */
 export function renderRevision(revision) {
   return [
-    `Stored ${revision.type} revision ${revision.id} on ${revision.taskId} by ${revision.author} (${revision.content.length} characters, unchanged from what you sent).`,
+    `Stored ${revision.type} revision ${revision.id} on ${revision.taskId} by ${revision.author} (${revision.content.length} characters, stored exactly as sent).`,
     'Revisions are immutable: to change it, submit a new revision; this one stays readable by its ID.',
-    `Read it: GET ${BASE_PATH}/projects/${revision.projectId}/revisions/${revision.id}`,
+    `Board HTTP read route (needs the board's connection, not for agent calls): GET ${BASE_PATH}/projects/${revision.projectId}/revisions/${revision.id}`,
   ].join('\n')
 }
 
