@@ -1938,7 +1938,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           history.length === 0
             ? h('p', { className: 'rb-caption' }, t('revision.noDecision'))
             : h('ul', { className: 'rb-timeline' }, history.map(entry => h('li', { key: `d-${entry.version}`, className: 'rb-timeline-row' },
-                h('span', { className: 'rb-mono rb-caption', title: new Date(Number(entry.at)).toISOString?.() ?? '' }, clockTime(entry.at)),
+                h('span', { className: 'rb-mono rb-caption', title: Number.isFinite(entry.at) ? new Date(entry.at).toISOString() : '' }, clockTime(entry.at)),
                 h('span', null, `${t('actor.human')} · ${t(`revision.status.${entry.decision === 'approve' ? 'approve' : 'request-changes'}`)}`),
                 h('span'),
                 h('span', { className: 'rb-timeline-text' }, typeof entry.reason === 'string' && entry.reason !== '' ? entry.reason : t('revision.noReason'))))),
