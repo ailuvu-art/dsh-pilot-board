@@ -73,3 +73,19 @@ For M2–M5, before implementation the task owner, QA reviewer, and human decisi
 ### M5.3: Run an independent board-first acceptance trial
 - Done when: after agreeing on the roadmap in chat, a human uses the live board on a real task to start work, answer an agent question, review the spec/plan and both artifact types, inspect QA evidence, and accept the task. No chat or direct API workaround is needed; history remains visible after reload. Evidence: independent QA checklist and recording with task, session, revision and build IDs.
 - Depends: M4.2, M4.3, M5.2
+
+## M6: Milestone feedback inbox
+
+Design: `docs/superpowers/specs/2026-11-28-milestone-feedback-design.md`. Plan: `docs/superpowers/plans/2026-11-28-milestone-feedback.md`. Feedback after acceptance does not reopen completed tasks.
+
+### M6.1: Persist and triage milestone feedback
+- Done when: the board API captures feedback from a milestone or a done task, survives restart, links an existing task or closes with a reason, and rejects stale resolutions without changing task states or counts. Evidence: service and HTTP integration results.
+- Depends: —
+
+### M6.2: Prepare and reconcile feedback follow-up tasks
+- Done when: a human can prepare a follow-up for the source or another milestone, publish it through Git, and reconcile exactly one claimable task after interruption or retry. A draft does not change progress. Evidence: real-Git fixture tests, including collision and restart.
+- Depends: M6.1
+
+### M6.3: Deliver and verify the milestone feedback inbox on the board
+- Done when: from a 100% milestone or done task, a human can capture feedback, triage it, and track the linked task from the inbox after reload. Independent QA verifies same- and cross-milestone follow-ups, errors and retries in the live GUI. Evidence: captures and feedback/task IDs.
+- Depends: M6.2
