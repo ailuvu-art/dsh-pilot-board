@@ -231,6 +231,9 @@ export async function worktreeStatus(dir, opts = {}) {
   if (!(await fs.stat(dir).then(info => info.isDirectory(), () => false))) return missing
   const top = await git(dir, ['rev-parse', '--show-toplevel'], opts)
   if (!top.ok) return missing
+  // A directory inside another tree must not report that tree's status.
+  const [real, topReal] = await Promise.all([fs.realpath(dir), fs.realpath(top.stdout.trim()).catch(() => null)])
+  if (real !== topReal) return missing
   const sym = await git(dir, ['symbolic-ref', '--quiet', '--short', 'HEAD'], opts)
   const status = await git(dir, ['status', '--porcelain=v1', '--untracked-files=no'], opts)
   const dirty = status.ok ? status.stdout.split('\n').map(line => line.slice(3).trim()).filter(Boolean) : ['(git status failed)']
@@ -265,37 +268,83 @@ export async function isAncestor(dir, branch, baseBranch, opts = {}) {
 export async function unmergedBranches(dir, baseBranch, opts = {}) {
   assertDirectory(dir, 'dir')
   await assertBaseBranch(baseBranch, dir, opts)
-  const res = await git(dir, ['for-each-ref', `--no-merged=refs/heads/${baseBranch}`, '--format=%(refname:short)', 'refs/heads/'], opts)
-  return res.ok ? res.stdout.split('\n').map(line => line.trim()).filter(Boolean) : []
+  // Full refname: %(refname:short) turns into heads/<x> when a tag shares the name.
+  const res = await git(dir, ['for-each-ref', `--no-merged=refs/heads/${baseBranch}`, '--format=%(refname)', 'refs/heads/'], opts)
+  // A failed lookup must not read as "everything is merged".
+  if (!res.ok) throw new Error(`dsh-roadmap-board: git for-each-ref failed: ${firstLine(res.stderr)}`)
+  return res.stdout.split('\n').map(line => line.trim()).filter(Boolean).map(ref => ref.replace(/^refs\/heads\//, ''))
+}
+
+/**
+ * Refuse to start when another merge, rebase or cherry-pick is in progress,
+ * so a user's half-resolved work is never aborted by this plugin.
+ * @returns {string|null} the refusal message, or null to go ahead.
+ */
+function busyMessage(dir, status) {
+  return status.operation === null ? null : `A ${status.operation} is already in progress in ${dir}; finish or abort it first.`
+}
+
+/** Abort a stopped operation of this kind, if its marker exists. */
+async function abortOwn(dir, kind, opts) {
+  if ((await worktreeStatus(dir, opts)).operation === kind) await git(dir, [kind, '--abort'], opts)
+}
+
+/**
+ * Run a merge or rebase that the caller checked was not already in progress,
+ * so any marker of this kind afterwards belongs to this call and is aborted —
+ * also when git throws (timeout, unexpected exit code); that error is rethrown.
+ * @param {'merge'|'rebase'} kind
+ */
+async function runOwnOperation(dir, args, kind, opts) {
+  let outcome
+  try {
+    const res = await git(dir, args, opts)
+    outcome = { res, conflicts: res.ok ? [] : await unmergedPaths(dir, opts) }
+  } catch (err) {
+    await abortOwn(dir, kind, opts).catch(() => {})
+    throw err
+  }
+  if (!outcome.res.ok) await abortOwn(dir, kind, opts)
+  return outcome
 }
 
 /**
  * Rebase the worktree's branch onto the base branch. A stop is aborted, so the
- * worktree is as before.
+ * worktree is as before. Refused, without touching anything, while another
+ * operation is in progress there.
  */
 export async function rebaseOnto(worktree, baseBranch, opts = {}) {
   assertDirectory(worktree, 'worktree')
   await assertBaseBranch(baseBranch, worktree, opts)
   const o = slow(opts)
+  const busy = busyMessage(worktree, await worktreeStatus(worktree, o))
+  if (busy !== null) return { ok: false, changed: false, conflicts: [], message: busy }
   const before = (await git(worktree, ['rev-parse', 'HEAD'], o)).stdout.trim()
-  const res = await git(worktree, ['rebase', `refs/heads/${baseBranch}`], o)
+  const { res, conflicts } = await runOwnOperation(worktree, ['rebase', `refs/heads/${baseBranch}`], 'rebase', o)
   if (!res.ok) {
-    const conflicts = await unmergedPaths(worktree, o)
-    await git(worktree, ['rebase', '--abort'], o)
     return { ok: false, changed: false, conflicts, message: firstLine(res.stderr) || firstLine(res.stdout) }
   }
   const after = (await git(worktree, ['rev-parse', 'HEAD'], o)).stdout.trim()
   return { ok: true, changed: before !== after, conflicts: [] }
 }
 
-/** `merge --no-ff` in the main working tree. A stop is aborted. */
+/**
+ * `merge --no-ff` in the main working tree. A stop is aborted. Refused, without
+ * running git merge, while another operation is in progress or tracked files
+ * have uncommitted changes.
+ */
 export async function mergeNoFf(root, branch, message, opts = {}) {
   assertDirectory(root, 'root')
+  const name = assertBranchName(branch)
   const o = slow(opts)
-  const res = await git(root, ['merge', '--no-ff', '--no-edit', '-m', String(message), `refs/heads/${assertBranchName(branch)}`], o)
+  const status = await worktreeStatus(root, o)
+  const busy = busyMessage(root, status)
+  if (busy !== null) return { ok: false, commit: null, conflicts: [], message: busy }
+  if (status.dirty.length > 0) {
+    return { ok: false, commit: null, conflicts: [], message: `${root} has uncommitted changes: ${status.dirty.join(', ')}` }
+  }
+  const { res, conflicts } = await runOwnOperation(root, ['merge', '--no-ff', '--no-edit', '-m', String(message), `refs/heads/${name}`], 'merge', o)
   if (!res.ok) {
-    const conflicts = await unmergedPaths(root, o)
-    await git(root, ['merge', '--abort'], o)
     return { ok: false, commit: null, conflicts, message: firstLine(res.stderr) || firstLine(res.stdout) }
   }
   const head = await git(root, ['rev-parse', 'HEAD'], o)

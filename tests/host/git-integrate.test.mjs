@@ -110,7 +110,90 @@ test('removeWorktree and deleteBranch never force', async (t) => {
   fs.rmSync(path.join(f.wt, 'scratch.txt'))
   assert.equal((await git.removeWorktree(f.main, f.wt, OPTS)).ok, true)
   assert.equal(fs.existsSync(f.wt), false)
+  assert.equal((await git.deleteBranch(f.main, f.branch, OPTS)).ok, false, 'a removed but unmerged branch is still kept')
   await git.mergeNoFf(f.main, f.branch, 'Merge', OPTS)
   assert.equal((await git.deleteBranch(f.main, f.branch, OPTS)).ok, true)
   assert.equal(await git.branchHead(f.main, f.branch, OPTS), null)
+})
+
+/** Start a conflicting merge or rebase by hand, leaving it in progress. */
+function startConflict(f, cwd, ...args) {
+  f.commit(f.wt, 'a.txt', 'two\n', 'task edit')
+  f.commit(f.main, 'a.txt', 'three\n', 'main edit')
+  assert.throws(() => f.run(cwd, ...args))
+}
+
+test('mergeNoFf leaves a merge that was already in progress alone', async (t) => {
+  const f = fixture(t)
+  startConflict(f, f.main, 'merge', '--no-edit', f.branch)
+  fs.writeFileSync(path.join(f.main, 'a.txt'), 'half resolved\n')
+  const result = await git.mergeNoFf(f.main, f.branch, 'Merge', OPTS)
+  assert.equal(result.ok, false)
+  assert.equal(result.commit, null)
+  assert.deepEqual(result.conflicts, [])
+  assert.match(result.message, /merge/)
+  assert.equal((await git.worktreeStatus(f.main, OPTS)).operation, 'merge')
+  assert.ok(fs.existsSync(path.join(f.main, '.git', 'MERGE_HEAD')))
+  assert.equal(fs.readFileSync(path.join(f.main, 'a.txt'), 'utf8'), 'half resolved\n')
+})
+
+test('rebaseOnto leaves a rebase that was already in progress alone', async (t) => {
+  const f = fixture(t)
+  startConflict(f, f.wt, 'rebase', 'main')
+  const result = await git.rebaseOnto(f.wt, 'main', OPTS)
+  assert.deepEqual([result.ok, result.changed, result.conflicts], [false, false, []])
+  assert.match(result.message, /rebase/)
+  assert.equal((await git.worktreeStatus(f.wt, OPTS)).operation, 'rebase')
+})
+
+test('mergeNoFf refuses a dirty main tree without merging', async (t) => {
+  const f = fixture(t)
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  const head = f.run(f.main, 'rev-parse', 'HEAD')
+  fs.writeFileSync(path.join(f.main, 'a.txt'), 'local edit\n')
+  const result = await git.mergeNoFf(f.main, f.branch, 'Merge', OPTS)
+  assert.deepEqual([result.ok, result.commit, result.conflicts], [false, null, []])
+  assert.match(result.message, /a\.txt/)
+  assert.equal(f.run(f.main, 'rev-parse', 'HEAD'), head)
+  assert.equal(fs.existsSync(path.join(f.main, 'b.txt')), false)
+  assert.equal(fs.readFileSync(path.join(f.main, 'a.txt'), 'utf8'), 'local edit\n')
+  assert.equal((await git.worktreeStatus(f.main, OPTS)).operation, null)
+})
+
+test('worktreeStatus: a plain subdirectory of a tree does not exist as a worktree', async (t) => {
+  const f = fixture(t)
+  fs.mkdirSync(path.join(f.main, 'sub'))
+  assert.deepEqual(await git.worktreeStatus(path.join(f.main, 'sub'), OPTS), { exists: false, branch: null, dirty: [], operation: null })
+})
+
+test('unmergedBranches gives full branch names and throws when git fails', async (t) => {
+  const f = fixture(t)
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  f.run(f.main, 'tag', f.branch, 'main')
+  assert.deepEqual(await git.unmergedBranches(f.main, 'main', OPTS), [f.branch])
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-int-plain-'))
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true }))
+  await assert.rejects(git.unmergedBranches(plain, 'main', OPTS), /for-each-ref/)
+})
+
+test('a merge that git() throws on is still aborted, and the error is rethrown', async (t) => {
+  const f = fixture(t)
+  f.commit(f.wt, 'a.txt', 'two\n', 'task edit')
+  f.commit(f.main, 'a.txt', 'three\n', 'main edit')
+  const head = f.run(f.main, 'rev-parse', 'HEAD')
+  // A git that runs the real merge (which stops on the conflict) and then exits 3, an unexpected code.
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-int-bin-'))
+  const real = execFileSync('sh', ['-c', 'command -v git']).toString().trim()
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n"${real}" "$@"\nstatus=$?\nif [ "$1" = merge ] && [ "$2" = --no-ff ]; then exit 3; fi\nexit $status\n`, { mode: 0o755 })
+  const savedPath = process.env.PATH
+  process.env.PATH = `${bin}${path.delimiter}${savedPath}`
+  t.after(() => {
+    process.env.PATH = savedPath
+    fs.rmSync(bin, { recursive: true, force: true })
+  })
+  await assert.rejects(git.mergeNoFf(f.main, f.branch, 'Merge', OPTS), /git merge failed/)
+  process.env.PATH = savedPath
+  assert.equal((await git.worktreeStatus(f.main, OPTS)).operation, null)
+  assert.equal(f.run(f.main, 'rev-parse', 'HEAD'), head)
+  assert.equal(fs.readFileSync(path.join(f.main, 'a.txt'), 'utf8'), 'three\n')
 })
