@@ -68,10 +68,11 @@ const releaseChannel = (channels, projectId, channel) => {
  *   starter?: { start: (input: { projectId: string, taskId: string, mode: string, sessionId?: string }) => Promise<object> } | null,
  *   startAvailable?: () => boolean,
  *   feedback?: ReturnType<typeof import('./feedback.mjs').createFeedbackService> | null,
+ *   integrator?: ReturnType<typeof import('./integrate.mjs').createIntegrator> | null,
  * }} options
  * @returns {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>) & { close: () => void }}
  */
-export function createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback } = {}) {
+export function createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback, integrator } = {}) {
   if (service === undefined || service === null) throw new TypeError('createApiHandler needs a service')
   /** @type {Map<string, { listeners: Set<(view: object) => void>, unsubscribe?: () => void }>} */
   const channels = new Map()
@@ -384,14 +385,24 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, await starter.start({ projectId, taskId, mode, sessionId }))
     }
 
-    const task = /^\/tasks\/([^/]+)\/(approve|feedback|release|reopen)$/.exec(rest)
+    const task = /^\/tasks\/([^/]+)\/(approve|feedback|release|reopen|merge)$/.exec(rest)
     if (task !== null) {
       if (method !== 'POST') return methodNotAllowed('POST')
       const taskId = pathParam(task[1])
       const action = task[2]
       const body = await readBody(req)
       const projectId = requiredString(body, 'projectId')
-      if (action === 'approve') return sendJson(res, 200, await service.approve({ projectId, taskId }))
+      if (action === 'approve') {
+        if (integrator !== undefined && integrator !== null && await integrator.approve({ projectId, taskId })) {
+          return sendJson(res, 202, service.view(projectId))
+        }
+        return sendJson(res, 200, await service.approve({ projectId, taskId }))
+      }
+      if (action === 'merge') {
+        if (integrator === undefined || integrator === null) throw fail('not-integrable', 'Merging is not available on this Host.')
+        await integrator.merge({ projectId, taskId })
+        return sendJson(res, 202, service.view(projectId))
+      }
       if (action === 'reopen') return sendJson(res, 200, await service.reopen({ projectId, taskId }))
       if (action === 'feedback') {
         const text = requiredString(body, 'text')

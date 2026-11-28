@@ -53,9 +53,10 @@ export function installHost(ctx, config, domainSpecs) {
     await store?.close?.()
   }, 'roadmap-board: service')
   host.ready = (async () => {
-    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }] = await Promise.all([
+    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createIntegrator }] = await Promise.all([
       import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/lifecycle.mjs'),
       import('./src/start.mjs'), import('./src/git.mjs'), import('./src/feedback.mjs'),
+      import('./src/integrate.mjs'),
     ])
     store = await openTable(ctx, domainSpecs)
     if (host.disposed) return
@@ -72,6 +73,9 @@ export function installHost(ctx, config, domainSpecs) {
       logger: { info: m => ctx.logger?.info?.(m), warn: log },
     })
     host.service = service
+    // Approve merges the task branch and cleans up (M8.1).
+    const integrator = createIntegrator({ service, config, logger: { warn: log } })
+    host.integrator = integrator
     // Human board feedback only: no agent tool reads or writes it.
     const feedback = createFeedbackService({ table: store.feedback, readView: projectId => service.readView(projectId) })
     host.feedback = feedback
@@ -108,6 +112,7 @@ export function installHost(ctx, config, domainSpecs) {
         starter,
         startAvailable: () => sessionsPort.available(),
         feedback,
+        integrator,
       })
       host.api = handler
       scope.effect(() => {

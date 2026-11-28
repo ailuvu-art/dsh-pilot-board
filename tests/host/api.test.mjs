@@ -118,9 +118,9 @@ function fakeService() {
 }
 
 /** Start a real server for one handler; returns helpers and closes it after the test. */
-async function startServer({ rejection, cwdOfSession = () => '/work/proj-a', starter, startAvailable, feedback } = {}) {
+async function startServer({ rejection, cwdOfSession = () => '/work/proj-a', starter, startAvailable, feedback, integrator } = {}) {
   const service = fakeService()
-  const handler = createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback })
+  const handler = createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback, integrator })
   /** Live sockets, so a hung SSE response cannot keep a test file open. */
   const sockets = new Set()
   const server = http.createServer(handler)
@@ -1071,4 +1071,18 @@ test('PUT /projects/:projectId/settings passes verifyCommand through, even when 
   const nonString = await request(origin, 'PUT', '/projects/proj-a/settings', { verifyCommand: 42 })
   assert.equal(nonString.status, 400)
   assert.equal(service.calls.length, calls, 'invalid bodies never reach the service')
+})
+
+test('approve with an integrator answers 202 when it merges, 200 when it does not', async () => {
+  const calls = []
+  const integrator = {
+    approve: async ({ taskId }) => { calls.push(['approve', taskId]); return taskId === 'M1.1' },
+    merge: async ({ taskId }) => { calls.push(['merge', taskId]) },
+  }
+  const { origin, service } = await server({ integrator })
+  assert.equal((await request(origin, 'POST', '/tasks/M1.1/approve', { projectId: 'proj-a' })).status, 202)
+  assert.equal((await request(origin, 'POST', '/tasks/M1.2/approve', { projectId: 'proj-a' })).status, 200)
+  assert.equal(service.lastCall('approve').args[0].taskId, 'M1.2')
+  assert.equal((await request(origin, 'POST', '/tasks/M1.1/merge', { projectId: 'proj-a' })).status, 202)
+  assert.deepEqual(calls, [['approve', 'M1.1'], ['approve', 'M1.2'], ['merge', 'M1.1']])
 })
