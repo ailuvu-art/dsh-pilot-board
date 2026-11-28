@@ -389,3 +389,14 @@ test('runCheck decodes a multi-byte character split across chunks', async () => 
   const result = await runCheck("printf '\\303'; sleep 0.3; printf '\\251\\n'", os.tmpdir(), { timeoutMs: 5000 })
   assert.deepEqual(result, { ok: true, output: 'é\n' })
 })
+
+test('after stop() no new run starts', async (t) => {
+  const f = await fixture(t)
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  f.integrator.stop()
+  await assert.rejects(f.integrator.approve({ projectId: f.projectId, taskId: 'M1.1' }), error => error.code === 'integration-unavailable' && error.status === 503)
+  await assert.rejects(f.integrator.merge({ projectId: f.projectId, taskId: 'M1.1' }), error => error.code === 'integration-unavailable')
+  assert.equal(f.service.view(f.projectId).integrating, null)
+  assert.equal((await f.taskNow()).status, 'review')
+})

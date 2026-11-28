@@ -120,6 +120,7 @@ export function createIntegrator({ service, config, git = gitModule, check = run
    * @returns {Promise<boolean>} false when the task has no own branch (approve only)
    */
   async function begin(projectId, taskId, mode) {
+    if (stopped) throw fail('integration-unavailable', 'The board is shutting down; merging is not available until it restarts.')
     const { task, project } = await service.integrationTarget({ projectId, taskId })
     const wanted = mode === 'approve' ? 'review' : 'done'
     if (task.status !== wanted) throw fail('invalid-transition', `Task ${task.id} is ${task.status}, not ${wanted}.`)
@@ -127,6 +128,7 @@ export function createIntegrator({ service, config, git = gitModule, check = run
       if (mode === 'approve') return false
       throw fail('not-integrable', `Task ${task.id} has no branch of its own to merge.`)
     }
+    if (stopped) throw fail('integration-unavailable', 'The board is shutting down; merging is not available until it restarts.')
     if (running.has(projectId)) throw fail('integration-running', 'Another task of this project is being merged; wait for it to finish.')
     service.setIntegrating(projectId, { taskId: task.id, step: 'preflight' })
     const job = run(projectId, task, project, mode)

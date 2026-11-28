@@ -396,6 +396,9 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
         // `merge: false`: the human approves without merging, e.g. a branch merged by hand.
         if (body.merge !== undefined && typeof body.merge !== 'boolean') throw badRequest('merge must be a boolean.')
         const merge = body.merge !== false
+        if (!merge && service.view(projectId).integrating?.taskId === taskId) {
+          throw fail('integration-running', `Task ${taskId} is being merged; wait for it to finish.`)
+        }
         if (merge && integrator !== undefined && integrator !== null && await integrator.approve({ projectId, taskId })) {
           return sendJson(res, 202, service.view(projectId))
         }

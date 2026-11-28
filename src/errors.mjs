@@ -37,6 +37,7 @@ export const STATUS_BY_CODE = Object.freeze({
   'roadmap-missing': 503,
   'integration-running': 409,
   'not-integrable': 409,
+  'integration-unavailable': 503,
 })
 
 /** @param {keyof typeof STATUS_BY_CODE} code @param {string} message @param {Record<string, unknown>} [details] */

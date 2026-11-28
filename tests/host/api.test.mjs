@@ -1101,3 +1101,23 @@ test('approve with merge:false skips the integrator; a non-boolean merge is a 40
   assert.equal(bad.body.code, 'bad-request')
   assert.deepEqual(calls, [])
 })
+
+test('approve without merge is refused while that task is being merged', async () => {
+  const { origin, service } = await server({ integrator: { approve: async () => true, merge: async () => {} } })
+  service.view = projectId => ({ ...view(projectId), integrating: { taskId: 'M1.1', step: 'check' } })
+  const refused = await request(origin, 'POST', '/tasks/M1.1/approve', { projectId: 'proj-a', merge: false })
+  assert.deepEqual([refused.status, refused.body.code], [409, 'integration-running'])
+  assert.equal(service.lastCall('approve'), undefined)
+  assert.equal((await request(origin, 'POST', '/tasks/M1.2/approve', { projectId: 'proj-a', merge: false })).status, 200, 'another task is approved')
+})
+
+test('approve answers 503 when the integrator has stopped', async () => {
+  const integrator = {
+    approve: async () => { throw fail('integration-unavailable', 'The board is shutting down.') },
+    merge: async () => { throw fail('integration-unavailable', 'The board is shutting down.') },
+  }
+  const { origin } = await server({ integrator })
+  const approved = await request(origin, 'POST', '/tasks/M1.1/approve', { projectId: 'proj-a' })
+  assert.deepEqual([approved.status, approved.body.code], [503, 'integration-unavailable'])
+  assert.equal((await request(origin, 'POST', '/tasks/M1.1/merge', { projectId: 'proj-a' })).status, 503)
+})
