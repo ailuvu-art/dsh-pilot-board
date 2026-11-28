@@ -183,3 +183,15 @@ test('feedback storage: a table failure is 503; closed or unknown-state drops th
   }
   assert.equal(state.closes, 2, 'each dropped handle is closed before reopening')
 })
+
+test('feedback storage: after close, calls are feedback-unavailable and never reopen the domain', async () => {
+  const { state, opener } = failingFeedbackDomain()
+  const h = fromDomain({ table: () => ({}), close: async () => {} }, undefined, opener)
+  await h.feedback.put({ id: 'a', projectId: 'p' })
+  await h.close()
+  assert.equal(state.closes, 1)
+  await assert.rejects(h.feedback.list('p'), unavailable)
+  await assert.rejects(h.feedback.put({ id: 'b', projectId: 'p' }), unavailable)
+  assert.equal(state.opens, 1, 'no new open after close')
+  assert.equal(h.feedback.isOpen(), false)
+})

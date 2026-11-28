@@ -73,14 +73,18 @@ const DEAD_HANDLE_CODES = new Set(['closed', 'unknown-state'])
  * never reads it. Every storage failure (open or table call) surfaces as a
  * retryable `feedback-unavailable` (503), never a generic 500. A failed open
  * is not cached; a handle that reports `closed` or `unknown-state` is closed
- * and dropped, so the next call reopens the domain.
+ * and dropped, so the next call reopens the domain. After `close()` every call
+ * is `feedback-unavailable` and the domain is never reopened.
  * @param {ArchiveOpener} opener
  */
 export function lazyFeedbackTable(opener) {
   /** @type {Promise<ReturnType<typeof feedbackTable>> | null} */
   let pending = null
   let opened = null
+  /** Set by close(): the table never reopens the domain afterwards. */
+  let disposed = false
   const ensure = () => {
+    if (disposed) return Promise.reject(new Error('feedback storage is closed'))
     pending ??= Promise.resolve()
       .then(() => opener.open(opener.spec()))
       .then((handle) => {
@@ -120,8 +124,12 @@ export function lazyFeedbackTable(opener) {
     put: row => call(rows => rows.put(row)),
     isOpen: () => opened !== null,
     close: async () => {
+      disposed = true
       await pending?.catch(() => {})
-      await opened?.close?.()
+      const handle = opened
+      opened = null
+      pending = null
+      await handle?.close?.()
     },
   }
 }

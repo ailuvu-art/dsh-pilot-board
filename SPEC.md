@@ -302,6 +302,7 @@ Post-acceptance feedback (docs/superpowers/specs/2026-11-28-milestone-feedback-d
 - **Add** needs nonblank `text` and a milestone in the current roadmap. `sourceTaskId`, if given, must be a `done` task of that milestone.
 - **List** returns the milestone's items oldest first. An unknown or removed milestone answers 200 with its stored history (empty when none), not 404, so feedback stays readable after a milestone is renamed or removed. A `FeedbackItem` is a `FeedbackRecord` (§9); a `linked` item adds `targetAvailable: boolean | null` and `target: { taskId, title, status, milestoneId } | null`, read from the current roadmap. A target that left the roadmap keeps `resolution.targetTaskId` with `targetAvailable: false`. While the roadmap cannot be read (`roadmap-missing`), the target is unknown: `targetAvailable: null` and `target: null`, never `false`.
 - **Resolve** needs the item's current `version` and exactly one of `targetTaskId` (any task in the roadmap: link) or a nonblank `reason` (close). Mutations of one project are serialized, so of two resolutions with the same version exactly one wins; the other gets `feedback-conflict`.
+- **Retries are not idempotent (deferred).** A `feedback-unavailable` 503 after a storage `unknown-state` during **add** may follow a write that was saved, so a retry can create a duplicate item; the human closes the duplicate with a reason.
 
 ### 10.1 Start a task
 
