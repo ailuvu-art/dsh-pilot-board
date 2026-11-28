@@ -365,7 +365,7 @@ describe('error codes', () => {
 describe('actor restrictions', () => {
   test('agents can never reach done', () => {
     // No agent command kind produces `done`, whatever the state.
-    for (const kind of ['claim', 'note', 'submit', 'block', 'unblock', 'approve', 'feedback', 'release', 'reopen']) {
+    for (const kind of ['claim', 'note', 'submit', 'block', 'unblock', 'approve', 'feedback', 'release', 'reopen', 'integrate']) {
       for (const events of [[], inProgress(), reviewed(), blocked()]) {
         const c = { kind, actor: 'agent', taskId: 'M1.1', sessionId: 'agent-1', text: 'x', at: at() }
         try {
@@ -389,7 +389,7 @@ describe('actor restrictions', () => {
 
   test('agents may only claim/note/submit/block/unblock (human-only kinds rejected)', () => {
     const base = reviewed()
-    for (const kind of ['approve', 'feedback', 'release', 'reopen']) {
+    for (const kind of ['approve', 'feedback', 'release', 'reopen', 'integrate']) {
       throwsCode(() => applyCommand(base, cmd(kind, 'agent', 'M1.1', { sessionId: 'agent-1', text: 'x' }), ctx()), 'invalid-transition')
     }
     // Human cannot use the agent commands.
@@ -798,4 +798,30 @@ describe('activeClaimOf', () => {
     assert.equal(activeClaimOf(states, 'agent-1'), 'M1.1')
     assert.equal(activeClaimOf(states, 'agent-2'), 'M2.1')
   })
+})
+
+test('integrate: a human record in review or done that keeps the status', () => {
+  let events = []
+  const push = (command) => {
+    events = [...events, applyCommand(events, { at: events.length + 1, ...command })]
+    return events.at(-1)
+  }
+  push({ kind: 'claim', taskId: 'T1', actor: 'agent', sessionId: 's1', branch: 'task/t1', worktree: '/wt' })
+  push({ kind: 'submit', taskId: 'T1', actor: 'agent', sessionId: 's1', text: 'done' })
+  const stopped = push({ kind: 'integrate', taskId: 'T1', actor: 'human', outcome: 'conflict', text: 'Rebase stopped.', detail: 'conflict: a.txt' })
+  assert.deepEqual([stopped.outcome, stopped.text, stopped.detail, stopped.commit], ['conflict', 'Rebase stopped.', 'conflict: a.txt', undefined])
+  assert.equal(fold(events).get('T1').status, 'review')
+  const merged = push({ kind: 'integrate', taskId: 'T1', actor: 'human', outcome: 'merged', text: 'Merged.', commit: 'a'.repeat(40), detail: 'x'.repeat(5000) })
+  assert.equal(merged.commit, 'a'.repeat(40))
+  assert.equal(merged.detail.length, 4000)
+  push({ kind: 'approve', taskId: 'T1', actor: 'human' })
+  push({ kind: 'integrate', taskId: 'T1', actor: 'human', outcome: 'merged', text: 'Cleaned up.' })
+  assert.equal(fold(events).get('T1').status, 'done')
+
+  const refuse = (command, pattern) => assert.throws(() => applyCommand(events, { at: 99, taskId: 'T1', ...command }), pattern)
+  refuse({ kind: 'integrate', actor: 'agent', sessionId: 's1', outcome: 'merged', text: 'x' }, /agent cannot integrate/)
+  refuse({ kind: 'integrate', actor: 'human', outcome: 'maybe', text: 'x' }, /outcome/)
+  refuse({ kind: 'integrate', actor: 'human', outcome: 'merged' }, /integration summary must be non-empty/)
+  refuse({ kind: 'integrate', actor: 'human', outcome: 'merged', text: 'x', commit: 'HEAD' }, /commit/)
+  assert.throws(() => applyCommand([], { at: 1, kind: 'integrate', taskId: 'T2', actor: 'human', outcome: 'merged', text: 'x' }), /cannot integrate task T2 in state todo/)
 })

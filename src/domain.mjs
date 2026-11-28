@@ -17,12 +17,15 @@ function ledgerEventSchema(z) {
   return z.object({
     seq: z.number().int(),
     taskId: z.string(),
-    kind: z.enum(['claim', 'note', 'submit', 'block', 'unblock', 'approve', 'feedback', 'release', 'reopen']),
+    kind: z.enum(['claim', 'note', 'submit', 'block', 'unblock', 'approve', 'feedback', 'release', 'reopen', 'integrate']),
     actor: z.enum(['agent', 'human', 'system']),
     sessionId: z.string().optional(),
     worktree: z.string().optional(),
     branch: z.string().optional(),
     text: z.string().optional(),
+    outcome: z.enum(['merged', 'conflict', 'check-failed', 'blocked']).optional(),
+    commit: z.string().optional(),
+    detail: z.string().optional(),
     at: z.number().int(),
   })
 }

@@ -9,10 +9,11 @@
  * the result with the transition that was requested.
  *
  * @typedef {'todo'|'in_progress'|'blocked'|'review'|'done'} Status
- * @typedef {'claim'|'note'|'submit'|'block'|'unblock'|'approve'|'feedback'|'release'|'reopen'} EventKind
+ * @typedef {'claim'|'note'|'submit'|'block'|'unblock'|'approve'|'feedback'|'release'|'reopen'|'integrate'} EventKind
  * @typedef {'agent'|'human'|'system'} Actor
  * @typedef {{ seq: number, taskId: string, kind: EventKind, actor: Actor, sessionId?: string,
- *             worktree?: string, branch?: string, text?: string, at: number }} LedgerEvent
+ *             worktree?: string, branch?: string, text?: string, outcome?: string, commit?: string,
+ *             detail?: string, at: number }} LedgerEvent
  * @typedef {{ sessionId: string, worktree: string|null, branch: string|null, at: number }} Claim
  * @typedef {{ status: Status, claim: Claim|null, lastSummary: string|null,
  *             lastFeedback: string|null, lastClaimant: string|null, blockerReason?: string,
@@ -25,7 +26,8 @@
  *             feedback?: string[], lastEvent?: { kind: string, text?: string } }} Checkpoint
  * @typedef {{ sessionId: string, worktree?: string, branch?: string }} ClaimMetadata
  * @typedef {{ kind: EventKind, taskId: string, actor: Actor, sessionId?: string, worktree?: string,
- *             branch?: string, text?: string, at: number }} Command
+ *             branch?: string, text?: string, outcome?: string, commit?: string, detail?: string,
+ *             at: number }} Command
  * @typedef {{ taskExists?:(taskId: string) => boolean, dependsOf?:(taskId: string) => string[],
  *             sessionExists?:(sessionId: string) => boolean, checkpoints?:Checkpoint[],
  *             reopenClaim?: ClaimMetadata, sequenceFloor?:number }} CommandContext
@@ -40,9 +42,14 @@ export const STATES = Object.freeze(['todo', 'in_progress', 'blocked', 'review',
 const ACTIVE_STATES = Object.freeze(['in_progress', 'blocked', 'review'])
 const ACTIVE = new Set(ACTIVE_STATES)
 
+/** Outcomes of one integration attempt (spec 2026-11-28-integrate-on-approval §3). */
+export const INTEGRATION_OUTCOMES = Object.freeze(['merged', 'conflict', 'check-failed', 'blocked'])
+/** Longest `detail` kept on an integrate event (the end is kept). */
+export const DETAIL_MAX = 4000
+
 /**
  * SPEC §5 transition table. `to: null` means the outcome depends on the event
- * payload (`note` keeps the status, `reopen` is encoded by `sessionId`).
+ * payload (`note` and `integrate` keep the status, `reopen` is encoded by `sessionId`).
  */
 const TRANSITIONS = Object.freeze({
   claim: Object.freeze({ from: Object.freeze(['todo']), to: 'in_progress' }),
@@ -54,10 +61,11 @@ const TRANSITIONS = Object.freeze({
   feedback: Object.freeze({ from: Object.freeze(['review']), to: 'in_progress' }),
   release: Object.freeze({ from: ACTIVE_STATES, to: 'todo' }),
   reopen: Object.freeze({ from: Object.freeze(['done']), to: null }),
+  integrate: Object.freeze({ from: Object.freeze(['review', 'done']), to: null }),
 })
 
 const AGENT_KINDS = new Set(['claim', 'note', 'submit', 'block', 'unblock'])
-const HUMAN_KINDS = new Set(['approve', 'feedback', 'release', 'reopen'])
+const HUMAN_KINDS = new Set(['approve', 'feedback', 'release', 'reopen', 'integrate'])
 const SYSTEM_KINDS = new Set(['release'])
 const KINDS_BY_ACTOR = Object.freeze({ agent: AGENT_KINDS, human: HUMAN_KINDS, system: SYSTEM_KINDS })
 
@@ -169,6 +177,10 @@ function step(prev, ev) {
         return applied(prev, ev, { status: 'in_progress', claim: claimFrom(ev), lastClaimant: ev.sessionId })
       }
       return applied(prev, ev, { status: 'todo', claim: null })
+    }
+    case 'integrate': {
+      if (prev.status !== 'review' && prev.status !== 'done') return null
+      return applied(prev, ev, {})
     }
     default:
       return null
@@ -298,6 +310,8 @@ export function applyCommand(events, cmd, ctx = {}) {
   let branch
   /** @type {string|undefined} */
   let outText
+  /** @type {{ outcome?: string, commit?: string, detail?: string }} */
+  const extra = {}
 
   switch (kind) {
     case 'claim': {
@@ -363,6 +377,19 @@ export function applyCommand(events, cmd, ctx = {}) {
       }
       break
     }
+    case 'integrate': {
+      if (!INTEGRATION_OUTCOMES.includes(command.outcome)) {
+        throw fail('invalid-transition', `integrate outcome must be one of ${INTEGRATION_OUTCOMES.join(', ')}`)
+      }
+      outText = requireText('integration summary')
+      extra.outcome = command.outcome
+      if (command.commit !== undefined) {
+        if (typeof command.commit !== 'string' || !/^[0-9a-f]{40,64}$/.test(command.commit)) throw fail('invalid-transition', 'integrate commit must be a full sha')
+        extra.commit = command.commit
+      }
+      if (typeof command.detail === 'string' && command.detail !== '') extra.detail = command.detail.slice(-DETAIL_MAX)
+      break
+    }
   }
 
   /** @type {LedgerEvent} */
@@ -371,12 +398,13 @@ export function applyCommand(events, cmd, ctx = {}) {
   if (worktree !== undefined) event.worktree = worktree
   if (branch !== undefined) event.branch = branch
   if (outText !== undefined) event.text = outText
+  Object.assign(event, extra)
 
   // Check what the fold actually did with the candidate event ("folding then
   // comparing" per CONTRACTS.md).
   const after = fold([...list, event], checkpoints).get(taskId) ?? emptyState()
   const expectedStatus =
-    kind === 'note'
+    kind === 'note' || kind === 'integrate'
       ? state.status
       : kind === 'reopen'
         ? event.sessionId
