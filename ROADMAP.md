@@ -110,3 +110,15 @@ Needs M1.2's activity tree merged into `main` (branch `task/m1-2-agent-activity-
 ### M7.4: Confirm `.agent` agents work in Codex and Claude Code
 - Done when: in a fresh clone of a fixture repository with committed links and a generated Codex TOML, Codex CLI 0.159.2 and Claude Code 2.1.252 each discover the same `.agent` agent and skill; a conflicting existing path stops the link action with `link-conflict` and leaves it unchanged. Evidence: discovery output from both CLIs and the link action results.
 - Depends: M7.1
+
+## M8: Merge approved work
+
+Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`. Plan: `docs/superpowers/plans/2026-11-28-integrate-on-approval.md`. Approving a task merges its branch into the base branch and removes its worktree and branch.
+
+### M8.1: Rebase, check, merge and clean up on approval
+- Done when: on real-Git fixtures, approving a task in review rebases its branch, runs the check only when the rebase changed commits, merges with --no-ff, removes the worktree and deletes the branch, then records `integrate` (merged) and `approve`; a rebase or merge conflict, a failed check, and a dirty or busy main tree leave the task in review with the reason recorded and nothing else changed; an already merged branch is only cleaned up; a refused cleanup is reported and kept. Evidence: integration test results.
+- Depends: —
+
+### M8.2: Approve and merge from the board
+- Done when: in the live GUI, Approve shows the confirmation, progress and the merged result; a conflict shows its files; Merge on a done task integrates its branch (M1.2 is merged this way); the check command is set in settings; everything survives a reload. Evidence: GUI captures, the merge commits, and `git worktree list` / `git branch` before and after.
+- Depends: M8.1
