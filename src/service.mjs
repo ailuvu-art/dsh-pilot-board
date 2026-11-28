@@ -743,10 +743,14 @@ export function createRoadmapService({
      * A fresh view of the base-branch roadmap, read now and not published.
      * For readers outside the ledger (milestone feedback) that need the
      * current milestones and task states without causing a board update.
+     * It also carries the roadmap's `feedbackMarkers` (parser), which a
+     * published board view never includes.
+     * @returns {Promise<BoardView & { feedbackMarkers: import('./parser.mjs').FeedbackMarker[] }>}
      */
     async readView(projectId) {
       const record = requireRecord(projectId)
-      return viewOf(record, await readRoadmap(record))
+      const telemetry = await readRoadmap(record)
+      return { ...viewOf(record, telemetry), feedbackMarkers: telemetry.missing ? [] : [...(telemetry.parsed.feedbackMarkers ?? [])] }
     },
 
     listProjects() {

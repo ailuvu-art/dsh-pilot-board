@@ -292,3 +292,34 @@ test('list: while the roadmap is unreadable a linked target is unknown (targetAv
   git.readBaseFile = original
   assert.equal((await feedback.list(projectId, 'M1'))[0].targetAvailable, true)
 })
+
+test('list: a prepared conversion never fails the listing; a read or write failure is that item\'s state', async () => {
+  const { feedback, git, feedbackRows, projectId } = await setup()
+  const item = await feedback.add(projectId, { milestoneId: 'M1', text: 'x' }, HUMAN)
+  const other = await feedback.add(projectId, { milestoneId: 'M1', text: 'y' }, HUMAN)
+  const { preview } = await feedback.prepareConversion(projectId, item.id, { version: 1, title: 'Follow', criteria: 'done' }, HUMAN)
+  assert.equal(preview.taskId, 'M1.3')
+
+  const original = git.readBaseFile
+  git.readBaseFile = async () => null
+  const listed = await feedback.list(projectId, 'M1')
+  assert.equal(listed[0].status, 'pending')
+  assert.deepEqual(listed[0].publication.state, 'error')
+  assert.equal(listed[0].publication.error.code, 'roadmap-missing')
+  assert.equal(listed[1].id, other.id)
+  await rejects(feedback.reconcileConversion(projectId, item.id), 'roadmap-missing', 503)
+  git.readBaseFile = original
+
+  // Published, but recording the resolution fails: the item reports the error and stays pending.
+  git.state.roadmap = ROADMAP.replace('## M2: Later', `${preview.markdown}\n## M2: Later`)
+  const put = feedbackRows.put
+  feedbackRows.put = async () => { throw Object.assign(new Error('disk full'), { code: 'feedback-unavailable' }) }
+  const failed = await feedback.list(projectId, 'M1')
+  assert.equal(failed[0].status, 'pending')
+  assert.equal(failed[0].publication.state, 'error')
+  assert.equal(failed[0].publication.error.code, 'feedback-unavailable')
+  feedbackRows.put = put
+  const [linked] = await feedback.list(projectId, 'M1')
+  assert.equal(linked.status, 'linked')
+  assert.equal(linked.resolution.targetTaskId, 'M1.3')
+})
