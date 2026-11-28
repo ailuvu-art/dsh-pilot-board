@@ -794,7 +794,10 @@ export function createRoadmapService({
    */
   function ownDecisionRow(revision) {
     const row = decisions?.get(revision.id)
-    return row?.revisionId === revision.id && row.projectId === revision.projectId && Array.isArray(row.entries) ? row : undefined
+    if (row === undefined) return undefined
+    if (row?.revisionId === revision.id && row.projectId === revision.projectId && Array.isArray(row.entries)) return row
+    logger?.warn?.(`roadmap-board: ignoring a decision row that does not match revision ${revision.id}`)
+    return undefined
   }
 
   /** @param {BoardCaller} op @param {string} questionId

@@ -2,6 +2,8 @@
  * M3.2 — human decisions on exact revisions, end to end: the registered
  * revision tool creates real revisions, the real Host HTTP handler records
  * decisions, and (with DSH storage peers) a fresh process reads them back.
+ *
+ * Durable case: NODE_PATH=<DSH profile>/node_modules ROADMAP_REVISIONS_DSH=1 node --test tests/host/decisions.test.mjs
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
