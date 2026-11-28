@@ -62,6 +62,7 @@ export function installHost(ctx, config, domainSpecs) {
     service = createRoadmapService({
       table: store.table,
       archives: store.archives,
+      revisions: store.revisions,
       config,
       // Live sessions only: reopen hands a task back to a session that can act now.
       sessionExists: (id) => sessions?.get?.(id) !== undefined,
@@ -158,7 +159,7 @@ async function openTable(ctx, domainSpecs) {
   const facility = ctx.get('storageDomain')
   if (facility === undefined) {
     const table = memoryTable()
-    return { table, archives: memoryTable() }
+    return { table, archives: memoryTable(), revisions: memoryTable() }
   }
   const { roadmapDomainSpec, roadmapArchiveDomainSpec } = domainSpecs ?? await import('./src/domain.mjs')
   return fromDomain(await facility.open(roadmapDomainSpec()), {

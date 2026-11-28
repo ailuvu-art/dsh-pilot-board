@@ -11,10 +11,12 @@ test('memory table round-trips records', async () => {
   assert.equal(t.size, 1)
 })
 
-test('fromDomain opens the projects table', () => {
-  const seen = []
-  const h = fromDomain({ table: n => { seen.push(n); return {} }, close: async () => {} })
-  assert.deepEqual(seen, ['projects'])
+test('fromDomain binds the project and revision tables separately', () => {
+  const projects = memoryTable()
+  const revisions = memoryTable()
+  const h = fromDomain({ table: n => ({ projects, revisions })[n], close: async () => {} })
+  assert.equal(h.table, projects)
+  assert.equal(h.revisions, revisions)
   assert.equal(typeof h.close, 'function')
 })
 

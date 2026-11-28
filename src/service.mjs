@@ -37,8 +37,11 @@
  * @typedef {typeof import('./git.mjs')} GitModule
  * @typedef {{ parsed: ReturnType<import('./parser.mjs').parseRoadmap>, commit: string|null, missing: boolean }} Telemetry
  * @typedef {{ sessionId: string, cwd: string }} Caller
+ * @typedef {{ id: string, projectId: string, taskId: string, type: 'spec'|'plan', author: string, content: string }} Revision
+ * @typedef {{ get: (key: string) => Revision|undefined, put: (key: string, value: Revision) => Promise<void> }} RevisionTable
  */
 
+import { randomUUID } from 'node:crypto'
 import { fail, RoadmapError } from './errors.mjs'
 import * as gitModule from './git.mjs'
 import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
@@ -56,6 +59,9 @@ const TIMELINE_LIMIT = 50
 // This is in-process coordination, not a cross-process storage lock.
 /** @type {WeakMap<Table, Map<string, Promise<unknown>>>} */
 const tableChains = new WeakMap()
+
+// UUID keys are shared across projects, whose writes run on different chains.
+const pendingRevisionIds = new Set()
 
 /**
  * States that hold an active claim (SPEC §5), the ledger's own notion (see
@@ -256,6 +262,7 @@ function deriveView(parsed, record) {
  * @param {() => number} [options.now] clock, epoch ms
  * @param {(sessionId: string) => boolean} [options.sessionExists] used by ledger `reopen`
  * @param {(sessionId: string, message: string) => Promise<{ ok: boolean, code?: string }>} [options.deliverFeedback]
+ * @param {RevisionTable} [options.revisions]
  * @param {QuestionDelivery} [options.questionDelivery]
  * @param {{ info?: Function, warn?: Function }} [options.logger]
  * @returns {RoadmapService}
@@ -263,6 +270,7 @@ function deriveView(parsed, record) {
 export function createRoadmapService({
   table,
   archives,
+  revisions,
   config,
   git = gitModule,
   now = Date.now,
@@ -907,6 +915,50 @@ export function createRoadmapService({
       }
     },
 
+    /** @param {Caller} op @param {{ type: unknown, content: unknown }} input @returns {Promise<Revision>} */
+    async submitRevision(op, { type, content }) {
+      const sessionId = op?.sessionId
+      if (!isPlainString(sessionId)) throw fail('invalid-transition', 'the tool call has no session id')
+      if ((type !== 'spec' && type !== 'plan') || typeof content !== 'string' || content.trim() === '') {
+        throw new RoadmapError('invalid-revision', 'A revision needs a spec or plan type and nonblank Markdown content.', 400)
+      }
+      const projectId = await projectForCwd(op.cwd)
+      return serialize(projectId, async () => {
+        const record = requireRecord(projectId)
+        const view = viewOf(record, await readRoadmap(record))
+        const taskId = ownTaskOf(view, sessionId)
+        if (taskId === null || findTask(view, taskId)?.task.status !== 'in_progress') {
+          throw fail('not-claim-holder', 'An in-progress task claim is required to submit a revision.')
+        }
+        if (revisions === undefined) throw new RoadmapError('unavailable', 'Revision storage is unavailable.', 503)
+        const id = randomUUID()
+        if (pendingRevisionIds.has(id) || revisions.get(id) !== undefined) {
+          throw new RoadmapError('revision-id-collision', 'Could not allocate a unique revision ID.', 500)
+        }
+        /** @type {Revision} */
+        const row = { id, projectId, taskId, type, author: sessionId, content }
+        pendingRevisionIds.add(id)
+        try {
+          await revisions.put(id, row)
+          return structuredClone(row)
+        } finally {
+          pendingRevisionIds.delete(id)
+        }
+      })
+    },
+
+    /** @param {{ projectId: string, revisionId: string }} query @returns {Revision} */
+    getRevision({ projectId, revisionId }) {
+      if (typeof revisionId !== 'string' || revisionId.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(revisionId)) {
+        throw new RoadmapError('invalid-revision-id', 'A canonical revision UUID is required.', 400)
+      }
+      const row = revisions?.get(revisionId)
+      if (!row || row.projectId !== projectId) {
+        throw new RoadmapError('unknown-revision', 'Revision not found in this project.', 404)
+      }
+      return structuredClone(row)
+    },
+
     async askQuestion(op, { text }) {
       const sessionId = op?.sessionId
       if (!isPlainString(sessionId)) throw fail('invalid-transition', 'the tool call has no session id')
@@ -1084,6 +1136,8 @@ export function createRoadmapService({
  * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} block
  * @property {(op: Caller & { taskId: string, text?: string }) => Promise<WriteOpResult>} unblock
  * @property {(op: Caller & { milestoneId?: string }) => Promise<StatusOpResult>} status
+ * @property {(op: Caller, input: { type: unknown, content: unknown }) => Promise<Revision>} submitRevision
+ * @property {(query: { projectId: string, revisionId: string }) => Revision} getRevision
  * @property {(op: Caller, input: { text: string }) => Promise<Question>} askQuestion
  * @property {(op: Caller, input: { taskId: string, questionId: string, text: string }) => Promise<Question>} acknowledgeQuestion
  * @property {(op: BoardCaller) => Question[]} listQuestions

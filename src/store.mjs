@@ -4,6 +4,7 @@
  * Two storage domains:
  * - `dsh_roadmap_board_v2` (active): table `projects`, key = projectId, value =
  *   ProjectRecord with the retained events and compact checkpoints.
+ *   Table `revisions` holds immutable spec/plan rows keyed by UUID.
  * - `dsh_roadmap_board_archive_v2`: table `archives`, key = a deterministic
  *   encoding of `[projectId, taskId, seq]`, value = the archived LedgerEvent.
  *
@@ -112,6 +113,7 @@ export function fromDomain(domain, archives) {
 
   return {
     table: active,
+    revisions: domain.table('revisions'),
     archives: {
       /** @param {string} key @param {any} value */
       put: async (key, value) => (await ensureArchive()).put(key, value),

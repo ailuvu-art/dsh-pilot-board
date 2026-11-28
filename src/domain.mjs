@@ -81,11 +81,19 @@ export function roadmapDomainSpec() {
       acknowledgment: z.object({ text: z.string(), at: z.number().int() }).optional(),
     })).optional(),
   })
+  const revision = z.object({
+    id: z.string().uuid(),
+    projectId: z.string(),
+    taskId: z.string(),
+    type: z.enum(['spec', 'plan']),
+    author: z.string(),
+    content: z.string().refine(content => content.trim() !== ''),
+  })
   return storageDomain.defineDomain({
     name: DOMAIN_SPEC.name,
     version: DOMAIN_SPEC.version,
     layout: 'per-record',
-    tables: { projects: storageDomain.domainTable(projectRecord) },
+    tables: { projects: storageDomain.domainTable(projectRecord), revisions: storageDomain.domainTable(revision) },
   })
 }
 
