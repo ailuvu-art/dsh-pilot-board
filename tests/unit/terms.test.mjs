@@ -16,7 +16,11 @@ const files = [
 const OLD = /phase|(?<!ex)plan|kế hoạch|\bpha\b/i
 
 // `plan` is also an approved immutable revision type, not the old task name.
+// The board's revision copy (M3.3) names that type: any `revision.*` copy key line.
+const REVISION_COPY = /^["']revision\.[\w.-]+["']: /
+
 const REVISION_TERMS = new Map([
+  ['client.js', new Set(["const REVISION_TYPES = ['spec', 'plan']"])],
   ['src/store.mjs', new Set(['*   Table `revisions` holds immutable spec/plan rows keyed by UUID.'])],
   ['src/domain.mjs', new Set(["type: z.enum(['spec', 'plan']),"])],
   ['src/service.mjs', new Set([
@@ -41,7 +45,7 @@ test('no legacy phase/plan terminology in shipped code, locales, or docs', () =>
   const hits = []
   for (const file of files) {
     readFileSync(`${root}${file}`, 'utf8').split('\n').forEach((line, index) => {
-      if (OLD.test(line) && !REVISION_TERMS.get(file)?.has(line.trim())) hits.push(`${file}:${index + 1}: ${line.trim()}`)
+      if (OLD.test(line) && !REVISION_TERMS.get(file)?.has(line.trim()) && !REVISION_COPY.test(line.trim())) hits.push(`${file}:${index + 1}: ${line.trim()}`)
     })
   }
   assert.deepEqual(hits, [])

@@ -201,6 +201,49 @@ window.__ModuleLoader__.load({
         'error.request': 'The request failed ({code}).',
         'error.load': 'Could not load the board: {message}',
         'error.action': 'Could not complete the action: {message}',
+        'revision.sectionShow': 'Spec & plan revisions ({count}, {waiting} awaiting decision)',
+        'revision.sectionHide': 'Hide spec & plan revisions ({count}, {waiting} awaiting decision)',
+        'revision.type.spec': 'Spec',
+        'revision.type.plan': 'Plan',
+        'revision.label': '{type} v{version}',
+        'revision.status.undecided': 'Undecided',
+        'revision.status.approve': 'Approved',
+        'revision.status.request-changes': 'Changes requested',
+        'revision.show': 'Show {label}',
+        'revision.hide': 'Hide {label}',
+        'revision.showShort': 'Show',
+        'revision.hideShort': 'Hide',
+        'revision.id': 'Revision ID',
+        'revision.author': 'by {author}',
+        'revision.loading': 'Loading…',
+        'revision.history': 'Decisions',
+        'revision.noDecision': 'No decision yet.',
+        'revision.noReason': 'No reason given.',
+        'revision.reasonHint': 'Reason: required to request changes, optional to approve',
+        'revision.reasonLabel': 'Reason for {label}',
+        'revision.approve': 'Approve {label}',
+        'revision.requestChanges': 'Request changes to {label}',
+        'revision.deciding': 'Saving…',
+        'revision.decided.approve': 'Approved {label}.',
+        'revision.decided.request-changes': 'Requested changes to {label}.',
+        'revision.compare.from': 'From',
+        'revision.compare.to': 'To',
+        'revision.compare.show': 'Compare',
+        'revision.compare.hide': 'Hide comparison',
+        'revision.compare.same': 'Pick two different revisions to compare.',
+        'revision.diffSummary': '{added} lines added, {removed} lines removed',
+        'revision.diffSame': 'No changes between these revisions.',
+        'revision.diffTooLarge': 'These revisions are too large to compare line by line here.',
+        'revision.diffLabel': 'Changes from {from} to {to}',
+        'revision.diff.add': 'added',
+        'revision.diff.del': 'removed',
+        'revision.diff.same': 'unchanged',
+        'error.stale-decision': 'The decision changed since you loaded it. The latest one is shown; decide again if needed.',
+        'error.decision-reason-required': 'Requesting changes needs a reason.',
+        'error.invalid-decision': 'The decision was not accepted; check the reason.',
+        'error.unknown-revision': 'That revision is no longer known to the board.',
+        'error.invalid-revision-id': 'That revision ID is not valid.',
+        'error.unavailable': 'Revision storage is not available on this Host.',
       }
     }
 
@@ -351,6 +394,49 @@ window.__ModuleLoader__.load({
         'error.request': 'Yêu cầu thất bại ({code}).',
         'error.load': 'Không tải được bảng: {message}',
         'error.action': 'Không hoàn tất được thao tác: {message}',
+        'revision.sectionShow': 'Bản đặc tả & kế hoạch ({count}, {waiting} chờ quyết định)',
+        'revision.sectionHide': 'Ẩn bản đặc tả & kế hoạch ({count}, {waiting} chờ quyết định)',
+        'revision.type.spec': 'Đặc tả',
+        'revision.type.plan': 'Kế hoạch',
+        'revision.label': '{type} v{version}',
+        'revision.status.undecided': 'Chưa quyết định',
+        'revision.status.approve': 'Đã duyệt',
+        'revision.status.request-changes': 'Yêu cầu sửa',
+        'revision.show': 'Xem {label}',
+        'revision.hide': 'Ẩn {label}',
+        'revision.showShort': 'Xem',
+        'revision.hideShort': 'Ẩn',
+        'revision.id': 'Mã bản sửa đổi',
+        'revision.author': 'bởi {author}',
+        'revision.loading': 'Đang tải…',
+        'revision.history': 'Các quyết định',
+        'revision.noDecision': 'Chưa có quyết định.',
+        'revision.noReason': 'Không có lý do.',
+        'revision.reasonHint': 'Lý do: bắt buộc khi yêu cầu sửa, không bắt buộc khi duyệt',
+        'revision.reasonLabel': 'Lý do cho {label}',
+        'revision.approve': 'Duyệt {label}',
+        'revision.requestChanges': 'Yêu cầu sửa {label}',
+        'revision.deciding': 'Đang lưu…',
+        'revision.decided.approve': 'Đã duyệt {label}.',
+        'revision.decided.request-changes': 'Đã yêu cầu sửa {label}.',
+        'revision.compare.from': 'Từ',
+        'revision.compare.to': 'Đến',
+        'revision.compare.show': 'So sánh',
+        'revision.compare.hide': 'Ẩn so sánh',
+        'revision.compare.same': 'Chọn hai bản khác nhau để so sánh.',
+        'revision.diffSummary': 'Thêm {added} dòng, bỏ {removed} dòng',
+        'revision.diffSame': 'Hai bản này không khác nhau.',
+        'revision.diffTooLarge': 'Hai bản này quá lớn để so sánh từng dòng tại đây.',
+        'revision.diffLabel': 'Thay đổi từ {from} đến {to}',
+        'revision.diff.add': 'thêm',
+        'revision.diff.del': 'bỏ',
+        'revision.diff.same': 'không đổi',
+        'error.stale-decision': 'Quyết định đã thay đổi kể từ khi bạn tải. Quyết định mới nhất đang được hiển thị; hãy quyết định lại nếu cần.',
+        'error.decision-reason-required': 'Yêu cầu sửa cần có lý do.',
+        'error.invalid-decision': 'Quyết định không được chấp nhận; hãy kiểm tra lý do.',
+        'error.unknown-revision': 'Bảng không còn biết bản sửa đổi này.',
+        'error.invalid-revision-id': 'Mã bản sửa đổi không hợp lệ.',
+        'error.unavailable': 'Host này không có nơi lưu bản sửa đổi.',
       }
     }
 
@@ -1177,6 +1263,203 @@ window.__ModuleLoader__.load({
       } }
     }
 
+    /* ── revisions (M3.3) ─────────────────────────────────────────────────── */
+
+    /** Revision types in board order; also the copy keys `revision.type.*`. */
+    const REVISION_TYPES = ['spec', 'plan']
+    /** Above this many line pairs the comparison shows a notice instead of a diff. */
+    const MAX_DIFF_CELLS = 4_000_000
+
+    const emptyRevisions = () => ({
+      list: [], loaded: false, loadError: null, contents: new Map(), drafts: new Map(), pending: null, errors: new Map(), decided: new Map(),
+    })
+
+    /**
+     * The lifetime of one project's revision list on the board: the summaries
+     * (GET /projects/:id/revisions), each revision's content on demand, the
+     * reason drafts, and one decision at a time. A decision carries the
+     * decision version its row showed, so a stale row is refused (409) and the
+     * list is re-read instead of overwriting a newer decision.
+     */
+    function createRevisions(projectId, onChange, timeoutMs = 10_000) {
+      const state = emptyRevisions()
+      const base = `/projects/${encodeURIComponent(projectId)}/revisions`
+      const loading = new Map()
+      let active = true
+      let listing = null
+      let mutation = null
+      const publish = () => {
+        if (active) {
+          onChange({
+            ...state, contents: new Map(state.contents), drafts: new Map(state.drafts), errors: new Map(state.errors), decided: new Map(state.decided),
+          })
+        }
+      }
+
+      function stopListing() {
+        const old = listing
+        listing = null
+        old?.cancel()
+      }
+
+      function refresh() {
+        if (!active || state.pending !== null) return Promise.resolve()
+        if (listing !== null) return listing.done
+        const read = boundedAttentionRequest(base, timeoutMs)
+        listing = read
+        read.done = read.result.then((payload) => {
+          if (listing !== read) return
+          if (!Array.isArray(payload?.revisions)) throw new BoardError('request', 'Invalid revision list.')
+          state.list = payload.revisions
+          state.loaded = true
+          state.loadError = null
+          publish()
+        }).catch((error) => {
+          if (listing !== read) return
+          state.loadError = error
+          publish()
+        }).finally(() => {
+          if (listing === read) listing = null
+        })
+        return read.done
+      }
+
+      /** Read one revision's content once; a failure can be retried by asking again. */
+      function load(id) {
+        if (!active) return Promise.resolve()
+        const known = state.contents.get(id)
+        if (typeof known?.content === 'string') return Promise.resolve()
+        if (loading.has(id)) return loading.get(id).done
+        const read = boundedAttentionRequest(`${base}/${encodeURIComponent(id)}`, timeoutMs)
+        loading.set(id, read)
+        state.contents.set(id, { loading: true })
+        publish()
+        read.done = read.result.then((row) => {
+          if (!active) return
+          if (row?.id !== id || typeof row.content !== 'string') throw new BoardError('request', 'Invalid revision.')
+          state.contents.set(id, { content: row.content })
+        }).catch((error) => {
+          if (active) state.contents.set(id, { error })
+        }).finally(() => {
+          loading.delete(id)
+          publish()
+        })
+        return read.done
+      }
+
+      function draft(id, text) {
+        if (!active || state.pending === id) return
+        state.drafts.set(id, String(text))
+        publish()
+      }
+
+      /** Approve or request changes on one exact revision, as its row showed it. */
+      async function decide(id, decision) {
+        if (!active || state.pending !== null) return
+        const row = state.list.find(item => item.id === id)
+        const version = row?.decision?.version
+        if (!Number.isSafeInteger(version)) return
+        const reason = state.drafts.get(id) ?? ''
+        if (decision !== 'approve' && (decision !== 'request-changes' || reason.trim() === '')) return
+        stopListing()
+        state.pending = id
+        state.errors.delete(id)
+        state.decided.delete(id)
+        publish()
+        try {
+          mutation = boundedAttentionRequest(`${base}/${encodeURIComponent(id)}/decision`, timeoutMs, {
+            method: 'POST',
+            body: reason.trim() === '' ? { decision, expectedVersion: version } : { decision, reason, expectedVersion: version },
+          })
+          const result = await mutation.result
+          if (!active) return
+          if (result?.revisionId !== id) throw new BoardError('request', 'Invalid decision.')
+          state.list = state.list.map(item => item.id === id ? { ...item, decision: result } : item)
+          state.decided.set(id, decision)
+          if (state.drafts.get(id) === reason) state.drafts.delete(id)
+        } catch (error) {
+          if (active) state.errors.set(id, error)
+        } finally {
+          mutation = null
+          state.pending = null
+          publish()
+          // Also after an error: a stale row needs the newer decision; a lost answer may have saved.
+          await refresh()
+        }
+      }
+
+      return { refresh, load, draft, decide, dispose: () => {
+        active = false
+        stopListing()
+        mutation?.cancel()
+        for (const read of loading.values()) read.cancel()
+        loading.clear()
+      } }
+    }
+
+    /** One task's revisions, grouped by type in board order (the list arrives sorted by version). */
+    function revisionGroups(list, taskId) {
+      const rows = (Array.isArray(list) ? list : []).filter(row => row?.taskId === taskId && REVISION_TYPES.includes(row.type))
+      return REVISION_TYPES.map(type => ({ type, rows: rows.filter(row => row.type === type) })).filter(group => group.rows.length > 0)
+    }
+
+    /** `approve`, `request-changes`, or `undecided` for a summary row. */
+    function decisionState(row) {
+      const current = row?.decision?.current?.decision
+      return current === 'approve' || current === 'request-changes' ? current : 'undecided'
+    }
+
+    /**
+     * A line diff of two texts (LCS over the lines between the common prefix
+     * and suffix). `null` when the middle is too large to compare.
+     * @param {string} before @param {string} after
+     * @returns {{ kind: 'same'|'add'|'del', text: string }[] | null}
+     */
+    function lineDiff(before, after) {
+      const a = String(before).split('\n')
+      const b = String(after).split('\n')
+      let start = 0
+      while (start < a.length && start < b.length && a[start] === b[start]) start += 1
+      let endA = a.length
+      let endB = b.length
+      while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+        endA -= 1
+        endB -= 1
+      }
+      const n = endA - start
+      const m = endB - start
+      if (n * m > MAX_DIFF_CELLS) return null
+      const width = m + 1
+      const table = new Uint32Array((n + 1) * width)
+      for (let i = n - 1; i >= 0; i -= 1) {
+        for (let j = m - 1; j >= 0; j -= 1) {
+          table[i * width + j] = a[start + i] === b[start + j]
+            ? table[(i + 1) * width + j + 1] + 1
+            : Math.max(table[(i + 1) * width + j], table[i * width + j + 1])
+        }
+      }
+      const ops = a.slice(0, start).map(text => ({ kind: 'same', text }))
+      let i = 0
+      let j = 0
+      while (i < n && j < m) {
+        if (a[start + i] === b[start + j]) {
+          ops.push({ kind: 'same', text: a[start + i] })
+          i += 1
+          j += 1
+        } else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) {
+          ops.push({ kind: 'del', text: a[start + i] })
+          i += 1
+        } else {
+          ops.push({ kind: 'add', text: b[start + j] })
+          j += 1
+        }
+      }
+      for (; i < n; i += 1) ops.push({ kind: 'del', text: a[start + i] })
+      for (; j < m; j += 1) ops.push({ kind: 'add', text: b[start + j] })
+      for (const text of a.slice(endA)) ops.push({ kind: 'same', text })
+      return ops
+    }
+
     /** POST a task action and adopt the returned view (the stream confirms it). */
     function taskRequest(store, taskId, action, body, projectId) {
       return mutate(store, projectId, `/tasks/${encodeURIComponent(taskId)}/${action}`, {
@@ -1378,6 +1661,21 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-status{display:inline-flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;color:var(--dsw-alias-state-success-primary)}
 .rb-status-off{color:var(--dsw-alias-label-secondary)}
 .rb-status-error{color:var(--dsw-alias-state-error-primary)}
+.rb-revisions{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin-top:4px}
+.rb-revisions>.rb-btn-link{align-self:flex-start}
+.rb-revision-group{display:flex;flex-direction:column;gap:6px}
+.rb-revision-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.rb-revision{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);padding:6px 8px}
+.rb-revision-open{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.rb-revision-open .rb-btn{align-self:flex-start}
+.rb-revision-body{max-height:320px;padding:6px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
+.rb-compare{display:flex;flex-direction:column;gap:6px}
+.rb-diff{list-style:none;margin:0;padding:4px 0;max-height:360px;overflow:auto;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
+.rb-diff-line{display:grid;grid-template-columns:16px 1fr;padding:0 6px;white-space:pre-wrap}
+.rb-diff-mark{user-select:none;color:var(--dsw-alias-label-tertiary)}
+.rb-diff-add{color:var(--dsw-alias-state-success-primary);background:var(--dsw-alias-fill-l1)}
+.rb-diff-del{color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-fill-l1);text-decoration:line-through}
+.rb-diff-add .rb-diff-mark,.rb-diff-del .rb-diff-mark{color:inherit}
 `
     let ownsStyle = false
 
@@ -1578,6 +1876,170 @@ textarea.rb-input{min-height:54px;resize:vertical}
           }, busy === 'feedback' ? t('review.feedbackSending') : t('review.feedbackSend'))))
     }
 
+    /** Undecided / Approved / Changes requested, as a badge. */
+    function DecisionBadge({ row, t }) {
+      const known = decisionState(row)
+      const tone = known === 'approve' ? 'done' : known === 'request-changes' ? 'review' : 'todo'
+      return h('span', { className: `rb-badge rb-st-${tone}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`revision.status.${known}`))
+    }
+
+    /** The type label and version, e.g. `Spec v1`. */
+    const revisionLabel = (row, t) => t('revision.label', { type: t(`revision.type.${row.type}`), version: row.version })
+
+    /** A loaded revision body, its loading state, or its load error. */
+    function RevisionBody({ entry, t }) {
+      if (entry === undefined || entry.loading === true) return h('p', { className: 'rb-caption', role: 'status' }, t('revision.loading'))
+      if (entry.error !== undefined) return h(ErrorLine, { error: entry.error, t })
+      return h('pre', { className: 'rb-pre rb-revision-body' }, entry.content)
+    }
+
+    /**
+     * One revision: label, decision, full ID, author and time; opened, its
+     * content, decision history (newest first) and the decision form.
+     */
+    function RevisionRowView({ row, expanded, onToggle, state, controls, t }) {
+      const pending = state.pending === row.id
+      const locked = state.pending !== null
+      const draft = state.drafts.get(row.id) ?? ''
+      const label = revisionLabel(row, t)
+      const history = Array.isArray(row.decision?.history) ? [...row.decision.history].reverse() : []
+      const decided = state.decided.get(row.id)
+      const author = typeof row.author === 'string' ? row.author : ''
+      const at = Number.isFinite(row.at) ? row.at : null
+      return h('li', { className: 'rb-revision', 'data-revision-id': row.id },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('span', { className: 'rb-task-title' }, label),
+          h(DecisionBadge, { row, t }),
+          h('span', { className: 'rb-grow' }),
+          h('button', {
+            type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': expanded,
+            'aria-label': expanded ? t('revision.hide', { label }) : t('revision.show', { label }),
+            onClick: onToggle,
+          }, expanded ? t('revision.hideShort') : t('revision.showShort'))),
+        h('div', { className: 'rb-task-meta' },
+          h('span', { className: 'rb-mono', title: t('revision.id') }, row.id),
+          author === '' ? null : h('span', { className: 'rb-mono rb-caption', title: author }, t('revision.author', { author: shortSession(author) })),
+          at === null ? null : h('span', { className: 'rb-caption', title: new Date(at).toISOString?.() ?? '' }, clockTime(at))),
+        expanded ? h('div', { className: 'rb-revision-open' },
+          h(RevisionBody, { entry: state.contents.get(row.id), t }),
+          h('h5', { className: 'rb-section-title' }, t('revision.history')),
+          history.length === 0
+            ? h('p', { className: 'rb-caption' }, t('revision.noDecision'))
+            : h('ul', { className: 'rb-timeline' }, history.map(entry => h('li', { key: `d-${entry.version}`, className: 'rb-timeline-row' },
+                h('span', { className: 'rb-mono rb-caption' }, clockTime(entry.at)),
+                h('span', null, `${t('actor.human')} · ${t(`revision.status.${entry.decision === 'approve' ? 'approve' : 'request-changes'}`)}`),
+                h('span'),
+                h('span', { className: 'rb-timeline-text' }, typeof entry.reason === 'string' && entry.reason !== '' ? entry.reason : t('revision.noReason'))))),
+          h('form', { className: 'rb-attention-form', onSubmit: (event) => {
+            event?.preventDefault?.()
+            void controls?.decide(row.id, 'request-changes')
+          } },
+            h('textarea', {
+              className: 'rb-input', rows: 2, value: draft, disabled: pending, placeholder: t('revision.reasonHint'),
+              'aria-label': t('revision.reasonLabel', { label }),
+              onChange: (event) => controls?.draft(row.id, String(event.target.value ?? '')),
+            }),
+            h('div', { className: 'rb-row rb-wrap' },
+              h('button', {
+                type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked,
+                onClick: () => { void controls?.decide(row.id, 'approve') },
+              }, pending ? t('revision.deciding') : t('revision.approve', { label })),
+              h('button', { type: 'submit', className: 'rb-btn', disabled: locked || draft.trim() === '' },
+                t('revision.requestChanges', { label })))),
+          h('p', { className: 'rb-caption', role: 'status' }, decided === undefined ? '' : t(`revision.decided.${decided}`, { label })),
+          h(ErrorLine, { error: state.errors.get(row.id) ?? null, t })) : null)
+    }
+
+    function RevisionRow({ row, state, controls, t }) {
+      const [expanded, setExpanded] = useState(false)
+      return h(RevisionRowView, {
+        row, expanded, state, controls, t,
+        onToggle: () => {
+          if (!expanded) void controls?.load(row.id)
+          setExpanded(value => !value)
+        },
+      })
+    }
+
+    /** The changes from one revision to another of the same type. */
+    function DiffView({ from, to, state, t }) {
+      const before = state.contents.get(from.id)
+      const after = state.contents.get(to.id)
+      if (typeof before?.content !== 'string' || typeof after?.content !== 'string') {
+        const failed = before?.error ?? after?.error
+        return failed === undefined ? h('p', { className: 'rb-caption', role: 'status' }, t('revision.loading')) : h(ErrorLine, { error: failed, t })
+      }
+      const ops = lineDiff(before.content, after.content)
+      if (ops === null) return h('p', { className: 'rb-notice' }, t('revision.diffTooLarge'))
+      const added = ops.filter(op => op.kind === 'add').length
+      const removed = ops.filter(op => op.kind === 'del').length
+      const mark = { add: '+', del: '−', same: ' ' }
+      return h('div', { className: 'rb-diff-wrap' },
+        h('p', { className: 'rb-caption', role: 'status' }, added === 0 && removed === 0
+          ? t('revision.diffSame') : t('revision.diffSummary', { added, removed })),
+        h('ol', { className: 'rb-diff', 'aria-label': t('revision.diffLabel', { from: revisionLabel(from, t), to: revisionLabel(to, t) }) },
+          ops.map((op, position) => h('li', { key: `l-${position}`, className: `rb-diff-line rb-diff-${op.kind}` },
+            h('span', { className: 'rb-diff-mark', 'aria-label': t(`revision.diff.${op.kind}`) }, mark[op.kind]),
+            h('span', null, op.text === '' ? ' ' : op.text)))))
+    }
+
+    /** Pick two revisions of one type and show what changed. */
+    function CompareView({ rows, fromId, toId, open, onPick, onToggle, state, t }) {
+      const from = rows.find(row => row.id === fromId) ?? rows.at(-2)
+      const to = rows.find(row => row.id === toId) ?? rows.at(-1)
+      const select = (which, value) => h('label', { className: 'rb-label' }, t(`revision.compare.${which}`),
+        h('select', {
+          className: 'rb-select', value: value.id,
+          onChange: (event) => onPick(which, String(event.target.value ?? '')),
+        }, rows.map(row => h('option', { key: row.id, value: row.id }, `${revisionLabel(row, t)} · ${row.id.slice(0, 8)}`))))
+      return h('div', { className: 'rb-compare' },
+        h('div', { className: 'rb-row rb-wrap', style: { alignItems: 'flex-end' } },
+          select('from', from),
+          select('to', to),
+          h('button', { type: 'button', className: 'rb-btn', 'aria-expanded': open, onClick: () => onToggle(from, to) },
+            open ? t('revision.compare.hide') : t('revision.compare.show'))),
+        open ? (from.id === to.id
+          ? h('p', { className: 'rb-caption' }, t('revision.compare.same'))
+          : h(DiffView, { from, to, state, t })) : null)
+    }
+
+    function CompareBox({ rows, state, controls, t }) {
+      const [pick, setPick] = useState({ from: null, to: null, open: false })
+      return h(CompareView, {
+        rows, state, t, fromId: pick.from, toId: pick.to, open: pick.open,
+        onPick: (which, id) => {
+          void controls?.load(id)
+          setPick(current => ({ ...current, [which]: id }))
+        },
+        onToggle: (from, to) => {
+          if (!pick.open) {
+            void controls?.load(from.id)
+            void controls?.load(to.id)
+          }
+          setPick(current => ({ ...current, from: from.id, to: to.id, open: !current.open }))
+        },
+      })
+    }
+
+    /** A task's revisions of every type: collapsed to a count until opened. */
+    function RevisionSectionView({ groups, open, onToggle, state, controls, t }) {
+      const count = groups.reduce((sum, group) => sum + group.rows.length, 0)
+      const waiting = groups.reduce((sum, group) => sum + group.rows.filter(row => decisionState(row) === 'undecided').length, 0)
+      return h('div', { className: 'rb-revisions' },
+        h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: onToggle },
+          open ? t('revision.sectionHide', { count, waiting }) : t('revision.sectionShow', { count, waiting })),
+        open ? groups.map(group => h('section', { key: group.type, className: 'rb-revision-group', 'aria-label': t(`revision.type.${group.type}`) },
+          h('h4', { className: 'rb-section-title' }, t(`revision.type.${group.type}`)),
+          h('ul', { className: 'rb-revision-list' }, group.rows.map(row => h(RevisionRow, { key: row.id, row, state, controls, t }))),
+          group.rows.length >= 2 ? h(CompareBox, { rows: group.rows, state, controls, t }) : null)) : null,
+        open ? h(ErrorLine, { error: state.loadError, t }) : null)
+    }
+
+    function RevisionSection({ groups, state, controls, t }) {
+      const [open, setOpen] = useState(false)
+      return h(RevisionSectionView, { groups, open, state, controls, t, onToggle: () => setOpen(value => !value) })
+    }
+
     /** One task: ID, title, badge, claim facts, dependencies, text, timeline. */
     function TaskCard({ task, index, now, disabled, handlers, t }) {
       const [showDescription, setShowDescription] = useState(false)
@@ -1685,6 +2147,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
                   key: `evt-${event.seq}`, event, t,
                 }))))
           : null))
+
+      const revisions = handlers?.revisions
+      const groups = revisions === undefined ? [] : revisionGroups(revisions.state.list, task.id)
+      if (groups.length > 0) {
+        children.push(h(RevisionSection, { key: 'revisions', groups, state: revisions.state, controls: revisions.controls, t }))
+      }
 
       if (task.status === 'review') {
         children.push(h(ReviewBox, {
@@ -1963,6 +2431,24 @@ textarea.rb-input{min-height:54px;resize:vertical}
         startRun.current.cancelled = true
       }, [])
 
+      // M3.3: the project's revisions, re-read on every BoardView
+      // (the Host republishes after a submission or a decision).
+      const [revisionState, setRevisionState] = useState(emptyRevisions)
+      const revisionControl = useRef(null)
+      useEffect(() => {
+        if (typeof projectId !== 'string' || projectId === '') return undefined
+        const active = createRevisions(projectId, setRevisionState)
+        revisionControl.current = active
+        setRevisionState(emptyRevisions())
+        return () => {
+          active.dispose()
+          if (revisionControl.current === active) revisionControl.current = null
+        }
+      }, [projectId])
+      useEffect(() => {
+        void revisionControl.current?.refresh()
+      }, [projectId, state.view])
+
       // Whether this Host can start sessions: asked once per mount, cached per page load.
       useEffect(() => {
         let cancelled = false
@@ -2032,6 +2518,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The claimant session could not be opened.')),
         ownTaskId: null,
         startingId,
+        revisions: projectId !== null && view?.project?.projectId === projectId
+          ? { state: revisionState, controls: revisionControl.current } : undefined,
       }
       const scope = claimScope(sessionStore, store, sessionId)
       if (capabilities?.start === true) {
@@ -2344,6 +2832,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
         startNotice: (t, id, result) => startNotice(t, id, result),
         attention: createAttention,
         attentionContent: AttentionContent,
+        revisions: createRevisions,
+        emptyRevisions: () => emptyRevisions(),
+        revisionGroups: (list, taskId) => revisionGroups(list, taskId),
+        revisionSection: RevisionSectionView,
+        revisionRow: RevisionRowView,
+        compareView: CompareView,
+        taskCard: TaskCard,
+        lineDiff: (before, after) => lineDiff(before, after),
         /** The board element itself; `initialProjectId` opens it on a picked project. */
         board: (props) => h(RoadmapBoard, props),
         /** Seed any store (a picked one too) with a BoardView and publish it. */

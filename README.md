@@ -71,6 +71,8 @@ Revisions are append-only: each submission gets a new UUID, and nothing updates 
 
 A human records a decision on one exact revision with `POST /api/roadmap-board/projects/<projectId>/revisions/<revisionId>/decision` and `{ "decision": "approve" | "request-changes", "reason"?: string, "expectedVersion": number }`; `GET` on the same path returns the current decision and its history. A decision applies only to the revision it names, so approving v1 never approves v2. Requesting changes needs a nonblank reason. `expectedVersion` is the decision version your view showed (0 when undecided); if the decision changed since, the request fails with `409 stale-decision` and nothing is written. See SPEC §10.3.
 
+On the board, a task card with revisions has a revisions section: open a revision to read it with its full ID and decision history, approve it or request changes with a reason, and **Compare** two revisions of the same type as a line diff. `GET /api/roadmap-board/projects/<projectId>/revisions[?taskId=]` lists the summaries (version, author, time, current decision; no content). See SPEC §10.4.
+
 The project is resolved from the session's working directory, so start each agent session inside a worktree of the repository.
 
 ## Start a task
