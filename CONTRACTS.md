@@ -89,7 +89,8 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
   reconcileConversion(projectId, id)
     : Promise<{ state: 'linked'|'awaiting-publication'|'conflict', feedback: FeedbackItem, conflict?: { kind, message, marker?, likelySame? } }>
   cancelConversion(projectId, id, { version })
-    : Promise<{ state: 'cancelled'|'linked', feedback: FeedbackItem }>   // links instead when the marker is published; 409 when it is misplaced
+    : Promise<{ state: 'cancelled'|'linked', feedback: FeedbackItem }>   // links instead when the marker is published; 409 when it is misplaced;
+                                                                        // a cancelled task id goes to retiredTaskIds and is never reallocated
 }
 // table: feedbackTable(...) ; readView(projectId) → BoardView & { feedbackMarkers } (RoadmapService.readView: fresh read, not published)
 ```

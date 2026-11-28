@@ -128,6 +128,8 @@ export function roadmapFeedbackDomainSpec() {
       actor: z.string(),
       createdAt: z.number().int(),
     }).nullable().optional(),
+    // Task ids of cancelled drafts, never reallocated. Optional for older records.
+    retiredTaskIds: z.array(z.string()).optional(),
   })
   return storageDomain.defineDomain({
     name: FEEDBACK_DOMAIN_SPEC.name,

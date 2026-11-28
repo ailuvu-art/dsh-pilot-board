@@ -529,3 +529,30 @@ test('a marker under a duplicate heading of the reserved id says so and how to r
   assert.match(result.conflict.message, /duplicate heading of M1\.3/)
   assert.match(result.conflict.message, /regenerate|unique/)
 })
+
+test('a cancelled task id stays reserved: a stale block merged later is a conflict, never a link', async () => {
+  const ctx = await fixture()
+  const item = await ctx.feedback.add(ctx.projectId, { milestoneId: 'M1', text: 'Stale.' }, HUMAN)
+  const other = await ctx.feedback.add(ctx.projectId, { milestoneId: 'M1', text: 'Other.' }, HUMAN)
+  const first = await ctx.feedback.prepareConversion(ctx.projectId, item.id, { version: 1, title: 'Old idea', criteria: 'old' }, HUMAN)
+  assert.equal(first.preview.taskId, 'M1.3')
+  // The block is committed on a feature branch only, then the draft is cancelled.
+  git(ctx.feature, 'merge', '-q', '--ff-only', 'main')
+  await commitRoadmap(ctx.feature, text => insertUnder(text, 'M1', first.preview.markdown))
+  const cancelled = await ctx.feedback.cancelConversion(ctx.projectId, item.id, { version: 2 }, HUMAN)
+  assert.equal(cancelled.state, 'cancelled')
+  assert.deepEqual(cancelled.feedback.retiredTaskIds, ['M1.3'])
+
+  const fresh = await ctx.feedback.prepareConversion(ctx.projectId, other.id, { version: 1, title: 'Other', criteria: 'other' }, HUMAN)
+  assert.equal(fresh.preview.taskId, 'M1.4', 'another item never gets the cancelled id')
+  const again = await ctx.feedback.prepareConversion(ctx.projectId, item.id, { version: 3, title: 'New idea', criteria: 'new' }, HUMAN)
+  assert.equal(again.preview.taskId, 'M1.5')
+
+  git(ctx.main, 'merge', '-q', '--ff-only', 'feature')
+  const result = await ctx.feedback.reconcileConversion(ctx.projectId, item.id)
+  assert.equal(result.state, 'conflict')
+  assert.equal(result.conflict.kind, 'misplaced-marker')
+  assert.match(result.conflict.message, /M1\.3/)
+  assert.equal(result.feedback.status, 'pending')
+  assert.deepEqual(result.feedback.retiredTaskIds, ['M1.3'])
+})

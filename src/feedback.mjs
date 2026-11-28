@@ -16,7 +16,8 @@
  * @typedef {import('./feedback-roadmap.mjs').Conversion} Conversion
  * @typedef {{ id: string, projectId: string, milestoneId: string, sourceTaskId: string|null, text: string,
  *             category: FeedbackCategory|null, actor: string, createdAt: number, version: number,
- *             status: FeedbackStatus, resolution: FeedbackResolution|null, conversion?: Conversion|null }} FeedbackRecord
+ *             status: FeedbackStatus, resolution: FeedbackResolution|null, conversion?: Conversion|null,
+ *             retiredTaskIds?: string[] }} FeedbackRecord
  * @typedef {{ list: (projectId: string) => Promise<FeedbackRecord[]>,
  *             get: (projectId: string, id: string) => Promise<FeedbackRecord|undefined>,
  *             put: (row: FeedbackRecord) => Promise<void> }} FeedbackTable
@@ -173,14 +174,18 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
 
   /**
    * Every task id a new draft must avoid: roadmap tasks, removed tasks that
-   * still hold ledger state, and the task id of every other draft.
+   * still hold ledger state, the task id of every other draft, and every
+   * id retired by a cancel.
    * @param {string} projectId @param {BoardView} view
    */
   async function takenIds(projectId, view) {
     const taken = new Set()
     for (const milestone of view.milestones) for (const task of milestone.tasks) taken.add(task.id)
     for (const task of view.removedTasks ?? []) taken.add(task.id)
-    for (const row of await table.list(projectId)) if (!absent(row.conversion?.taskId)) taken.add(row.conversion.taskId)
+    for (const row of await table.list(projectId)) {
+      if (!absent(row.conversion?.taskId)) taken.add(row.conversion.taskId)
+      for (const retired of row.retiredTaskIds ?? []) taken.add(retired)
+    }
     return taken
   }
 
@@ -415,7 +420,8 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
           throw conflictWith(`Cannot cancel: the marker of feedback ${current.id} is on the base branch (${check.conflict.kind}). ${check.conflict.message}`)
         }
         /** @type {FeedbackRecord} */
-        const next = { ...current, version: current.version + 1, conversion: null }
+        // The cancelled id stays reserved: a stale block merged later must surface as a conflict, never link.
+        const next = { ...current, version: current.version + 1, conversion: null, retiredTaskIds: [...(current.retiredTaskIds ?? []), current.conversion.taskId] }
         await table.put(next)
         return { state: 'cancelled', feedback: present(next, view) }
       })
