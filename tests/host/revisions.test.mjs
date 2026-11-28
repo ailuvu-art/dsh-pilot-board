@@ -97,10 +97,10 @@ async function roundTrip(t, useDurableStorage) {
       ['plan', '  # Plan v1\n\n- First step  \n'],
       ['plan', '# Plan v2\n\n- Changed step\r\n'],
     ]) {
-      const row = await host.call('roadmap_submit_revision', { type, content })
-      assert.match(row.id, /^[0-9a-f-]{36}$/)
-      assert.match(row.projectId, /^[0-9a-f]+$/)
-      assert.deepEqual(row, { id: row.id, projectId: row.projectId, taskId: 'M1.1', type, author: 'revision-author', content })
+      const text = await host.call('roadmap_submit_revision', { type, content })
+      const [, projectId, id] = /\/projects\/([0-9a-f]+)\/revisions\/([0-9a-f-]{36})$/m.exec(text) ?? []
+      assert.ok(id, text)
+      const row = { id, projectId, taskId: 'M1.1', type, author: 'revision-author', content }
       const received = await get(host, row.projectId, row.id)
       assert.deepEqual(received, row)
       rows.push(row)

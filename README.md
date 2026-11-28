@@ -65,9 +65,9 @@ stateDiagram-v2
 | `roadmap_note(task_id, text)` | Progress note on the timeline |
 | `roadmap_submit(task_id, summary)` | Hand in for review |
 | `roadmap_block(task_id, reason)` / `roadmap_unblock(task_id, text?)` | Report a blocker |
-| `roadmap_submit_revision(type, content)` | Store an immutable `spec` or `plan` revision on the task this session holds in progress; returns `{ id, projectId, taskId, type, author, content }` |
+| `roadmap_submit_revision(type, content)` | Store an immutable `spec` or `plan` revision on the task this session holds in progress; returns its ID and read route, never the content |
 
-Revisions are append-only: each submission gets a new UUID, and nothing updates or deletes an earlier one. The author is the submitting session, never a tool argument. Read one by ID with `GET /api/roadmap-board/projects/<projectId>/revisions/<revisionId>` (400 for a malformed ID, 404 for an unknown ID or another project's revision, 405 for any other method).
+Revisions are append-only: each submission gets a new UUID, and nothing updates or deletes an earlier one. The author is the submitting session, never a tool argument. Read one by ID with `GET /api/roadmap-board/projects/<projectId>/revisions/<revisionId>` (400 for a malformed or non-lowercase ID, 404 for an unknown ID or another project's revision, 405 for any other method).
 
 The project is resolved from the session's working directory, so start each agent session inside a worktree of the repository.
 

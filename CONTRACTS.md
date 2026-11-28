@@ -135,7 +135,7 @@ interface RoadmapService {
 export function createTools({ service, config, cwdOf }) → ToolDefinition[]
 // cwdOf(exec) → string   (Host passes exec => ctx.workingDirectory.get(exec.agent.session))
 ```
-Six tools per SPEC §6 (`roadmap_status`, `roadmap_claim`, `roadmap_note`, `roadmap_submit`, `roadmap_block`, `roadmap_unblock`). Shape like docs/DSH-API.md §4: `{ name, description, parameters (JSON schema, snake_case), output: { schema: {type:'string'}, render }, presentCall, execute(args, exec) }`. Session id from `exec.agent.session.header.id`. Results plain text, truncated to `config.toolResultMaxChars`. A `RoadmapError` becomes text `Error <code>: <message>` (returned, not thrown).
+Six tools per SPEC §6 (`roadmap_status`, `roadmap_claim`, `roadmap_note`, `roadmap_submit`, `roadmap_block`, `roadmap_unblock`), plus `roadmap_ask`/`roadmap_acknowledge` (M2) and `roadmap_submit_revision` (M3.1). Shape like docs/DSH-API.md §4: `{ name, description, parameters (JSON schema, snake_case), output: { schema: {type:'string'}, render }, presentCall, execute(args, exec) }`. Session id from `exec.agent.session.header.id`. Results plain text, truncated to `config.toolResultMaxChars`. A `RoadmapError` becomes text `Error <code>: <message>` (returned, not thrown).
 
 ## src/api.mjs  (owner: agent `api`)
 
@@ -144,7 +144,7 @@ export const BASE_PATH = '/api/roadmap-board'
 export function createApiHandler({ service, rejection, cwdOfSession }) → (req, res) => Promise<void>
 // rejection(req) → 401|403|undefined ; cwdOfSession(sessionId) → string|undefined (Host-provided)
 ```
-Routes exactly SPEC §10 plus `PUT /projects/:projectId/settings {baseBranch?, roadmapPath?}`. `GET /view?sessionId=` resolves the session's cwd → `service.projectForCwd` → `refresh`. SSE per docs/DSH-API.md §6 (initial frame, `: ping` every 15s, cleanup on close). Errors `{ code, message }` with `RoadmapError.status`; unknown → 500. Body limit 64 KiB, JSON only. Tests: `tests/host/api.test.mjs` with a real `http.createServer` + a fake service object.
+Routes exactly SPEC §10 plus `PUT /projects/:projectId/settings {baseBranch?, roadmapPath?}` and read-only `GET /projects/:projectId/revisions/:revisionId` (SPEC §6; other methods 405). `GET /view?sessionId=` resolves the session's cwd → `service.projectForCwd` → `refresh`. SSE per docs/DSH-API.md §6 (initial frame, `: ping` every 15s, cleanup on close). Errors `{ code, message }` with `RoadmapError.status`; unknown → 500. Body limit 64 KiB, JSON only. Tests: `tests/host/api.test.mjs` with a real `http.createServer` + a fake service object.
 
 ## client.js + locale/*.json + icon.svg  (owner: agent `ui`)
 Tab per SPEC §8 and docs/DSH-API.md §7. Talks only to the HTTP API above; renders BoardView. Opens claimant session via `ctx.uiWorkspace?.openSession?.(id)` (guarded).

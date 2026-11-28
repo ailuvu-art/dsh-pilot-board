@@ -15,6 +15,7 @@
  *             presentCall: (args: any) => string, execute: (args: any, exec: any) => Promise<string> }} ToolDefinition
  */
 
+import { BASE_PATH } from './api.mjs'
 import { RoadmapError } from './errors.mjs'
 
 /** Longest description excerpt shown in a tool result. */
@@ -200,6 +201,21 @@ export function renderWrite(kind, task) {
   }
 }
 
+/**
+ * A stored revision as bounded text: its identity and where to read it, never
+ * the content itself (SPEC §6: plain text, no raw JSON; a long body would only
+ * echo back what the agent just sent).
+ * @param {import('./service.mjs').Revision} revision
+ * @returns {string}
+ */
+export function renderRevision(revision) {
+  return [
+    `Stored ${revision.type} revision ${revision.id} on ${revision.taskId} by ${revision.author} (${revision.content.length} characters, unchanged from what you sent).`,
+    'Revisions are immutable: to change it, submit a new revision; this one stays readable by its ID.',
+    `Read it: GET ${BASE_PATH}/projects/${revision.projectId}/revisions/${revision.id}`,
+  ].join('\n')
+}
+
 /** @param {BoardView} view @param {string} taskId @returns {TaskView|null} */
 function findTask(view, taskId) {
   for (const milestone of view.milestones) for (const task of milestone.tasks) if (task.id === taskId) return task
@@ -253,9 +269,7 @@ export function createTools({ service, config, cwdOf }) {
       if (typeof cwd !== 'string' || cwd === '') {
         return clampText('Error not-a-project: the session has no working directory.', max)
       }
-      const result = await body({ sessionId, cwd })
-      // Structured results (stored revisions) are returned whole: clamping would corrupt content.
-      return typeof result === 'string' ? clampText(result, max) : result
+      return clampText(await body({ sessionId, cwd }), max)
     } catch (error) {
       return clampText(renderError(error), max)
     }
@@ -390,7 +404,7 @@ export function createTools({ service, config, cwdOf }) {
       name: 'roadmap_submit_revision',
       description:
         'Submit an immutable spec or plan revision for the task this session holds in progress. Each call stores a new revision with its own ID; '
-        + 'earlier revisions are never changed. The author and task come from this session\'s claim. Returns the stored revision with its ID.',
+        + 'earlier revisions are never changed. The author and task come from this session\'s claim. Returns the new revision ID and where to read it.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -400,30 +414,13 @@ export function createTools({ service, config, cwdOf }) {
           content: { type: 'string', description: 'Full Markdown content, stored exactly as given.' },
         },
       },
-      output: {
-        schema: {
-          oneOf: [
-            {
-              type: 'object',
-              additionalProperties: false,
-              required: ['id', 'projectId', 'taskId', 'type', 'author', 'content'],
-              properties: {
-                id: { type: 'string' },
-                projectId: { type: 'string' },
-                taskId: { type: 'string' },
-                type: { type: 'string', enum: ['spec', 'plan'] },
-                author: { type: 'string' },
-                content: { type: 'string' },
-              },
-            },
-            { type: 'string' },
-          ],
-        },
-        render: (_args, value) => [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value ?? null) }],
-      },
+      output,
       presentCall: (args) => `Submit ${String(args?.type ?? '')} revision`,
       async execute(args, exec) {
-        return run(exec, caller => service.submitRevision(caller, { type: args?.type, content: args?.content }), true)
+        return run(exec, async (caller) => {
+          const revision = await service.submitRevision(caller, { type: args?.type, content: args?.content })
+          return renderRevision(revision)
+        }, true)
       },
     },
     {

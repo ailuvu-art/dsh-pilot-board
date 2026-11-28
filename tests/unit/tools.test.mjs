@@ -72,8 +72,7 @@ test('nine tools with the documented shape', () => {
     assert.ok(tool.description.length > 80, `${tool.name} needs a real description`)
     assert.equal(tool.parameters.type, 'object')
     assert.equal(tool.parameters.additionalProperties, false)
-    const isRevision = tool.name === 'roadmap_submit_revision'
-    if (!isRevision) assert.deepEqual(tool.output.schema, { type: 'string' })
+    assert.deepEqual(tool.output.schema, { type: 'string' })
     assert.equal(typeof tool.presentCall, 'function')
     const rendered = tool.output.render({}, 'Error example: no result')
     assert.deepEqual(rendered, [{ type: 'text', text: 'Error example: no result' }])
@@ -430,22 +429,26 @@ test('roadmap_submit_revision derives the author and task from trusted execution
   assert.match(await submit.execute({ type: 'draft', content }, exec()), /^Error invalid-revision:/)
   assert.match(await submit.execute({ type: 'plan', content: ' \n' }, exec()), /^Error invalid-revision:/)
 
-  const row = await submit.execute(args, exec())
-  assert.match(row.id, /^[0-9a-f-]{36}$/)
-  assert.deepEqual(row, { id: row.id, projectId: REPO.projectId, taskId: 'M1.1', type: 'plan', author: 'sess-a', content })
-  assert.deepEqual(service.getRevision({ projectId: REPO.projectId, revisionId: row.id }), row)
-  assert.match(submit.output.render({}, row)[0].text, new RegExp(row.id))
+  const text = await submit.execute(args, exec())
+  assert.equal(typeof text, 'string')
+  const id = /revision ([0-9a-f-]{36}) /.exec(text)?.[1]
+  assert.ok(id, text)
+  assert.match(text, /^Stored plan revision .* on M1\.1 by sess-a /)
+  assert.ok(text.includes(`GET /api/roadmap-board/projects/${REPO.projectId}/revisions/${id}`), text)
+  assert.deepEqual(service.getRevision({ projectId: REPO.projectId, revisionId: id }),
+    { id, projectId: REPO.projectId, taskId: 'M1.1', type: 'plan', author: 'sess-a', content })
 
   await service.release({ projectId: REPO.projectId, taskId: 'M1.1' })
   assert.match(await submit.execute(args, exec()), /^Error not-claim-holder:/)
 })
 
-test('roadmap_submit_revision does not truncate the stored row in tool output', async () => {
-  const { tool, exec } = setup({ config: { toolResultMaxChars: 500 } })
+test('roadmap_submit_revision stores long content whole but keeps the tool result bounded', async () => {
+  const { service, tool, exec } = setup({ config: { toolResultMaxChars: 500 } })
   await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec())
-  const content = '# Spec\n' + '- line\n'.repeat(200)
-  const submit = tool('roadmap_submit_revision')
-  const row = await submit.execute({ type: 'spec', content }, exec())
-  assert.equal(row.content, content)
-  assert.deepEqual(JSON.parse(submit.output.render({}, row)[0].text), row)
+  const content = '# Spec\n' + '- line\n'.repeat(2000)
+  const text = await tool('roadmap_submit_revision').execute({ type: 'spec', content }, exec())
+  assert.ok(text.length <= 500, `result length ${text.length}`)
+  assert.ok(!text.includes('- line'), 'the result does not echo the content')
+  const id = /revision ([0-9a-f-]{36}) /.exec(text)?.[1]
+  assert.equal(service.getRevision({ projectId: REPO.projectId, revisionId: id }).content, content)
 })
