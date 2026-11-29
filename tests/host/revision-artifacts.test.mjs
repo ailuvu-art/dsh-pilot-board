@@ -209,6 +209,9 @@ async function scenario(t, useDurableStorage) {
       /^Error not-claim-holder: Revision .* belongs to M1\.1/)
     assert.match(await host.call('roadmap_attach_artifact', { revision_id: otherRevision, kind: 'mermaid', title: 'Flow', content: 'graph TD; A-->B' }, 'nobody'),
       /^Error not-claim-holder:/)
+    // A trailing newline on the title is trimmed, not refused; M1.2's artifact stays off M1.1.
+    assert.match(await host.call('roadmap_attach_artifact', { revision_id: otherRevision, kind: 'mermaid', title: ' Flow\n', content: 'graph TD; A-->B' }, 'other'),
+      /^Attached mermaid artifact [0-9a-f-]{36} "Flow" to revision/)
 
     // HTTP rejections.
     assert.equal((await host.request(`/projects/${projectId}/artifacts/${ids.artifact}`, { authorized: false })).status, 401)

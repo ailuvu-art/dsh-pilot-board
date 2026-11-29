@@ -33,7 +33,7 @@ Inside an opened revision row, below the content:
 
 - **Artifacts** — each with kind, title, full ID, author and time; **Show source** loads the content as plain text. "No artifacts on this revision." when empty.
 - **Feedback** — entries newest first, each with time, actor, the artifact it points to (if any) and the text; a form with a target select (this revision or one of its artifacts), a text box and **Send feedback** (disabled while blank). Drafts survive list refreshes.
-- The collapsed row shows counts (`1 artifact · 1 feedback`) when nonzero, so v1's attachments are visible next to v2 at a glance.
+- The collapsed row shows count chips (`Artifacts: 1`, `Feedback: 1`) when nonzero, so v1's attachments are visible next to v2 at a glance.
 - All copy in en and vi.
 
 ## Acceptance evidence

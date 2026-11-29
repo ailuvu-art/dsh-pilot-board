@@ -74,7 +74,7 @@ A human records a decision on one exact revision with `POST /api/roadmap-board/p
 
 On the board, a task card with revisions has a revisions section: open a revision to read it with its full ID and decision history, approve it or request changes with a reason, and **Compare** two revisions of the same type as a line diff. `GET /api/roadmap-board/projects/<projectId>/revisions[?taskId=]` lists the summaries (version, author, time, current decision; no content). See SPEC §10.4.
 
-Artifacts and feedback belong to one exact revision. An agent attaches an artifact with `roadmap_attach_artifact`; a human leaves feedback on an opened revision (optionally about one of its artifacts), stored with `POST /api/roadmap-board/projects/<projectId>/revisions/<revisionId>/feedback` and `{ "text": string, "artifactId"?: string }`. Publishing v2 leaves v1's artifacts and feedback on v1; v2 starts with none. Read an artifact's source with `GET /api/roadmap-board/projects/<projectId>/artifacts/<artifactId>`. See SPEC §10.5.
+Artifacts and feedback belong to one exact revision. An agent attaches an artifact with `roadmap_attach_artifact`; a human leaves feedback on an opened revision (optionally about one of its artifacts), stored with `POST /api/roadmap-board/projects/<projectId>/revisions/<revisionId>/feedback` and `{ "text": string, "artifactId"?: string }`. Publishing v2 leaves v1's artifacts and feedback on v1; v2 starts with none. Read an artifact's source with `GET /api/roadmap-board/projects/<projectId>/artifacts/<artifactId>`. See SPEC §10.8.
 
 The project is resolved from the session's working directory, so start each agent session inside a worktree of the repository.
 

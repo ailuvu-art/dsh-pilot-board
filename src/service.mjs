@@ -1228,8 +1228,9 @@ export function createRoadmapService({
       const groups = [...byTask.values()].sort((a, b) => compareText(a[0].taskId, b[0].taskId)
         || REVISION_TYPES.indexOf(a[0].type) - REVISION_TYPES.indexOf(b[0].type))
       // M4.1: attachments are listed on the revision they name, never on a later one.
-      const artifactRows = byRevision(artifacts, projectId, isArtifactRow)
-      const feedbackRows = byRevision(revisionFeedback, projectId, isFeedbackRow)
+      const listed = new Set(rows.map(row => row.id))
+      const artifactRows = byRevision(artifacts, projectId, (key, row, project) => isArtifactRow(key, row, project) && listed.has(row.revisionId))
+      const feedbackRows = byRevision(revisionFeedback, projectId, (key, row, project) => isFeedbackRow(key, row, project) && listed.has(row.revisionId))
       /** @type {RevisionSummary[]} */
       const list = []
       for (const group of groups) {
@@ -1242,8 +1243,9 @@ export function createRoadmapService({
             length: content.length,
             decision: decisions === undefined || decisions === null ? null : decisionView(row, ownDecisionRow(row)),
             artifacts: (artifactRows.get(row.id) ?? []).filter(item => item.taskId === row.taskId).map(item => {
-              const { content: source, ...summary } = structuredClone(item)
-              return { ...summary, length: source.length }
+              // Drop the source before copying: a summary never carries it.
+              const { content: source, ...summary } = item
+              return { ...structuredClone(summary), length: source.length }
             }),
             feedback: (feedbackRows.get(row.id) ?? []).filter(item => item.taskId === row.taskId).map(item => structuredClone(item)),
           })
@@ -1331,7 +1333,7 @@ export function createRoadmapService({
       if (!ARTIFACT_KINDS.includes(/** @type {any} */ (kind))) {
         throw new RoadmapError('invalid-artifact', 'An artifact kind is "html" or "mermaid".', 400)
       }
-      if (typeof title !== 'string' || title.trim() === '' || /[\r\n]/.test(title) || title.trim().length > MAX_ARTIFACT_TITLE) {
+      if (typeof title !== 'string' || title.trim() === '' || /[\r\n]/.test(title.trim()) || title.trim().length > MAX_ARTIFACT_TITLE) {
         throw new RoadmapError('invalid-artifact', `An artifact title is one nonblank line of at most ${MAX_ARTIFACT_TITLE} characters.`, 400)
       }
       if (typeof content !== 'string' || content.trim() === '' || content.length > MAX_ARTIFACT_CONTENT) {
