@@ -90,6 +90,11 @@ Design: `docs/superpowers/specs/2026-11-28-milestone-feedback-design.md`. Plan: 
 - Done when: from a 100% milestone or done task, a human can capture feedback, triage it, and track the linked task from the inbox after reload. Independent QA verifies same- and cross-milestone follow-ups, errors and retries in the live GUI. Evidence: captures and feedback/task IDs.
 - Depends: M6.2
 
+### M6.4: Start a verification session from a feedback item
+- Done when: from a pending feedback item in the inbox, a human can start a new agent session that receives the feedback text, its milestone, and its source task, and is asked to reproduce and report before any change. The item stays pending, no task is claimed, and the inbox shows which session holds it after reload. Evidence: GUI capture plus the session's kickoff message and the feedback ID.
+- Depends: —
+<!-- roadmap-feedback:fb_a8fd518b-a182-4007-9c2e-74a2e68a7291 -->
+
 ## M7: Agent directory and role-based delegation
 
 Design: `docs/superpowers/specs/2026-11-28-agent-directory-design.md`. Plan: `docs/superpowers/plans/2026-11-28-agent-directory.md`. The main agent in a task delegates to project agents defined in `.agent/`, each on the model the human mapped on the board.
