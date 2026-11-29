@@ -117,3 +117,16 @@ test('quoted values may carry a trailing comment; a closing line may carry trail
   assert.equal(agent.name, 'x')
   assert.equal(agent.description, 'Checks it')
 })
+
+test('a blank line inside a value stays part of it and never reaches extra', () => {
+  const plain = parseAgentFile('x.md', '---\nname: x\ndescription: a\n\n  b\nmodel: m\n---\nBody\n')
+  assert.equal(plain.error, null)
+  assert.equal(plain.description, 'a b')
+  assert.deepEqual(plain.extra, ['model: m'])
+  const block = parseAgentFile('x.md', '---\nname: x\ndescription: |\n  para1\n\n  para2\n\nmodel: m\n---\nBody\n')
+  assert.match(block.error, /single-line/)
+  assert.equal(block.description, 'para1 para2')
+  assert.deepEqual(block.extra, ['', 'model: m'], 'a blank line not followed by an indented one stays in extra')
+  const saved = parseAgentFile('x.md', serializeAgent({ name: 'x', description: 'fixed', body: block.body, extra: block.extra }))
+  assert.equal(saved.error, null)
+})

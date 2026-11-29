@@ -126,9 +126,15 @@ export function parseAgentFile(fileName, text) {
       extra.push(head[index])
       continue
     }
-    // Indented (or blank-then-indented) lines after the key continue its value.
+    // Indented lines after the key continue its value, and so do blank lines
+    // between them (a blank line not followed by an indented one stays in extra).
     const more = []
-    while (index + 1 < head.length && /^[ \t]/.test(head[index + 1])) more.push(head[(index += 1)])
+    for (let next = index + 1; next < head.length; next += 1) {
+      if (head[next].trim() === '') continue
+      if (!/^[ \t]/.test(head[next])) break
+      more.push(...head.slice(index + 1, next + 1))
+      index = next
+    }
     found[match[1]] = scalarValue(match[2], more)
   }
   const fields = { description: found.description?.value ?? found.description?.shown ?? '', body: normalizeBody(parts.body), extra }
