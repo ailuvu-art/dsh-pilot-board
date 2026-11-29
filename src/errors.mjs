@@ -35,6 +35,11 @@ export const STATUS_BY_CODE = Object.freeze({
   'feedback-conflict': 409,
   'feedback-unavailable': 503,
   'roadmap-missing': 503,
+  'invalid-agent': 400,
+  'agent-not-found': 404,
+  'agent-invalid': 422,
+  'agent-conflict': 409,
+  'agents-unavailable': 503,
 })
 
 /** @param {keyof typeof STATUS_BY_CODE} code @param {string} message @param {Record<string, unknown>} [details] */

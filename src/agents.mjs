@@ -9,7 +9,11 @@
  *
  * @typedef {{ name: string, description: string, body: string, extra: string[], hash: string|null, error: string|null }} AgentFile
  */
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+
+import { fail } from './errors.mjs'
 
 export const AGENTS_DIR = Object.freeze(['.agent', 'agents'])
 export const NAME_MAX = 64
@@ -119,4 +123,123 @@ export function parseAgentFile(fileName, text) {
  */
 export function serializeAgent({ name, description, body, extra = [] }) {
   return ['---', `name: ${name}`, `description: ${JSON.stringify(description)}`, ...extra, '---', '', normalizeBody(body), ''].join('\n')
+}
+
+/* ── on disk ─────────────────────────────────────────────────────────────── */
+
+const isMissing = error => error?.code === 'ENOENT'
+/** @param {string} file */
+const lstatOrNull = file => fs.lstat(file).catch(error => (isMissing(error) ? null : Promise.reject(error)))
+
+/**
+ * A directory under the project root, each segment a real directory (never a
+ * link, so nothing is read or written outside the project).
+ * @param {string} root main working tree @param {readonly string[]} parts
+ * @param {{ create: boolean }} options create missing segments
+ * @returns {Promise<string|null>} the directory, or null when missing and not created
+ */
+export async function projectDir(root, parts, { create }) {
+  const base = await fs.realpath(root)
+  let dir = base
+  for (const part of parts) {
+    dir = path.join(dir, part)
+    let info = await lstatOrNull(dir)
+    if (info === null) {
+      if (!create) return null
+      await fs.mkdir(dir).catch(error => (error?.code === 'EEXIST' ? undefined : Promise.reject(error)))
+      info = await fs.lstat(dir)
+    }
+    if (!info.isDirectory()) throw fail('agent-invalid', `${path.relative(base, dir)} must be a real directory, not a file or a link.`)
+  }
+  return dir
+}
+
+/** Text of a regular file up to FILE_MAX_BYTES, or null when missing, not a regular file, or too large. */
+export async function readRegular(file) {
+  const info = await lstatOrNull(file)
+  if (info === null || !info.isFile() || info.size > FILE_MAX_BYTES) return null
+  return fs.readFile(file, 'utf8')
+}
+
+/** Write through a temporary file in the same directory, then rename over the target. */
+export async function atomicWrite(dir, fileName, text) {
+  const temp = path.join(dir, `.${fileName}.${randomBytes(6).toString('hex')}.tmp`)
+  await fs.writeFile(temp, text, { flag: 'wx' })
+  try {
+    await fs.rename(temp, path.join(dir, fileName))
+  } catch (error) {
+    await fs.rm(temp, { force: true })
+    throw error
+  }
+}
+
+/** One directory entry as an AgentFile; null when the entry does not exist. */
+async function readEntry(dir, fileName) {
+  const file = path.join(dir, fileName)
+  const info = await lstatOrNull(file)
+  if (info === null) return null
+  const name = fileName.slice(0, -3)
+  const broken = error => ({ name, description: '', body: '', extra: [], hash: null, error })
+  if (!info.isFile()) return broken('must be a regular file, not a link or a directory')
+  if (info.size > FILE_MAX_BYTES) return { ...broken(`file is larger than ${FILE_MAX_BYTES} bytes`), hash: hashOf(await fs.readFile(file, 'utf8')) }
+  return parseAgentFile(fileName, await fs.readFile(file, 'utf8'))
+}
+
+/** @param {string} root @returns {Promise<AgentFile[]>} every `*.md` in `.agent/agents`, sorted by name */
+export async function listAgents(root) {
+  const dir = await projectDir(root, AGENTS_DIR, { create: false })
+  if (dir === null) return []
+  const out = []
+  for (const entry of await fs.readdir(dir)) {
+    if (!entry.endsWith('.md') || entry.startsWith('.')) continue
+    const agent = await readEntry(dir, entry)
+    if (agent !== null) out.push(agent)
+  }
+  return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+}
+
+/** @param {string} root @param {string} name @returns {Promise<AgentFile|null>} */
+export async function readAgent(root, name) {
+  const named = nameError(name)
+  if (named !== null) throw fail('invalid-agent', named)
+  const dir = await projectDir(root, AGENTS_DIR, { create: false })
+  return dir === null ? null : readEntry(dir, `${name}.md`)
+}
+
+/**
+ * Create (`hash === null`) or update an agent. An update needs the hash of
+ * the file as the editor saw it; any other content on disk is a conflict.
+ * @param {string} root
+ * @param {{ name: string, description: string, body: string, hash: string|null|undefined }} input
+ * @returns {Promise<AgentFile>}
+ */
+export async function writeAgent(root, { name, description, body, hash }) {
+  const invalid = fieldsError({ name, description, body })
+  if (invalid !== null) throw fail('invalid-agent', invalid)
+  const dir = await projectDir(root, AGENTS_DIR, { create: true })
+  const fileName = `${name}.md`
+  const current = await readEntry(dir, fileName)
+  if (hash === null || hash === undefined) {
+    if (current !== null) throw fail('agent-conflict', `Agent ${name} already exists; open it to edit.`, { agent: current })
+  } else {
+    if (current === null) throw fail('agent-not-found', `No agent ${name}; it was removed.`)
+    if (current.hash !== hash) {
+      throw fail('agent-conflict', `Agent ${name} changed on disk after it was opened; review the current file and save again.`, { agent: current })
+    }
+  }
+  const text = serializeAgent({ name, description, body, extra: current?.extra ?? [] })
+  await atomicWrite(dir, fileName, text)
+  return parseAgentFile(fileName, text)
+}
+
+/** Delete an agent file; `hash` must match the file on disk. */
+export async function removeAgent(root, name, hash) {
+  const named = nameError(name)
+  if (named !== null) throw fail('invalid-agent', named)
+  if (typeof hash !== 'string' || hash === '') throw fail('invalid-agent', '"hash" of the file you saw is required to remove it.')
+  const dir = await projectDir(root, AGENTS_DIR, { create: false })
+  const current = dir === null ? null : await readEntry(dir, `${name}.md`)
+  if (current === null) throw fail('agent-not-found', `No agent ${name}.`)
+  if (current.hash !== hash) throw fail('agent-conflict', `Agent ${name} changed on disk; review it before removing.`, { agent: current })
+  await fs.unlink(path.join(dir, `${name}.md`))
 }
