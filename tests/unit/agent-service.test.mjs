@@ -1,6 +1,6 @@
 /** Agent directory service (spec 2026-11-28-agent-directory §3). */
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, test } from 'node:test'
@@ -52,4 +52,35 @@ test('two creates of the same name: one wins, the other is a conflict', async ()
   const results = await Promise.allSettled([agents.create('p1', REVIEWER), agents.create('p1', REVIEWER)])
   assert.deepEqual(results.map(r => r.status).sort(), ['fulfilled', 'rejected'])
   assert.equal(results.find(r => r.status === 'rejected').reason.code, 'agent-conflict')
+})
+
+test('create, update and remove keep the Codex copy in step', async () => {
+  const { root, agents } = await setup()
+  const created = await agents.create('p1', REVIEWER)
+  const file = path.join(root, '.agent/targets/codex/agents/reviewer.toml')
+  assert.match(await readFile(file, 'utf8'), /^description = "Reviews diffs\."$/m)
+  const updated = await agents.update('p1', 'reviewer', { description: 'Reviews.', body: 'Find bugs.', hash: created.hash })
+  assert.match(await readFile(file, 'utf8'), /^description = "Reviews\."$/m)
+  await agents.remove('p1', 'reviewer', { hash: updated.hash })
+  await assert.rejects(readFile(file, 'utf8'), { code: 'ENOENT' })
+})
+
+test('a Codex sync failure warns without failing the Markdown save', async () => {
+  const { root, agents } = await setup()
+  await mkdir(path.join(root, '.agent'))
+  await writeFile(path.join(root, '.agent/targets'), 'blocks target directory')
+  const created = await agents.create('p1', REVIEWER)
+  assert.match(created.warning, /Codex copy not updated/)
+  assert.equal((await agents.list('p1'))[0].hash, created.hash)
+})
+
+test('a hand-written Codex copy is kept and reported in the save answer', async () => {
+  const { root, agents } = await setup()
+  const dir = path.join(root, '.agent/targets/codex/agents')
+  await mkdir(dir, { recursive: true })
+  const file = path.join(dir, 'reviewer.toml')
+  await writeFile(file, 'name = "manual"\n')
+  const created = await agents.create('p1', REVIEWER)
+  assert.match(created.warning, /hand-written.*reviewer\.toml/)
+  assert.equal(await readFile(file, 'utf8'), 'name = "manual"\n')
 })

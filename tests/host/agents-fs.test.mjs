@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, test } from 'node:test'
 
-import { FILE_MAX_BYTES, hashOf, listAgents, readAgent, removeAgent, writeAgent } from '../../src/agents.mjs'
+import { BODY_MAX_BYTES, GENERATED_HEADER, syncCodexAgents, FILE_MAX_BYTES, hashOf, listAgents, readAgent, removeAgent, writeAgent } from '../../src/agents.mjs'
 import { RoadmapError } from '../../src/errors.mjs'
 
 const roots = []
@@ -128,4 +128,43 @@ test('an oversized file cannot be edited or removed on the board and is left unc
   await assert.rejects(writeAgent(root, { ...REVIEWER, name: 'big', hash: hashOf(big) }), code('agent-conflict'))
   await assert.rejects(removeAgent(root, 'big', hashOf(big)), code('agent-conflict'))
   assert.equal(await readFile(path.join(dir, 'big.md'), 'utf8'), big)
+})
+
+test('syncCodexAgents writes valid agents and removes only stale generated files', async () => {
+  const root = await project()
+  await writeAgent(root, { ...REVIEWER, hash: null })
+  await writeFile(path.join(root, '.agent/agents/invalid.md'), 'no frontmatter')
+  const dir = path.join(root, '.agent/targets/codex/agents')
+  await mkdir(dir, { recursive: true })
+  for (const name of ['gone', 'invalid']) {
+    await writeFile(path.join(dir, `${name}.toml`), `${GENERATED_HEADER}${name}.md\nname = "${name}"\n`)
+  }
+  await writeFile(path.join(dir, 'mine.toml'), 'name = "mine"\n')
+  assert.deepEqual(await syncCodexAgents(root), { written: ['reviewer.toml'], removed: ['gone.toml', 'invalid.toml'], skipped: [] })
+  assert.match(await readFile(path.join(dir, 'reviewer.toml'), 'utf8'), /^developer_instructions = "Find bugs\."$/m)
+  assert.deepEqual((await readdir(dir)).sort(), ['mine.toml', 'reviewer.toml'])
+  assert.deepEqual(await syncCodexAgents(root), { written: [], removed: [], skipped: [] })
+})
+
+test('syncCodexAgents preserves hand-written and linked destinations', async () => {
+  const root = await project()
+  await writeAgent(root, { ...REVIEWER, hash: null })
+  await writeAgent(root, { ...REVIEWER, name: 'linked', hash: null })
+  const dir = path.join(root, '.agent/targets/codex/agents')
+  await mkdir(dir, { recursive: true })
+  const handwritten = path.join(dir, 'reviewer.toml')
+  await writeFile(handwritten, 'name = "hand written"\n')
+  await symlink(handwritten, path.join(dir, 'linked.toml'))
+  assert.deepEqual(await syncCodexAgents(root), { written: [], removed: [], skipped: ['linked.toml', 'reviewer.toml'] })
+  assert.equal(await readFile(handwritten, 'utf8'), 'name = "hand written"\n')
+  assert.ok((await lstat(path.join(dir, 'linked.toml'))).isSymbolicLink())
+})
+
+test('syncCodexAgents recognizes generated files that expand beyond the Markdown size limit', async () => {
+  const root = await project()
+  const agent = await writeAgent(root, { ...REVIEWER, body: '\u0001'.repeat(BODY_MAX_BYTES), hash: null })
+  assert.deepEqual((await syncCodexAgents(root)).written, ['reviewer.toml'])
+  assert.deepEqual(await syncCodexAgents(root), { written: [], removed: [], skipped: [] })
+  await removeAgent(root, agent.name, agent.hash)
+  assert.deepEqual((await syncCodexAgents(root)).removed, ['reviewer.toml'])
 })

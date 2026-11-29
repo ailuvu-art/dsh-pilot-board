@@ -41,6 +41,20 @@ export function createAgentService({ rootOf }) {
     return dir
   }
 
+  /**
+   * The Markdown is already saved; report Codex copy issues as warnings.
+   * @template T @param {string} dir @param {T} answer @returns {Promise<T & { warning?: string }>}
+   */
+  async function withCodexCopy(dir, answer) {
+    try {
+      const { skipped } = await files.syncCodexAgents(dir)
+      if (skipped.length === 0) return answer
+      return { ...answer, warning: `Codex copy not updated for hand-written or unsupported files in ${files.CODEX_AGENTS_DIR.join('/')}: ${skipped.join(', ')}.` }
+    } catch (error) {
+      return { ...answer, warning: `Codex copy not updated: ${String(error?.message ?? error)}` }
+    }
+  }
+
   /** @param {AgentFile} agent */
   const present = agent => ({
     name: agent.name,
@@ -60,32 +74,39 @@ export function createAgentService({ rootOf }) {
 
     /** @param {string} projectId @param {{ name?: unknown, description?: unknown, body?: unknown }} input */
     create(projectId, input = {}) {
-      return serialize(String(projectId), async () => present(await files.writeAgent(await root(projectId), {
-        name: text(input.name).trim(),
-        description: text(input.description).trim(),
-        body: files.normalizeBody(text(input.body)),
-        hash: null,
-      })))
+      return serialize(String(projectId), async () => {
+        const dir = await root(projectId)
+        const saved = await files.writeAgent(dir, {
+          name: text(input.name).trim(),
+          description: text(input.description).trim(),
+          body: files.normalizeBody(text(input.body)),
+          hash: null,
+        })
+        return withCodexCopy(dir, present(saved))
+      })
     },
 
     /** @param {string} projectId @param {string} name @param {{ description?: unknown, body?: unknown, hash?: unknown }} input */
     update(projectId, name, input = {}) {
       return serialize(String(projectId), async () => {
         if (typeof input.hash !== 'string' || input.hash === '') throw fail('invalid-agent', '"hash" of the file you edited is required.')
-        return present(await files.writeAgent(await root(projectId), {
+        const dir = await root(projectId)
+        const saved = await files.writeAgent(dir, {
           name: String(name),
           description: text(input.description).trim(),
           body: files.normalizeBody(text(input.body)),
           hash: input.hash,
-        }))
+        })
+        return withCodexCopy(dir, present(saved))
       })
     },
 
     /** @param {string} projectId @param {string} name @param {{ hash?: unknown }} input */
     remove(projectId, name, input = {}) {
       return serialize(String(projectId), async () => {
-        await files.removeAgent(await root(projectId), String(name), input.hash)
-        return { removed: String(name) }
+        const dir = await root(projectId)
+        await files.removeAgent(dir, String(name), input.hash)
+        return withCodexCopy(dir, { removed: String(name) })
       })
     },
   }
