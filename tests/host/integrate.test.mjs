@@ -14,7 +14,7 @@ import { memoryTable } from '../../src/store.mjs'
 
 const ROADMAP = '# Roadmap: Demo\n\n## M1: Foundation\n\n### M1.1: CI setup\n- Depends: —\n\n### M1.2: Schema\n- Depends: —\n'
 
-async function fixture(t, { verifyCommand = '' } = {}) {
+async function fixture(t, { verifyCommand = '', table = memoryTable() } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rb-int-')))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const main = path.join(root, 'repo')
@@ -37,7 +37,7 @@ async function fixture(t, { verifyCommand = '' } = {}) {
   }
   const delivered = []
   const service = createRoadmapService({
-    table: memoryTable(),
+    table,
     config: resolveConfig({ gitTimeoutMs: 20_000 }),
     deliverFeedback: async (sessionId, message) => { delivered.push({ sessionId, message }); return { ok: true } },
     logger: { info() {}, warn() {} },
@@ -76,6 +76,91 @@ test('approve rebases, checks, merges, cleans up and records', async (t) => {
   assert.equal(fs.readFileSync(path.join(f.root, 'check.log'), 'utf8'), 'checked\n')
   assert.match(f.delivered.at(-1).message, /Merged into main as [0-9a-f]{7}\./)
   assert.deepEqual(task.timeline.slice(-2).map(event => event.kind), ['integrate', 'approve'])
+})
+
+test('failed merge recording retains the branch and worktree for restart', async (t) => {
+  const storage = memoryTable()
+  let failWrite = false
+  const table = { ...storage, put(id, record) {
+    if (failWrite && record.events.at(-1)?.outcome === 'merged') throw new Error('merge record unavailable')
+    return storage.put(id, record)
+  } }
+  const f = await fixture(t, { table })
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  failWrite = true
+  assert.equal((await f.approve()).status, 'review')
+  const merged = f.run(f.main, 'rev-parse', 'HEAD')
+  assert.ok(fs.existsSync(f.wt))
+  assert.notEqual(f.run(f.main, 'branch', '--list', f.branch), '')
+  failWrite = false
+  const config = resolveConfig({ gitTimeoutMs: 20_000 })
+  const service = createRoadmapService({ table, config })
+  const integrator = createIntegrator({ service, config })
+  const view = await service.refresh(f.projectId, { force: true })
+  await integrator.approve({ projectId: f.projectId, taskId: 'M1.1', confirmation: view.milestones[0].tasks[0].integrationToken })
+  await integrator.settled(f.projectId)
+  const task = service.view(f.projectId).milestones[0].tasks[0]
+  assert.equal(task.status, 'done')
+  assert.equal(task.integration.commit, merged)
+  assert.equal(f.run(f.main, 'rev-parse', 'HEAD'), merged)
+  assert.equal(fs.existsSync(f.wt), false)
+})
+
+test('a merge that removes its own roadmap entry is recorded and clears the claim', async (t) => {
+  const table = memoryTable()
+  const f = await fixture(t, { table })
+  f.commit(f.wt, 'ROADMAP.md', ROADMAP.replace(/### M1\.1:[\s\S]+?(?=### M1\.2)/, ''), 'remove own entry')
+  await f.submitTask()
+  await f.integrator.approve({ projectId: f.projectId, taskId: 'M1.1', confirmation: f.token() })
+  await f.integrator.settled(f.projectId)
+  const events = table.get(f.projectId).events.filter(event => event.taskId === 'M1.1')
+  assert.deepEqual(events.slice(-2).map(event => event.kind), ['integrate', 'approve'])
+  assert.equal(events.at(-2).commit, f.run(f.main, 'rev-parse', 'HEAD'))
+  assert.equal(fs.existsSync(f.wt), false)
+})
+
+test('failed recording of a self-removing merge keeps both task artifacts', async (t) => {
+  const storage = memoryTable()
+  const table = { ...storage, put(id, record) {
+    if (record.events.at(-1)?.outcome === 'merged') throw new Error('merge record unavailable')
+    return storage.put(id, record)
+  } }
+  const f = await fixture(t, { table })
+  f.commit(f.wt, 'ROADMAP.md', ROADMAP.replace(/### M1\.1:[\s\S]+?(?=### M1\.2)/, ''), 'remove own entry')
+  const tip = f.run(f.wt, 'rev-parse', 'HEAD')
+  await f.submitTask()
+  await f.integrator.approve({ projectId: f.projectId, taskId: 'M1.1', confirmation: f.token() })
+  await f.integrator.settledAll()
+  assert.equal(f.run(f.main, 'rev-parse', 'HEAD^2'), tip)
+  assert.equal(f.run(f.wt, 'rev-parse', 'HEAD'), tip)
+  assert.equal(f.run(f.main, 'rev-parse', f.branch), tip)
+})
+
+test('reservation waits for a release already in the project write slot', async (t) => {
+  const storage = memoryTable()
+  const entered = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  const table = { ...storage, async put(id, record) {
+    if (record.events.at(-1)?.kind === 'release') {
+      entered.resolve()
+      await finish.promise
+    }
+    return storage.put(id, record)
+  } }
+  const f = await fixture(t, { table })
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  await f.submitTask()
+  const confirmation = f.token()
+  const release = f.service.release({ projectId: f.projectId, taskId: 'M1.1' })
+  await entered.promise
+  const attempt = f.integrator.approve({ projectId: f.projectId, taskId: 'M1.1', confirmation })
+  const premature = await Promise.race([attempt.then(() => true, () => false), new Promise(resolve => setImmediate(() => resolve(false)))])
+  finish.resolve()
+  await release
+  await f.integrator.settledAll()
+  assert.equal(premature, false)
+  await assert.rejects(attempt, { code: 'invalid-transition' })
 })
 
 test('no check runs when the rebase changes nothing', async (t) => {

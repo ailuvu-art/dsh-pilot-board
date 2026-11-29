@@ -20,6 +20,8 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
+import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 
 import { fail } from './errors.mjs'
@@ -374,30 +376,131 @@ export async function rebaseOnto(worktree, baseBranch, opts = {}) {
   return { ok: true, changed: before !== after, tip: after, conflicts: [] }
 }
 
-/**
- * `merge --no-ff` in the main working tree. A stop is aborted. Refused, without
- * running git merge, while another operation is in progress or tracked files
- * have uncommitted changes.
- */
+/** Prepare a named ref transaction, holding its locks while synchronizing the checkout. */
+async function prepareMergeRef(dir, base, before, after, branch, task, opts) {
+  const child = execFile('git', [...(opts.gitArgs ?? []), 'update-ref', '-m', 'roadmap-board: merge', '--stdin'], {
+    cwd: dir, timeout: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, env: { ...process.env, ...GIT_ENV },
+  })
+  const exited = new Promise(resolve => {
+    child.on('error', () => {})
+    child.on('close', resolve)
+  })
+  child.stdin.on('error', () => {})
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  async function expect(line) {
+    if ((await lines.next()).value !== line) throw new Error('The named base ref changed or Git refused the ref transaction.')
+  }
+  try {
+    child.stdin.write(`start\noption no-deref\nupdate refs/heads/${base} ${after} ${before}\noption no-deref\nverify refs/heads/${branch} ${task}\nprepare\n`)
+    await expect('start: ok')
+    await expect('prepare: ok')
+    return {
+      async commit() {
+        child.stdin.end('commit\n')
+        await expect('commit: ok')
+      },
+      async close() {
+        child.stdin.end()
+        await exited
+      },
+    }
+  } catch (error) {
+    child.stdin.end()
+    await exited
+    throw error
+  }
+}
+
+/** Compute a no-ff merge in a detached worktree and publish only to the pinned base ref. */
 export async function mergeNoFf(root, branch, message, opts = {}) {
   assertDirectory(root, 'root')
   const name = assertBranchName(branch)
   const o = slow(opts)
+  const refusal = message => ({ ok: false, commit: null, conflicts: [], message })
   const status = await worktreeStatus(root, o)
   const busy = busyMessage(root, status)
-  if (busy !== null) return { ok: false, commit: null, conflicts: [], message: busy }
-  if (status.dirty.length > 0) {
-    return { ok: false, commit: null, conflicts: [], message: `${root} has uncommitted changes: ${status.dirty.join(', ')}` }
-  }
-  if (opts.baseTip && !(await checkoutMatches(root, opts.commonDir, opts.baseBranch, opts.baseTip, o))) {
+  if (busy !== null) return refusal(busy)
+  if (status.dirty.length > 0) return refusal(`${root} has uncommitted changes: ${status.dirty.join(', ')}`)
+  const commonDir = opts.commonDir ?? (await resolveProject(root, o))?.commonDir
+  const base = assertBranchName(opts.baseBranch ?? status.branch)
+  const before = opts.baseTip ?? await branchHead(root, base, o)
+  const task = opts.taskTip ?? await branchHead(root, name, o)
+  if (!before || !task || !commonDir || !(await checkoutMatches(root, commonDir, base, before, o))) {
     throw new Error('The base checkout or commit changed before merge.')
   }
-  const { res, conflicts } = await runOwnOperation(root, ['merge', '--no-ff', '--no-edit', '-m', String(message), opts.taskTip ?? `refs/heads/${name}`], 'merge', o)
-  if (!res.ok) {
-    return { ok: false, commit: null, conflicts, message: firstLine(res.stderr) || firstLine(res.stdout) }
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'roadmap-merge-'))
+  const detached = path.join(temp, 'checkout')
+  let added = false
+  try {
+    const add = await git(root, ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', detached, before], o)
+    if (!add.ok) return refusal(firstLine(add.stderr))
+    added = true
+    const { res, conflicts } = await runOwnOperation(detached, ['merge', '--no-ff', '--no-edit', '-m', String(message), task], 'merge', o)
+    if (!res.ok) return { ...refusal(firstLine(res.stderr) || firstLine(res.stdout)), conflicts }
+    const after = (await git(detached, ['rev-parse', '--verify', 'HEAD'], o)).stdout.trim()
+    if (!/^[0-9a-f]{40,64}$/.test(after)) throw new Error('Could not pin the detached merge commit.')
+    if (before === after) return { ok: true, commit: after, conflicts: [] }
+
+    // Git checkout/switch writes HEAD and the live index through these locks.
+    // Keep both until synchronization has finished; use a scratch copy of the
+    // existing index so read-tree can take its own lock without stepping on ours.
+    const refFormat = await git(root, ['config', '--get', 'extensions.refStorage'], o)
+    if (refFormat.ok && refFormat.stdout.trim() !== 'files') return refusal('Checkout synchronization requires Git files refs.')
+    const index = path.join(commonDir, 'index')
+    const scratch = path.join(temp, 'index')
+    const locks = []
+    let tx
+    try {
+      const headLock = path.join(commonDir, 'HEAD.lock')
+      for (const file of [`${index}.lock`, headLock]) {
+        const handle = await fs.open(file, 'wx')
+        locks.push({ file, handle })
+      }
+      const fresh = await worktreeStatus(root, o)
+      if (fresh.operation || fresh.dirty.length || !(await checkoutMatches(root, commonDir, base, before, o))) {
+        return refusal('The base checkout changed before publishing the merge.')
+      }
+      await fs.copyFile(index, scratch)
+      // Run the named transaction from the detached checkout so Git does not
+      // try to take our live HEAD lock when it records the base branch reflog.
+      tx = await prepareMergeRef(detached, base, before, after, name, task, o)
+      const indexOpts = { ...o, env: { GIT_INDEX_FILE: scratch } }
+      const sync = await git(root, ['read-tree', '-m', '-u', before, after], indexOpts)
+      if (!sync.ok) return refusal(firstLine(sync.stderr) || 'Git refused to update the base checkout.')
+      try {
+        await tx.commit()
+      } catch (error) {
+        // A timeout/disconnect may happen after Git has already committed.
+        if (await branchHead(root, base, o) !== after) {
+          const undone = await git(root, ['read-tree', '-m', '-u', after, before], indexOpts)
+          if (!undone.ok) throw new Error(`${error.message} Checkout rollback failed; inspect the base checkout.`)
+          throw error
+        }
+      }
+      await fs.copyFile(scratch, `${index}.lock`)
+      // Release HEAD before the index: Git switch takes the index first.
+      // Keeping HEAD locked after releasing the index can let a switch write
+      // its files and index, then fail its final HEAD update.
+      await locks.at(-1).handle.close()
+      await fs.unlink(headLock)
+      locks.pop()
+      await fs.rename(`${index}.lock`, index)
+      await locks.pop().handle.close()
+      return { ok: true, commit: after, conflicts: [] }
+    } finally {
+      await tx?.close()
+      for (const { file, handle } of locks.reverse()) {
+        await handle.close()
+        await fs.unlink(file)
+      }
+    }
+  } finally {
+    if (added) {
+      const removed = await git(root, ['worktree', 'remove', '--force', detached], o)
+      if (!removed.ok) throw new Error(`Could not remove temporary merge worktree: ${firstLine(removed.stderr)}`)
+    }
+    await fs.rm(temp, { recursive: true, force: true })
   }
-  const head = await git(root, ['rev-parse', 'HEAD'], o)
-  return { ok: true, commit: head.stdout.trim(), conflicts: [] }
 }
 
 /** `git worktree remove` without --force: git refuses a dirty or locked tree. */
@@ -484,7 +587,7 @@ async function git(cwd, args, opts) {
       timeout,
       maxBuffer: opts.maxBuffer ?? 1024 * 1024,
       windowsHide: true,
-      env: { ...process.env, ...GIT_ENV },
+      env: { ...process.env, ...GIT_ENV, ...opts.env },
     })
     if (opts.input !== undefined) {
       result.child.stdin.on('error', () => {}) // Git reports a failed command through its exit code.

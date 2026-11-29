@@ -121,20 +121,9 @@ export function createIntegrator({ service, config, git = gitModule, check = run
    */
   async function begin(projectId, taskId, mode, confirmation) {
     if (stopped) throw fail('integration-unavailable', 'The board is shutting down; merging is not available until it restarts.')
-    const { task, project, verificationPending } = await service.integrationTarget({ projectId, taskId }, { cached: true })
-    const wanted = mode === 'approve' ? 'review' : 'done'
-    if (task.status !== wanted) throw fail('invalid-transition', `Task ${task.id} is ${task.status}, not ${wanted}.`)
-    if (task.target === null || task.target.branch === project.baseBranch) {
-      if (mode === 'approve' && confirmation === undefined) return false
-      if (mode === 'approve') throw fail('integration-confirmation-required', 'The task no longer matches the confirmed integration. Reopen the confirmation.')
-      throw fail('not-integrable', `Task ${task.id} has no branch of its own to merge.`)
-    }
-    if (stopped) throw fail('integration-unavailable', 'The board is shutting down; merging is not available until it restarts.')
-    if (running.has(projectId)) throw fail('integration-running', 'Another task of this project is being merged; wait for it to finish.')
-    if (typeof confirmation !== 'string' || confirmation !== task.integrationToken) {
-      throw fail('integration-confirmation-required', 'The confirmation is missing or outdated. Reopen the confirmation and review it again.')
-    }
-    service.setIntegrating(projectId, { taskId: task.id, step: 'preflight' })
+    const target = await service.reserveIntegration({ projectId, taskId, mode, confirmation, unavailable: () => stopped })
+    if (target === null) return false
+    const { task, project, verificationPending } = target
     const job = run(projectId, task, project, mode, verificationPending)
       .catch(async error => {
         logger?.warn?.(`roadmap-board: merging ${task.id} failed: ${String(error?.stack ?? error)}`)
@@ -255,6 +244,14 @@ export function createIntegrator({ service, config, git = gitModule, check = run
       return record('blocked', 'Could not verify that the base checkout contains the exact task tip; cleanup was skipped.')
     }
 
+    const summary = already ? `${branch} was already in ${base}.` : `Merged ${branch} into ${base} as ${String(commit).slice(0, 7)}.`
+    try {
+      await record('merged', summary, { commit, verificationPending: false })
+    } catch (error) {
+      logger?.warn?.(`roadmap-board: could not record verified merge of ${task.id}; cleanup skipped: ${String(error?.message ?? error)}`)
+      return
+    }
+
     const notes = []
     try {
       step('cleanup')
@@ -270,7 +267,9 @@ export function createIntegrator({ service, config, git = gitModule, check = run
     } catch (error) {
       notes.push(`Cleanup stopped: ${String(error?.message ?? error)}`)
     }
-    await record('merged', already ? `${branch} was already in ${base}.` : `Merged ${branch} into ${base} as ${String(commit).slice(0, 7)}.`, { commit, detail: notes.join('\n'), verificationPending: false })
+    await record('merged', summary, { commit, detail: notes.join('\n'), verificationPending: false }).catch(error => {
+      logger?.warn?.(`roadmap-board: could not record cleanup details for ${task.id}: ${String(error?.message ?? error)}`)
+    })
     await approveMerged(projectId, task, mode, { base, commit, notes })
   }
 

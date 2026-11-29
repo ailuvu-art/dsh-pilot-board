@@ -11,7 +11,7 @@ Roadmap: milestone **M8** (§8). Every task follows AGENTS.md: code → code rev
 | Who integrates | The board, with fixed git commands. No agent, no remote, no push. |
 | When | **Approve** on a task in review whose claim has its own branch; **Merge** on a done task whose branch is not in the base branch. |
 | Approve means merged | The `approve` event is recorded only after the merge succeeded. On any stop the task stays in review. |
-| Order | preflight → rebase → check (if verification is owed by a changed rebase) → `merge --no-ff` → cleanup → record. |
+| Order | preflight → rebase → check (if verification is owed by a changed rebase) → compute `merge --no-ff` in isolation → publish to the confirmed base ref → record the verified merge → cleanup → approve. |
 | Conflict | Abort the rebase or merge, change nothing else, show the conflicting files on the card. The human decides (usually feedback to the agent). |
 | Check | A project setting `verifyCommand` (for example `npm run check && npm test`), run with `/bin/sh -c` in the task worktree, timeout `verifyTimeoutMs` (default 600000). Empty: skipped. |
 | Cleanup | `git worktree remove <path>` (never `--force`) and a guarded ref deletion (exact task tip, exact base tip, proven ancestry, not checked out). A refusal is kept and reported; the session is kept. |
@@ -26,17 +26,18 @@ flowchart LR
   A[Approve / Merge] --> P{Main tree on base, clean, no merge/rebase?<br/>Branch exists? Task tree clean, on its branch?}
   P -->|no| B[blocked: reason on card]
   P -->|yes| K{Branch already in base?}
-  K -->|yes| X
+  K -->|yes| S
   K -->|no| R[rebase onto base in the task worktree]
   R -->|conflict| C[rebase --abort<br/>conflict: files on card]
   R -->|clean| V{Commits changed<br/>and verifyCommand set?}
   V -->|yes| T[run the check]
   T -->|fails| F[check-failed: output on card<br/>branch keeps the rebase]
   V -->|no| M
-  T -->|passes| M[merge --no-ff in the main tree]
+  T -->|passes| M[compute detached merge and publish to pinned base]
   M -->|conflict| C2[merge --abort<br/>conflict on card]
-  M -->|ok| X[cleanup: worktree remove and guarded ref deletion]
-  X --> D[record merged; approve and tell the agent]
+  M -->|ok| S[Durably record verified merge]
+  S --> X[cleanup: worktree remove and guarded ref deletion]
+  X --> D[Record cleanup details; approve and tell the agent]
 ```
 
 **Preflight** (nothing changes when it fails, outcome `blocked`):
@@ -62,7 +63,7 @@ A new ledger event kind `integrate`, actor `human`, allowed in `review` and `don
 | `commit` | The merge commit (when `merged`) |
 | `detail` | Conflicting files, check output, or cleanup lines; at most 4000 characters (the end is kept) |
 
-For Approve, `integrate` (merged) and `approve` are two writes: if the task left review in between, the merge is still recorded and the approve error is logged.
+The verified `integrate` (merged) event must be durable before task cleanup. If recording fails, keep the task worktree and branch so the run can be retried without re-merging. After cleanup, record its details separately from the initial verified result. A self-removing roadmap task may record its verified merge and finish the corresponding approval against its existing ledger entry. If the task removed its own entry and the first ledger write fails, the board has no task card to retry from. Both task artifacts are retained; restore the roadmap entry to retry, or inspect the verified Git history and reconcile manually.
 
 **Task view** gains:
 
@@ -98,9 +99,9 @@ New error codes: `integration-running` 409, `not-integrable` 409, and `integrati
 ## 6. Safety
 
 - Branch names are checked like the base branch (no revision characters, no leading `-`) and passed as `refs/heads/<branch>`.
-- Only unforced `git worktree remove` and guarded branch ref deletion remove anything. Revalidate both checkouts and pins before merge and cleanup. Prove task-tip ancestry and compare the task/base refs during deletion.
+- Only unforced `git worktree remove` and guarded branch ref deletion remove task artifacts. The board owns and discards its disposable detached checkout. Revalidate both checkouts and pins before merge and cleanup. Prove task-tip ancestry and compare the task/base refs during deletion.
 - Persist verification debt before rewriting a branch with a configured check. A failed, interrupted or blocked attempt leaves that debt for the next retry; clearing the command explicitly disables checking. Report failed aborts and other unexpected failures durably. Report cleanup failures without losing a verified merge.
-- A delayed mutation response cannot replace a newer streamed view.
+- Reserve from authoritative roadmap and ledger data in the project write slot; conflicting state writes cannot interleave with the reservation. A delayed mutation response cannot replace a newer streamed view.
 - The check command is set by a human on the board and runs only in the task worktree.
 - A Host restart during a run leaves at most a rebase or merge in progress; the next preflight reports it as `blocked` and the human finishes or aborts it.
 - AGENTS.md and the M1.1 design ("the plugin never deletes worktrees, branches or sessions") are updated: the board deletes a task's worktree and branch only after the human confirms Approve or Merge.
@@ -120,7 +121,7 @@ New error codes: `integration-running` 409, `not-integrable` 409, and `integrati
 Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`. Plan: `docs/superpowers/plans/2026-11-28-integrate-on-approval.md`. Approving a task merges its branch into the base branch and removes its worktree and branch.
 
 ### M8.1: Rebase, check, merge and clean up on approval
-- Done when: on real-Git fixtures, approving a task in review rebases its branch, runs the check only when the rebase changed commits, merges with --no-ff, removes the worktree and deletes the branch, then records `integrate` (merged) and `approve`; a rebase or merge conflict, a failed check, and a dirty or busy main tree leave the task in review with the reason recorded and nothing else changed; an already merged branch is only cleaned up; a refused cleanup is reported and kept. Evidence: integration test results.
+- Done when: on real-Git fixtures, approving a task in review rebases its branch, runs the check only when the rebase changed commits, computes a no-ff merge in isolation and publishes it to the confirmed base ref, records `integrate` (merged), removes the worktree and deletes the branch, then records `approve`; a rebase or merge conflict, a failed check, and a dirty or busy main tree leave the task in review with the reason recorded and nothing else changed; an already merged branch is only cleaned up; a refused cleanup is reported and kept. Evidence: integration test results.
 - Depends: —
 
 ### M8.2: Approve and merge from the board
