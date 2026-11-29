@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roadmap Board — Kanban mockup</title>
+<style>
+:root{
+  --bg:#0F172A;--layer:#1B2336;--layer2:#232c42;--col:#141c2e;--border:#334155;--border2:#475569;
+  --fg:#F8FAFC;--fg2:#CBD5E1;--fg3:#94A3B8;--link:#7DD3FC;--ring:#E2E8F0;
+  --lock:#64748B;--ready:#4ADE80;--prog:#60A5FA;--rev:#FBBF24;--block:#F87171;--done:#4ADE80;
+  --primary:#22C55E;--on-primary:#0F172A;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;
+}
+html[data-theme=light]{
+  --bg:#F8FAFC;--layer:#FFFFFF;--layer2:#F1F5F9;--col:#EEF2F7;--border:#E2E8F0;--border2:#CBD5E1;
+  --fg:#0F172A;--fg2:#334155;--fg3:#64748B;--link:#0369A1;--ring:#0F172A;
+  --lock:#64748B;--ready:#15803D;--prog:#2563EB;--rev:#B45309;--block:#DC2626;--done:#15803D;
+  --primary:#15803D;--on-primary:#FFFFFF;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.5 var(--sans)}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:4px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.icon{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:var(--mono);font-size:11.5px}
+.cap{color:var(--fg3)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--border2);background:transparent;transition:background .15s;white-space:nowrap}
+.btn:hover{background:var(--layer2)}
+.btn[aria-pressed=true]{background:var(--layer2);border-color:var(--ring)}
+.btn-primary{background:var(--primary);color:var(--on-primary);border-color:transparent;font-weight:600}
+.btn-primary:hover{background:var(--primary);filter:brightness(1.08)}
+.mini{height:24px;padding:0 8px;font-size:12px}
+.iconbtn{width:28px;height:28px;display:inline-grid;place-items:center;border-radius:6px;border:0;background:none;color:var(--fg2)}
+.iconbtn:hover{background:var(--layer2)}
+
+.page{padding:20px 24px;max-width:1500px;margin:0 auto}
+h1{font-size:20px;margin:0 0 4px}
+.lead{color:var(--fg3);margin:0 0 12px;max-width:900px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.toolbar .sep{width:1px;height:20px;background:var(--border)}
+
+/* host frame */
+.host{border:1px solid var(--border2);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;height:780px;margin:0 auto;background:var(--bg);transition:width .2s}
+.host.wide{width:100%}
+.host.side{width:380px}
+.host-cap{padding:6px 12px;border-bottom:1px solid var(--border);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--fg3);display:flex;justify-content:space-between}
+
+/* board header */
+.bh{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.bh-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.proj{font-weight:600;font-size:14px}
+.live{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--fg3)}
+.live i{width:7px;height:7px;border-radius:50%;background:var(--done);box-shadow:0 0 0 3px color-mix(in srgb,var(--done) 25%,transparent)}
+.seg{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--layer2);gap:1px;flex:1;min-width:120px}
+.seg span{display:block}
+.filters{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.search{display:flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:8px;padding:0 8px;height:28px;background:var(--layer);min-width:180px;flex:1;max-width:280px}
+.search input{flex:1;background:none;border:0;color:var(--fg);font:inherit;outline:none;min-width:0}
+.mschips{display:flex;gap:4px;flex-wrap:wrap}
+.mschip{height:24px;padding:0 8px;border-radius:12px;border:1px solid var(--border);background:var(--layer);font-size:11.5px;display:inline-flex;align-items:center;gap:5px}
+.mschip i{width:8px;height:8px;border-radius:2px}
+.mschip[aria-pressed=false]{opacity:.45}
+.attn{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;border:1px solid color-mix(in srgb,var(--rev) 45%,var(--border));background:color-mix(in srgb,var(--rev) 8%,var(--layer));font-size:12px}
+.attn b{color:var(--rev)}
+
+/* column jump tabs (sidebar only) */
+.jump{display:none;gap:4px;padding:6px 8px;border-bottom:1px solid var(--border);overflow-x:auto}
+.host.side .jump{display:flex}
+.jump button{flex:none;height:26px;padding:0 8px;border-radius:13px;border:1px solid var(--border);background:var(--layer);font-size:11.5px;display:inline-flex;gap:5px;align-items:center}
+.jump button b{font-size:11px}
+
+/* board */
+.board{flex:1;min-height:0;overflow:auto;display:flex;gap:10px;padding:10px 12px;align-items:flex-start;scroll-snap-type:x mandatory;scroll-padding:12px}
+.col{flex:1 1 0;min-width:220px;background:var(--col);border:1px solid var(--border);border-radius:10px;display:flex;flex-direction:column;max-height:100%;scroll-snap-align:start;transition:outline-color .1s}
+.host.side .col{flex:0 0 300px}
+.col.collapsed{flex:0 0 44px;min-width:44px;cursor:pointer}
+.col.collapsed .col-body,.col.collapsed .col-hint{display:none}
+.col.collapsed .col-head{writing-mode:vertical-rl;transform:rotate(180deg);height:auto;padding:10px 0;justify-content:flex-end}
+.col-head{display:flex;align-items:center;gap:6px;padding:8px 10px;font-weight:600;font-size:12px;position:sticky;top:0}
+.col-head .n{font-weight:600;font-size:11px;color:var(--fg3);background:var(--layer2);border-radius:9px;padding:0 6px}
+.col-head .bar{width:3px;height:14px;border-radius:2px}
+.col-hint{font-size:11px;color:var(--fg3);padding:0 10px 6px}
+.col-body{display:flex;flex-direction:column;gap:6px;padding:0 8px 10px;overflow-y:auto;min-height:60px}
+.col.drop-ok{outline:2px dashed var(--ready);outline-offset:-2px}
+.col.drop-no{outline:2px dashed var(--block);outline-offset:-2px;opacity:.6}
+.lane{font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--fg3);padding:6px 2px 0;display:flex;align-items:center;gap:6px}
+.lane i{width:8px;height:8px;border-radius:2px}
+
+/* card */
+.card{background:var(--layer);border:1px solid var(--border);border-left:3px solid var(--mc,var(--border2));border-radius:8px;padding:8px 9px;display:flex;flex-direction:column;gap:6px;cursor:grab;transition:border-color .15s,box-shadow .15s,transform .15s}
+.card:hover{border-color:var(--border2);box-shadow:0 2px 8px rgb(0 0 0/.18)}
+.card.dragging{opacity:.4}
+.card[aria-current=true]{box-shadow:0 0 0 2px var(--ring)}
+.card.done .ct{color:var(--fg3)}
+.c-top{display:flex;align-items:center;gap:6px}
+.ct{font-weight:500;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.c-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--fg3)}
+.tagms{font-family:var(--mono);font-size:10.5px;padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--mc) 18%,transparent);color:var(--fg2)}
+.flag{display:inline-flex;align-items:center;gap:3px;font-size:11px;padding:0 6px;height:18px;border-radius:9px;border:1px solid var(--border)}
+.flag.q{color:var(--prog);border-color:color-mix(in srgb,var(--prog) 45%,var(--border))}
+.flag.r{color:var(--rev);border-color:color-mix(in srgb,var(--rev) 45%,var(--border))}
+.flag.b{color:var(--block);border-color:color-mix(in srgb,var(--block) 45%,var(--border))}
+.avatar{width:18px;height:18px;border-radius:50%;display:inline-grid;place-items:center;font-size:9px;font-weight:700;background:var(--prog);color:#0F172A;position:relative}
+.avatar.pulse::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid var(--prog);animation:p 1.6s infinite}
+@keyframes p{0%{opacity:.9;transform:scale(.8)}100%{opacity:0;transform:scale(1.4)}}
+.c-act{display:flex;gap:6px}
+.spacer{flex:1}
+
+/* drawer */
+.drawer{position:absolute;top:0;right:0;bottom:0;width:min(420px,100%);background:var(--bg);border-left:1px solid var(--border2);box-shadow:-8px 0 24px rgb(0 0 0/.3);transform:translateX(100%);transition:transform .2s;display:flex;flex-direction:column;z-index:5}
+.drawer.open{transform:none}
+.hostwrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.dr-head{padding:12px;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:flex-start}
+.dr-body{padding:12px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:12px}
+.sec{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--fg3);margin-bottom:4px}
+.kv{display:grid;grid-template-columns:80px 1fr;gap:4px 8px;font-size:12px}
+.kv dt{color:var(--fg3)} .kv dd{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:3px;font-family:var(--mono);font-size:11px;padding:0 6px;border-radius:5px;border:1px solid var(--border2);height:20px}
+.tl{list-style:none;margin:0;padding:0 0 0 10px;border-left:2px solid var(--border)}
+.tl li{position:relative;padding:0 0 8px 10px;font-size:12px}
+.tl li::before{content:"";position:absolute;left:-16px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--fg3);border:2px solid var(--bg)}
+textarea{width:100%;min-height:60px;background:var(--layer);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:6px 8px;font:inherit;resize:vertical}
+
+/* toast / modal */
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;background:var(--layer);border:1px solid var(--border2);padding:8px 14px;border-radius:8px;box-shadow:0 6px 20px rgb(0 0 0/.35);transition:all .2s;z-index:20;font-size:12.5px}
+.toast.show{opacity:1;transform:translateX(-50%)}
+.modal-bg{position:fixed;inset:0;background:rgb(0 0 0/.45);display:none;place-items:center;z-index:30}
+.modal-bg.show{display:grid}
+.modal{background:var(--bg);border:1px solid var(--border2);border-radius:12px;padding:16px;width:min(420px,92vw);display:flex;flex-direction:column;gap:10px}
+.modal h3{margin:0;font-size:15px}
+
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:16px}
+.note{border:1px solid var(--border);background:var(--layer);border-radius:10px;padding:12px}
+.note h3{margin:0 0 6px;font-size:13px}
+.note p,.note ul{margin:0;color:var(--fg3);font-size:12.5px}
+.note ul{padding-left:16px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 13 8-13 8Z"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></symbol>
+  <symbol id="i-rows" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 8v8M18 10c0 4-6 3-12 6"/></symbol>
+</svg>
+
+<div class="page">
+  <h1>Roadmap Board — Kanban</h1>
+  <p class="lead">Cột theo trạng thái thật của task. Thẻ màu theo milestone. Kéo thả chỉ cho phép chuyển trạng thái hợp lệ (Start, Approve, Feedback); mọi thao tác kéo đều có nút tương đương. Dữ liệu: roadmap thật của repo; bật “Dữ liệu bận” để xem đủ các cột.</p>
+  <div class="toolbar">
+    <span class="cap">Khung:</span>
+    <button class="btn" data-host="wide" aria-pressed="true">Toàn màn hình (main panel)</button>
+    <button class="btn" data-host="side" aria-pressed="false">Sidebar 380px</button>
+    <span class="sep"></span>
+    <button class="btn" id="lanesBtn" aria-pressed="false"><svg class="icon"><use href="#i-rows"/></svg>Swimlane theo milestone</button>
+    <button class="btn" id="busyBtn" aria-pressed="false">Dữ liệu bận (demo)</button>
+    <button class="btn" id="themeBtn">Light / dark</button>
+  </div>
+
+  <div class="host wide" id="host">
+    <div class="host-cap"><span id="hostCap">DSH main panel · Roadmap board</span><span>mockup</span></div>
+    <div class="hostwrap">
+      <div class="bh">
+        <div class="bh-top">
+          <span class="proj">dsh-roadmap-board</span>
+          <span class="mono cap"><svg class="icon" style="width:12px;vertical-align:-2px"><use href="#i-branch"/></svg> main @ c548db4</span>
+          <span class="live" role="status"><i></i>Live</span>
+          <div class="seg" id="seg" aria-label="Overall progress"></div>
+          <span class="cap" id="pct"></span>
+          <button class="iconbtn" aria-label="Reload"><svg class="icon"><use href="#i-refresh"/></svg></button>
+          <button class="iconbtn" aria-label="Roadmap settings"><svg class="icon"><use href="#i-gear"/></svg></button>
+        </div>
+        <div class="filters">
+          <label class="search"><svg class="icon" style="color:var(--fg3)"><use href="#i-search"/></svg><input id="q" placeholder="Tìm id, tiêu đề…  ( / )" aria-label="Search tasks"></label>
+          <div class="mschips" id="mschips" role="group" aria-label="Filter milestones"></div>
+        </div>
+        <div class="attn" id="attn"><svg class="icon" style="color:var(--rev)"><use href="#i-msg"/></svg><span><b>1 câu hỏi</b> · M8.2: “Merge khi CI đỏ thì có cho override không?”</span><span class="spacer"></span><button class="btn mini" data-openid="M8.2">Trả lời</button></div>
+      </div>
+      <div class="jump" id="jump" aria-label="Jump to column"></div>
+      <div class="board" id="board"></div>
+
+      <aside class="drawer" id="drawer" aria-label="Task detail"></aside>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note"><h3>5 cột = 5 câu hỏi</h3><ul>
+      <li><b>Bị khóa</b>: todo, còn phụ thuộc chưa xong</li>
+      <li><b>Sẵn sàng</b>: todo, có thể Start ngay</li>
+      <li><b>Đang chạy</b>: in_progress + blocked (thẻ đỏ)</li>
+      <li><b>Review</b>: chờ bạn duyệt</li>
+      <li><b>Xong</b>: gập mặc định, bấm để mở</li></ul></div>
+    <div class="note"><h3>Kéo thả an toàn</h3><ul>
+      <li>Sẵn sàng → Đang chạy = <b>Start</b> (session + worktree mới)</li>
+      <li>Review → Xong = <b>Approve &amp; merge</b> (có hộp xác nhận)</li>
+      <li>Review → Đang chạy = <b>Gửi feedback</b> (bắt buộc nhập lý do)</li>
+      <li>Thả vào cột không hợp lệ: viền đỏ, không làm gì</li></ul></div>
+    <div class="note"><h3>Sidebar hẹp</h3><p>Cột cuộn ngang và tự bám vào từng cột (snap), mỗi cột rộng 300px. Hàng nút có số đếm ở trên để nhảy nhanh tới cột. Có thể mở board ra main panel để xem đầy đủ.</p></div>
+    <div class="note"><h3>Thẻ chỉ giữ thông tin cần để theo dõi</h3><p>Milestone (màu + id), tiêu đề 2 dòng, người chạy (avatar nhấp nháy khi agent đang làm), cờ: câu hỏi / revision chờ / blocker, lý do bị khóa. Mọi thứ khác ở drawer bên phải.</p></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+<div class="modal-bg" id="modalBg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"><h3 id="mTitle"></h3><div id="mBody"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="mCancel">Hủy</button><button class="btn btn-primary" id="mOk"></button></div></div></div>
+
+<script>
+const MS=[
+ ['M1','v2 features','#A78BFA'],['M2','Run tasks on the board','#38BDF8'],['M3','Review versioned specs and plans','#2DD4BF'],
+ ['M4','Review visual design artifacts','#F472B6'],['M5','Verify QA and accept work','#FB923C'],['M6','Milestone feedback inbox','#A3E635'],
+ ['M7','Agent directory and delegation','#FACC15'],['M8','Merge approved work','#60A5FA']];
+const MC=Object.fromEntries(MS.map(([id,,c])=>[id,c]));
+const BASE=[
+ ['M1.1','Start a task from the board','done'],['M1.2','Agent activity on task cards','done',['M1.1']],['M1.3','Publish package','todo',['M1.2']],
+ ['M2.1','Persist agent questions and route replies','done',['M1.2']],['M2.2','Resolve questions in Needs your attention','done',['M2.1']],
+ ['M3.1','Submit immutable spec and plan revisions','done',['M2.2']],['M3.2','Record human decisions against exact revisions','done',['M3.1']],['M3.3','Compare and review revisions on the board','done',['M3.2']],
+ ['M4.1','Attach artifacts and feedback to a revision','todo',['M3.3']],['M4.2','Preview isolated HTML mockups','todo',['M4.1']],['M4.3','Preview technical diagrams','todo',['M4.1']],
+ ['M5.1','Report QA per criterion and tested commit or build','todo',['M3.3']],['M5.2','Request a fix, review a retest, and accept work','todo',['M5.1']],['M5.3','Run an independent board-first acceptance trial','todo',['M4.2','M4.3','M5.2']],
+ ['M6.1','Persist and triage milestone feedback','done'],['M6.2','Prepare and reconcile feedback follow-up tasks','done',['M6.1']],['M6.3','Deliver and verify the milestone feedback inbox','done',['M6.2']],
+ ['M7.1','Manage project agents in .agent/agents','todo'],['M7.2','Map agents to available models','todo',['M7.1']],['M7.3','Main agent delegates work to mapped agents','todo',['M7.2']],['M7.4','Confirm .agent agents work in Codex and Claude Code','todo',['M7.1']],
+ ['M8.1','Rebase, check, merge and clean up on approval','done'],['M8.2','Approve and merge from the board','in_progress',['M8.1'],{q:1,rev:1,session:'6b39b3f4',active:true}],
+];
+let tasks;
+function load(busy){
+  tasks=BASE.map(([id,title,status,deps=[],x={}])=>({id,title,status,deps,ms:id.split('.')[0],...x}));
+  if(busy){
+    Object.assign(T('M4.1'),{status:'in_progress',session:'a91c02de',active:true});
+    Object.assign(T('M5.1'),{status:'review',session:'c3d4e5f6',summary:'QA per criterion done; 238 tests; QA APPROVE.'});
+    Object.assign(T('M7.1'),{status:'blocked',session:'77e1b0aa',reason:'Cần quyết định: lưu agent ở .agent/agents hay .claude/agents?'});
+  }
+}
+const T=id=>tasks.find(t=>t.id===id);
+const ready=t=>t.status==='todo'&&t.deps.every(d=>T(d)?.status==='done');
+const COLS=[
+ {id:'locked',name:'Bị khóa',color:'var(--lock)',hint:'Chờ phụ thuộc',test:t=>t.status==='todo'&&!ready(t)},
+ {id:'ready',name:'Sẵn sàng',color:'var(--ready)',hint:'Start được ngay',test:ready},
+ {id:'running',name:'Đang chạy',color:'var(--prog)',hint:'Agent đang làm / bị chặn',test:t=>t.status==='in_progress'||t.status==='blocked'},
+ {id:'review',name:'Review',color:'var(--rev)',hint:'Chờ bạn duyệt',test:t=>t.status==='review'},
+ {id:'done',name:'Xong',color:'var(--done)',hint:'Đã approve',test:t=>t.status==='done'},
+];
+const MOVES={'ready>running':'start','review>done':'approve','review>running':'feedback'};
+let lanes=false,query='',msOff=new Set(),doneCollapsed=true,current=null,dragId=null;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const colOf=t=>COLS.find(c=>c.test(t)).id;
+const visible=t=>!msOff.has(t.ms)&&(!query||(t.id+' '+t.title).toLowerCase().includes(query));
+
+function card(t){
+  const col=colOf(t);
+  const waiting=t.deps.filter(d=>T(d)?.status!=='done');
+  const flags=[
+    t.q?`<span class="flag q" title="Câu hỏi chưa trả lời"><svg class="icon" style="width:11px"><use href="#i-msg"/></svg>${t.q}</span>`:'',
+    t.rev?`<span class="flag r" title="Revision chờ quyết định"><svg class="icon" style="width:11px"><use href="#i-doc"/></svg>spec v2</span>`:'',
+    t.status==='blocked'?`<span class="flag b"><svg class="icon" style="width:11px"><use href="#i-ban"/></svg>Blocked</span>`:'',
+    col==='locked'?`<span class="flag" title="Chờ ${waiting.join(', ')}"><svg class="icon" style="width:11px"><use href="#i-lock"/></svg>chờ ${waiting.slice(0,2).join(', ')}${waiting.length>2?' +'+(waiting.length-2):''}</span>`:'',
+  ].join('');
+  const act=col==='ready'?`<div class="c-act"><button class="btn mini" data-act="start" data-id="${t.id}"><svg class="icon" style="width:11px"><use href="#i-play"/></svg>Start</button></div>`
+    :col==='review'?`<div class="c-act"><button class="btn btn-primary mini" data-openid="${t.id}">Review</button></div>`:'';
+  return `<article class="card ${col==='done'?'done':''}" style="--mc:${MC[t.ms]}" draggable="${col==='ready'||col==='review'}" data-id="${t.id}" tabindex="0" aria-current="${current===t.id}" aria-label="${t.id} ${esc(t.title)}">
+    <div class="c-top"><span class="tagms">${t.id}</span><span class="spacer"></span>${t.session?`<span class="avatar ${t.active?'pulse':''}" title="Session ${t.session}${t.active?' · agent đang chạy':''}">AI</span>`:''}${col==='done'?'<svg class="icon" style="width:14px;color:var(--done)"><use href="#i-check"/></svg>':''}</div>
+    <div class="ct">${esc(t.title)}</div>
+    ${flags?`<div class="c-meta">${flags}</div>`:''}${act}</article>`;
+}
+function render(){
+  const vis=tasks.filter(visible);
+  const cnt=Object.fromEntries(COLS.map(c=>[c.id,vis.filter(c.test).length]));
+  const all=tasks.length,done=tasks.filter(t=>t.status==='done').length;
+  document.getElementById('seg').innerHTML=COLS.slice().reverse().map(c=>{const n=tasks.filter(c.test).length;return n?`<span style="flex:${n};background:${c.color}" title="${c.name} ${n}"></span>`:''}).join('');
+  document.getElementById('pct').textContent=`${done}/${all} xong · ${Math.round(done/all*100)}%`;
+  document.getElementById('mschips').innerHTML=MS.map(([id,name,c])=>{const d=tasks.filter(t=>t.ms===id&&t.status==='done').length,n=tasks.filter(t=>t.ms===id).length;return `<button class="mschip" data-ms="${id}" aria-pressed="${!msOff.has(id)}" title="${esc(name)}"><i style="background:${c}"></i>${id}<span class="cap">${d}/${n}</span></button>`}).join('');
+  document.getElementById('jump').innerHTML=COLS.map(c=>`<button data-jump="${c.id}"><span style="width:8px;height:8px;border-radius:50%;background:${c.color}"></span>${c.name}<b>${cnt[c.id]}</b></button>`).join('');
+  document.getElementById('board').innerHTML=COLS.map(c=>{
+    const list=vis.filter(c.test);
+    const collapsed=c.id==='done'&&doneCollapsed;
+    let body;
+    if(!list.length)body=`<div class="cap" style="font-size:11.5px;padding:8px 2px">Trống</div>`;
+    else if(lanes){body=MS.filter(([id])=>list.some(t=>t.ms===id)).map(([id,name,col])=>`<div class="lane"><i style="background:${col}"></i>${id} · ${esc(name)}</div>`+list.filter(t=>t.ms===id).map(card).join('')).join('')}
+    else body=list.map(card).join('');
+    return `<section class="col ${collapsed?'collapsed':''}" id="col-${c.id}" data-col="${c.id}" aria-label="${c.name}, ${list.length} task">
+      <div class="col-head" ${collapsed?'role="button" tabindex="0" data-expand="1"':''}><span class="bar" style="background:${c.color}"></span>${c.name}<span class="n">${list.length}</span>${c.id==='done'&&!collapsed?'<span class="spacer"></span><button class="iconbtn" style="width:22px;height:22px" data-collapse="1" aria-label="Gập cột Xong"><svg class="icon" style="width:13px"><use href="#i-x"/></svg></button>':''}</div>
+      <div class="col-hint">${c.hint}</div><div class="col-body">${body}</div></section>`}).join('');
+  if(current)drawer(T(current));
+}
+function drawer(t){
+  const d=document.getElementById('drawer');if(!t){d.classList.remove('open');return}
+  const col=colOf(t),c=COLS.find(x=>x.id===col);
+  d.innerHTML=`<div class="dr-head"><div style="flex:1;min-width:0"><div style="display:flex;gap:6px;align-items:center"><span class="tagms" style="--mc:${MC[t.ms]}">${t.id}</span><span class="flag" style="color:${c.color}">${c.name}</span></div><div style="font-weight:600;font-size:14px;margin-top:4px">${esc(t.title)}</div></div><button class="iconbtn" id="drClose" aria-label="Đóng"><svg class="icon"><use href="#i-x"/></svg></button></div>
+  <div class="dr-body">
+    ${t.status==='blocked'?`<div class="attn" style="border-color:color-mix(in srgb,var(--block) 45%,var(--border));background:color-mix(in srgb,var(--block) 8%,var(--layer))"><svg class="icon" style="color:var(--block)"><use href="#i-ban"/></svg><span>${esc(t.reason)}</span></div><div><textarea placeholder="Trả lời để gỡ chặn…"></textarea><button class="btn mini" style="margin-top:6px">Gửi trả lời</button></div>`:''}
+    ${t.q?`<div><div class="sec">Câu hỏi của agent</div><div style="color:var(--fg2)">“Merge khi CI đỏ thì có cho override không?”</div><textarea style="margin-top:6px" placeholder="Trả lời…"></textarea><button class="btn mini" style="margin-top:6px">Gửi trả lời</button></div>`:''}
+    ${col==='review'?`<div><div class="sec">Tóm tắt từ agent</div><div style="color:var(--fg2)">${esc(t.summary||'')}</div><textarea style="margin-top:8px" id="fbText" placeholder="Feedback (bắt buộc nếu yêu cầu sửa)"></textarea><div style="display:flex;gap:6px;margin-top:6px"><button class="btn btn-primary mini" data-act="approve" data-id="${t.id}"><svg class="icon" style="width:12px"><use href="#i-check"/></svg>Approve &amp; merge</button><button class="btn mini" data-act="feedback" data-id="${t.id}">Gửi feedback</button></div></div>`:''}
+    ${col==='ready'?`<div style="display:flex;gap:6px"><button class="btn btn-primary mini" data-act="start" data-id="${t.id}"><svg class="icon" style="width:11px"><use href="#i-play"/></svg>Start (session mới)</button><button class="btn mini">Claim tại đây</button></div>`:''}
+    <div><div class="sec">Thông tin</div><dl class="kv">
+      <dt>Milestone</dt><dd>${t.ms} · ${esc(MS.find(m=>m[0]===t.ms)[1])}</dd>
+      <dt>Session</dt><dd class="mono">${t.session?`<a href="#" style="color:var(--link)">${t.session} ↗</a>`:'—'}</dd>
+      <dt>Branch</dt><dd class="mono">${t.session?'task/'+t.id.toLowerCase().replace('.','-')+'-…':'—'}</dd>
+      <dt>Phụ thuộc</dt><dd>${t.deps.map(x=>`<span class="chip" style="${T(x).status==='done'?'color:var(--done)':''}">${T(x).status==='done'?'✓':'○'} ${x}</span>`).join(' ')||'—'}</dd></dl></div>
+    ${t.rev?`<div><div class="sec">Spec &amp; plan</div><div style="display:flex;gap:6px;align-items:center"><span class="chip">Spec v2</span><span class="flag r">Chưa quyết</span><span class="spacer"></span><button class="btn mini">So sánh v1→v2</button></div><div style="display:flex;gap:6px;margin-top:6px"><button class="btn mini">Approve v2</button><button class="btn mini">Request changes</button></div></div>`:''}
+    <div><div class="sec">Done when</div><ul style="margin:0;padding-left:16px;color:var(--fg2)"><li>Tiêu chí 1 lấy từ ROADMAP.md</li><li>Tiêu chí 2 lấy từ ROADMAP.md</li></ul></div>
+    <div><div class="sec">Timeline</div><ul class="tl"><li><b>Agent</b> claimed <span class="cap">· 2h</span></li><li><b>Agent</b> noted progress <span class="cap">· 1h</span></li><li><b>Human</b> requested changes <span class="cap">· 40m</span></li></ul></div>
+  </div>`;
+  d.classList.add('open');
+}
+function toast(m){const e=document.getElementById('toast');e.textContent=m;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),2400)}
+function confirmBox(title,body,ok){return new Promise(res=>{const bg=document.getElementById('modalBg');document.getElementById('mTitle').textContent=title;document.getElementById('mBody').innerHTML=body;document.getElementById('mOk').textContent=ok;bg.classList.add('show');document.getElementById('mOk').focus();
+  const done=v=>{bg.classList.remove('show');res(v)};document.getElementById('mOk').onclick=()=>done(document.getElementById('mText')?document.getElementById('mText').value.trim()||null:true);document.getElementById('mCancel').onclick=()=>done(false)})}
+async function act(kind,id){
+  const t=T(id);
+  if(kind==='start'){Object.assign(t,{status:'in_progress',session:Math.random().toString(16).slice(2,10),active:true});toast(`${id} đã start trong session mới`)}
+  if(kind==='approve'){if(!await confirmBox(`Approve ${id}?`,'<p class="cap" style="margin:0">Board sẽ rebase, chạy check và merge branch vào <span class="mono">main</span>.</p>','Approve & merge'))return;Object.assign(t,{status:'done',active:false});toast(`${id} đã approve, đang merge…`)}
+  if(kind==='feedback'){const inline=document.getElementById('fbText')?.value.trim();const txt=inline||await confirmBox(`Gửi feedback cho ${id}`,'<textarea id="mText" placeholder="Cần sửa gì?"></textarea>','Gửi');if(!txt){if(txt===null)toast('Cần nhập nội dung feedback');return}Object.assign(t,{status:'in_progress',active:true});toast(`Đã gửi feedback, ${id} quay lại Đang chạy`)}
+  render();
+}
+/* events */
+document.addEventListener('click',e=>{
+  const h=e.target.closest('[data-host]');if(h){document.querySelectorAll('[data-host]').forEach(b=>b.setAttribute('aria-pressed',String(b===h)));const host=document.getElementById('host');host.className='host '+h.dataset.host;document.getElementById('hostCap').textContent=h.dataset.host==='side'?'DSH right sidebar · Roadmap tab':'DSH main panel · Roadmap board';return}
+  const a=e.target.closest('[data-act]');if(a){act(a.dataset.act,a.dataset.id);return}
+  const o=e.target.closest('[data-openid]');if(o){current=o.dataset.openid;render();return}
+  if(e.target.closest('#drClose')){current=null;drawer(null);render();return}
+  const m=e.target.closest('[data-ms]');if(m){const id=m.dataset.ms;msOff.has(id)?msOff.delete(id):msOff.add(id);render();return}
+  const j=e.target.closest('[data-jump]');if(j){const col=document.getElementById('col-'+j.dataset.jump);if(j.dataset.jump==='done'&&doneCollapsed){doneCollapsed=false;render()}document.getElementById('col-'+j.dataset.jump).scrollIntoView({behavior:'smooth',inline:'start',block:'nearest'});return}
+  if(e.target.closest('[data-expand]')){doneCollapsed=false;render();return}
+  if(e.target.closest('[data-collapse]')){doneCollapsed=true;render();return}
+  const c=e.target.closest('.card');if(c){current=c.dataset.id;render();return}
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='/'&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();document.getElementById('q').focus()}
+  if(e.key==='Escape'){current=null;drawer(null);render()}
+  if(e.key==='Enter'&&(e.target.matches('.card')||e.target.matches('[data-expand]')))e.target.click();
+});
+document.getElementById('q').addEventListener('input',e=>{query=e.target.value.trim().toLowerCase();render()});
+document.getElementById('lanesBtn').onclick=e=>{lanes=!lanes;e.currentTarget.setAttribute('aria-pressed',String(lanes));render()};
+document.getElementById('busyBtn').onclick=e=>{const on=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',String(on));load(on);current=null;drawer(null);render()};
+document.getElementById('themeBtn').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='light'?'dark':'light'};
+/* drag & drop: only legal transitions */
+const board=document.getElementById('board');
+board.addEventListener('dragstart',e=>{const c=e.target.closest('.card');if(!c)return;dragId=c.dataset.id;c.classList.add('dragging');e.dataTransfer.effectAllowed='move';
+  const from=colOf(T(dragId));document.querySelectorAll('.col').forEach(col=>{if(col.dataset.col===from)return;col.classList.add(MOVES[from+'>'+col.dataset.col]?'drop-ok':'drop-no')})});
+board.addEventListener('dragend',()=>{dragId=null;document.querySelectorAll('.col').forEach(c=>c.classList.remove('drop-ok','drop-no'));document.querySelectorAll('.dragging').forEach(c=>c.classList.remove('dragging'))});
+board.addEventListener('dragover',e=>{const col=e.target.closest('.col.drop-ok');if(col)e.preventDefault()});
+board.addEventListener('drop',e=>{const col=e.target.closest('.col.drop-ok');if(!col||!dragId)return;e.preventDefault();const id=dragId;const kind=MOVES[colOf(T(id))+'>'+col.dataset.col];board.dispatchEvent(new Event('dragend'));if(kind){if(kind==='feedback'&&document.getElementById('fbText'))document.getElementById('fbText').value='';act(kind,id)}});
+load(false);render();
+</script>
+</body>
+</html>

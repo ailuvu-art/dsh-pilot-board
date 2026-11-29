@@ -122,3 +122,19 @@ Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`. Pla
 ### M8.2: Approve and merge from the board
 - Done when: in the live GUI, Approve shows the confirmation, progress and the merged result; a conflict shows its files; Merge on a done task integrates its branch (tried on M1.2: merged, or its conflict shown with nothing changed); the check command is set in settings; everything survives a reload. Evidence: GUI captures, the merge commits, and `git worktree list` / `git branch` before and after.
 - Depends: M8.1
+
+## M9: Kanban board
+
+Design: `docs/superpowers/specs/2026-11-29-kanban-board-design.md`. Mockup: `docs/superpowers/mockups/2026-11-29-kanban-board.html`. Columns are derived from existing task state (Locked, Ready, Running, Review, Done); no API, ledger or ROADMAP.md format change.
+
+### M9.1: Kanban board in a main panel
+- Done when: in the live GUI a `sidebar.panellist` icon opens a root-scoped main panel showing the picked project's tasks in five columns that follow the design's rules and update live from the stream; cards show milestone colour, id, two-line title, claimant and the question / revision / blocked / waiting flags; search, milestone chips and the collapsed Done column filter as specified; clicking a card opens a drawer with the existing reply, review, revision, criteria, dependency, timeline and action controls, and Escape closes it; colours are theme tokens and strings exist in en and vi. Evidence: GUI captures in light and dark, and unit tests for the column rules.
+- Depends: —
+
+### M9.2: Drag cards through legal transitions
+- Done when: dragging Ready → Running starts the task, Review → Done approves after a confirmation, and Review → Running sends feedback only with non-empty text; every other drop target is marked invalid and changes nothing; each transition also works from buttons and the keyboard alone; a refused action (for example `dependencies-open` or `already-claimed`) leaves the card in place with the error shown. Evidence: GUI recording and API results for each transition.
+- Depends: M9.1
+
+### M9.3: Compact Kanban in the right-sidebar tab
+- Done when: the existing Roadmap tab shows the same columns at sidebar width with horizontal snap scrolling, column chips with counts that jump to a column, and an "Open full board" button that opens the M9.1 panel on the same project; nothing scrolls the page sideways and focus stays visible. Evidence: GUI captures at 380 px and the jump and open flows.
+- Depends: M9.1

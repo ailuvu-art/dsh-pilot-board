@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roadmap Board — UX spike (Before / After)</title>
+<style>
+:root{
+  --bg:#0F172A;--layer:#1B2336;--layer2:#232c42;--border:#334155;--border2:#475569;
+  --fg:#F8FAFC;--fg2:#CBD5E1;--fg3:#94A3B8;--link:#7DD3FC;--ring:#E2E8F0;
+  --todo:#94A3B8;--prog:#60A5FA;--rev:#FBBF24;--block:#F87171;--done:#4ADE80;
+  --primary:#22C55E;--on-primary:#0F172A;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;
+}
+html[data-theme=light]{
+  --bg:#F8FAFC;--layer:#FFFFFF;--layer2:#F1F5F9;--border:#E2E8F0;--border2:#CBD5E1;
+  --fg:#0F172A;--fg2:#334155;--fg3:#64748B;--link:#0369A1;--ring:#0F172A;
+  --todo:#64748B;--prog:#2563EB;--rev:#B45309;--block:#DC2626;--done:#15803D;
+  --primary:#15803D;--on-primary:#FFFFFF;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.5 var(--sans)}
+.page{max-width:1280px;margin:0 auto;padding:24px}
+h1{font-size:20px;margin:0 0 4px}
+.lead{color:var(--fg3);margin:0 0 16px}
+.toolbar{display:flex;gap:8px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+.cmp{display:grid;grid-template-columns:380px 380px 1fr;gap:20px;align-items:start}
+@media (max-width:1100px){.cmp{grid-template-columns:1fr}}
+.frame{border:1px solid var(--border2);border-radius:12px;background:var(--bg);height:760px;display:flex;flex-direction:column;overflow:hidden}
+.frame-cap{padding:8px 12px;border-bottom:1px solid var(--border);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--fg3);display:flex;justify-content:space-between}
+.scroll{overflow-y:auto;flex:1;min-height:0}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:4px}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--border2);background:transparent;transition:background .15s}
+.btn:hover{background:var(--layer2)}
+.btn-primary{background:var(--primary);color:var(--on-primary);border-color:transparent;font-weight:600}
+.btn-primary:hover{filter:brightness(1.08);background:var(--primary)}
+.btn-ghost{border-color:transparent}
+.icon{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:var(--mono);font-size:11.5px}
+.cap{color:var(--fg3)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* ───────── BEFORE (approximation of current client.js) ───────── */
+.b{padding:12px;display:flex;flex-direction:column;gap:10px;font-size:12px}
+.b .card{border:1px solid var(--border);border-radius:10px;background:var(--layer);padding:10px}
+.b .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.b .bbtn{height:24px;padding:0 8px;border:1px solid var(--border2);border-radius:4px;background:none;font-size:12px}
+.b .link{color:var(--link);background:none;border:0;padding:0;font-size:12px}
+.b .bar{height:6px;flex:1;border-radius:3px;background:var(--layer2);overflow:hidden}
+.b .bar i{display:block;height:100%;background:var(--prog)}
+.b .badge{font-size:11px;padding:0 6px;border-radius:9px;border:1px solid var(--border2)}
+.b .task{border-top:1px solid var(--border);padding:8px 0}
+.b select{font:inherit;font-size:12px;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:4px;height:24px;flex:1}
+
+/* ───────── AFTER ───────── */
+.a{display:flex;flex-direction:column;min-height:100%}
+.a-head{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--border);padding:10px 12px 8px}
+.a-top{display:flex;align-items:center;gap:8px}
+.a-proj{display:flex;align-items:center;gap:6px;font-weight:600;font-size:14px;background:none;border:0;padding:2px 4px;border-radius:6px;min-width:0}
+.a-proj:hover{background:var(--layer2)}
+.live{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--fg3)}
+.live i{width:7px;height:7px;border-radius:50%;background:var(--done);box-shadow:0 0 0 3px color-mix(in srgb,var(--done) 25%,transparent)}
+.iconbtn{width:28px;height:28px;display:inline-grid;place-items:center;border-radius:6px;border:0;background:none;color:var(--fg2)}
+.iconbtn:hover{background:var(--layer2)}
+.a-sub{display:flex;gap:8px;align-items:center;margin-top:4px;color:var(--fg3);font-size:11.5px}
+.seg{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--layer2);margin-top:8px;gap:1px}
+.seg span{display:block;height:100%}
+.legend{display:flex;gap:10px;margin-top:6px;font-size:11px;color:var(--fg3);flex-wrap:wrap}
+.legend b{color:var(--fg2);font-weight:600}
+
+.triage{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+.tri{display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--layer);text-align:left;min-height:44px;transition:border-color .15s,background .15s}
+.tri:hover{border-color:var(--border2)}
+.tri[aria-pressed=true]{border-color:var(--ring);background:var(--layer2)}
+.tri .n{font-size:16px;font-weight:700;line-height:1.2;display:flex;align-items:center;gap:5px}
+.tri .l{font-size:10.5px;color:var(--fg3);white-space:nowrap}
+.tri.warn .n{color:var(--rev)} .tri.err .n{color:var(--block)} .tri.go .n{color:var(--done)} .tri.q .n{color:var(--prog)}
+
+.search{display:flex;align-items:center;gap:6px;margin-top:8px;border:1px solid var(--border);border-radius:8px;padding:0 8px;height:30px;background:var(--layer)}
+.search input{flex:1;background:none;border:0;color:var(--fg);font:inherit;outline:none}
+.kbd{font-family:var(--mono);font-size:10px;border:1px solid var(--border2);border-radius:4px;padding:0 4px;color:var(--fg3)}
+
+.a-body{padding:8px 8px 16px;display:flex;flex-direction:column;gap:6px}
+.attn{border:1px solid color-mix(in srgb,var(--rev) 45%,var(--border));background:color-mix(in srgb,var(--rev) 7%,var(--layer));border-radius:10px;padding:8px 10px}
+.attn h3{margin:0 0 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--rev);display:flex;gap:6px;align-items:center}
+.attn-item{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--border)}
+.attn-item:first-of-type{border-top:0}
+.attn-item .t{flex:1;min-width:0}
+.attn-item .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.ms{border:1px solid var(--border);border-radius:10px;background:var(--layer)}
+.ms-head{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;background:none;border:0;text-align:left;min-height:44px}
+.ms-head .caret{transition:transform .15s;color:var(--fg3)}
+.ms[data-open=true] .caret{transform:rotate(90deg)}
+.ms-title{flex:1;min-width:0}
+.ms-title .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.ring{--p:0;width:28px;height:28px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:9px;font-weight:700;color:var(--fg2);
+  background:radial-gradient(closest-side,var(--layer) 72%,transparent 74%),conic-gradient(var(--done) calc(var(--p)*1%),var(--layer2) 0)}
+.pill{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;padding:0 6px;border-radius:9px;height:18px;border:1px solid var(--border)}
+.ms-body{border-top:1px solid var(--border);padding:2px 0}
+.ms[data-open=false] .ms-body{display:none}
+.done-fold{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:1px dashed var(--border2);border-radius:10px;background:none;color:var(--fg3);min-height:40px}
+
+.task{display:flex;align-items:center;gap:8px;padding:6px 10px;min-height:40px;border-left:3px solid transparent;cursor:pointer}
+.task:hover{background:var(--layer2)}
+.task[aria-expanded=true]{background:var(--layer2);border-left-color:var(--ring)}
+.task .tt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task .tt.dim{color:var(--fg3)}
+.st{display:inline-flex;width:16px;height:16px;flex:none}
+.st-todo{color:var(--todo)} .st-in_progress{color:var(--prog)} .st-review{color:var(--rev)} .st-blocked{color:var(--block)} .st-done{color:var(--done)}
+.lock{color:var(--fg3);font-size:11px;display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.mini{height:24px;padding:0 8px;font-size:12px;border-radius:6px}
+
+.detail{margin:0 8px 8px 21px;border:1px solid var(--border);border-radius:8px;background:var(--bg);display:none}
+.detail.open{display:block}
+.tabs{display:flex;border-bottom:1px solid var(--border);padding:0 6px}
+.tab{background:none;border:0;padding:8px 8px;font-size:12px;color:var(--fg3);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab[aria-selected=true]{color:var(--fg);border-bottom-color:var(--fg)}
+.tab .c{font-size:10px;margin-left:3px;color:var(--fg3)}
+.pane{padding:10px;display:none;font-size:12.5px}
+.pane.on{display:block}
+.kv{display:grid;grid-template-columns:74px 1fr;gap:4px 8px;font-size:12px}
+.kv dt{color:var(--fg3)} .kv dd{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crit{list-style:none;padding:0;margin:6px 0 0;display:flex;flex-direction:column;gap:4px}
+.crit li{display:flex;gap:6px;align-items:flex-start}
+.chip{display:inline-flex;align-items:center;gap:3px;font-family:var(--mono);font-size:11px;padding:0 6px;border-radius:5px;border:1px solid var(--border2);height:20px}
+.chip.ok{color:var(--done);border-color:color-mix(in srgb,var(--done) 40%,var(--border))}
+.tl{list-style:none;margin:0;padding:0 0 0 10px;border-left:2px solid var(--border)}
+.tl li{position:relative;padding:0 0 8px 10px}
+.tl li::before{content:"";position:absolute;left:-16px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--fg3);border:2px solid var(--bg)}
+.tl li.h::before{background:var(--rev)}
+.review-box{border-top:1px solid var(--border);padding:10px;display:flex;flex-direction:column;gap:8px}
+.review-box textarea{width:100%;min-height:54px;background:var(--layer);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:6px 8px;font:inherit;resize:vertical}
+
+.sticky-act{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--border);padding:8px 12px;display:flex;gap:8px;align-items:center;font-size:12px}
+
+/* notes column */
+.notes{border:1px solid var(--border);border-radius:12px;background:var(--layer);padding:16px}
+.notes h2{font-size:15px;margin:0 0 8px}
+.notes ol{padding-left:18px;margin:0;display:flex;flex-direction:column;gap:10px}
+.notes li b{display:block}
+.notes li span{color:var(--fg3)}
+.tag{font-size:10px;padding:1px 6px;border-radius:9px;margin-left:6px;vertical-align:1px;border:1px solid var(--border2);color:var(--fg2)}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Lucide-style icons -->
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 8v8M18 10c0 4-6 3-12 6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 13 8-13 8Z"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6Z"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <!-- status glyphs: shape + colour (not colour alone) -->
+  <symbol id="s-todo" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2"/></symbol>
+  <symbol id="s-in_progress" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 2a6 6 0 0 1 0 12Z" fill="currentColor"/></symbol>
+  <symbol id="s-review" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="8" r="2.4" fill="currentColor"/></symbol>
+  <symbol id="s-blocked" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 12 12 4" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="s-done" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="m5 8.2 2 2 4-4.2" fill="none" stroke="var(--bg)" stroke-width="1.8" stroke-linecap="round"/></symbol>
+</svg>
+
+<div class="page">
+  <h1>Roadmap Board — UX spike</h1>
+  <p class="lead">Mockup tĩnh, dữ liệu lấy từ roadmap thật của repo (session id là giả). Khung rộng 380px = sidebar thật. Bên trái: gần giống UI hiện tại. Giữa: đề xuất. Click thử filter, milestone, task, tab.</p>
+  <div class="toolbar">
+    <button class="btn" id="theme"><svg class="icon"><use href="#i-sun"/></svg>Đổi light / dark</button>
+    <button class="btn" id="simReview">Giả lập: M8.2 chuyển sang In review</button>
+  </div>
+
+  <div class="cmp">
+    <!-- ═════════ BEFORE ═════════ -->
+    <section class="frame" aria-label="Before">
+      <div class="frame-cap"><span>Before · hiện tại</span><span>~ client.js</span></div>
+      <div class="scroll"><div class="b">
+        <header class="card">
+          <div class="row"><label class="cap">Project</label><select disabled><option>dsh-roadmap-board · p_3f2a</option></select>
+            <span class="cap">● Live</span><button class="bbtn">Reload</button><button class="bbtn">⚙</button></div>
+          <div style="font-weight:600;font-size:14px;margin-top:6px">dsh-roadmap-board</div>
+          <div class="row cap mono">Base branch main · Commit c548db4 <span style="flex:1"></span><span>14 of 23 tasks done</span></div>
+          <div class="row" style="margin-top:6px"><div class="bar"><i style="width:61%"></i></div><span class="mono cap">61%</span></div>
+        </header>
+        <div class="card"><div class="cap" style="font-size:11px;font-weight:600;text-transform:uppercase">Needs your attention</div><p class="cap" style="margin:4px 0 0">Nothing needs you right now.</p></div>
+        <div id="beforeList"></div>
+        <div class="card"><div class="row"><span style="font-weight:600">Project timeline</span><span style="flex:1"></span><button class="link">Show timeline (41)</button></div></div>
+      </div></div>
+    </section>
+
+    <!-- ═════════ AFTER ═════════ -->
+    <section class="frame" aria-label="After">
+      <div class="frame-cap"><span>After · đề xuất</span><span>380px sidebar</span></div>
+      <div class="scroll" id="afterScroll"><div class="a">
+        <div class="a-head">
+          <div class="a-top">
+            <button class="a-proj" aria-label="Switch project">dsh-roadmap-board <svg class="icon" style="width:14px"><use href="#i-down"/></svg></button>
+            <span class="live" role="status"><i></i>Live</span>
+            <span style="flex:1"></span>
+            <button class="iconbtn" aria-label="Reload" title="Reload"><svg class="icon"><use href="#i-refresh"/></svg></button>
+            <button class="iconbtn" aria-label="Roadmap settings" title="Roadmap settings"><svg class="icon"><use href="#i-gear"/></svg></button>
+          </div>
+          <div class="a-sub"><svg class="icon" style="width:13px"><use href="#i-branch"/></svg><span class="mono">main @ c548db4</span><span>·</span><span>14/23 done · 61%</span></div>
+          <div class="seg" id="seg" aria-label="Status mix across all tasks"></div>
+          <div class="legend" id="legend"></div>
+
+          <div class="triage" role="group" aria-label="Quick filters">
+            <button class="tri warn" data-f="review" aria-pressed="false"><span class="n" id="cReview">0</span><span class="l">Cần review</span></button>
+            <button class="tri q" data-f="attention" aria-pressed="false"><span class="n" id="cQ">1</span><span class="l">Câu hỏi/Blocker</span></button>
+            <button class="tri go" data-f="claimable" aria-pressed="false"><span class="n" id="cClaim">0</span><span class="l">Có thể bắt đầu</span></button>
+            <button class="tri" data-f="active" aria-pressed="false"><span class="n" id="cActive">0</span><span class="l">Đang chạy</span></button>
+          </div>
+          <label class="search"><svg class="icon" style="color:var(--fg3)"><use href="#i-search"/></svg><input id="q" placeholder="Tìm task, id, branch…" aria-label="Search tasks"><span class="kbd">/</span></label>
+        </div>
+
+        <div class="a-body">
+          <div class="attn" id="attn">
+            <h3><svg class="icon" style="width:14px"><use href="#i-msg"/></svg>Cần bạn xử lý</h3>
+            <div class="attn-item">
+              <svg class="st st-in_progress"><use href="#s-in_progress"/></svg>
+              <div class="t"><div><span class="mono cap">M8.2</span> Agent hỏi: “Merge khi CI đỏ thì có cho override không?”</div><div class="cap" style="font-size:11px">3 phút trước · chưa trả lời</div></div>
+              <button class="btn mini">Trả lời</button>
+            </div>
+          </div>
+          <div id="afterList"></div>
+        </div>
+
+        <div class="sticky-act" id="filterBar" hidden>
+          <span id="filterText" style="flex:1"></span><button class="btn mini" id="clearF">Bỏ lọc</button>
+        </div>
+      </div></div>
+    </section>
+
+    <!-- ═════════ NOTES ═════════ -->
+    <aside class="notes">
+      <h2>8 thay đổi đề xuất</h2>
+      <ol>
+        <li><b>Triage strip thay cho “đọc hết để biết”<span class="tag">P1</span></b><span>4 ô số: Cần review / Câu hỏi / Có thể bắt đầu / Đang chạy. Click = lọc. Trả lời ngay câu “tôi cần làm gì?”.</span></li>
+        <li><b>Gập milestone đã xong<span class="tag">P1</span></b><span>M2, M3, M6 100% gom vào 1 dòng “3 milestone đã xong”. Milestone đang chạy tự mở.</span></li>
+        <li><b>Task = 1 dòng gọn<span class="tag">P1</span></b><span>Icon trạng thái · id · title · 1 nút hành động chính theo state (Start / Review / Mở session). Chi tiết chỉ khi click.</span></li>
+        <li><b>Chi tiết dạng tab, không xếp chồng “Show …”<span class="tag">P1</span></b><span>Tổng quan · Timeline · Revisions · Review. Hiện tại mỗi card có 3–5 link toggle chồng nhau.</span></li>
+        <li><b>Trạng thái = hình + màu<span class="tag">A11y</span></b><span>Vòng nét đứt / nửa / chấm / gạch / tick. Đạt rule “không dùng màu đơn lẻ”. Thay emoji ⚙ ▸ ⎇ bằng SVG.</span></li>
+        <li><b>Dependency rõ lý do bị khóa<span class="tag">P2</span></b><span>Task chưa mở hiện 🔒-icon “chờ M4.1” thay vì chip xám khó hiểu.</span></li>
+        <li><b>Header sticky + thanh tiến độ theo trạng thái<span class="tag">P2</span></b><span>Thanh nhiều màu (done/review/running/todo) thay % đơn sắc; luôn thấy khi cuộn.</span></li>
+        <li><b>Feedback inbox vào menu milestone<span class="tag">P2</span></b><span>Chỉ hiện badge khi có pending &gt; 0, bớt 1 nút trên mọi milestone.</span></li>
+      </ol>
+      <h2 style="margin-top:16px">Ràng buộc giữ nguyên</h2>
+      <ul style="padding-left:18px;margin:0;color:var(--fg3)">
+        <li>Chỉ dùng token <span class="mono">--dsw-alias-*</span> (mockup dùng màu tạm).</li>
+        <li>Mọi chuỗi qua locale <span class="mono">roadmapBoard</span> (en/vi).</li>
+        <li>Không đổi API / SSE; thuần client.js.</li>
+        <li>Target ≥ 44px cho row/filter, focus ring rõ, reduced-motion.</li>
+      </ul>
+    </aside>
+  </div>
+</div>
+
+<script>
+const DATA=[
+ {id:'M1',title:'v2 features',tasks:[['M1.1','Start a task from the board','done'],['M1.2','Agent activity on task cards','done',['M1.1']],['M1.3','Publish package','todo',['M1.2']]]},
+ {id:'M2',title:'Run tasks on the board',tasks:[['M2.1','Persist agent questions and route replies','done'],['M2.2','Resolve questions in Needs your attention','done']]},
+ {id:'M3',title:'Review versioned specs and plans',tasks:[['M3.1','Submit immutable spec and plan revisions','done'],['M3.2','Record human decisions against exact revisions','done'],['M3.3','Compare and review revisions on the board','done']]},
+ {id:'M4',title:'Review visual design artifacts',tasks:[['M4.1','Attach artifacts and feedback to a revision','todo',['M3.3']],['M4.2','Preview isolated HTML mockups','todo',['M4.1']],['M4.3','Preview technical diagrams','todo',['M4.1']]]},
+ {id:'M5',title:'Verify QA and accept work with evidence',tasks:[['M5.1','Report QA per criterion and tested commit or build','todo',['M3.3']],['M5.2','Request a fix, review a retest, and accept work','todo',['M5.1']],['M5.3','Run an independent board-first acceptance trial','todo',['M4.2','M4.3','M5.2']]]},
+ {id:'M6',title:'Milestone feedback inbox',tasks:[['M6.1','Persist and triage milestone feedback','done'],['M6.2','Prepare and reconcile feedback follow-up tasks','done'],['M6.3','Deliver and verify the milestone feedback inbox on the board','done']],feedback:2},
+ {id:'M7',title:'Agent directory and role-based delegation',tasks:[['M7.1','Manage project agents in .agent/agents on the board','todo'],['M7.2','Map agents to available models','todo',['M7.1']],['M7.3','Main agent delegates work to mapped agents','todo',['M7.2']],['M7.4','Confirm .agent agents work in Codex and Claude Code','todo',['M7.1']]]},
+ {id:'M8',title:'Merge approved work',tasks:[['M8.1','Rebase, check, merge and clean up on approval','done'],['M8.2','Approve and merge from the board','in_progress',['M8.1']]]},
+].map(m=>({...m,tasks:m.tasks.map(([id,title,status,deps=[]])=>({id,title,status,deps}))}));
+const idx=new Map();DATA.forEach(m=>m.tasks.forEach(t=>idx.set(t.id,t)));
+const LBL={todo:'To do',in_progress:'In progress',review:'In review',blocked:'Blocked',done:'Done'};
+const COL={done:'var(--done)',review:'var(--rev)',in_progress:'var(--prog)',blocked:'var(--block)',todo:'var(--todo)'};
+const claimable=t=>t.status==='todo'&&t.deps.every(d=>idx.get(d)?.status==='done');
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+let filter=null,query='',openTask='M8.2',showDone=false;
+const msOpen=new Set();
+
+/* BEFORE */
+function renderBefore(){
+  document.getElementById('beforeList').innerHTML=DATA.map((m,i)=>{
+    const done=m.tasks.filter(t=>t.status==='done').length,open=i===7;
+    const tasks=open?m.tasks.map(t=>`<div class="task"><div class="row"><span class="mono cap">${t.id}</span><b style="font-weight:600">${esc(t.title)}</b><span style="flex:1"></span><span class="badge">${LBL[t.status]}</span></div>
+      <div class="row cap mono">${t.status==='in_progress'?'⎇ task/m8-2-approve-and-merge… · worktrees/m8-2 · <span style="color:var(--link)">6b39b3f4</span>':'No branch recorded'} · updated 2h ago</div>
+      ${t.deps.length?`<div class="row"><span class="cap">Depends on:</span>${t.deps.map(d=>`<span class="badge">✓${d}</span>`).join('')}</div>`:''}
+      <div><button class="link">Show description</button></div><div class="cap">Done when: …</div>
+      ${t.status==='done'?'<div><button class="link">Give feedback</button></div>':''}
+      <div><button class="link">Show timeline (6)</button></div><div><button class="link">Spec &amp; plan revisions (2, 1 awaiting decision)</button></div></div>`).join(''):'';
+    return `<section class="card"><div class="row"><span class="cap">${open?'▾':'▸'}</span><span class="mono cap">${m.id}</span><b style="font-weight:600">${esc(m.title)}</b></div>
+      <div class="row" style="margin-top:4px"><div class="bar"><i style="width:${done/m.tasks.length*100}%"></i></div><span class="cap">${done} of ${m.tasks.length} done</span><span class="cap">${m.tasks.length} tasks</span></div>
+      <div class="row" style="margin-top:6px"><button class="bbtn">Feedback inbox <span class="cap">${m.feedback||0} pending</span></button></div>${tasks}</section>`}).join('');
+}
+
+/* AFTER */
+const st=s=>`<svg class="st st-${s}" role="img" aria-label="${LBL[s]}"><use href="#s-${s}"/></svg>`;
+function matches(t){
+  if(query&&!(t.id+' '+t.title).toLowerCase().includes(query))return false;
+  if(filter==='review')return t.status==='review';
+  if(filter==='claimable')return claimable(t);
+  if(filter==='active')return t.status==='in_progress'||t.status==='review'||t.status==='blocked';
+  if(filter==='attention')return t.id==='M8.2';
+  return true;
+}
+function action(t){
+  if(t.status==='review')return `<button class="btn btn-primary mini" data-open="${t.id}">Review</button>`;
+  if(claimable(t))return `<button class="btn mini" title="New session in a new worktree"><svg class="icon" style="width:12px"><use href="#i-play"/></svg>Start</button>`;
+  if(t.status==='in_progress')return `<button class="btn btn-ghost mini" title="Open session 6b39b3f4"><span class="mono">6b39b3f4</span><svg class="icon" style="width:12px"><use href="#i-ext"/></svg></button>`;
+  if(t.status==='todo'){const w=t.deps.filter(d=>idx.get(d)?.status!=='done');return `<span class="lock" title="Waiting for ${w.join(', ')}"><svg class="icon" style="width:12px"><use href="#i-lock"/></svg>chờ ${w[0]}${w.length>1?' +'+(w.length-1):''}</span>`}
+  return '';
+}
+function detail(t){
+  const rev=t.id==='M8.2';const review=t.status==='review';
+  return `<div class="detail open" role="region" aria-label="${t.id} details">
+   <div class="tabs" role="tablist">
+     <button class="tab" role="tab" aria-selected="${!review}" data-pane="ov">Tổng quan</button>
+     <button class="tab" role="tab" aria-selected="false" data-pane="tl">Timeline<span class="c">6</span></button>
+     ${rev?'<button class="tab" role="tab" aria-selected="false" data-pane="rv">Revisions<span class="c" style="color:var(--rev)">1 chờ</span></button>':''}
+     ${review?'<button class="tab" role="tab" aria-selected="true" data-pane="rb">Review</button>':''}
+   </div>
+   <div class="pane ${review?'':'on'}" data-p="ov">
+     <dl class="kv">
+       <dt>Branch</dt><dd class="mono">${t.status==='done'||t.status==='todo'?'—':'task/m8-2-approve-and-merge-from-the-board'}</dd>
+       <dt>Session</dt><dd class="mono">${t.status==='todo'?'—':'<a style="color:var(--link)" href="#">6b39b3f4 ↗</a>'}</dd>
+       <dt>Phụ thuộc</dt><dd>${t.deps.map(d=>`<span class="chip ${idx.get(d).status==='done'?'ok':''}">${idx.get(d).status==='done'?'✓':'○'} ${d}</span>`).join(' ')||'—'}</dd>
+     </dl>
+     <div class="cap" style="margin-top:8px;font-size:11px;text-transform:uppercase;letter-spacing:.05em">Done when</div>
+     <ul class="crit"><li><svg class="icon" style="width:14px;color:var(--done)"><use href="#i-check"/></svg>Approve on the board triggers rebase + check + merge</li><li><svg class="icon" style="width:14px;color:var(--fg3)"><use href="#i-chev"/></svg>Failure shows the failing step and keeps the branch</li></ul>
+     <details style="margin-top:8px"><summary class="cap" style="cursor:pointer">Mô tả đầy đủ</summary><p style="margin:6px 0 0;color:var(--fg2)">Approve button on review cards calls the M8.1 integration flow…</p></details>
+   </div>
+   <div class="pane" data-p="tl"><ul class="tl"><li><b>Agent</b> claimed <span class="cap">· 2h</span></li><li><b>Agent</b> submitted spec v1 <span class="cap">· 1h</span></li><li class="h"><b>Human</b> requested changes <span class="cap">· 50m</span></li><li><b>Agent</b> submitted spec v2 <span class="cap">· 20m</span></li></ul></div>
+   <div class="pane" data-p="rv"><div style="display:flex;align-items:center;gap:8px"><span class="chip">Spec v2</span><span class="pill" style="color:var(--rev)">Undecided</span><span style="flex:1"></span><button class="btn mini">So sánh v1→v2</button></div>
+     <div style="display:flex;gap:6px;margin-top:8px"><button class="btn btn-primary mini">Approve v2</button><button class="btn mini">Request changes</button></div></div>
+   <div class="pane ${review?'on':''}" data-p="rb"><div style="color:var(--fg2)">“Implemented Approve → merge; 212 tests pass; QA APPROVE (report /tmp/qa-m8-2.md).”</div>
+     <div class="review-box" style="padding:10px 0 0;border:0"><textarea placeholder="Feedback cho agent (bắt buộc khi yêu cầu sửa)"></textarea>
+     <div style="display:flex;gap:6px"><button class="btn btn-primary mini"><svg class="icon" style="width:12px"><use href="#i-check"/></svg>Approve &amp; merge</button><button class="btn mini">Gửi feedback</button></div></div></div>
+  </div>`;
+}
+function renderAfter(){
+  const all=[...idx.values()],cnt=s=>all.filter(t=>t.status===s).length;
+  document.getElementById('cReview').textContent=cnt('review');
+  document.getElementById('cClaim').textContent=all.filter(claimable).length;
+  document.getElementById('cActive').textContent=cnt('in_progress')+cnt('review')+cnt('blocked');
+  const order=['done','review','in_progress','blocked','todo'];
+  document.getElementById('seg').innerHTML=order.map(s=>cnt(s)?`<span style="flex:${cnt(s)};background:${COL[s]}" title="${LBL[s]} ${cnt(s)}"></span>`:'').join('');
+  document.getElementById('legend').innerHTML=order.filter(cnt).map(s=>`<span>${st(s).replace('class="st','style="width:11px;height:11px;vertical-align:-1px" class="st')} <b>${cnt(s)}</b> ${LBL[s]}</span>`).join('');
+  const filtering=filter||query;
+  const doneMs=DATA.filter(m=>m.tasks.every(t=>t.status==='done'));
+  let html='';
+  if(!filtering&&!showDone)html+=`<button class="done-fold" id="foldBtn"><svg class="st st-done"><use href="#s-done"/></svg>${doneMs.length} milestone đã xong <span class="mono">(${doneMs.map(m=>m.id).join(', ')})</span><span style="flex:1"></span><svg class="icon"><use href="#i-down"/></svg></button>`;
+  for(const m of DATA){
+    const isDone=doneMs.includes(m);
+    if(isDone&&!filtering&&!showDone)continue;
+    const tasks=m.tasks.filter(matches);if(filtering&&!tasks.length)continue;
+    const done=m.tasks.filter(t=>t.status==='done').length,p=Math.round(done/m.tasks.length*100);
+    const auto=m.tasks.some(t=>t.status!=='done'&&t.status!=='todo')||filtering;
+    const open=msOpen.has(m.id)?true:(msOpen.has('!'+m.id)?false:auto);
+    const pills=['review','in_progress','blocked'].map(s=>{const n=m.tasks.filter(t=>t.status===s).length;return n?`<span class="pill" style="color:${COL[s]}">${st(s).replace('class="st','style="width:10px;height:10px" class="st')}${n}</span>`:''}).join('');
+    const nc=m.tasks.filter(claimable).length;
+    html+=`<section class="ms" data-open="${open}"><button class="ms-head" data-ms="${m.id}" aria-expanded="${open}">
+      <svg class="icon caret"><use href="#i-chev"/></svg>
+      <span class="ring" style="--p:${p}" aria-label="${done} of ${m.tasks.length} done">${done}/${m.tasks.length}</span>
+      <span class="ms-title"><span class="t"><span class="mono cap">${m.id}</span> ${esc(m.title)}</span>
+      <span style="display:flex;gap:4px;margin-top:2px">${pills}${nc?`<span class="pill" style="color:var(--done)"><svg class="icon" style="width:9px"><use href="#i-play"/></svg>${nc} sẵn sàng</span>`:''}${m.feedback?`<span class="pill" title="Feedback inbox"><svg class="icon" style="width:10px"><use href="#i-inbox"/></svg>${m.feedback}</span>`:''}</span></span>
+      <span class="iconbtn" aria-label="Milestone menu"><svg class="icon"><use href="#i-more"/></svg></span></button>
+      <div class="ms-body">${tasks.map(t=>`<div class="task" tabindex="0" role="button" data-task="${t.id}" aria-expanded="${openTask===t.id}">${st(t.status)}<span class="mono cap">${t.id}</span><span class="tt ${t.status==='done'?'dim':''}">${esc(t.title)}</span>${action(t)}</div>${openTask===t.id?detail(t):''}`).join('')}</div></section>`;
+  }
+  if(!html)html='<p class="cap" style="text-align:center;padding:24px">Không có task khớp bộ lọc.</p>';
+  document.getElementById('afterList').innerHTML=html;
+  document.querySelectorAll('.tri').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.f===filter)));
+  const bar=document.getElementById('filterBar');bar.hidden=!filtering;
+  document.getElementById('filterText').textContent=filtering?`Đang lọc: ${filter?document.querySelector(`.tri[data-f=${filter}] .l`).textContent:''}${query?` “${query}”`:''}`:'';
+}
+document.addEventListener('click',e=>{
+  const tri=e.target.closest('.tri');if(tri){filter=filter===tri.dataset.f?null:tri.dataset.f;renderAfter();return}
+  if(e.target.closest('#clearF')){filter=null;query='';document.getElementById('q').value='';renderAfter();return}
+  if(e.target.closest('#foldBtn')){showDone=true;renderAfter();return}
+  const tab=e.target.closest('.tab');if(tab){const d=tab.closest('.detail');d.querySelectorAll('.tab').forEach(x=>x.setAttribute('aria-selected',String(x===tab)));d.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.dataset.p===tab.dataset.pane));return}
+  const op=e.target.closest('[data-open]');if(op){openTask=op.dataset.open;renderAfter();return}
+  if(e.target.closest('.btn')&&e.target.closest('.task'))return;
+  const tk=e.target.closest('.task[data-task]');if(tk){openTask=openTask===tk.dataset.task?null:tk.dataset.task;renderAfter();return}
+  const ms=e.target.closest('[data-ms]');if(ms){const id=ms.dataset.ms,now=ms.getAttribute('aria-expanded')==='true';msOpen.delete(id);msOpen.delete('!'+id);msOpen.add(now?'!'+id:id);renderAfter();return}
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='/'&&document.activeElement.tagName!=='INPUT'&&document.activeElement.tagName!=='TEXTAREA'){e.preventDefault();document.getElementById('q').focus()}
+  if(e.key==='Enter'&&e.target.matches('.task[data-task]'))e.target.click();
+});
+document.getElementById('q').addEventListener('input',e=>{query=e.target.value.trim().toLowerCase();renderAfter()});
+document.getElementById('theme').onclick=()=>{const h=document.documentElement;h.dataset.theme=h.dataset.theme==='light'?'dark':'light'};
+document.getElementById('simReview').onclick=e=>{const t=idx.get('M8.2');t.status=t.status==='review'?'in_progress':'review';e.target.textContent=t.status==='review'?'Giả lập: M8.2 quay lại In progress':'Giả lập: M8.2 chuyển sang In review';openTask='M8.2';renderAfter()};
+renderBefore();renderAfter();
+</script>
+</body>
+</html>
