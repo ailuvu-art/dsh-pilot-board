@@ -31,7 +31,6 @@ const stubReact = {
   useEffect: () => undefined,
   useMemo: fn => fn(),
   useRef: value => ({ current: value }),
-  useLayoutEffect: () => undefined,
   useState: value => [typeof value === 'function' ? value() : value, () => {}],
   useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
 }

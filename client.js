@@ -4023,7 +4023,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         className: `rb-kb-card ${swatch}${column === 'done' ? ' rb-kb-card-done' : ''}`,
         tabIndex: 0,
         'data-kanban-task': task.id,
-        'aria-haspopup': 'dialog',
         'aria-current': selected === true ? 'true' : undefined,
         'aria-label': t('kanban.cardLabel', { id: task.id, title, column: t(`kanban.column.${column}`) }),
         onClick: () => onOpen(task.id),
@@ -4261,6 +4260,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
         returnFocus.current = null
         try {
           const root = rootRef.current
+          // Never steal focus the user moved elsewhere (e.g. into search) meanwhile.
+          const active = globalThis.document?.activeElement
+          const drawer = root?.querySelector?.('[data-kanban-drawer]')
+          if (active !== null && active !== undefined && active !== globalThis.document?.body && active.isConnected !== false
+            && !(drawer?.contains?.(active) ?? false)) return
           const card = [...(root?.querySelectorAll?.('[data-kanban-task]') ?? [])].find(element => element.getAttribute('data-kanban-task') === id)
           const target = card ?? (opener?.isConnected === true && opener !== globalThis.document?.body ? opener : root)
           target?.focus?.()
