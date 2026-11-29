@@ -3138,3 +3138,77 @@ test('a draft saved by a closed inbox is dropped from the live inbox that restor
 test('no scripted request outlived its test', () => {
   assert.deepEqual(lateCalls, [])
 })
+
+/* ── project agents (spec 2026-11-28-agent-directory §3) ─────────────────── */
+
+const AGENT_ROWS = [
+  { name: 'reviewer', description: 'Reviews diffs.', body: 'x', hash: 'h1', error: null, model: null, status: 'not-assigned' },
+  { name: 'bad-file', description: '', body: '', hash: 'h2', error: 'name is missing', model: null, status: 'invalid' },
+]
+
+test('the agents section is collapsed by default and lists agents with their status when open', () => {
+  const t = translate(locales.en)
+  const hooks = face.testHooks()
+  const collapsed = textOf(hooks.agentsPanel({ projectId: 'p1', t }))
+  assert.match(collapsed, /Project agents/)
+  assert.doesNotMatch(collapsed, /New agent/)
+  const open = textOf(hooks.agentsPanel({ projectId: 'p1', t, initial: { open: true, agents: AGENT_ROWS } }))
+  assert.match(open, /New agent/)
+  assert.match(open, /reviewer/)
+  assert.match(open, /Reviews diffs\./)
+  assert.match(open, /no model — cannot be delegated to/)
+  assert.match(open, /Invalid file: name is missing/)
+})
+
+test('the agents section renders in Vietnamese', () => {
+  const t = translate(locales.vi)
+  const open = textOf(face.testHooks().agentsPanel({ projectId: 'p1', t, initial: { open: true, agents: AGENT_ROWS } }))
+  assert.match(open, /Tác tử của dự án/)
+  assert.match(open, /chưa gán model/)
+})
+
+test('the agent form locks the name of an existing agent', () => {
+  const t = translate(locales.en)
+  const form = face.testHooks().agentForm({ draft: { name: 'reviewer', description: 'Reviews.', body: 'x', hash: 'h1' }, busy: false, t, onCancel() {}, onSave() {} })
+  const name = walk(form).find(node => node.type === 'input' && node.props.name === 'name')
+  assert.equal(name.props.disabled, true)
+  assert.match(textOf(form), /Edit reviewer/)
+  const blank = face.testHooks().agentForm({ draft: { name: '', description: '', body: '', hash: null }, busy: false, t, onCancel() {}, onSave() {} })
+  assert.equal(walk(blank).find(node => node.type === 'input' && node.props.name === 'name').props.disabled, false)
+})
+
+test('agent requests use the documented routes and bodies', async () => {
+  requests.length = 0
+  globalThis.fetch = async (url, init = {}) => {
+    requests.push({ url, method: init.method ?? 'GET', body: init.body })
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ agents: [], agent: { name: 'qa' }, removed: 'qa' }) }
+  }
+  try {
+    const r = face.testHooks().agentRequests
+    await r.list('p 1')
+    await r.save('p 1', { name: 'qa', description: 'd', body: 'b', hash: null })
+    await r.save('p 1', { name: 'qa', description: 'd', body: 'b', hash: 'h' })
+    await r.remove('p 1', 'qa', 'h')
+    assert.deepEqual(requests.map(entry => [entry.method, entry.url, entry.body === undefined ? null : JSON.parse(entry.body)]), [
+      ['GET', '/api/roadmap-board/projects/p%201/agents', null],
+      ['POST', '/api/roadmap-board/projects/p%201/agents', { name: 'qa', description: 'd', body: 'b' }],
+      ['PUT', '/api/roadmap-board/projects/p%201/agents/qa', { description: 'd', body: 'b', hash: 'h' }],
+      ['POST', '/api/roadmap-board/projects/p%201/agents/qa/remove', { hash: 'h' }],
+    ])
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+})
+
+test('a failed request keeps the Host payload, so a conflict can show the current file', async () => {
+  globalThis.fetch = async () => ({
+    ok: false, status: 409, statusText: 'Conflict',
+    json: async () => ({ code: 'agent-conflict', message: 'changed', agent: { name: 'qa', description: 'Now.', body: 'b', hash: 'h2' } }),
+  })
+  try {
+    await assert.rejects(face.testHooks().agentRequests.save('p1', { name: 'qa', description: 'd', body: 'b', hash: 'h' }),
+      error => error.code === 'agent-conflict' && error.details.agent.hash === 'h2')
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+})
