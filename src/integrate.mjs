@@ -234,11 +234,15 @@ export function createIntegrator({ service, config, git = gitModule, check = run
     if (halted('the merge')) return
 
     let commit = baseTip
+    let notes = []
+    let checkoutRepairRequired = false
     if (!already) {
       step('merge')
       const merged = await git.mergeNoFf(root, branch, `Merge ${task.id} ${task.title}`, { ...gitOptions, commonDir: project.commonDir, baseBranch: base, baseTip, taskTip })
       if (!merged.ok) return record('conflict', `Merging ${branch} into ${base} stopped; it was aborted.`, { detail: conflictDetail(merged) })
       commit = merged.commit
+      notes = merged.warnings ?? []
+      checkoutRepairRequired = merged.checkoutRepairRequired === true
     }
     if (!(await baseMatches(commit)) || !(await git.commitInBranch(root, taskTip, base, gitOptions))) {
       return record('blocked', 'Could not verify that the base checkout contains the exact task tip; cleanup was skipped.')
@@ -246,13 +250,13 @@ export function createIntegrator({ service, config, git = gitModule, check = run
 
     const summary = already ? `${branch} was already in ${base}.` : `Merged ${branch} into ${base} as ${String(commit).slice(0, 7)}.`
     try {
-      await record('merged', summary, { commit, verificationPending: false })
+      await record('merged', summary, { commit, detail: notes.join('\n'), verificationPending: false })
     } catch (error) {
       logger?.warn?.(`roadmap-board: could not record verified merge of ${task.id}; cleanup skipped: ${String(error?.message ?? error)}`)
       return
     }
 
-    const notes = []
+    if (checkoutRepairRequired) return approveMerged(projectId, task, mode, { base, commit, notes })
     try {
       step('cleanup')
       if (!(await baseMatches(commit)) || !(await taskMatches()) || !(await git.commitInBranch(root, taskTip, base, gitOptions))) {

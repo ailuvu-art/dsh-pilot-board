@@ -431,6 +431,8 @@ export async function mergeNoFf(root, branch, message, opts = {}) {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'roadmap-merge-'))
   const detached = path.join(temp, 'checkout')
   let added = false
+  let published
+  const warnings = []
   try {
     const add = await git(root, ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', detached, before], o)
     if (!add.ok) return refusal(firstLine(add.stderr))
@@ -468,6 +470,9 @@ export async function mergeNoFf(root, branch, message, opts = {}) {
       const sync = await git(root, ['read-tree', '-m', '-u', before, after], indexOpts)
       if (!sync.ok) return refusal(firstLine(sync.stderr) || 'Git refused to update the base checkout.')
       try {
+        // Complete all fallible index preparation before publishing the ref.
+        await fs.copyFile(scratch, `${index}.lock`)
+        await locks[0].handle.sync()
         await tx.commit()
       } catch (error) {
         // A timeout/disconnect may happen after Git has already committed.
@@ -477,29 +482,44 @@ export async function mergeNoFf(root, branch, message, opts = {}) {
           throw error
         }
       }
-      await fs.copyFile(scratch, `${index}.lock`)
-      // Release HEAD before the index: Git switch takes the index first.
-      // Keeping HEAD locked after releasing the index can let a switch write
-      // its files and index, then fail its final HEAD update.
-      await locks.at(-1).handle.close()
-      await fs.unlink(headLock)
-      locks.pop()
-      await fs.rename(`${index}.lock`, index)
-      await locks.pop().handle.close()
-      return { ok: true, commit: after, conflicts: [] }
+      published = { ok: true, commit: after, conflicts: [], warnings, checkoutRepairRequired: false }
+      try {
+        // Release HEAD before the index: Git switch takes the index first.
+        await locks.at(-1).handle.close()
+        await fs.unlink(headLock)
+        locks.pop()
+        await fs.rename(`${index}.lock`, index)
+        await locks.shift().handle.close()
+      } catch (error) {
+        published.checkoutRepairRequired = true
+        warnings.push(`Base index installation failed after publishing the merge: ${error.message}. Inspect the checkout before retrying; task cleanup was skipped.`)
+      }
+      return published
     } finally {
       await tx?.close()
       for (const { file, handle } of locks.reverse()) {
-        await handle.close()
-        await fs.unlink(file)
+        try {
+          await handle.close()
+          await fs.unlink(file)
+        } catch (error) {
+          if (!published) throw error
+          published.checkoutRepairRequired = true
+          warnings.push(`Could not release ${file}: ${error.message}`)
+        }
       }
     }
   } finally {
-    if (added) {
-      const removed = await git(root, ['worktree', 'remove', '--force', detached], o)
-      if (!removed.ok) throw new Error(`Could not remove temporary merge worktree: ${firstLine(removed.stderr)}`)
+    try {
+      if (added) {
+        const removed = await git(root, ['worktree', 'remove', '--force', detached], o)
+        if (!removed.ok) throw new Error(firstLine(removed.stderr) || 'Git refused removal')
+      }
+      await fs.rm(temp, { recursive: true, force: true })
+    } catch (error) {
+      const warning = `Could not remove temporary merge checkout ${detached}: ${error.message}`
+      if (!published) throw new Error(warning, { cause: error })
+      warnings.push(warning)
     }
-    await fs.rm(temp, { recursive: true, force: true })
   }
 }
 

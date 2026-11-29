@@ -163,6 +163,68 @@ test('reservation waits for a release already in the project write slot', async 
   await assert.rejects(attempt, { code: 'invalid-transition' })
 })
 
+for (const method of ['copyFile', 'rename']) {
+  test(`index ${method} failure distinguishes unpublished and published merges`, async (t) => {
+    const f = await fixture(t)
+    f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+    await f.submitTask()
+    const before = f.run(f.main, 'rev-parse', 'HEAD')
+    const original = fs.promises[method]
+    t.mock.method(fs.promises, method, async (...args) => {
+      if (args.some(arg => arg === path.join(f.main, '.git', 'index.lock'))) throw new Error('injected index failure')
+      return original(...args)
+    })
+    const task = await f.approve()
+    assert.ok(fs.existsSync(f.wt))
+    if (method === 'copyFile') {
+      assert.equal(f.run(f.main, 'rev-parse', 'HEAD'), before)
+      assert.equal(f.run(f.main, 'status', '--porcelain'), '')
+      assert.equal(task.integration.outcome, 'blocked')
+    } else {
+      assert.notEqual(f.run(f.main, 'rev-parse', 'HEAD'), before)
+      assert.equal(task.integration.commit, f.run(f.main, 'rev-parse', 'HEAD'))
+      assert.equal(task.integration.outcome, 'merged')
+      assert.match(task.integration.detail, /index.*injected index failure/i)
+    }
+  })
+}
+
+for (const selfRemoving of [false, true]) {
+  test(`temporary checkout removal failure preserves the merge (self-removing: ${selfRemoving})`, async (t) => {
+    const table = memoryTable()
+    const f = await fixture(t, { table })
+    if (selfRemoving) f.commit(f.wt, 'ROADMAP.md', ROADMAP.replace(/### M1\.1:[\s\S]+?(?=### M1\.2)/, ''), 'remove own entry')
+    else f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+    await f.submitTask()
+    const real = execFileSync('sh', ['-c', 'command -v git']).toString().trim()
+    const bin = path.join(f.root, 'bin')
+    fs.mkdirSync(bin)
+    const marker = path.join(f.root, 'temp-checkout')
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh
+if [ "$1 $2 $3" = "worktree remove --force" ]; then
+  printf '%s' "$4" > '${marker}'
+  echo 'injected temporary removal failure' >&2
+  exit 1
+fi
+exec '${real}' "$@"
+`, { mode: 0o755 })
+    const saved = process.env.PATH
+    process.env.PATH = `${bin}${path.delimiter}${saved}`
+    try {
+      await f.integrator.approve({ projectId: f.projectId, taskId: 'M1.1', confirmation: f.token() })
+      await f.integrator.settledAll()
+    } finally {
+      process.env.PATH = saved
+      if (fs.existsSync(marker)) f.run(f.main, 'worktree', 'remove', '--force', fs.readFileSync(marker, 'utf8'))
+    }
+    const events = table.get(f.projectId).events.filter(event => event.taskId === 'M1.1')
+    assert.equal(events.at(-1).kind, 'approve')
+    const merged = events.findLast(event => event.kind === 'integrate')
+    assert.equal(merged.commit, f.run(f.main, 'rev-parse', 'HEAD'))
+    assert.match(merged.detail, /injected temporary removal failure/)
+  })
+}
+
 test('no check runs when the rebase changes nothing', async (t) => {
   const f = await fixture(t, { verifyCommand: 'echo checked >> ../../check.log' })
   f.commit(f.wt, 'b.txt', 'b\n', 'task work')
