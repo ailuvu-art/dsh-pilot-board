@@ -2448,6 +2448,85 @@ test('capture from a done task prefills the source task and posts text, category
   assert.deepEqual(calls[1].body, { text: 'CI is slow', category: 'bug', sourceTaskId: 'M1.1' })
 })
 
+test('M6.4: with sessions available, Send and open session posts openSession and reports the opened session', async () => {
+  const added = fbItem('fb-5', { text: 'Counts drift', sessions: [{ sessionId: 'session-abcdefgh-1234-5678-9abc', at: 2 }] })
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'POST'
+    ? { feedback: added, session: { sessionId: 'session-abcdefgh-1234-5678-9abc', kickoff: { ok: true } } }
+    : { feedback: [] }))
+  const opened = []
+  await withFetch(fetchImpl, async () => {
+    const box = inbox('M1', { sessions: () => true, onSession: id => opened.push(id) })
+    await box.controls.refresh()
+    box.controls.openCapture(null)
+    box.controls.draft('capture', { text: 'Counts drift' })
+    const tree = expand(hooks.feedbackContent({
+      milestone: feedbackView().milestones[0], milestones: feedbackView().milestones, index: hooks.taskIndex(feedbackView()),
+      baseBranch: 'main', state: box.state, controls: box.controls, sessions: true, t: translate(locales.en),
+    }))
+    const box2 = walk(tree).find(node => node.type === 'input' && node.props.name === 'openSession')
+    assert.equal(box2.props.checked, true, 'Open an agent session is on by default')
+    assert.ok(buttonNamed(tree, 'Send and open session'), 'one button saves and opens')
+    await box.controls.submit('add')
+    assert.deepEqual(opened, ['session-abcdefgh-1234-5678-9abc'], 'the board opens the new session')
+    assert.equal(box.state.notices.get('session:fb-5').key, 'sessionOpened')
+    const after = expand(hooks.feedbackContent({
+      milestone: feedbackView().milestones[0], milestones: feedbackView().milestones, index: hooks.taskIndex(feedbackView()),
+      baseBranch: 'main', state: box.state, controls: box.controls, sessions: true, openSession: () => {}, t: translate(locales.en),
+    }))
+    assert.match(textOf(after), /Opened session session-…9abc with this feedback\./)
+    assert.ok(walk(after).some(node => node.props?.['data-feedback-session'] === 'session-abcdefgh-1234-5678-9abc'), 'the item lists its session')
+    assert.ok(buttonNamed(after, 'Open a session'), 'a pending item can open another session')
+  })
+  assert.deepEqual(calls.find(call => call.method === 'POST').body, { text: 'Counts drift', openSession: true })
+})
+
+test('M6.4: unchecking Open an agent session saves only; a failed session keeps the item and retries via /session', async () => {
+  let answer = { feedback: fbItem('fb-6'), session: { error: { code: 'start-unavailable', message: 'no controller', status: 503 } } }
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'POST' ? answer : { feedback: [] }))
+  const opened = []
+  await withFetch(fetchImpl, async () => {
+    const box = inbox('M1', { sessions: () => true, onSession: id => opened.push(id) })
+    box.controls.openCapture(null)
+    box.controls.draft('capture', { text: 'plain', openSession: false })
+    answer = { feedback: fbItem('fb-7') }
+    await box.controls.submit('add')
+    box.controls.openCapture(null)
+    box.controls.draft('capture', { text: 'with session' })
+    answer = { feedback: fbItem('fb-6'), session: { error: { code: 'start-unavailable', message: 'no controller', status: 503 } } }
+    await box.controls.submit('add')
+    assert.deepEqual(box.state.items.map(item => item.id).sort(), ['fb-6', 'fb-7'], 'the item is saved')
+    assert.equal(box.state.errors.get('fb-6').code, 'start-unavailable')
+    assert.equal(box.state.notices.get('session:fb-6').key, 'sessionFailed')
+    answer = { feedback: fbItem('fb-6', { sessions: [{ sessionId: 's-2', at: 3 }] }), session: { sessionId: 's-2', kickoff: { ok: false, code: 'resolve-failed' } } }
+    await box.controls.retry('fb-6')
+    assert.equal(box.state.errors.has('fb-6'), false)
+    assert.deepEqual(box.state.notices.get('session:fb-6'), { key: 'sessionKickoffFailed', session: 's-2', code: 'resolve-failed' })
+  })
+  const posts = calls.filter(call => call.method === 'POST')
+  assert.deepEqual(posts.map(call => [call.url, call.body]), [
+    [LIST, { text: 'plain' }],
+    [LIST, { text: 'with session', openSession: true }],
+    ['/api/roadmap-board/projects/p1/feedback/fb-6/session', {}],
+  ])
+  assert.deepEqual(opened, ['s-2'])
+})
+
+test('M6.4: without the session capability the form saves only and offers no session', async () => {
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'POST' ? { feedback: fbItem('fb-8') } : { feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    box.controls.openCapture(null)
+    box.controls.draft('capture', { text: 'x' })
+    const tree = inboxTree(box.state, { controls: box.controls })
+    assert.equal(walk(tree).some(node => node.type === 'input' && node.props.name === 'openSession'), false)
+    assert.ok(buttonNamed(tree, 'Save feedback'))
+    await box.controls.submit('add')
+    await box.controls.submit('session', 'fb-8')
+    assert.equal(buttonNamed(inboxTree(box.state, { controls: box.controls }), 'Open a session'), undefined)
+  })
+  assert.deepEqual(calls.filter(call => call.method === 'POST').map(call => call.body), [{ text: 'x' }])
+})
+
 test('a milestone capture omits the source task and a blank category', async () => {
   const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'POST' ? { feedback: fbItem('fb-1') } : { feedback: [] }))
   await withFetch(fetchImpl, async () => {

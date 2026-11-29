@@ -203,6 +203,8 @@ export function roadmapFeedbackDomainSpec() {
     }).nullable().optional(),
     // Task ids of cancelled drafts, never reallocated. Optional for older records.
     retiredTaskIds: z.array(z.string()).optional(),
+    // M6.4: agent sessions opened from this item, oldest first. Optional for older records.
+    sessions: z.array(z.object({ sessionId: z.string(), at: z.number().int() })).optional(),
   })
   return storageDomain.defineDomain({
     name: FEEDBACK_DOMAIN_SPEC.name,

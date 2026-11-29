@@ -17,7 +17,7 @@
  * @typedef {{ id: string, projectId: string, milestoneId: string, sourceTaskId: string|null, text: string,
  *             category: FeedbackCategory|null, actor: string, createdAt: number, version: number,
  *             status: FeedbackStatus, resolution: FeedbackResolution|null, conversion?: Conversion|null,
- *             retiredTaskIds?: string[] }} FeedbackRecord
+ *             retiredTaskIds?: string[], sessions?: { sessionId: string, at: number }[] }} FeedbackRecord
  * @typedef {{ list: (projectId: string) => Promise<FeedbackRecord[]>,
  *             get: (projectId: string, id: string) => Promise<FeedbackRecord|undefined>,
  *             put: (row: FeedbackRecord) => Promise<void> }} FeedbackTable
@@ -243,6 +243,36 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
           }
         }
         return out
+      })
+    },
+
+    /**
+     * One stored item as the board sees it, or `unknown-feedback`.
+     * @param {string} projectId @param {string} id
+     */
+    async get(projectId, id) {
+      const row = await table.get(projectId, String(id))
+      if (row === undefined) throw fail('unknown-feedback', `unknown feedback: ${String(id)}`)
+      return row
+    },
+
+    /**
+     * Note an agent session opened from this item (M6.4), oldest first. Not a
+     * triage step: the status and the version stay as they are, so a link or
+     * close already prepared against this item still applies.
+     * @param {string} projectId @param {string} id @param {{ sessionId: string }} input
+     * @returns {Promise<object>} the item as the board sees it
+     */
+    recordSession(projectId, id, { sessionId } = {}) {
+      return serialize(String(projectId), async () => {
+        if (!nonBlank(sessionId)) throw fail('invalid-feedback', 'sessionId must be a session id.')
+        const view = await readView(projectId)
+        const current = await table.get(projectId, String(id))
+        if (current === undefined) throw fail('unknown-feedback', `unknown feedback: ${String(id)}`)
+        /** @type {FeedbackRecord} */
+        const next = { ...current, sessions: [...(current.sessions ?? []), { sessionId, at: now() }] }
+        await table.put(next)
+        return present(next, view)
       })
     },
 

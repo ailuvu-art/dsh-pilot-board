@@ -168,6 +168,7 @@ All tools resolve the project from the calling session's working directory. They
   | `start-unavailable` | 503 | The Host has no `sessionController` (`create` + `resolveAgent`) or no `workingDirectory.set` |
   | `unknown-session` | 404 | Mode `current`: no working directory for the session |
   | `start-failed` | 500 | An unexpected failure after the worktree exists |
+  | `no-working-tree` | 409 | Opening a session from feedback in a project without a main working tree (bare repository) |
 
 - Milestone feedback (§10.2, HTTP only) adds these codes:
 
@@ -259,6 +260,7 @@ interface FeedbackRecord {         // domain dsh_roadmap_board_feedback_v1, tabl
   createdAt: number
   version: number                  // 1 when added; +1 on resolution, conversion preparation, regeneration or cancel
   retiredTaskIds?: string[]        // task ids of cancelled drafts; never allocated again
+  sessions?: { sessionId: string, at: number }[]  // agent sessions opened from this item (M6.4), oldest first
   status: 'pending' | 'linked' | 'closed'
   resolution: { actor: string; at: number; targetTaskId?: string; reason?: string } | null
   conversion?: {                   // optional (absent on items never converted, null after a cancel): the prepared follow-up task
@@ -332,7 +334,8 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | POST | `/tasks/:taskId/start` | `{ projectId, mode: 'new' \| 'current', sessionId? }` | `{ sessionId, worktree?, branch?, kickoff: { ok, code? } }` |
 | GET | `/projects/:projectId/feedback` | — | `{ counts: { [milestoneId]: { pending, linked, closed, prepared } } }` |
 | GET | `/projects/:projectId/milestones/:milestoneId/feedback` | — | `{ feedback: FeedbackItem[] }` |
-| POST | `/projects/:projectId/milestones/:milestoneId/feedback` | `{ text, sourceTaskId?, category? }` | 201 `{ feedback: FeedbackRecord }` |
+| POST | `/projects/:projectId/milestones/:milestoneId/feedback` | `{ text, sourceTaskId?, category?, openSession? }` | 201 `{ feedback: FeedbackRecord, session?: FeedbackSession }` |
+| POST | `/projects/:projectId/feedback/:id/session` | `{}` | `{ feedback: FeedbackItem, session: { sessionId, kickoff: { ok, code? } } }` |
 | POST | `/projects/:projectId/feedback/:id/resolve` | `{ version, targetTaskId?, reason? }` | `{ feedback: FeedbackItem }` |
 | POST | `/projects/:projectId/feedback/:id/conversion` | `{ version, title, criteria, destinationMilestoneId?, regenerate? }` or `{ version, cancel: true }` | `{ feedback: FeedbackItem, preview: { taskId, baseCommit, markdown, destinationMilestoneId } }`; with `cancel`: `{ state: 'cancelled' \| 'linked', feedback: FeedbackItem }` |
 | POST | `/projects/:projectId/feedback/:id/reconcile` | `{}` | `{ state: 'linked' \| 'awaiting-publication' \| 'conflict', feedback: FeedbackItem, conflict?: { kind, message, marker?, likelySame? } }` |
@@ -351,6 +354,7 @@ Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404)
 Post-acceptance feedback (docs/superpowers/specs/2026-11-28-milestone-feedback-design.md) is a human board action only: no agent tool reads or writes it. The actor is the board actor `human`, never a payload field.
 
 - **Add** needs nonblank `text` and a milestone in the current roadmap. `sourceTaskId`, if given, must be a `done` task of that milestone.
+- **Open a session** (M6.4). `openSession: true` on Add saves the item first, then opens a new agent session in the project's main working tree (the session controller of `/capabilities` `start`) and sends its first prompt: the feedback id, text, category and source task (title, status, done criteria), the milestone goal and every task of the milestone with its status, and an instruction to reproduce and report without changing code, the roadmap or the item. No task is claimed. The answer's `session` (`FeedbackSession`) is `{ sessionId, kickoff: { ok, code? } }`, or `{ error: { code, message, status } }` when the session could not open; the item is saved either way. `/session` opens another session for a `pending` item (the retry) and answers failures as HTTP errors: `start-unavailable` (503), `feedback-conflict` (409, not pending), `roadmap-missing` (503), `unknown-milestone` (404), `no-working-tree` (409, bare repository). Each opened session is appended to the item's `sessions: [{ sessionId, at }]` without changing `status` or `version`.
 - **Counts** (`GET /projects/:projectId/feedback`) answers each milestone's item counts by status for the whole project in one request, read from feedback storage only (no Git read), so the board shows every inbox count without one list per milestone. `pending` includes items with a prepared follow-up task (also counted in `prepared`); a draft that was published stays `pending` until its inbox is listed or reconciled. Milestones without feedback are absent. An unknown project is `unknown-project` (404).
 - **List** returns the milestone's items oldest first. An unknown or removed milestone answers 200 with its stored history (empty when none), not 404, so feedback stays readable after a milestone is renamed or removed. A `FeedbackItem` is a `FeedbackRecord` (§9); a `linked` item adds `targetAvailable: boolean | null` and `target: { taskId, title, status, milestoneId } | null`, read from the current roadmap. A target that left the roadmap keeps `resolution.targetTaskId` with `targetAvailable: false`. While the roadmap cannot be read (`roadmap-missing`), the target is unknown: `targetAvailable: null` and `target: null`, never `false`.
 - **Resolve** needs the item's current `version` and exactly one of `targetTaskId` (any task in the roadmap: link) or a nonblank `reason` (close). Mutations of one project are serialized, so of two resolutions with the same version exactly one wins; the other gets `feedback-conflict`.

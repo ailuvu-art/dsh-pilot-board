@@ -62,10 +62,10 @@ export function installHost(ctx, config, domainSpecs) {
     await store?.close?.()
   }, 'roadmap-board: service')
   host.ready = (async () => {
-    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createActivityTracker, withActivity }, { createIntegrator }, { createAgentService }] = await Promise.all([
+    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createActivityTracker, withActivity }, { createIntegrator }, { createAgentService }, { createFeedbackSessions }] = await Promise.all([
       import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/lifecycle.mjs'),
       import('./src/start.mjs'), import('./src/git.mjs'), import('./src/feedback.mjs'), import('./src/activity.mjs'),
-      import('./src/integrate.mjs'), import('./src/agent-service.mjs'),
+      import('./src/integrate.mjs'), import('./src/agent-service.mjs'), import('./src/feedback-session.mjs'),
     ])
     store = await openTable(ctx, domainSpecs)
     if (host.disposed) return
@@ -133,6 +133,10 @@ export function installHost(ctx, config, domainSpecs) {
       const deliver = lifecycle.createFeedbackDelivery(ctx, log)
       const sessionsPort = lifecycle.createSessionsPort(ctx, { tracker, deliver, cwdOf: (id) => cwdOfSession(ctx, id) })
       const starter = createStarter({ service, git: gitModule, sessions: sessionsPort, gitOptions: { timeoutMs: config.gitTimeoutMs } })
+      // Sending feedback can open a new session in the main working tree (M6.4).
+      const feedbackSessions = createFeedbackSessions({
+        feedback, readView: projectId => service.readView(projectId), rootOf: projectId => service.projectRoot(projectId), sessions: sessionsPort, log,
+      })
       const handler = createApiHandler({
         service: boardService,
         rejection: (req) => connection.requestRejection?.(req),
@@ -140,6 +144,7 @@ export function installHost(ctx, config, domainSpecs) {
         starter,
         startAvailable: () => sessionsPort.available(),
         feedback,
+        feedbackSessions,
         integrator,
         agents,
       })
