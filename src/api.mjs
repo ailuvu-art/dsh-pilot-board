@@ -401,6 +401,16 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, service.getRevision({ projectId: pathParam(revision[1]), revisionId: pathParam(revision[2]) }))
     }
 
+    const linksRoute = /^\/projects\/([^/]+)\/agent-links$/.exec(rest)
+    if (linksRoute !== null) {
+      if (method !== 'GET' && method !== 'POST') return methodNotAllowed('GET, POST')
+      if (agents === undefined || agents === null) throw fail('agents-unavailable', 'Project agents are not available on this Host.')
+      const projectId = pathParam(linksRoute[1])
+      if (method === 'GET') return sendJson(res, 200, { links: await agents.links(projectId) })
+      await readBody(req)
+      return sendJson(res, 200, { links: await agents.applyLinks(projectId) })
+    }
+
     const agentsRoute = /^\/projects\/([^/]+)\/agents(?:\/([^/]+)(?:\/(remove))?)?$/.exec(rest)
     if (agentsRoute !== null) {
       const [, rawProject, rawName, action] = agentsRoute

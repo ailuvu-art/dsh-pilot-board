@@ -72,6 +72,16 @@ export function createAgentService({ rootOf }) {
       return (await files.listAgents(await root(projectId))).map(present)
     },
 
+    /** @param {string} projectId */
+    async links(projectId) {
+      return files.planLinks(await root(projectId))
+    },
+
+    /** @param {string} projectId */
+    applyLinks(projectId) {
+      return serialize(String(projectId), async () => files.applyLinks(await root(projectId)))
+    },
+
     /** @param {string} projectId @param {{ name?: unknown, description?: unknown, body?: unknown }} input */
     create(projectId, input = {}) {
       return serialize(String(projectId), async () => {

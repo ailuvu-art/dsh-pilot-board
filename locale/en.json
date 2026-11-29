@@ -332,5 +332,12 @@
   "error.agent-invalid": "The agent file is invalid.",
   "error.agent-not-found": "The agent no longer exists.",
   "error.agent-conflict": "The file changed on disk or already exists; the board now shows the current file. Review it and try again.",
-  "error.agents-unavailable": "Project agents are not available on this Host."
+  "error.agents-unavailable": "Project agents are not available on this Host.",
+  "agents.links.title": "Codex and Claude Code",
+  "agents.links.preview": "Link for Codex and Claude Code",
+  "agents.links.apply": "Create links",
+  "agents.links.state.missing": "will be created",
+  "agents.links.state.linked": "linked",
+  "agents.links.state.conflict": "conflict: {detail}",
+  "error.link-conflict": "A link path is taken; nothing was changed."
 }

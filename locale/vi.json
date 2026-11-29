@@ -332,5 +332,12 @@
   "error.agent-invalid": "File tác tử không hợp lệ.",
   "error.agent-not-found": "Tác tử không còn tồn tại.",
   "error.agent-conflict": "File đã đổi trên đĩa hoặc đã tồn tại; bảng đang hiển thị file hiện tại. Hãy xem lại rồi thử lại.",
-  "error.agents-unavailable": "Host này chưa hỗ trợ tác tử của dự án."
+  "error.agents-unavailable": "Host này chưa hỗ trợ tác tử của dự án.",
+  "agents.links.title": "Codex và Claude Code",
+  "agents.links.preview": "Liên kết cho Codex và Claude Code",
+  "agents.links.apply": "Tạo liên kết",
+  "agents.links.state.missing": "sẽ được tạo",
+  "agents.links.state.linked": "đã liên kết",
+  "agents.links.state.conflict": "xung đột: {detail}",
+  "error.link-conflict": "Đường dẫn liên kết đã bị chiếm; không thay đổi gì."
 }

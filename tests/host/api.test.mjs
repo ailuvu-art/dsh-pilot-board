@@ -1200,3 +1200,11 @@ test('agents: errors and methods', async (t) => {
   const unavailable = await request(none.origin, 'GET', AGENTS_PATH)
   assert.deepEqual([unavailable.status, unavailable.body.code], [503, 'agents-unavailable'])
 })
+
+test('agent links: preview and apply through HTTP', async (t) => {
+  const { origin } = await server({ agents: agentsFixture(t) })
+  const preview = await request(origin, 'GET', '/projects/proj-a/agent-links')
+  assert.deepEqual(preview.body.links.map(link => link.state), ['missing', 'missing', 'missing', 'missing'])
+  const applied = await request(origin, 'POST', '/projects/proj-a/agent-links', {})
+  assert.deepEqual([applied.status, applied.body.links.map(link => link.state)], [200, ['linked', 'linked', 'linked', 'linked']])
+})

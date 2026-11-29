@@ -419,6 +419,12 @@ M7.1 (docs/superpowers/specs/2026-11-28-agent-directory-design.md §2–§3). Fi
 - Codes: `invalid-agent` (400, bad name, description, body or missing hash), `agent-not-found` (404), `agent-invalid` (422, `.agent` or `.agent/agents` is not a real directory), `agent-conflict` (409, body adds `agent`: the file as it is now), `agents-unavailable` (503), `unknown-project` (404), `not-a-project` (400, bare repository). Other methods → 405.
 - Writes are atomic (temporary file + rename) and serialised per project. The board never commits.
 
+**M7.4 CLI links:** `LinkState` = `{ path, target, state: 'missing'|'linked'|'conflict', detail? }`.
+
+- `GET /projects/:projectId/agent-links` → `{ links: LinkState[] }`, a read-only preview of the four relative links into `.agent/`.
+- `POST /projects/:projectId/agent-links` `{}` → `{ links: LinkState[] }`. Ensures real directories for the targets and link parents, refreshes generated Codex TOML, and creates missing links without replacing existing paths.
+- `link-conflict` (409, body adds `links`) reports conflicting paths. Conflicts found before setup leave the project unchanged.
+
 ## 11. Configuration (`cordis.patch.yml`)
 
 | Key | Default | Meaning |

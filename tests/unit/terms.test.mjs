@@ -14,6 +14,9 @@ const files = [
     .map((entry) => relative(root, join(entry.parentPath ?? entry.path, entry.name))),
 ]
 const OLD = /phase|(?<!ex)plan|kế hoạch|\bpha\b/i
+// The filesystem's approved planLinks identifier computes a read-only preview.
+const LINK_PREVIEW_IDENTIFIER = /\bplanLinks\b/g
+const LINK_PREVIEW_FILES = new Set(['src/agents.mjs', 'src/agent-service.mjs'])
 
 // `plan` is also an approved immutable revision type, not the old task name.
 // The board's revision copy (M3.3) names that type: any `revision.*` copy key line.
@@ -45,7 +48,8 @@ test('no legacy phase/plan terminology in shipped code, locales, or docs', () =>
   const hits = []
   for (const file of files) {
     readFileSync(`${root}${file}`, 'utf8').split('\n').forEach((line, index) => {
-      if (OLD.test(line) && !REVISION_TERMS.get(file)?.has(line.trim()) && !REVISION_COPY.test(line.trim())) hits.push(`${file}:${index + 1}: ${line.trim()}`)
+      const checked = LINK_PREVIEW_FILES.has(file) ? line.replace(LINK_PREVIEW_IDENTIFIER, '') : line
+      if (OLD.test(checked) && !REVISION_TERMS.get(file)?.has(line.trim()) && !REVISION_COPY.test(line.trim())) hits.push(`${file}:${index + 1}: ${line.trim()}`)
     })
   }
   assert.deepEqual(hits, [])

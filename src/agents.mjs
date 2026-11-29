@@ -334,3 +334,84 @@ export async function syncCodexAgents(root) {
   }
   return { written, removed, skipped }
 }
+
+/* ── links for Codex and Claude Code (spec §7) ───────────────────────────── */
+
+export const SKILLS_DIR = Object.freeze(['.agent', 'skills'])
+export const AGENT_LINKS = Object.freeze([
+  Object.freeze({ path: '.claude/agents', target: '../.agent/agents' }),
+  Object.freeze({ path: '.codex/agents', target: '../.agent/targets/codex/agents' }),
+  Object.freeze({ path: '.agents/skills', target: '../.agent/skills' }),
+  Object.freeze({ path: '.claude/skills', target: '../.agent/skills' }),
+])
+const SYMLINK_HINT = 'if this checkout stores links as plain files (git config core.symlinks false), enable symlinks and check the path out again'
+
+// Preflight all canonical target directories before creating any of them.
+// Stop at the first missing segment; do not traverse files or symlinks.
+const LINK_TARGET_DIRS = [AGENTS_DIR, CODEX_AGENTS_DIR, SKILLS_DIR, SKILLS_DIR]
+
+/** @param {string} base @param {readonly string[]} parts */
+async function targetConflict(base, parts) {
+  let dir = base
+  for (const part of parts) {
+    dir = path.join(dir, part)
+    const info = await lstatOrNull(dir)
+    if (info === null) return null
+    if (!info.isDirectory()) return `${path.relative(base, dir)} is not a real directory`
+  }
+  return null
+}
+
+/** @typedef {{ path: string, target: string, state: 'missing'|'linked'|'conflict', detail?: string }} LinkState */
+
+/** @param {string} root @returns {Promise<LinkState[]>} */
+export async function planLinks(root) {
+  const base = await fs.realpath(root)
+  const out = []
+  for (const [index, link] of AGENT_LINKS.entries()) {
+    const full = path.join(base, link.path)
+    const parent = await lstatOrNull(path.dirname(full))
+    if (parent !== null && !parent.isDirectory()) {
+      out.push({ ...link, state: 'conflict', detail: `${path.dirname(link.path)} is not a real directory` })
+      continue
+    }
+    const info = await lstatOrNull(full)
+    if (info !== null && !(info.isSymbolicLink() && (await fs.readlink(full)) === link.target)) {
+      out.push({ ...link, state: 'conflict', detail: info.isFile() ? `${link.path} is a file; ${SYMLINK_HINT}` : `${link.path} already exists and is not this link` })
+      continue
+    }
+    const detail = await targetConflict(base, LINK_TARGET_DIRS[index])
+    if (detail !== null) out.push({ ...link, state: 'conflict', detail })
+    else out.push({ ...link, state: info === null ? 'missing' : 'linked' })
+  }
+  return out
+}
+
+/**
+ * Create the missing links. Any conflict stops the action before anything is
+ * changed; existing paths are never replaced.
+ * @param {string} root
+ */
+export async function applyLinks(root) {
+  const preview = await planLinks(root)
+  const conflicts = preview.filter(link => link.state === 'conflict')
+  if (conflicts.length > 0) {
+    throw fail('link-conflict', `Nothing was changed: ${conflicts.map(link => `${link.path} (${link.detail})`).join('; ')}.`, { links: preview })
+  }
+  await projectDir(root, AGENTS_DIR, { create: true })
+  await projectDir(root, SKILLS_DIR, { create: true })
+  await syncCodexAgents(root)
+  const base = await fs.realpath(root)
+  for (const link of preview) {
+    if (link.state !== 'missing') continue
+    const full = path.join(base, link.path)
+    await projectDir(base, [path.dirname(link.path)], { create: true })
+    try {
+      await fs.symlink(link.target, full)
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error
+      throw fail('link-conflict', `${link.path} appeared while linking; review it and try again.`, { links: await planLinks(root) })
+    }
+  }
+  return planLinks(root)
+}
