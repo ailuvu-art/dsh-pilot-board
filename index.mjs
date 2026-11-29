@@ -39,7 +39,7 @@ export async function apply(ctx, rawConfig = {}) {
 
 export function installHost(ctx, config, domainSpecs) {
   const log = (m) => ctx.logger?.warn?.(m)
-  const host = { config, service: null, feedback: null, api: null, ready: null, disposed: false }
+  const host = { config, service: null, feedback: null, agents: null, api: null, ready: null, disposed: false }
   /** @type {null | { close?: () => Promise<void> }} */
   let store = null
   let service = null
@@ -52,9 +52,9 @@ export function installHost(ctx, config, domainSpecs) {
     await store?.close?.()
   }, 'roadmap-board: service')
   host.ready = (async () => {
-    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }] = await Promise.all([
+    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createAgentService }] = await Promise.all([
       import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/lifecycle.mjs'),
-      import('./src/start.mjs'), import('./src/git.mjs'), import('./src/feedback.mjs'),
+      import('./src/start.mjs'), import('./src/git.mjs'), import('./src/feedback.mjs'), import('./src/agent-service.mjs'),
     ])
     store = await openTable(ctx, domainSpecs)
     if (host.disposed) return
@@ -79,6 +79,9 @@ export function installHost(ctx, config, domainSpecs) {
       knowsProject: projectId => service.listProjects().some(project => project.projectId === projectId),
     })
     host.feedback = feedback
+    // Project agents in `.agent/agents` of the main working tree (M7.1).
+    const agents = createAgentService({ rootOf: projectId => service.projectRoot(projectId) })
+    host.agents = agents
     const tracker = lifecycle.createTurnTracker()
     lifecycle.wireLifecycle(ctx, { service, config, log, tracker })
 
@@ -112,6 +115,7 @@ export function installHost(ctx, config, domainSpecs) {
         starter,
         startAvailable: () => sessionsPort.available(),
         feedback,
+        agents,
       })
       host.api = handler
       scope.effect(() => {

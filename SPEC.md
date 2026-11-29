@@ -369,6 +369,17 @@ M3.3 (docs/superpowers/specs/2026-11-28-revision-review-board-design.md). `Revis
 - A task card with revisions shows a collapsed section with the count and how many await a decision. Each revision shows its type and version, full ID, author, time and current decision; opened, its content (plain text), its decision history (newest first, with reasons) and the decision form: one reason box, Approve (reason optional) and Request changes (needs a reason). A decision carries the version the row showed; `stale-decision` shows a notice, keeps the reason draft and re-reads the list.
 - Compare: for a type with two or more revisions, pick two (default previous → latest) for a line diff; very large inputs show a notice instead.
 
+### 10.5 Project agents
+
+M7.1 (docs/superpowers/specs/2026-11-28-agent-directory-design.md §2–§3). Files live in `.agent/agents/<name>.md` of the project's main working tree; every directory on the way must be a real directory (never a link). `AgentView` = `{ name, description, body, hash, error, model: null, status: 'not-assigned'|'invalid' }`; `hash` is the sha256 of the file text (`null` for an entry that is not a regular file or is larger than 64 KB: the board cannot edit or remove it), `error` is why the file is invalid or `null`.
+
+- `GET /projects/:projectId/agents` → `{ agents: AgentView[] }`, sorted by name; `[]` without the directory. Invalid files are listed with `error` and `status: 'invalid'`.
+- `POST /projects/:projectId/agents` `{ name, description, body }` → 201 `{ agent }`. Creates the file; an existing name is `agent-conflict`.
+- `PUT /projects/:projectId/agents/:name` `{ description, body, hash }` → `{ agent }`. `hash` is the file the editor saw; frontmatter lines other than `name`/`description` are kept.
+- `POST /projects/:projectId/agents/:name/remove` `{ hash }` → `{ removed: name }`. Deletes the file only when `hash` matches.
+- Codes: `invalid-agent` (400, bad name, description, body or missing hash), `agent-not-found` (404), `agent-invalid` (422, `.agent` or `.agent/agents` is not a real directory), `agent-conflict` (409, body adds `agent`: the file as it is now), `agents-unavailable` (503), `unknown-project` (404), `not-a-project` (400, bare repository). Other methods → 405.
+- Writes are atomic (temporary file + rename) and serialised per project. The board never commits.
+
 ## 11. Configuration (`cordis.patch.yml`)
 
 | Key | Default | Meaning |

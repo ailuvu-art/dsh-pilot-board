@@ -222,6 +222,34 @@ window.__ModuleLoader__.load({
         'feedback.unsent': 'Unsent text (copy to keep)',
         'error.feedback-unavailable': 'Feedback storage could not be reached; try again.',
         'error.roadmap-missing': 'The roadmap on the base branch cannot be read right now; try again.',
+        'agents.title': 'Project agents',
+        'agents.count': '{count} agents',
+        'agents.hint': 'Agents live in .agent/agents of the main working tree. In each task, the main agent delegates work to them.',
+        'agents.loading': 'Loading agents…',
+        'agents.empty': 'No agents yet. Add one with New agent.',
+        'agents.new': 'New agent',
+        'agents.edit': 'Edit',
+        'agents.remove': 'Remove',
+        'agents.removeConfirm': 'Remove the file',
+        'agents.removeCancel': 'Keep',
+        'agents.invalid': 'Invalid file: {reason}',
+        'agents.reason': 'Reason: {reason}',
+        'agents.status.ready': 'ready',
+        'agents.status.not-assigned': 'no model — cannot be delegated to',
+        'agents.status.model-unavailable': 'model unavailable',
+        'agents.status.invalid': 'invalid',
+        'agents.form.newTitle': 'New agent',
+        'agents.form.editTitle': 'Edit {name}',
+        'agents.form.name': 'Name (a-z, 0-9, -)',
+        'agents.form.description': 'Purpose — when the main agent should use it',
+        'agents.form.body': 'Instructions',
+        'agents.form.save': 'Save',
+        'agents.form.cancel': 'Cancel',
+        'error.invalid-agent': 'The agent is not valid.',
+        'error.agent-invalid': 'The agent file is invalid.',
+        'error.agent-not-found': 'The agent no longer exists.',
+        'error.agent-conflict': 'The file changed on disk or already exists; the board now shows the current file. Review it and try again.',
+        'error.agents-unavailable': 'Project agents are not available on this Host.',
         'error.feedback-conflict': 'This item changed meanwhile and now shows its latest state. Your text is kept.',
         'error.invalid-feedback': 'The Host rejected this input.',
         'error.unknown-feedback': 'This feedback item no longer exists.',
@@ -525,6 +553,34 @@ window.__ModuleLoader__.load({
         'feedback.unsent': 'Nội dung chưa gửi (sao chép để giữ lại)',
         'error.feedback-unavailable': 'Không kết nối được kho lưu phản hồi; hãy thử lại.',
         'error.roadmap-missing': 'Hiện không đọc được lộ trình trên nhánh gốc; hãy thử lại.',
+        'agents.title': 'Tác tử của dự án',
+        'agents.count': '{count} tác tử',
+        'agents.hint': 'Tác tử nằm trong .agent/agents của working tree chính. Trong mỗi task, agent chính giao việc cho chúng.',
+        'agents.loading': 'Đang tải tác tử…',
+        'agents.empty': 'Chưa có tác tử nào. Thêm bằng nút Tác tử mới.',
+        'agents.new': 'Tác tử mới',
+        'agents.edit': 'Sửa',
+        'agents.remove': 'Xoá',
+        'agents.removeConfirm': 'Xoá file',
+        'agents.removeCancel': 'Giữ lại',
+        'agents.invalid': 'File không hợp lệ: {reason}',
+        'agents.reason': 'Lý do: {reason}',
+        'agents.status.ready': 'sẵn sàng',
+        'agents.status.not-assigned': 'chưa gán model — chưa nhận việc được',
+        'agents.status.model-unavailable': 'model không khả dụng',
+        'agents.status.invalid': 'không hợp lệ',
+        'agents.form.newTitle': 'Tác tử mới',
+        'agents.form.editTitle': 'Sửa {name}',
+        'agents.form.name': 'Tên (a-z, 0-9, -)',
+        'agents.form.description': 'Mục đích — khi nào agent chính nên dùng',
+        'agents.form.body': 'Hướng dẫn',
+        'agents.form.save': 'Lưu',
+        'agents.form.cancel': 'Huỷ',
+        'error.invalid-agent': 'Tác tử không hợp lệ.',
+        'error.agent-invalid': 'File tác tử không hợp lệ.',
+        'error.agent-not-found': 'Tác tử không còn tồn tại.',
+        'error.agent-conflict': 'File đã đổi trên đĩa hoặc đã tồn tại; bảng đang hiển thị file hiện tại. Hãy xem lại rồi thử lại.',
+        'error.agents-unavailable': 'Host này chưa hỗ trợ tác tử của dự án.',
         'error.feedback-conflict': 'Mục này vừa thay đổi và đang hiển thị trạng thái mới nhất. Nội dung bạn nhập vẫn được giữ.',
         'error.invalid-feedback': 'Host từ chối dữ liệu này.',
         'error.unknown-feedback': 'Mục phản hồi này không còn tồn tại.',
@@ -2252,6 +2308,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-error-code{color:var(--dsw-alias-state-error-primary);font-weight:600}
 .rb-notice{margin:0;padding:6px 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary)}
 .rb-notice-error{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
+.rb-agents{display:flex;flex-direction:column;gap:6px}
+.rb-agent-dir{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.rb-agent-dir-row{display:flex;flex-direction:column;gap:2px;padding:6px 0;border-top:1px solid var(--dsw-alias-border-l1)}
+.rb-agent-form{display:flex;flex-direction:column;gap:6px}
+.rb-agent-status{font-size:11px;color:var(--dsw-alias-label-secondary)}
+.rb-agent-status-ready{color:var(--dsw-alias-state-success-primary)}
+.rb-agent-status-not-assigned,.rb-agent-status-model-unavailable{color:var(--dsw-alias-state-warn-primary)}
+.rb-agent-status-invalid{color:var(--dsw-alias-state-error-primary)}
+.rb-btn-danger{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
+.rb-btn-danger:hover{background:var(--dsw-alias-interactive-bg-hover-danger)}
 .rb-notice-ok{border-color:var(--dsw-alias-state-success-secondary);color:var(--dsw-alias-label-primary)}
 .rb-timeline{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;max-height:320px;overflow:auto}
 .rb-timeline-row{display:grid;grid-template-columns:auto auto 1fr;gap:1px 6px;align-items:baseline;padding:3px 0;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px}
@@ -3733,6 +3799,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
             state.reconnectDelayMs === null ? t('connection.reconnecting')
               : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
           h(ErrorsBlock, { key: 'errors', errors: view.errors, t }),
+          projectId === null ? null : h(AgentsPanel, { key: `agents:${projectId}`, projectId, t }),
           projectId === null || view.project?.projectId !== projectId ? null
             : h(AttentionSection, { key: `attention:${projectId}`, projectId, view, index, t }),
           keptDrafts.length === 0 ? null : h('p', { key: 'kept-drafts', className: 'rb-notice', role: 'status' },
@@ -4422,6 +4489,185 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t })
     }
 
+    /* ── project agents (spec 2026-11-28-agent-directory §3) ─────────────── */
+
+    const agentsPath = (projectId, suffix = '') => `/projects/${encodeURIComponent(projectId)}/agents${suffix}`
+
+    /** GET /projects/:id/agents. */
+    async function loadAgents(projectId) {
+      const payload = await request(agentsPath(projectId))
+      return Array.isArray(payload?.agents) ? payload.agents : []
+    }
+
+    /** POST a new agent (`hash === null`) or PUT an edit; answers the saved agent. */
+    async function saveAgent(projectId, draft) {
+      const payload = draft.hash === null
+        ? await request(agentsPath(projectId), { method: 'POST', body: { name: draft.name, description: draft.description, body: draft.body } })
+        : await request(agentsPath(projectId, `/${encodeURIComponent(draft.name)}`), { method: 'PUT', body: { description: draft.description, body: draft.body, hash: draft.hash } })
+      return payload?.agent ?? null
+    }
+
+    /** POST /projects/:id/agents/:name/remove with the hash the human saw. */
+    function removeAgentRequest(projectId, name, hash) {
+      return request(agentsPath(projectId, `/${encodeURIComponent(name)}/remove`), { method: 'POST', body: { hash } })
+    }
+
+    const AGENT_STATUSES = ['ready', 'not-assigned', 'model-unavailable', 'invalid']
+
+    /** A failure from the agents API: the copy for its code, then the Host's reason. */
+    function AgentError({ error, t }) {
+      if (error === null || error === undefined) return null
+      const code = errorCode(error)
+      const key = `error.${code}`
+      const copy = hasCopy(t, key) ? t(key) : t('error.unknown', { code })
+      const message = String(error.message ?? '')
+      return h('p', { className: 'rb-notice rb-notice-error', role: 'alert' }, message === '' ? copy : `${copy} ${message}`)
+    }
+
+    /** New or edit form; the name is fixed once the agent exists. */
+    function AgentForm({ draft, busy, t, onCancel, onSave }) {
+      const [name, setName] = useState(() => draft.name)
+      const [description, setDescription] = useState(() => draft.description)
+      const [body, setBody] = useState(() => draft.body)
+      const isNew = draft.hash === null
+      const title = isNew ? t('agents.form.newTitle') : t('agents.form.editTitle', { name: draft.name })
+      const submit = (event) => {
+        event?.preventDefault?.()
+        onSave({ name: name.trim(), description, body, hash: draft.hash })
+      }
+      return h('form', { className: 'rb-card rb-agent-form', onSubmit: submit, 'aria-label': title },
+        h('h4', { className: 'rb-section-title' }, title),
+        h('label', { className: 'rb-label' }, t('agents.form.name'),
+          h('input', {
+            className: 'rb-input rb-mono', name: 'name', value: name, disabled: busy === true || !isNew,
+            autoComplete: 'off', spellCheck: false, maxLength: 64,
+            onChange: (event) => setName(String(event.target.value ?? '')),
+          })),
+        h('label', { className: 'rb-label' }, t('agents.form.description'),
+          h('input', {
+            className: 'rb-input', name: 'description', value: description, disabled: busy === true, maxLength: 1024,
+            onChange: (event) => setDescription(String(event.target.value ?? '')),
+          })),
+        h('label', { className: 'rb-label' }, t('agents.form.body'),
+          h('textarea', {
+            className: 'rb-input', name: 'body', rows: 8, value: body, disabled: busy === true,
+            onChange: (event) => setBody(String(event.target.value ?? '')),
+          })),
+        h('div', { className: 'rb-row' },
+          h('span', { className: 'rb-grow' }),
+          h('button', { type: 'button', className: 'rb-btn', disabled: busy === true, onClick: onCancel }, t('agents.form.cancel')),
+          h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: busy === true }, t('agents.form.save'))))
+    }
+
+    /** One agent: name, status, purpose (or why the file is invalid), actions; `modelControl` comes with Task 7. */
+    function AgentDirRow({ agent, t, busy, confirming, onEdit, onAskRemove, onCancelRemove, onRemove, modelControl = null }) {
+      const status = AGENT_STATUSES.includes(agent.status) ? agent.status : 'invalid'
+      const locked = busy === true || agent.hash === null
+      return h('li', { className: 'rb-agent-dir-row' },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('span', { className: 'rb-mono' }, String(agent.name)),
+          h('span', { className: `rb-agent-status rb-agent-status-${status}` }, t(`agents.status.${status}`)),
+          h('span', { className: 'rb-grow' }),
+          h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: onEdit }, t('agents.edit')),
+          confirming
+            ? [
+                h('button', { key: 'yes', type: 'button', className: 'rb-btn rb-btn-danger', disabled: busy === true, onClick: onRemove }, t('agents.removeConfirm')),
+                h('button', { key: 'no', type: 'button', className: 'rb-btn', disabled: busy === true, onClick: onCancelRemove }, t('agents.removeCancel')),
+              ]
+            : h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: onAskRemove }, t('agents.remove'))),
+        agent.error === null || agent.error === undefined
+          ? h('p', { className: 'rb-caption' }, String(agent.description))
+          : h('p', { className: 'rb-notice rb-notice-error' }, t('agents.invalid', { reason: String(agent.error) })),
+        typeof agent.reason === 'string' && agent.reason !== '' ? h('p', { className: 'rb-caption' }, t('agents.reason', { reason: agent.reason })) : null,
+        modelControl)
+    }
+
+    const NEW_DRAFT = Object.freeze({ name: '', description: '', body: '', hash: null })
+
+    /**
+     * The project-level agents section. Collapsed by default; opening it loads
+     * the agents. `initial` seeds state (tests and snapshots).
+     * @param {{ projectId: string|null, t: Function, initial?: { open?: boolean, agents?: any[], draft?: any } }} props
+     */
+    function AgentsPanel({ projectId, t, initial }) {
+      const [open, setOpen] = useState(() => initial?.open === true)
+      const [agents, setAgents] = useState(() => initial?.agents ?? null)
+      const [draft, setDraft] = useState(() => initial?.draft ?? null)
+      const [confirming, setConfirming] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+
+      const refresh = useCallback(() => {
+        if (typeof projectId !== 'string' || projectId === '') return Promise.resolve()
+        return loadAgents(projectId).then(setAgents, (failure) => {
+          setError(failure)
+          setAgents(previous => previous ?? [])
+        })
+      }, [projectId])
+      useEffect(() => {
+        if (open) void refresh()
+      }, [open, refresh])
+
+      /** One request at a time; a stale save reloads the form with the file as it is now (spec §3). */
+      const run = (work) => {
+        setBusy(true)
+        setError(null)
+        return Promise.resolve().then(work).then(
+          (value) => {
+            setBusy(false)
+            return value
+          },
+          (failure) => {
+            setBusy(false)
+            setError(failure)
+            const current = failure?.details?.agent
+            if (failure?.code === 'agent-conflict' && current !== null && typeof current === 'object' && typeof current.hash === 'string' && draft !== null && draft.hash !== null) {
+              setDraft({ name: current.name, description: current.description, body: current.body, hash: current.hash })
+            }
+            // The list is stale: show the files as they are now, so a retry uses the current hash.
+            if (failure?.code === 'agent-conflict' || failure?.code === 'agent-not-found') {
+              setConfirming(null)
+              void refresh()
+            }
+            throw failure
+          },
+        )
+      }
+      const save = (next) => run(() => saveAgent(projectId, next)).then(() => {
+        setDraft(null)
+        return refresh()
+      }).catch(() => {})
+      const remove = (agent) => run(() => removeAgentRequest(projectId, agent.name, agent.hash)).then(() => {
+        setConfirming(null)
+        return refresh()
+      }).catch(() => {})
+
+      const list = Array.isArray(agents) ? agents : []
+      const rows = list.map(agent => h(AgentDirRow, {
+        key: agent.name, agent, t, busy, confirming: confirming === agent.name,
+        onEdit: () => setDraft({ name: agent.name, description: agent.description, body: agent.body, hash: agent.hash }),
+        onAskRemove: () => setConfirming(agent.name),
+        onCancelRemove: () => setConfirming(null),
+        onRemove: () => remove(agent),
+      }))
+      return h('section', { className: 'rb-card rb-agents', 'aria-label': t('agents.title') },
+        h('div', { className: 'rb-row' },
+          h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: () => setOpen(value => !value) },
+            h('h3', { className: 'rb-section-title' }, t('agents.title'))),
+          agents === null ? null : h('span', { className: 'rb-caption' }, t('agents.count', { count: list.length })),
+          h('span', { className: 'rb-grow' }),
+          open ? h('button', { type: 'button', className: 'rb-btn', disabled: busy || draft !== null, onClick: () => setDraft({ ...NEW_DRAFT }) }, t('agents.new')) : null),
+        open ? h('p', { className: 'rb-caption' }, t('agents.hint')) : null,
+        open ? h(AgentError, { error, t }) : null,
+        open && draft !== null
+          ? h(AgentForm, { key: draft.hash ?? 'new', draft, busy, t, onCancel: () => { setDraft(null); setError(null) }, onSave: save })
+          : null,
+        !open ? null
+          : agents === null ? h('p', { className: 'rb-notice', role: 'status' }, t('agents.loading'))
+            : list.length === 0 ? h('p', { className: 'rb-notice' }, t('agents.empty'))
+              : h('ul', { className: 'rb-agent-dir', 'aria-label': t('agents.title') }, rows))
+    }
+
     /* ── registration ─────────────────────────────────────────────────────── */
 
     /**
@@ -4636,6 +4882,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /** Pieces the unit test drives through `face.testHooks`; `apply` stays the only entry the module system acts on. */
     function testHooks() {
       return {
+        /** The project agents section; `initial` seeds open/agents/draft. */
+        agentsPanel: (props) => AgentsPanel(props),
+        agentForm: (props) => AgentForm(props),
+        agentRequests: {
+          list: (projectId) => loadAgents(projectId),
+          save: (projectId, draft) => saveAgent(projectId, draft),
+          remove: (projectId, name, hash) => removeAgentRequest(projectId, name, hash),
+        },
         renderSnapshot: (view, t, sessionId, loadError, openSession, capabilities) => renderSnapshot(view, t, sessionId, loadError, openSession, capabilities),
         /** Open a just-started session, retrying while the client does not list it; `wait` replaces the timer. */
         openWithRetry: (openSession, sessionId, options) => openWithRetry(openSession, sessionId, options),

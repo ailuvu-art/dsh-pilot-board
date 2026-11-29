@@ -68,10 +68,11 @@ const releaseChannel = (channels, projectId, channel) => {
  *   starter?: { start: (input: { projectId: string, taskId: string, mode: string, sessionId?: string }) => Promise<object> } | null,
  *   startAvailable?: () => boolean,
  *   feedback?: ReturnType<typeof import('./feedback.mjs').createFeedbackService> | null,
+ *   agents?: ReturnType<typeof import('./agent-service.mjs').createAgentService> | null,
  * }} options
  * @returns {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>) & { close: () => void }}
  */
-export function createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback } = {}) {
+export function createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback, agents } = {}) {
   if (service === undefined || service === null) throw new TypeError('createApiHandler needs a service')
   /** @type {Map<string, { listeners: Set<(view: object) => void>, unsubscribe?: () => void }>} */
   const channels = new Map()
@@ -398,6 +399,21 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, service.getRevision({ projectId: pathParam(revision[1]), revisionId: pathParam(revision[2]) }))
     }
 
+    const agentsRoute = /^\/projects\/([^/]+)\/agents(?:\/([^/]+)(?:\/(remove))?)?$/.exec(rest)
+    if (agentsRoute !== null) {
+      const [, rawProject, rawName, action] = agentsRoute
+      const allow = rawName === undefined ? 'GET, POST' : action === undefined ? 'PUT' : 'POST'
+      if (!allow.split(', ').includes(method)) return methodNotAllowed(allow)
+      if (agents === undefined || agents === null) throw fail('agents-unavailable', 'Project agents are not available on this Host.')
+      const projectId = pathParam(rawProject)
+      if (rawName === undefined) {
+        if (method === 'GET') return sendJson(res, 200, { agents: await agents.list(projectId) })
+        return sendJson(res, 201, { agent: await agents.create(projectId, await readBody(req)) })
+      }
+      const name = pathParam(rawName)
+      if (action === undefined) return sendJson(res, 200, { agent: await agents.update(projectId, name, await readBody(req)) })
+      return sendJson(res, 200, await agents.remove(projectId, name, await readBody(req)))
+    }
     if (rest === '/capabilities') {
       if (method !== 'GET') return methodNotAllowed('GET')
       return sendJson(res, 200, { start: startAvailable?.() ?? Boolean(starter) })
