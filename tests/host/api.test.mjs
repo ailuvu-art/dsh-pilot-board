@@ -9,7 +9,7 @@
  */
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -1207,4 +1207,16 @@ test('agent links: preview and apply through HTTP', async (t) => {
   assert.deepEqual(preview.body.links.map(link => link.state), ['missing', 'missing', 'missing', 'missing'])
   const applied = await request(origin, 'POST', '/projects/proj-a/agent-links', {})
   assert.deepEqual([applied.status, applied.body.links.map(link => link.state)], [200, ['linked', 'linked', 'linked', 'linked']])
+})
+
+test('agent links: a conflict is 409 link-conflict with the links', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'rb-api-links-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const agents = createAgentService({ rootOf: () => root })
+  const { origin } = await server({ agents })
+  mkdirSync(join(root, '.claude', 'agents'), { recursive: true })
+  const refused = await request(origin, 'POST', '/projects/proj-a/agent-links', {})
+  assert.deepEqual([refused.status, refused.body.code, refused.body.links[0].state], [409, 'link-conflict', 'conflict'])
+  const wrong = await request(origin, 'DELETE', '/projects/proj-a/agent-links')
+  assert.equal(wrong.status, 405)
 })

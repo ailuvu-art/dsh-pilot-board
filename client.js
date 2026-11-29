@@ -4621,13 +4621,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /** GET /projects/:id/agent-links: what the link action would do. */
     async function loadLinks(projectId) {
       const payload = await request(`/projects/${encodeURIComponent(projectId)}/agent-links`)
-      return Array.isArray(payload?.links) ? payload.links : []
+      return { links: Array.isArray(payload?.links) ? payload.links : [], warning: null }
     }
 
     /** POST /projects/:id/agent-links: create the missing links. */
     async function applyLinksRequest(projectId) {
       const payload = await request(`/projects/${encodeURIComponent(projectId)}/agent-links`, { method: 'POST', body: {} })
-      return Array.isArray(payload?.links) ? payload.links : []
+      return { links: Array.isArray(payload?.links) ? payload.links : [], warning: typeof payload?.warning === 'string' ? payload.warning : null }
     }
 
     const LINK_STATES = ['missing', 'linked', 'conflict']
@@ -4637,12 +4637,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [links, setLinks] = useState(() => initial ?? null)
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState(null)
+      const [warning, setWarning] = useState(null)
       const act = (work) => {
         setBusy(true)
         setError(null)
+        setWarning(null)
         return Promise.resolve().then(work).then((value) => {
           setBusy(false)
-          setLinks(value)
+          setLinks(value.links)
+          setWarning(value.warning)
         }, (failure) => {
           setBusy(false)
           setError(failure)
@@ -4658,6 +4661,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('button', { type: 'button', className: 'rb-btn', disabled: busy, onClick: () => act(() => loadLinks(projectId)) }, t('agents.links.preview')),
           links === null ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy || !canApply, onClick: () => act(() => applyLinksRequest(projectId)) }, t('agents.links.apply'))),
         h(AgentError, { error, t }),
+        warning === null ? null : h('p', { className: 'rb-notice', role: 'status' }, warning),
         links === null ? null : h('ul', { className: 'rb-agent-dir' }, list.map(link => {
           const state = LINK_STATES.includes(link.state) ? link.state : 'conflict'
           return h('li', { key: link.path, className: 'rb-row rb-wrap' },

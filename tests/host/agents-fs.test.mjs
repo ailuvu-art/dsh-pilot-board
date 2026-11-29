@@ -222,3 +222,23 @@ test('a conflicting canonical directory blocks setup before any directory is cre
   assert.deepEqual(await readdir(path.join(root, '.agent')), ['targets'])
   assert.equal(await readFile(path.join(root, '.agent/targets/codex'), 'utf8'), 'keep')
 })
+
+test('a link parent replaced after the preview is reported as link-conflict', async () => {
+  const root = await project()
+  const real = (await import('node:fs/promises')).default
+  const original = real.mkdir
+  // Simulate a racing process: when setup creates .codex, a file named .codex appears first.
+  real.mkdir = async (dir, ...rest) => {
+    if (path.basename(String(dir)) === '.codex') {
+      await writeFile(dir, 'racer')
+      real.mkdir = original
+    }
+    return original.call(real, dir, ...rest)
+  }
+  try {
+    await assert.rejects(applyLinks(root), error => error.code === 'link-conflict' && Array.isArray(error.details.links))
+  } finally {
+    real.mkdir = original
+  }
+  assert.equal(await readFile(path.join(root, '.codex'), 'utf8'), 'racer')
+})

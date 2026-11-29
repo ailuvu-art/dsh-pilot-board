@@ -84,3 +84,16 @@ test('a hand-written Codex copy is kept and reported in the save answer', async 
   assert.match(created.warning, /hand-written.*reviewer\.toml/)
   assert.equal(await readFile(file, 'utf8'), 'name = "manual"\n')
 })
+
+test('the link action reports a hand-written Codex copy instead of hiding it', async () => {
+  const { root, agents } = await setup()
+  await agents.create('p1', REVIEWER)
+  const file = path.join(root, '.agent/targets/codex/agents/reviewer.toml')
+  await writeFile(file, 'name = "manual"\n')
+  const result = await agents.applyLinks('p1')
+  assert.deepEqual(result.links.map(link => link.state), ['linked', 'linked', 'linked', 'linked'])
+  assert.match(result.warning, /hand-written.*reviewer\.toml/)
+  assert.equal(await readFile(file, 'utf8'), 'name = "manual"\n')
+  const clean = await setup()
+  assert.equal('warning' in await clean.agents.applyLinks('p1'), false)
+})

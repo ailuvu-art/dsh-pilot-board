@@ -422,8 +422,9 @@ M7.1 (docs/superpowers/specs/2026-11-28-agent-directory-design.md §2–§3). Fi
 **M7.4 CLI links:** `LinkState` = `{ path, target, state: 'missing'|'linked'|'conflict', detail? }`.
 
 - `GET /projects/:projectId/agent-links` → `{ links: LinkState[] }`, a read-only preview of the four relative links into `.agent/`.
-- `POST /projects/:projectId/agent-links` `{}` → `{ links: LinkState[] }`. Ensures real directories for the targets and link parents, refreshes generated Codex TOML, and creates missing links without replacing existing paths.
-- `link-conflict` (409, body adds `links`) reports conflicting paths. Conflicts found before setup leave the project unchanged.
+- `POST /projects/:projectId/agent-links` `{}` → `{ links: LinkState[], warning? }`. Ensures real directories for the targets and link parents, refreshes generated Codex TOML, and creates missing links without replacing existing paths. `warning` names hand-written files in `.agent/targets/codex/agents` that were kept instead of regenerated; the board shows it.
+- Agent create, update and remove answers may also carry `warning` when the Codex copy could not be updated; the Markdown save itself succeeded.
+- `link-conflict` (409, body adds `links`) reports conflicting paths. Conflicts found before setup leave the project unchanged; a path that changes during setup also stops with `link-conflict`. `agents-unavailable` (503); other methods → 405 (`Allow: GET, POST`).
 
 ## 11. Configuration (`cordis.patch.yml`)
 

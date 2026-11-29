@@ -3412,3 +3412,22 @@ test('the link action previews, then a link-conflict shows the conflicting path 
     globalThis.fetch = defaultFetch
   }
 })
+
+test('Create links shows the Host warning about a hand-written Codex copy', async () => {
+  const t = translate(locales.en)
+  const harness = hookHarness()
+  const missing = [{ path: '.codex/agents', target: '../.agent/targets/codex/agents', state: 'missing' }]
+  globalThis.fetch = async (url, init = {}) => init.method === 'POST'
+    ? { ok: true, status: 200, statusText: 'OK', json: async () => ({ links: [{ ...missing[0], state: 'linked' }], warning: 'Codex copy not updated for hand-written files: reviewer.toml.' }) }
+    : { ok: true, status: 200, statusText: 'OK', json: async () => ({ links: missing }) }
+  try {
+    const render = () => harness.render(() => expandTree(face.testHooks().agentLinks({ projectId: 'p1', t, initial: missing })))
+    render().find(node => node.type === 'button' && textOf(node) === 'Create links').props.onClick()
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve))
+    const text = textOf(render())
+    assert.match(text, /linked/)
+    assert.match(text, /hand-written files: reviewer\.toml/)
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+})

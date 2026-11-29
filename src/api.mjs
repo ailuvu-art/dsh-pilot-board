@@ -408,7 +408,7 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       const projectId = pathParam(linksRoute[1])
       if (method === 'GET') return sendJson(res, 200, { links: await agents.links(projectId) })
       await readBody(req)
-      return sendJson(res, 200, { links: await agents.applyLinks(projectId) })
+      return sendJson(res, 200, await agents.applyLinks(projectId))
     }
 
     const agentsRoute = /^\/projects\/([^/]+)\/agents(?:\/([^/]+)(?:\/(remove))?)?$/.exec(rest)

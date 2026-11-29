@@ -77,9 +77,16 @@ export function createAgentService({ rootOf }) {
       return files.planLinks(await root(projectId))
     },
 
-    /** @param {string} projectId */
+    /**
+     * Create the links; files.applyLinks regenerates the Codex copy, and the
+     * second (no-op) sync here reports any skipped hand-written files.
+     * @param {string} projectId
+     */
     applyLinks(projectId) {
-      return serialize(String(projectId), async () => files.applyLinks(await root(projectId)))
+      return serialize(String(projectId), async () => {
+        const dir = await root(projectId)
+        return withCodexCopy(dir, { links: await files.applyLinks(dir) })
+      })
     },
 
     /** @param {string} projectId @param {{ name?: unknown, description?: unknown, body?: unknown }} input */

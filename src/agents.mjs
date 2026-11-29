@@ -405,7 +405,14 @@ export async function applyLinks(root) {
   for (const link of preview) {
     if (link.state !== 'missing') continue
     const full = path.join(base, link.path)
-    await projectDir(base, [path.dirname(link.path)], { create: true })
+    try {
+      await projectDir(base, [path.dirname(link.path)], { create: true })
+    } catch (error) {
+      if (error?.code !== 'agent-invalid') throw error
+      throw fail('link-conflict', `${path.dirname(link.path)} changed while linking; review it and try again.`, { links: await planLinks(root) })
+    }
+    // Node has no symlinkat: a local process swapping the parent for a link
+    // between the check above and symlink() is an accepted residual race.
     try {
       await fs.symlink(link.target, full)
     } catch (error) {
