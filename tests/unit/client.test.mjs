@@ -290,12 +290,18 @@ test('apply registers the tab type, both slots, and the locale', () => {
   assert.equal(locales[0].dicts.vi['tab.title'], 'Lộ trình')
 
   // Slots: the body and the live title, both keyed by the tab id.
-  assert.deepEqual(slots.map(slot => slot.name), ['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title'])
-  for (const slot of slots) {
+  assert.deepEqual(slots.map(slot => slot.name), ['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'main', 'sidebar.panellist'])
+  for (const slot of slots.slice(0, 3)) {
     assert.equal(slot.key, 'dsh-roadmap-board')
     assert.equal(slot.locale, 'roadmapBoard')
     assert.equal(typeof slot.component, 'function')
   }
+  // M9.1: the Kanban panel's left-sidebar entry addresses the `main` key by the same id.
+  const entry = slots[3]
+  assert.equal(entry.id, 'dsh-roadmap-board')
+  assert.equal(entry.locale, 'roadmapBoard')
+  assert.equal(entry.label(), 'roadmapBoard:kanban.panel')
+  assert.equal(typeof entry.component, 'function')
 
   // Every registration rides an effect so an unload removes it.
   assert.ok(effects.includes('roadmap-board: tab type'))
@@ -396,7 +402,7 @@ test('the claimant link is resolved lazily and called with the Session id', asyn
 test('without uiWorkspace at apply time the board still registers; a later one is used', async () => {
   let workspace
   const slots = applyWith({ get: (name) => (name === 'uiWorkspace' ? workspace : undefined) })
-  assert.equal(slots.length, 2, 'both slots register without the optional service')
+  assert.equal(slots.length, 4, 'every slot registers without the optional service')
   // No service yet: the link answers, and the board says why it did not open.
   const early = await claimantCard(slots, 's-late').props.handlers.openSession('sess-claimant-1')
   assert.deepEqual(early, { ok: false, code: 'no-workspace' })
@@ -450,7 +456,7 @@ test('a shell without uiWorkspace or sidebarRightTabs still activates', () => {
     },
   }
   assert.doesNotThrow(() => face.apply(ctx))
-  assert.equal(slots.length, 2)
+  assert.equal(slots.length, 4)
   assert.doesNotThrow(() => slots[0].component({ sessionId: 's-shell' }))
 })
 

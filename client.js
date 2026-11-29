@@ -321,6 +321,40 @@ window.__ModuleLoader__.load({
         'error.unknown-revision': 'That revision is no longer known to the board.',
         'error.invalid-revision-id': 'That revision ID is not valid.',
         'error.unavailable': 'Storage on this Host is not available right now.',
+        'kanban.panel': 'Roadmap board',
+        'kanban.column.locked': 'Locked',
+        'kanban.column.ready': 'Ready',
+        'kanban.column.running': 'Running',
+        'kanban.column.review': 'Review',
+        'kanban.column.done': 'Done',
+        'kanban.hint.locked': 'Waiting for dependencies',
+        'kanban.hint.ready': 'Can start now',
+        'kanban.hint.running': 'Agent working or blocked',
+        'kanban.hint.review': 'Waiting for your review',
+        'kanban.hint.done': 'Approved',
+        'kanban.columnLabel': '{name}, {count} tasks',
+        'kanban.empty': 'No tasks',
+        'kanban.doneShow': 'Show the Done column ({count})',
+        'kanban.doneHide': 'Collapse the Done column',
+        'kanban.search': 'Search tasks',
+        'kanban.searchPlaceholder': 'Search id or title… ( / )',
+        'kanban.milestones': 'Filter by milestone',
+        'kanban.chipLabel': '{id} {title}, {done} of {total} done',
+        'kanban.filtered': 'Showing {shown} of {total} tasks',
+        'kanban.clearFilters': 'Clear filters',
+        'kanban.progress': '{done}/{total} done · {percent}%',
+        'kanban.segments': 'Tasks by column: {summary}',
+        'kanban.cardLabel': '{id}: {title} ({column})',
+        'kanban.flag.questions': '{count} open questions',
+        'kanban.flag.revisions': '{count} awaiting decision',
+        'kanban.flag.blocked': 'Blocked',
+        'kanban.flag.waiting': 'Waiting for {ids}',
+        'kanban.flag.more': '+{count}',
+        'kanban.review': 'Review',
+        'kanban.drawer': 'Task {id}: {title}',
+        'kanban.close': 'Close task details',
+        'kanban.attentionQuestions': '{count} open questions',
+        'kanban.attentionBlockers': '{count} blocked',
       }
     }
 
@@ -591,6 +625,40 @@ window.__ModuleLoader__.load({
         'error.unknown-revision': 'Bảng không còn biết bản sửa đổi này.',
         'error.invalid-revision-id': 'Mã bản sửa đổi không hợp lệ.',
         'error.unavailable': 'Nơi lưu trữ trên Host này hiện không dùng được.',
+        'kanban.panel': 'Bảng lộ trình',
+        'kanban.column.locked': 'Bị khóa',
+        'kanban.column.ready': 'Sẵn sàng',
+        'kanban.column.running': 'Đang chạy',
+        'kanban.column.review': 'Chờ duyệt',
+        'kanban.column.done': 'Xong',
+        'kanban.hint.locked': 'Chờ phụ thuộc',
+        'kanban.hint.ready': 'Bắt đầu được ngay',
+        'kanban.hint.running': 'Agent đang làm hoặc bị chặn',
+        'kanban.hint.review': 'Chờ bạn duyệt',
+        'kanban.hint.done': 'Đã duyệt',
+        'kanban.columnLabel': '{name}, {count} nhiệm vụ',
+        'kanban.empty': 'Không có nhiệm vụ',
+        'kanban.doneShow': 'Hiện cột Xong ({count})',
+        'kanban.doneHide': 'Thu gọn cột Xong',
+        'kanban.search': 'Tìm nhiệm vụ',
+        'kanban.searchPlaceholder': 'Tìm mã hoặc tiêu đề… ( / )',
+        'kanban.milestones': 'Lọc theo cột mốc',
+        'kanban.chipLabel': '{id} {title}, đã xong {done}/{total}',
+        'kanban.filtered': 'Đang hiện {shown}/{total} nhiệm vụ',
+        'kanban.clearFilters': 'Xóa bộ lọc',
+        'kanban.progress': '{done}/{total} đã xong · {percent}%',
+        'kanban.segments': 'Nhiệm vụ theo cột: {summary}',
+        'kanban.cardLabel': '{id}: {title} ({column})',
+        'kanban.flag.questions': '{count} câu hỏi chưa trả lời',
+        'kanban.flag.revisions': '{count} chờ quyết định',
+        'kanban.flag.blocked': 'Bị chặn',
+        'kanban.flag.waiting': 'Chờ {ids}',
+        'kanban.flag.more': '+{count}',
+        'kanban.review': 'Duyệt',
+        'kanban.drawer': 'Nhiệm vụ {id}: {title}',
+        'kanban.close': 'Đóng chi tiết nhiệm vụ',
+        'kanban.attentionQuestions': '{count} câu hỏi chưa trả lời',
+        'kanban.attentionBlockers': '{count} bị chặn',
       }
     }
 
@@ -2217,6 +2285,76 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-diff-add{color:var(--dsw-alias-state-success-primary);background:var(--dsw-alias-fill-l1)}
 .rb-diff-del{color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-fill-l1);text-decoration:line-through}
 .rb-diff-add .rb-diff-mark,.rb-diff-del .rb-diff-mark{color:inherit}
+.rb-kb{position:relative;box-sizing:border-box;display:flex;flex-direction:column;flex:1 1 auto;height:100%;min-height:0;min-width:0;overflow:hidden;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);overflow-wrap:anywhere}
+.rb-kb-head{display:flex;flex-direction:column;gap:8px;padding:12px 16px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.rb-kb-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.rb-kb-project{max-width:240px}
+.rb-kb-title{margin:0;font-size:15px;font-weight:600;line-height:1.3;min-width:0;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-kb-ellipsis{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-kb-seg{display:flex;gap:1px;height:6px;flex:0 1 240px;min-width:100px;border-radius:999px;overflow:hidden;background:var(--dsw-alias-interactive-bg-hover)}
+.rb-kb-seg>span{display:block;min-width:2px;background:var(--rb-tone)}
+.rb-kb-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rb-kb-search{display:flex;align-items:center;gap:6px;box-sizing:border-box;height:28px;padding:0 8px;flex:1 1 200px;max-width:300px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-tertiary)}
+.rb-kb-search:focus-within{border-color:var(--dsw-alias-border-selected)}
+.rb-kb-search input{flex:1 1 auto;min-width:0;border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;outline:none}
+.rb-kb-chips{display:flex;gap:4px;flex-wrap:wrap}
+.rb-kb-chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}
+.rb-kb-chip:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.rb-kb-chip[aria-pressed=false]{background:transparent;color:var(--dsw-alias-label-tertiary);text-decoration:line-through}
+.rb-kb-swatch{width:8px;height:8px;border-radius:2px;flex:none;background:var(--rb-mc)}
+.rb-kb-chip[aria-pressed=false] .rb-kb-swatch{background:transparent;box-shadow:inset 0 0 0 1px var(--rb-mc)}
+.rb-kb-chip:focus-visible,.rb-kb-card:focus-visible,.rb-kb-expand:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
+.rb-kb-attn{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:var(--dsw-radius-md);border:1px solid var(--dsw-alias-state-warn-secondary);background:var(--dsw-alias-bg-layer-1)}
+.rb-kb-attn-icon{display:inline-flex;color:var(--dsw-alias-state-warn-primary)}
+.rb-kb-notice{margin:8px 16px 0}
+.rb-kb-status{padding:16px}
+.rb-kb-board{flex:1 1 auto;min-height:0;display:flex;gap:10px;padding:12px 16px;overflow:auto;align-items:flex-start}
+.rb-kb-col{--rb-tone:var(--dsw-alias-label-tertiary);box-sizing:border-box;flex:1 1 0;min-width:220px;max-height:100%;display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1)}
+.rb-kb-c-locked{--rb-tone:var(--dsw-alias-label-tertiary)}
+.rb-kb-c-ready{--rb-tone:var(--dsw-alias-state-success-primary)}
+.rb-kb-c-running{--rb-tone:var(--dsw-alias-state-business-primary)}
+.rb-kb-c-review{--rb-tone:var(--dsw-alias-state-warn-primary)}
+.rb-kb-c-done{--rb-tone:var(--dsw-alias-state-done-primary)}
+.rb-kb-colhead{display:flex;align-items:center;gap:6px;padding:8px 10px 2px}
+.rb-kb-colname{margin:0;font-size:12px;font-weight:600}
+.rb-kb-tone{width:3px;height:14px;border-radius:2px;flex:none;background:var(--rb-tone)}
+.rb-kb-colicon{display:inline-flex;color:var(--rb-tone)}
+.rb-kb-count{font-size:11px;font-weight:600;padding:0 6px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
+.rb-kb-hint{margin:0;padding:0 10px 6px;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.rb-kb-empty{margin:0;padding:6px 10px 12px;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.rb-kb-list{list-style:none;margin:0;padding:2px 8px 10px;display:flex;flex-direction:column;gap:6px;overflow-y:auto;min-height:0}
+.rb-kb-collapsed{flex:0 0 44px;min-width:44px;align-self:stretch;max-height:100%}
+.rb-kb-expand{display:flex;align-items:center;gap:6px;box-sizing:border-box;width:100%;flex:1 1 auto;padding:10px 0;border:0;border-radius:inherit;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer;writing-mode:vertical-rl}
+.rb-kb-expand:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.rb-kb-m0{--rb-mc:var(--dsw-alias-state-business-primary)}
+.rb-kb-m1{--rb-mc:var(--dsw-alias-state-done-primary)}
+.rb-kb-m2{--rb-mc:var(--dsw-alias-state-success-primary)}
+.rb-kb-m3{--rb-mc:var(--dsw-alias-state-warn-primary)}
+.rb-kb-m4{--rb-mc:var(--dsw-alias-json-tree-property)}
+.rb-kb-m5{--rb-mc:var(--dsw-alias-chart-messages)}
+.rb-kb-m6{--rb-mc:var(--dsw-alias-state-error-secondary)}
+.rb-kb-m7{--rb-mc:var(--dsw-alias-chart-system)}
+.rb-kb-card{display:flex;flex-direction:column;gap:6px;padding:8px 9px;border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--rb-mc);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.rb-kb-card:hover{border-color:var(--dsw-alias-border-l2);border-left-color:var(--rb-mc)}
+.rb-kb-card[aria-current=true]{box-shadow:0 0 0 2px var(--dsw-alias-border-selected)}
+.rb-kb-cardtop{display:flex;align-items:center;gap:6px;min-width:0}
+.rb-kb-tag{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;padding:0 5px;border-radius:4px;border-left:2px solid var(--rb-mc);background:color-mix(in srgb,var(--rb-mc) 16%,transparent);color:var(--dsw-alias-label-primary);white-space:nowrap}
+.rb-kb-cardtitle{font-weight:500;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rb-kb-card-done .rb-kb-cardtitle{color:var(--dsw-alias-label-secondary)}
+.rb-kb-donemark{display:inline-flex;color:var(--dsw-alias-state-done-primary)}
+.rb-kb-avatar{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;flex:none;font-size:9px;font-weight:700;letter-spacing:.02em;background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-on-color)}
+.rb-kb-flags{display:flex;flex-wrap:wrap;gap:4px}
+.rb-kb-flag{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:999px;border:1px solid currentColor;font-size:11px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.rb-kb-flag-question{color:var(--dsw-alias-state-business-primary)}
+.rb-kb-flag-revision{color:var(--dsw-alias-state-warn-primary)}
+.rb-kb-flag-blocked{color:var(--dsw-alias-state-error-primary)}
+.rb-kb-flag-waiting{color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l2)}
+.rb-kb-glyph{flex:none}
+.rb-kb-drawer{position:absolute;top:0;right:0;bottom:0;z-index:4;box-sizing:border-box;width:min(480px,100%);display:flex;flex-direction:column;background:var(--dsw-alias-bg-base);border-left:1px solid var(--dsw-alias-border-l2);box-shadow:-8px 0 24px var(--dsw-alias-bg-mask-1)}
+.rb-kb-drawerhead{display:flex;align-items:center;gap:8px;min-width:0;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.rb-kb-colchip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--rb-tone);color:var(--rb-tone);font-size:11px;font-weight:600;white-space:nowrap}
+.rb-kb-drawerbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+@media (prefers-reduced-motion:reduce){.rb-kb *{transition:none!important;animation:none!important}}
 `
     let ownsStyle = false
 
@@ -2596,9 +2734,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** One task: ID, title, badge, claim facts, dependencies, text, timeline. */
-    function TaskCard({ task, milestoneId, index, now, disabled, handlers, t }) {
-      const [showDescription, setShowDescription] = useState(false)
-      const [showTimeline, setShowTimeline] = useState(false)
+    function TaskCard({ task, milestoneId, index, now, disabled, handlers, t, expanded }) {
+      // The Kanban drawer opens a card with its description and timeline shown.
+      const [showDescription, setShowDescription] = useState(expanded === true)
+      const [showTimeline, setShowTimeline] = useState(expanded === true)
       const description = plainText(task.description)
       const depends = (Array.isArray(task.depends) ? task.depends : []).filter(id => typeof id === 'string')
       const claimant = typeof task.claim?.sessionId === 'string' && task.claim.sessionId !== '' ? task.claim.sessionId : null
@@ -2797,24 +2936,35 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /** BoardView does not change when just a question or acknowledgment is saved. */
     const ATTENTION_REFRESH_MS = 5_000
 
-    function AttentionSection({ projectId, view, index, t }) {
+    /**
+     * One project's questions while mounted: polled every
+     * {@link ATTENTION_REFRESH_MS} and re-read on every BoardView. No project
+     * (null) reads nothing.
+     */
+    function useAttention(projectId, view) {
       const [state, setState] = useState(emptyAttention)
       const control = useRef(null)
       useEffect(() => {
+        if (typeof projectId !== 'string' || projectId === '') return undefined
         const active = createAttention(projectId, setState)
         control.current = active
         const timer = setInterval(active.refresh, ATTENTION_REFRESH_MS)
         return () => {
           clearInterval(timer)
           active.dispose()
-          control.current = null
+          if (control.current === active) control.current = null
         }
       }, [projectId])
       // A new BoardView (including a manual reload or SSE frame) also refreshes attention.
       useEffect(() => {
         void control.current?.refresh()
       }, [projectId, view])
-      return h(AttentionContent, { index, t, state, controls: control.current })
+      return { state, controls: control.current }
+    }
+
+    function AttentionSection({ projectId, view, index, t }) {
+      const { state, controls } = useAttention(projectId, view)
+      return h(AttentionContent, { index, t, state, controls })
     }
 
     function AttentionContent({ index, t, state, controls }) {
@@ -3302,6 +3452,110 @@ textarea.rb-input{min-height:54px;resize:vertical}
           : null)
     }
 
+    /** One project's revision list while mounted, re-read on every BoardView. No project (null) reads nothing. */
+    function useRevisions(projectId, view) {
+      const [state, setState] = useState(emptyRevisions)
+      const control = useRef(null)
+      useEffect(() => {
+        if (typeof projectId !== 'string' || projectId === '') return undefined
+        const active = createRevisions(projectId, setState)
+        control.current = active
+        setState(emptyRevisions(projectId))
+        return () => {
+          active.dispose()
+          if (control.current === active) control.current = null
+        }
+      }, [projectId])
+      useEffect(() => {
+        void control.current?.refresh()
+      }, [projectId, view])
+      return { state, controls: control.current }
+    }
+
+    /** Whether this Host can start sessions: asked once per mount, cached per page load. */
+    function useCapabilities(setCapabilities) {
+      useEffect(() => {
+        let cancelled = false
+        loadCapabilities().then((value) => {
+          if (!cancelled) setCapabilities(value)
+        })
+        return () => {
+          cancelled = true
+        }
+      }, [])
+    }
+
+    /** One in-flight request at a time: busy, the notice and the error follow the latest one. */
+    function usePerform(setBusy, setActionError, setNotice) {
+      return useCallback((work) => {
+        setBusy(true)
+        setActionError(null)
+        setNotice(null)
+        const running = Promise.resolve().then(work)
+        return running.then(
+          (value) => {
+            setBusy(false)
+            return value
+          },
+          (error) => {
+            setBusy(false)
+            setActionError(error)
+            throw error
+          },
+        )
+      }, [])
+    }
+
+    /**
+     * The task handlers a TaskCard reads (open claimant, approve, feedback,
+     * release / reopen, Start), shared by the sidebar board and the Kanban
+     * panel. `begin` (or null without the start capability) starts a task with
+     * a request body, for the sidebar's Claim here.
+     */
+    function taskHandlers({
+      store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
+      startingId, setStartingId, startRun, revisions, openFeedback,
+    }) {
+      const canOpen = typeof openSession === 'function'
+      const handlers = {
+        openSession: canOpen ? (id) => openSession(id) : undefined,
+        approve: (id) => perform(() => taskRequest(store, id, 'approve', {}, projectId)).then(() => setNotice(t('review.approved'))),
+        feedback: (id, text) => perform(() => taskRequest(store, id, 'feedback', { text }, projectId)),
+        run: (kind, id) => {
+          perform(() => taskRequest(store, id, kind, {}, projectId)).catch(() => {}) // the error is rendered from actionError
+        },
+        onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The claimant session could not be opened.')),
+        ownTaskId: null,
+        startingId,
+        openFeedback,
+        revisions: projectId !== null && view?.project?.projectId === projectId && revisions?.state?.projectId === projectId
+          ? { state: revisions.state, controls: revisions.controls } : undefined,
+      }
+      if (capabilities?.start !== true) return { handlers, begin: null }
+      /** Start (new session) or Claim here (this session); errors render from actionError. */
+      const begin = (id, body) => {
+        setStartingId(id)
+        const running = perform(() => startRequest(store, id, body, projectId)).then((result) => {
+          setNotice(startNotice(t, id, result))
+          return typeof result?.sessionId === 'string' ? result.sessionId : ''
+        })
+        running.catch(() => {}).finally(() => setStartingId(null))
+        return running
+      }
+      handlers.start = (id) => {
+        startRun.current.cancelled = true
+        const run = { cancelled: false }
+        startRun.current = run
+        begin(id, { mode: 'new' }).then((session) => {
+          if (!canOpen || session === '' || run.cancelled) return
+          void openWithRetry(openSession, session, { isCancelled: () => run.cancelled }).then((result) => {
+            if (result?.ok === false && result.code !== 'cancelled') handlers.onFailure(result)
+          })
+        }, () => {})
+      }
+      return { handlers, begin }
+    }
+
     /**
      * The whole board for the Session's project.
      * @param {{
@@ -3342,32 +3596,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       // M3.3: the project's revisions, re-read on every BoardView
       // (the Host republishes after a submission or a decision).
-      const [revisionState, setRevisionState] = useState(emptyRevisions)
-      const revisionControl = useRef(null)
-      useEffect(() => {
-        if (typeof projectId !== 'string' || projectId === '') return undefined
-        const active = createRevisions(projectId, setRevisionState)
-        revisionControl.current = active
-        setRevisionState(emptyRevisions(projectId))
-        return () => {
-          active.dispose()
-          if (revisionControl.current === active) revisionControl.current = null
-        }
-      }, [projectId])
-      useEffect(() => {
-        void revisionControl.current?.refresh()
-      }, [projectId, state.view])
+      const revisions = useRevisions(projectId, state.view)
 
       // Whether this Host can start sessions: asked once per mount, cached per page load.
-      useEffect(() => {
-        let cancelled = false
-        loadCapabilities().then((value) => {
-          if (!cancelled) setCapabilities(value)
-        })
-        return () => {
-          cancelled = true
-        }
-      }, [])
+      useCapabilities(setCapabilities)
 
       /** Explicit pick: switch this surface to the project's store. */
       const chooseProject = useCallback((next) => {
@@ -3404,23 +3636,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }, [])
 
       /** One in-flight request at a time; every button is disabled meanwhile. */
-      const perform = useCallback((work) => {
-        setBusy(true)
-        setActionError(null)
-        setNotice(null)
-        const running = Promise.resolve().then(work)
-        return running.then(
-          (value) => {
-            setBusy(false)
-            return value
-          },
-          (error) => {
-            setBusy(false)
-            setActionError(error)
-            throw error
-          },
-        )
-      }, [])
+      const perform = usePerform(setBusy, setActionError, setNotice)
 
       // Open inboxes live in page memory per project, so a board remount or a
       // project switch and back restores them; the state only re-renders.
@@ -3435,51 +3651,18 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const view = state.view
       const index = taskIndex(view)
       const milestones = usableMilestones(view)
-      const canOpen = typeof openSession === 'function'
-      const handlers = {
-        openSession: canOpen ? (id) => openSession(id) : undefined,
-        approve: (id) => perform(() => taskRequest(store, id, 'approve', {}, projectId)).then(() => setNotice(t('review.approved'))),
-        feedback: (id, text) => perform(() => taskRequest(store, id, 'feedback', { text }, projectId)),
-        run: (kind, id) => {
-          perform(() => taskRequest(store, id, kind, {}, projectId)).catch(() => {}) // the error is rendered from actionError
-        },
-        onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The claimant session could not be opened.')),
-        ownTaskId: null,
-        startingId,
+      const { handlers, begin } = taskHandlers({
+        store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
+        startingId, setStartingId, startRun, revisions,
         openFeedback: (milestoneId, taskId) => updateInboxes(current => ({
           ...current, [milestoneId]: { nonce: ++captureRequests, sourceTaskId: taskId ?? null },
         })),
-        revisions: projectId !== null && view?.project?.projectId === projectId && revisionState.projectId === projectId
-          ? { state: revisionState, controls: revisionControl.current } : undefined,
-      }
+      })
       const scope = claimScope(sessionStore, store, sessionId)
-      if (capabilities?.start === true) {
-        /** Start (new session) or Claim here (this session); errors render from actionError. */
-        const begin = (id, body) => {
-          setStartingId(id)
-          const running = perform(() => startRequest(store, id, body, projectId)).then((result) => {
-            setNotice(startNotice(t, id, result))
-            return typeof result?.sessionId === 'string' ? result.sessionId : ''
-          })
-          running.catch(() => {}).finally(() => setStartingId(null))
-          return running
-        }
-        handlers.start = (id) => {
-          startRun.current.cancelled = true
-          const run = { cancelled: false }
-          startRun.current = run
-          begin(id, { mode: 'new' }).then((session) => {
-            if (!canOpen || session === '' || run.cancelled) return
-            void openWithRetry(openSession, session, { isCancelled: () => run.cancelled }).then((result) => {
-              if (result?.ok === false && result.code !== 'cancelled') handlers.onFailure(result)
-            })
-          }, () => {})
-        }
-        if (scope.allowed) {
-          handlers.ownTaskId = scope.ownTaskId
-          handlers.claimHere = (id) => {
-            begin(id, { mode: 'current', sessionId }).catch(() => {})
-          }
+      if (begin !== null && scope.allowed) {
+        handlers.ownTaskId = scope.ownTaskId
+        handlers.claimHere = (id) => {
+          begin(id, { mode: 'current', sessionId }).catch(() => {})
         }
       }
 
@@ -3579,6 +3762,629 @@ textarea.rb-input{min-height:54px;resize:vertical}
       ]
 
       return h('div', { className: 'rb-root', 'data-roadmap-board': '' }, header, body)
+    }
+
+    /* ── Kanban board in the main panel (M9.1) ───────────────────────────── */
+
+    /**
+     * Column ids in board order; also the copy keys `kanban.column.*` /
+     * `kanban.hint.*` and the CSS tone classes `rb-kb-c-*`. Columns are derived
+     * from the BoardView alone (docs/superpowers/specs/2026-11-29-kanban-board-design.md):
+     *  - locked  — `todo` that cannot start: a dependency is not `done` (or,
+     *              defensively, a `todo` that already carries a claim);
+     *  - ready   — `todo`, no claim, every dependency `done`;
+     *  - running — `in_progress` or `blocked` (blocked cards carry a flag);
+     *  - review  — `review`;
+     *  - done    — `done` (the column is collapsed by default).
+     * An unknown status is shown as locked rather than dropped.
+     */
+    const KANBAN_COLUMNS = ['locked', 'ready', 'running', 'review', 'done']
+    /** Milestone colours: a fixed token palette (CSS `rb-kb-m0`…), indexed by milestone order. */
+    const MILESTONE_SWATCHES = 8
+    /** The main-panel id: the `main` slot key and the `sidebar.panellist` entry id. */
+    const PANEL_ID = 'dsh-roadmap-board'
+    /** The project the panel showed last, per browser. */
+    const KANBAN_PROJECT_KEY = 'dsh-roadmap-board.kanban.project'
+
+    /** The palette class of the milestone at `position` in file order. */
+    const milestoneSwatch = (position) => `rb-kb-m${((Math.trunc(Number(position) || 0) % MILESTONE_SWATCHES) + MILESTONE_SWATCHES) % MILESTONE_SWATCHES}`
+
+    /** The dependency ids of `task` that are not `done` (an unknown id is not done). */
+    function waitingOn(task, index) {
+      const depends = Array.isArray(task?.depends) ? task.depends.filter(id => typeof id === 'string' && id !== '') : []
+      return depends.filter(id => !(index instanceof Map) || index.get(id)?.status !== 'done')
+    }
+
+    /** The Kanban column of one task, per the design's rules (see {@link KANBAN_COLUMNS}). */
+    function kanbanColumn(task, index) {
+      const status = task?.status
+      if (status === 'done') return 'done'
+      if (status === 'review') return 'review'
+      if (status === 'in_progress' || status === 'blocked') return 'running'
+      if (status === 'todo') {
+        const unclaimed = task.claim === null || task.claim === undefined
+        return unclaimed && waitingOn(task, index).length === 0 ? 'ready' : 'locked'
+      }
+      return 'locked'
+    }
+
+    /** A question still needs the human: no reply yet, or a reply whose delivery failed. */
+    const questionOpen = question => question?.reply === null || question?.reply === undefined || question?.reply?.status === 'failed'
+
+    /** taskId → count of rows matching `keep`. */
+    function countByTask(rows, keep) {
+      const counts = new Map()
+      for (const row of Array.isArray(rows) ? rows : []) {
+        if (typeof row?.taskId !== 'string' || !keep(row)) continue
+        counts.set(row.taskId, (counts.get(row.taskId) ?? 0) + 1)
+      }
+      return counts
+    }
+
+    /** Search: the needle (already lower case) in the task id or title. */
+    function matchesQuery(task, needle) {
+      if (needle === '') return true
+      return `${String(task?.id ?? '')}\n${String(task?.title ?? '')}`.toLowerCase().includes(needle)
+    }
+
+    /**
+     * Everything the Kanban board renders, from one BoardView plus the
+     * question and revision lists. Removed tasks (ledger state ROADMAP.md no
+     * longer lists) are not on the board. Column `totals`, milestone `chips`
+     * and `total` ignore the filters; `columns` and `shown` apply them.
+     * @param {any} view
+     * @param {{ query?: string, hidden?: Iterable<string>, questions?: any[], revisions?: any[] }} [filters]
+     */
+    function kanbanModel(view, { query = '', hidden = [], questions = [], revisions = [] } = {}) {
+      const index = taskIndex(view)
+      const hiddenSet = new Set(hidden)
+      const needle = String(query ?? '').trim().toLowerCase()
+      const asked = countByTask(questions, questionOpen)
+      const undecided = countByTask(revisions, row => REVISION_TYPES.includes(row?.type) && decisionState(row) === 'undecided')
+      const columns = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, []]))
+      const totals = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, 0]))
+      const chips = []
+      const cards = new Map()
+      let shown = 0
+      let total = 0
+      usableMilestones(view).forEach((milestone, position) => {
+        const tasks = (Array.isArray(milestone.tasks) ? milestone.tasks : [])
+          .filter(task => task !== null && typeof task === 'object' && typeof task.id === 'string' && task.id !== '')
+        const swatch = milestoneSwatch(position)
+        chips.push({
+          id: milestone.id, title: String(milestone.title ?? ''), swatch,
+          done: tasks.filter(task => task.status === 'done').length, total: tasks.length,
+          hidden: hiddenSet.has(milestone.id),
+        })
+        for (const task of tasks) {
+          const column = kanbanColumn(task, index)
+          totals[column] += 1
+          total += 1
+          const card = {
+            task, column, swatch, milestoneId: milestone.id, milestoneTitle: String(milestone.title ?? ''),
+            flags: {
+              questions: asked.get(task.id) ?? 0,
+              revisions: undecided.get(task.id) ?? 0,
+              blocked: task.status === 'blocked',
+              waiting: column === 'locked' ? waitingOn(task, index) : [],
+            },
+          }
+          cards.set(task.id, card)
+          if (hiddenSet.has(milestone.id) || !matchesQuery(task, needle)) continue
+          shown += 1
+          columns[column].push(card)
+        }
+      })
+      return { index, columns, totals, chips, cards, shown, total }
+    }
+
+    /** The project to show: the remembered one while it is still known, else the first. */
+    function pickProject(projects, remembered) {
+      const list = Array.isArray(projects) ? projects : []
+      if (typeof remembered === 'string' && list.some(project => project.projectId === remembered)) return remembered
+      return list[0]?.projectId ?? null
+    }
+
+    function rememberedProject() {
+      try {
+        const value = globalThis.localStorage?.getItem(KANBAN_PROJECT_KEY)
+        return typeof value === 'string' && value !== '' ? value : null
+      } catch {
+        return null
+      }
+    }
+
+    function rememberProject(projectId) {
+      try {
+        globalThis.localStorage?.setItem(KANBAN_PROJECT_KEY, projectId)
+      } catch {
+        // Private mode or a full quota: the pick holds for this page only.
+      }
+    }
+
+    /** A keystroke typed into a field is not a board shortcut. */
+    function isEditable(target) {
+      if (target === null || typeof target !== 'object') return false
+      if (target.isContentEditable === true) return true
+      const tag = typeof target.tagName === 'string' ? target.tagName.toUpperCase() : ''
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+    }
+
+    /** Two letters of a claimant id for its avatar. */
+    const avatarText = sessionId => String(sessionId ?? '').replace(/^session-/, '').replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || '··'
+
+    /** Stroke glyphs (24×24, currentColor), shape first: status is never colour alone. */
+    const GLYPHS = {
+      lock: ['M7 11V7a5 5 0 0 1 10 0v4', 'M5 11h14v10H5z'],
+      play: ['M7 4l13 8-13 8z'],
+      run: ['M21 12a9 9 0 1 1-3-6.7L21 8', 'M21 3v5h-5'],
+      eye: ['M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
+      check: ['M20 6L9 17l-5-5'],
+      msg: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
+      doc: ['M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z', 'M14 3v6h6'],
+      ban: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M5.7 5.7l12.6 12.6'],
+      x: ['M18 6L6 18', 'M6 6l12 12'],
+      search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M21 21l-4.3-4.3'],
+      chevron: ['M9 6l6 6-6 6'],
+      alert: ['M12 3l10 18H2z', 'M12 10v5', 'M12 18h.01'],
+    }
+    const COLUMN_GLYPH = { locked: 'lock', ready: 'play', running: 'run', review: 'eye', done: 'check' }
+
+    function Glyph({ name, size = 14 }) {
+      return h('svg', {
+        className: 'rb-kb-glyph', width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true', focusable: 'false',
+      }, (GLYPHS[name] ?? []).map((d, position) => h('path', { key: `p${position}`, d })))
+    }
+
+    /** The `sidebar.panellist` icon: a board of three columns. The sidebar owns the label. */
+    function KanbanIcon({ size }) {
+      const edge = Number(size) > 0 ? Number(size) : 16
+      return h('svg', {
+        width: edge, height: edge, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false',
+      },
+      h('rect', { x: 3, y: 3.5, width: 18, height: 17, rx: 2.5 }),
+      h('path', { d: 'M9 3.5v17M15 3.5v17' }),
+      h('path', { d: 'M5.3 7.5h1.4M11.3 7.5h1.4M17.3 7.5h1.4M11.3 11h1.4M17.3 11h1.4M17.3 14.5h1.4' }))
+    }
+
+    /** One card: milestone colour + id, two-line title, claimant, flags, one primary action. */
+    function KanbanCard({ card, selected, busy, startingId, onOpen, onStart, t }) {
+      const { task, column, flags, swatch } = card
+      const title = String(task.title ?? '')
+      const claimant = typeof task.claim?.sessionId === 'string' && task.claim.sessionId !== '' ? task.claim.sessionId : null
+      const shownWaiting = flags.waiting.slice(0, 2).join(', ')
+      const moreWaiting = flags.waiting.length - 2
+      const stop = (event) => event?.stopPropagation?.()
+      const flagNodes = []
+      if (flags.questions > 0) {
+        const label = t('kanban.flag.questions', { count: flags.questions })
+        flagNodes.push(h('span', { key: 'q', className: 'rb-kb-flag rb-kb-flag-question', title: label, 'aria-label': label },
+          h(Glyph, { name: 'msg', size: 11 }), String(flags.questions)))
+      }
+      if (flags.revisions > 0) {
+        const label = t('kanban.flag.revisions', { count: flags.revisions })
+        flagNodes.push(h('span', { key: 'r', className: 'rb-kb-flag rb-kb-flag-revision', title: label },
+          h(Glyph, { name: 'doc', size: 11 }), label))
+      }
+      if (flags.blocked) {
+        flagNodes.push(h('span', { key: 'b', className: 'rb-kb-flag rb-kb-flag-blocked' },
+          h(Glyph, { name: 'ban', size: 11 }), t('kanban.flag.blocked')))
+      }
+      if (flags.waiting.length > 0) {
+        flagNodes.push(h('span', {
+          key: 'w', className: 'rb-kb-flag rb-kb-flag-waiting', title: t('kanban.flag.waiting', { ids: flags.waiting.join(', ') }),
+        }, h(Glyph, { name: 'lock', size: 11 }),
+        t('kanban.flag.waiting', { ids: moreWaiting > 0 ? `${shownWaiting} ${t('kanban.flag.more', { count: moreWaiting })}` : shownWaiting })))
+      }
+      let action = null
+      if (column === 'ready' && typeof onStart === 'function') {
+        action = h('button', {
+          type: 'button', className: 'rb-btn', disabled: busy === true, title: t('task.startHint'),
+          onClick: (event) => {
+            stop(event)
+            onStart(task.id)
+          },
+          onKeyDown: stop,
+        }, h(Glyph, { name: 'play', size: 11 }), startingId === task.id ? t('task.starting') : t('task.start'))
+      } else if (column === 'review') {
+        action = h('button', {
+          type: 'button', className: 'rb-btn rb-btn-primary',
+          onClick: (event) => {
+            stop(event)
+            onOpen(task.id)
+          },
+          onKeyDown: stop,
+        }, t('kanban.review'))
+      }
+      return h('article', {
+        className: `rb-kb-card ${swatch}${column === 'done' ? ' rb-kb-card-done' : ''}`,
+        tabIndex: 0,
+        'data-kanban-task': task.id,
+        'aria-current': selected === true ? 'true' : undefined,
+        'aria-label': t('kanban.cardLabel', { id: task.id, title, column: t(`kanban.column.${column}`) }),
+        onClick: () => onOpen(task.id),
+        onKeyDown: (event) => {
+          if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
+          event.preventDefault?.()
+          onOpen(task.id)
+        },
+      },
+      h('div', { className: 'rb-kb-cardtop' },
+        h('span', { className: 'rb-kb-tag', title: `${card.milestoneId}: ${card.milestoneTitle}` }, String(task.id)),
+        h('span', { className: 'rb-grow' }),
+        claimant === null ? null : h('span', {
+          className: 'rb-kb-avatar', title: t('task.claimant', { id: claimant }), 'aria-label': t('task.claimant', { id: claimant }),
+        }, avatarText(claimant)),
+        column === 'done' ? h('span', { className: 'rb-kb-donemark', title: t('status.done') }, h(Glyph, { name: 'check', size: 14 })) : null),
+      h('div', { className: 'rb-kb-cardtitle', title }, title),
+      flagNodes.length === 0 ? null : h('div', { className: 'rb-kb-flags' }, flagNodes),
+      action === null ? null : h('div', { className: 'rb-row' }, action))
+    }
+
+    /** One column: tone + glyph + name + count, a hint, and its cards; Done can collapse to a rail. */
+    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, t }) {
+      const name = t(`kanban.column.${id}`)
+      const label = t('kanban.columnLabel', { name, count: cards.length })
+      if (collapsed) {
+        return h('section', { className: `rb-kb-col rb-kb-c-${id} rb-kb-collapsed`, 'aria-label': label, 'data-kanban-column': id },
+          h('button', {
+            type: 'button', className: 'rb-kb-expand', 'aria-expanded': false,
+            'aria-label': t('kanban.doneShow', { count: cards.length }), title: t('kanban.doneShow', { count: cards.length }),
+            onClick: onToggle,
+          },
+          h('span', { className: 'rb-kb-colicon' }, h(Glyph, { name: COLUMN_GLYPH[id] })),
+          h('span', null, name),
+          h('span', { className: 'rb-kb-count' }, String(cards.length))))
+      }
+      return h('section', { className: `rb-kb-col rb-kb-c-${id}`, 'aria-label': label, 'data-kanban-column': id },
+        h('div', { className: 'rb-kb-colhead' },
+          h('span', { className: 'rb-kb-tone', 'aria-hidden': 'true' }),
+          h('span', { className: 'rb-kb-colicon' }, h(Glyph, { name: COLUMN_GLYPH[id] })),
+          h('h3', { className: 'rb-kb-colname' }, name),
+          h('span', { className: 'rb-kb-count' }, String(cards.length)),
+          h('span', { className: 'rb-grow' }),
+          typeof onToggle === 'function' ? h('button', {
+            type: 'button', className: 'rb-btn rb-btn-icon', 'aria-expanded': true,
+            'aria-label': t('kanban.doneHide'), title: t('kanban.doneHide'), onClick: onToggle,
+          }, h(Glyph, { name: 'x', size: 12 })) : null),
+        h('p', { className: 'rb-kb-hint' }, t(`kanban.hint.${id}`)),
+        cards.length === 0
+          ? h('p', { className: 'rb-kb-empty' }, t('kanban.empty'))
+          : h('ul', { className: 'rb-kb-list' }, cards.map(card => h('li', { key: card.task.id },
+              h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, t })))))
+    }
+
+    /** "Needs your attention": open questions and blockers, each a button to its task. */
+    function KanbanAttention({ questions, model, onOpen, t }) {
+      const open = (Array.isArray(questions) ? questions : []).filter(questionOpen)
+      const blockers = [...model.cards.values()].filter(card => card.task.status === 'blocked')
+      if (open.length === 0 && blockers.length === 0) return null
+      const ids = []
+      for (const id of [...open.map(question => question.taskId), ...blockers.map(card => card.task.id)]) {
+        if (typeof id === 'string' && model.cards.has(id) && !ids.includes(id)) ids.push(id)
+      }
+      const parts = []
+      if (open.length > 0) parts.push(t('kanban.attentionQuestions', { count: open.length }))
+      if (blockers.length > 0) parts.push(t('kanban.attentionBlockers', { count: blockers.length }))
+      return h('section', { className: 'rb-kb-attn', 'aria-label': t('attention.title') },
+        h('span', { className: 'rb-kb-attn-icon' }, h(Glyph, { name: 'alert', size: 14 })),
+        h('strong', null, t('attention.title')),
+        h('span', { className: 'rb-muted' }, parts.join(' · ')),
+        h('span', { className: 'rb-row rb-wrap' }, ids.map(id => {
+          const title = String(model.cards.get(id)?.task?.title ?? '')
+          return h('button', {
+            key: id, type: 'button', className: 'rb-btn', title: t('attention.task', { id, title }),
+            onClick: () => onOpen(id),
+          }, id)
+        })))
+    }
+
+    /**
+     * Task detail drawer: the existing reply (AttentionContent for this task),
+     * TaskCard (claim facts, Start, Release / Reopen, dependencies, criteria,
+     * timeline, revisions with compare and decisions, review with Approve /
+     * Feedback, Give feedback) and, once asked, the milestone feedback form.
+     */
+    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, attention, feedback, notice, actionError, onClose, onFeedbackLinked, t }) {
+      const closeRef = useRef(null)
+      const task = card.task
+      useEffect(() => {
+        if (typeof closeRef.current?.focus === 'function') closeRef.current.focus()
+      }, [task.id])
+      const milestones = usableMilestones(view)
+      const milestone = milestones.find(item => item.id === card.milestoneId)
+      const own = new Map([[task.id, model.index.get(task.id) ?? task]])
+      const attentionState = { ...attention.state, questions: attention.state.questions.filter(question => question?.taskId === task.id) }
+      const title = String(task.title ?? '')
+      return h('aside', {
+        className: 'rb-kb-drawer', role: 'dialog', 'aria-modal': 'false',
+        'aria-label': t('kanban.drawer', { id: task.id, title }), 'data-kanban-drawer': task.id,
+      },
+      h('div', { className: `rb-kb-drawerhead ${card.swatch}` },
+        h('span', { className: 'rb-kb-tag', title: `${card.milestoneId}: ${card.milestoneTitle}` }, String(task.id)),
+        h('span', { className: `rb-kb-colchip rb-kb-c-${card.column}` },
+          h(Glyph, { name: COLUMN_GLYPH[card.column], size: 12 }), t(`kanban.column.${card.column}`)),
+        h('span', { className: 'rb-caption rb-kb-ellipsis', title: card.milestoneTitle }, `${card.milestoneId} · ${card.milestoneTitle}`),
+        h('span', { className: 'rb-grow' }),
+        h('button', {
+          type: 'button', ref: closeRef, className: 'rb-btn rb-btn-icon', 'aria-label': t('kanban.close'), title: t('kanban.close'),
+          onClick: onClose,
+        }, h(Glyph, { name: 'x', size: 14 }))),
+      h('div', { className: 'rb-kb-drawerbody' },
+        h(ErrorLine, { error: actionError, t }),
+        notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
+        h(AttentionContent, { index: own, t, state: attentionState, controls: attention.controls }),
+        h(TaskCard, { task, milestoneId: card.milestoneId, index: model.index, now, disabled: busy, handlers, t, expanded: true }),
+        feedback === null || milestone === undefined || projectId === null ? null : h(FeedbackInbox, {
+          key: `kb-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index: model.index, t,
+          baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath,
+          capture: { nonce: feedback.nonce, sourceTaskId: feedback.taskId }, onLinked: onFeedbackLinked, onChanged: () => {},
+        })))
+    }
+
+    /** Header: project picker, title, base, live status, progress by column, Reload. */
+    function KanbanHeader({ state, projects, model, busy, onSelectProject, onReload, t }) {
+      const view = state.view
+      const projectId = state.projectId
+      const known = projects.length > 0 ? projects : (projectId === null ? [] : [{ projectId, repoName: String(view?.project?.repoName ?? '') }])
+      const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
+      const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
+      const done = model.totals.done
+      const percent = model.total === 0 ? 0 : Math.round((done / model.total) * 100)
+      const summary = KANBAN_COLUMNS.map(id => `${t(`kanban.column.${id}`)} ${model.totals[id]}`).join(', ')
+      const commit = shortCommit(view?.project?.baseCommit)
+      return h('div', { className: 'rb-kb-top' },
+        h('select', {
+          className: 'rb-select rb-kb-project', value: projectId ?? '', 'aria-label': t('header.project'), title: t('header.project'),
+          disabled: known.length <= 1,
+          onChange: (event) => onSelectProject(String(event.target.value ?? '')),
+        }, known.map(project => h('option', { key: project.projectId, value: project.projectId },
+          t('header.projectOption', { repo: String(project.repoName ?? ''), id: project.projectId })))),
+        h('h2', { className: 'rb-kb-title', title: String(view?.title ?? '') }, String(view?.title ?? t('header.untitled'))),
+        view === null ? null : h('span', { className: 'rb-mono rb-caption', title: String(view.project?.baseCommit ?? '') },
+          `${String(view.project?.baseBranch ?? '—')} @ ${commit ?? '—'}`),
+        h('span', {
+          className: `rb-status${statusClass}`, role: 'status',
+          title: state.streamError === null ? statusText
+            : `${statusText}${state.reconnectDelayMs === null ? '' : ` (${Math.round(state.reconnectDelayMs / 1000)}s)`}`,
+        }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), statusText),
+        h('span', { className: 'rb-grow' }),
+        view === null ? null : h('span', { className: 'rb-kb-seg', role: 'img', 'aria-label': t('kanban.segments', { summary }), title: summary },
+          [...KANBAN_COLUMNS].reverse().map(id => (model.totals[id] > 0
+            ? h('span', { key: id, className: `rb-kb-c-${id}`, style: { flex: `${model.totals[id]} 1 0` } })
+            : null))),
+        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total: model.total, percent })),
+        h('button', { type: 'button', className: 'rb-btn', disabled: busy || projectId === null, onClick: onReload },
+          busy ? t('reloading') : t('reload')))
+    }
+
+    /**
+     * The board for one project store: header, filters, five columns, drawer.
+     * Live: the store streams BoardViews; questions and revisions are re-read
+     * on every view, so cards and flags follow the Host.
+     */
+    function KanbanBoard({ store, projects, onSelectProject, openSession, t }) {
+      const state = useBoard(store)
+      const projectId = state.projectId
+      const view = state.view
+      const viewProject = view !== null && view?.project?.projectId === projectId ? projectId : null
+      const attention = useAttention(viewProject, view)
+      const revisions = useRevisions(viewProject, view)
+      const [busy, setBusy] = useState(false)
+      const [notice, setNotice] = useState(null)
+      const [actionError, setActionError] = useState(null)
+      const [now, setNow] = useState(() => Date.now())
+      const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
+      const [startingId, setStartingId] = useState(null)
+      const [query, setQuery] = useState('')
+      const [hidden, setHidden] = useState([])
+      const [doneOpen, setDoneOpen] = useState(false)
+      const [selectedId, setSelectedId] = useState(null)
+      // Give feedback from the drawer: `{ taskId, milestoneId, nonce }` opens that milestone's capture form.
+      const [feedback, setFeedback] = useState(null)
+      const startRun = useRef({ cancelled: false })
+      const rootRef = useRef(null)
+      const searchRef = useRef(null)
+      const returnFocus = useRef(null)
+      const keys = useRef({ selected: null, close: () => {} })
+
+      useEffect(() => () => {
+        startRun.current.cancelled = true
+      }, [])
+      useCapabilities(setCapabilities)
+      useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 30_000)
+        return () => clearInterval(timer)
+      }, [])
+
+      const perform = usePerform(setBusy, setActionError, setNotice)
+      const open = useCallback((id) => {
+        returnFocus.current = id
+        setFeedback(current => (current !== null && current.taskId !== id ? null : current))
+        setSelectedId(id)
+      }, [])
+      const close = useCallback(() => {
+        setSelectedId(null)
+        setFeedback(null)
+      }, [])
+      keys.current = { selected: selectedId, close }
+
+      // `/` focuses search; Escape closes the drawer. Only while this panel is on the page.
+      useEffect(() => {
+        const doc = globalThis.document
+        if (typeof doc?.addEventListener !== 'function') return undefined
+        const onKey = (event) => {
+          const root = rootRef.current
+          if (root === null || root === undefined || root.isConnected === false) return
+          if (event.key === 'Escape' && keys.current.selected !== null && event.defaultPrevented !== true) {
+            event.preventDefault?.()
+            keys.current.close()
+            return
+          }
+          if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !isEditable(event.target)) {
+            event.preventDefault?.()
+            searchRef.current?.focus?.()
+          }
+        }
+        doc.addEventListener('keydown', onKey)
+        return () => doc.removeEventListener?.('keydown', onKey)
+      }, [])
+
+      // A closed drawer gives focus back to the card it was opened from.
+      useEffect(() => {
+        if (selectedId !== null || returnFocus.current === null) return
+        const id = returnFocus.current
+        returnFocus.current = null
+        try {
+          const cards = rootRef.current?.querySelectorAll?.('[data-kanban-task]') ?? []
+          for (const element of cards) {
+            if (element.getAttribute('data-kanban-task') === id) {
+              element.focus?.()
+              break
+            }
+          }
+        } catch {
+          // Focus is a convenience.
+        }
+      }, [selectedId])
+
+      const model = kanbanModel(view, {
+        query, hidden,
+        questions: viewProject === null ? [] : attention.state.questions,
+        revisions: viewProject !== null && revisions.state.projectId === viewProject ? revisions.state.list : [],
+      })
+      const { handlers } = taskHandlers({
+        store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
+        startingId, setStartingId, startRun, revisions,
+        openFeedback: (milestoneId, taskId) => setFeedback({ milestoneId, taskId: taskId ?? null, nonce: ++captureRequests }),
+      })
+      const reload = () => {
+        perform(() => reloadProject(store, projectId)).catch(() => {})
+      }
+      const header = h('header', { className: 'rb-kb-head' },
+        h(KanbanHeader, { state, projects, model, busy, onSelectProject, onReload: reload, t }),
+        view === null ? null : h('div', { className: 'rb-kb-filters' },
+          h('label', { className: 'rb-kb-search' },
+            h(Glyph, { name: 'search', size: 14 }),
+            h('input', {
+              ref: searchRef, type: 'search', value: query, placeholder: t('kanban.searchPlaceholder'),
+              'aria-label': t('kanban.search'), 'aria-keyshortcuts': '/', autoComplete: 'off', spellCheck: false,
+              onChange: (event) => setQuery(String(event.target.value ?? '')),
+              onKeyDown: (event) => {
+                if (event.key === 'Escape' && query !== '') {
+                  event.preventDefault?.()
+                  setQuery('')
+                }
+              },
+            })),
+          h('div', { className: 'rb-kb-chips', role: 'group', 'aria-label': t('kanban.milestones') },
+            model.chips.map(chip => h('button', {
+              key: chip.id, type: 'button', className: `rb-kb-chip ${chip.swatch}`, 'aria-pressed': !chip.hidden,
+              title: `${chip.id}: ${chip.title}`,
+              'aria-label': t('kanban.chipLabel', { id: chip.id, title: chip.title, done: chip.done, total: chip.total }),
+              onClick: () => setHidden(current => (current.includes(chip.id) ? current.filter(id => id !== chip.id) : [...current, chip.id])),
+            },
+            h('span', { className: 'rb-kb-swatch', 'aria-hidden': 'true' }),
+            h('span', null, chip.id),
+            h('span', { className: 'rb-caption' }, `${chip.done}/${chip.total}`)))),
+          model.shown === model.total ? null : h('span', { className: 'rb-row' },
+            h('span', { className: 'rb-caption', role: 'status' }, t('kanban.filtered', { shown: model.shown, total: model.total })),
+            h('button', {
+              type: 'button', className: 'rb-btn rb-btn-link',
+              onClick: () => {
+                setQuery('')
+                setHidden([])
+              },
+            }, t('kanban.clearFilters')))),
+        view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, t }))
+
+      if (view === null) {
+        return h('div', { className: 'rb-kb', ref: rootRef, 'data-roadmap-kanban': '' }, header,
+          h('div', { className: 'rb-kb-status' },
+            state.loadError !== null
+              ? h('div', { className: 'rb-card' },
+                  h('h3', { className: 'rb-section-title' }, t('error.title')),
+                  h(ErrorLine, { error: state.loadError, t }),
+                  h('button', {
+                    type: 'button', className: 'rb-btn', style: { marginTop: '6px' },
+                    onClick: () => { perform(() => retry(store)).catch(() => {}) },
+                  }, t('retry')))
+              : h('p', { className: 'rb-notice', role: 'status' }, t('loading'))))
+      }
+
+      const selected = selectedId === null ? undefined : model.cards.get(selectedId)
+      return h('div', { className: 'rb-kb', ref: rootRef, 'data-roadmap-kanban': '' },
+        header,
+        selected !== undefined ? null : h(ErrorLine, { error: actionError, t }),
+        selected !== undefined || notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok rb-kb-notice', role: 'status' }, notice),
+        state.streamError === null ? null : h('p', { className: 'rb-notice rb-kb-notice', role: 'status' },
+          state.reconnectDelayMs === null ? t('connection.reconnecting')
+            : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
+        h(ErrorsBlock, { errors: view.errors, t }),
+        model.chips.length === 0
+          ? h('p', { className: 'rb-notice rb-kb-notice' }, t('milestones.empty'))
+          : h('div', { className: 'rb-kb-board' }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
+              key: id, id, cards: model.columns[id], t, busy, startingId, selectedId,
+              collapsed: id === 'done' && !doneOpen,
+              onToggle: id === 'done' ? () => setDoneOpen(value => !value) : undefined,
+              onOpen: open,
+              onStart: typeof handlers.start === 'function' ? handlers.start : undefined,
+            }))),
+        selected === undefined ? null : h(KanbanDrawer, {
+          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, attention, t,
+          feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
+          notice, actionError, onClose: close,
+          onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
+        }))
+    }
+
+    /**
+     * The root-scoped main panel (no Session in scope): the project comes from
+     * GET /projects, the last pick is remembered per browser, and each project
+     * renders on its own project-keyed store.
+     */
+    function KanbanPanel({ openSession, t }) {
+      const [projects, setProjects] = useState(null)
+      const [loadError, setLoadError] = useState(null)
+      const [projectId, setProjectId] = useState(() => rememberedProject())
+      const [attempt, setAttempt] = useState(0)
+      useEffect(() => {
+        let cancelled = false
+        setLoadError(null)
+        loadProjects().then((list) => {
+          if (cancelled) return
+          setProjects(list)
+          setProjectId(current => pickProject(list, current))
+        }, (error) => {
+          if (cancelled) return
+          setLoadError(failure(error))
+        })
+        return () => {
+          cancelled = true
+        }
+      }, [attempt])
+      const choose = useCallback((next) => {
+        if (typeof next !== 'string' || next === '') return
+        setProjectId(next)
+        rememberProject(next)
+      }, [])
+      const known = Array.isArray(projects) ? projects : []
+      const active = pickProject(known, projectId)
+      if (active === null) {
+        return h('div', { className: 'rb-kb', 'data-roadmap-kanban': '' },
+          h('div', { className: 'rb-kb-status' },
+            loadError !== null
+              ? h('div', { className: 'rb-card' },
+                  h('h3', { className: 'rb-section-title' }, t('error.title')),
+                  h(ErrorLine, { error: loadError, t }),
+                  h('button', { type: 'button', className: 'rb-btn', style: { marginTop: '6px' }, onClick: () => setAttempt(value => value + 1) }, t('retry')))
+              : h('p', { className: 'rb-notice', role: 'status' }, projects === null ? t('loading') : t('error.noProjects'))))
+      }
+      const store = storeForProject(active)
+      return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, openSession, t })
     }
 
     /* ── registration ─────────────────────────────────────────────────────── */
@@ -3708,6 +4514,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
       ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
         name: 'sidebar.right.pane.tab.title', key: TAB_ID, locale: NS,
       }, (props) => h(TabTitle, { sessionId: props?.sessionId, t })))
+
+      // M9.1: the Kanban board as a root-scoped main panel, opened from its
+      // left-sidebar entry (the same id addresses both, as ui-schedule does).
+      ctx.slots.inject('main', () => ctx.slots.register({
+        name: 'main', key: PANEL_ID, locale: NS,
+      }, () => h(KanbanPanel, { openSession, t })))
+
+      ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+        name: 'sidebar.panellist', id: PANEL_ID, order: 40, locale: NS, label: () => t('kanban.panel'),
+      }, KanbanIcon))
     }
 
     /** The tab chip's live title: the roadmap title of THIS Session's store. */
@@ -3824,6 +4640,18 @@ textarea.rb-input{min-height:54px;resize:vertical}
           publish(store)
         },
         plainText: (source) => plainText(source),
+        /** M9.1 Kanban: the column rule, the whole model, and the components. */
+        kanbanColumn: (task, index) => kanbanColumn(task, index),
+        kanbanModel: (view, filters) => kanbanModel(view, filters),
+        kanbanColumns: () => [...KANBAN_COLUMNS],
+        pickProject: (projects, remembered) => pickProject(projects, remembered),
+        kanbanPanel: KanbanPanel,
+        kanbanBoard: KanbanBoard,
+        kanbanColumnView: KanbanColumn,
+        kanbanCard: KanbanCard,
+        kanbanDrawer: KanbanDrawer,
+        kanbanAttention: KanbanAttention,
+        kanbanIcon: KanbanIcon,
         taskIndex: (view) => taskIndex(view),
         overallProgress: (view) => overallProgress(view),
         projectTimeline: (index, milestoneId) => projectTimeline(index, milestoneId),

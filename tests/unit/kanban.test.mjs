@@ -1,0 +1,423 @@
+/**
+ * Unit tests for the M9.1 Kanban board (client.js): the column rules from
+ * docs/superpowers/specs/2026-11-29-kanban-board-design.md, the filters
+ * (search, milestone chips, collapsed Done), the card flags, the drawer's
+ * reuse of the existing task controls, and the en/vi copy.
+ *
+ * The bundle loads through a stub module loader and a stub `react` whose
+ * hooks return their initial value, as in client.test.mjs.
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const source = readFileSync(resolve(root, 'client.js'), 'utf8')
+const locales = {
+  en: JSON.parse(readFileSync(resolve(root, 'locale/en.json'), 'utf8')),
+  vi: JSON.parse(readFileSync(resolve(root, 'locale/vi.json'), 'utf8')),
+}
+
+function createElement(type, props, ...children) {
+  const flat = children.flat(Infinity).filter(child => child !== null && child !== undefined && typeof child !== 'boolean')
+  return { type, props: { ...(props ?? {}), children: flat } }
+}
+const stubReact = {
+  createElement,
+  Fragment: Symbol('Fragment'),
+  useCallback: fn => fn,
+  useEffect: () => undefined,
+  useMemo: fn => fn(),
+  useRef: value => ({ current: value }),
+  useState: value => [typeof value === 'function' ? value() : value, () => {}],
+  useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
+}
+
+let registered
+globalThis.window = { __ModuleLoader__: { load: (entry) => { registered = entry } } }
+new Function(source)()
+const face = registered.factory((specifier) => {
+  if (specifier === 'react') return stubReact
+  throw new Error(`unexpected module request: ${specifier}`)
+})
+const hooks = face.testHooks()
+
+/** `t` over the English copy, with `{name}` interpolation; a missing key fails. */
+function translate(dict) {
+  return (key, params) => {
+    const template = dict[key]
+    assert.notEqual(template, undefined, `missing copy key ${key}`)
+    return params === undefined ? template : template.replace(/\{(\w+)\}/g, (m, name) => (name in params ? String(params[name]) : m))
+  }
+}
+const t = translate(locales.en)
+
+function walk(node, out = []) {
+  if (Array.isArray(node)) {
+    for (const child of node) walk(child, out)
+    return out
+  }
+  if (node === null || typeof node !== 'object' || !('type' in node)) return out
+  out.push(node)
+  walk(node.props?.children, out)
+  return out
+}
+function textOf(node, depth = 0) {
+  if (node === null || node === undefined || depth > 40) return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(child => textOf(child, depth)).join('')
+  if (typeof node !== 'object') return ''
+  if (typeof node.type === 'function') return textOf(node.type(node.props ?? {}), depth + 1)
+  return textOf(node.props?.children, depth + 1)
+}
+/** Every element in a tree, function components expanded. */
+function expand(node, out = [], depth = 0) {
+  if (node === null || node === undefined || typeof node !== 'object' || depth > 60) return out
+  if (Array.isArray(node)) {
+    for (const child of node) expand(child, out, depth)
+    return out
+  }
+  out.push(node)
+  if (typeof node.type === 'function') return expand(node.type(node.props ?? {}), out, depth + 1)
+  return expand(node.props?.children, out, depth + 1)
+}
+
+const task = (id, status, extra = {}) => ({
+  id, title: `Task ${id}`, description: '', doneWhen: null, depends: [], status, claim: null, lastSummary: null, timeline: [], ...extra,
+})
+const claim = (sessionId) => ({ sessionId, worktree: '/w', branch: 'task/x', at: 1 })
+
+/** Every column populated, two milestones. */
+const VIEW = {
+  v: 1,
+  project: { projectId: 'p1', repoName: 'repo', baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abcdef1234' },
+  title: 'Demo',
+  errors: [],
+  milestones: [
+    {
+      id: 'M1', title: 'Foundation', progress: { done: 2, total: 5 },
+      tasks: [
+        task('M1.1', 'done'),
+        task('M1.2', 'done', { depends: ['M1.1'] }),
+        task('M1.3', 'todo', { depends: ['M1.2'] }), // ready
+        task('M1.4', 'todo', { depends: ['M1.3', 'M2.1'] }), // locked
+        task('M1.5', 'review', { claim: claim('session-aa11'), lastSummary: 'all green' }),
+      ],
+    },
+    {
+      id: 'M2', title: 'Second', progress: { done: 0, total: 3 },
+      tasks: [
+        task('M2.1', 'in_progress', { claim: claim('session-bb22') }),
+        task('M2.2', 'blocked', { claim: claim('session-cc33') }),
+        task('M2.3', 'todo', { depends: ['M9.9'] }), // unknown dependency → locked
+      ],
+    },
+  ],
+  removedTasks: [task('M0.1', 'in_progress', { claim: claim('session-old') })],
+  updatedAt: 5,
+}
+
+/* ── column rules ─────────────────────────────────────────────────────────── */
+
+test('the five columns are in design order', () => {
+  assert.deepEqual(hooks.kanbanColumns(), ['locked', 'ready', 'running', 'review', 'done'])
+})
+
+test('column rules: todo splits by dependencies and claim; running holds in_progress and blocked', () => {
+  const index = hooks.taskIndex(VIEW)
+  const col = (id) => hooks.kanbanColumn(index.get(id), index)
+  assert.equal(col('M1.1'), 'done')
+  assert.equal(col('M1.3'), 'ready', 'todo, no claim, every dependency done')
+  assert.equal(col('M1.4'), 'locked', 'todo with a dependency not done')
+  assert.equal(col('M2.3'), 'locked', 'an unknown dependency is not done')
+  assert.equal(col('M2.1'), 'running')
+  assert.equal(col('M2.2'), 'running', 'blocked is in Running (with a flag)')
+  assert.equal(col('M1.5'), 'review')
+})
+
+test('column rules: edge cases', () => {
+  const index = new Map([['A', { id: 'A', status: 'done' }], ['B', { id: 'B', status: 'review' }]])
+  assert.equal(hooks.kanbanColumn({ id: 'x', status: 'todo', depends: [], claim: null }, index), 'ready', 'no dependencies')
+  assert.equal(hooks.kanbanColumn({ id: 'x', status: 'todo' }, index), 'ready', 'missing depends/claim fields')
+  assert.equal(hooks.kanbanColumn({ id: 'x', status: 'todo', depends: ['A'] }, index), 'ready')
+  assert.equal(hooks.kanbanColumn({ id: 'x', status: 'todo', depends: ['A', 'B'] }, index), 'locked', 'a dependency in review is not done')
+  assert.equal(hooks.kanbanColumn({ id: 'x', status: 'todo', depends: [], claim: claim('s') }, index), 'locked', 'a claimed todo cannot be started')
+  assert.equal(hooks.kanbanColumn({ id: 'x', status: 'weird' }, index), 'locked', 'an unknown status is not dropped')
+  assert.equal(hooks.kanbanColumn({ id: 'x', status: 'todo', depends: ['A'] }, undefined), 'locked', 'no index: nothing is known done')
+})
+
+test('the model places every roadmap task once and leaves removed tasks out', () => {
+  const model = hooks.kanbanModel(VIEW)
+  const ids = (column) => model.columns[column].map(card => card.task.id)
+  assert.deepEqual(ids('locked'), ['M1.4', 'M2.3'])
+  assert.deepEqual(ids('ready'), ['M1.3'])
+  assert.deepEqual(ids('running'), ['M2.1', 'M2.2'])
+  assert.deepEqual(ids('review'), ['M1.5'])
+  assert.deepEqual(ids('done'), ['M1.1', 'M1.2'])
+  assert.deepEqual(model.totals, { locked: 2, ready: 1, running: 2, review: 1, done: 2 })
+  assert.equal(model.total, 8)
+  assert.equal(model.shown, 8)
+  assert.equal(model.cards.has('M0.1'), false, 'removed tasks are not on the board')
+})
+
+test('milestone colours come from a fixed palette by milestone order', () => {
+  const model = hooks.kanbanModel(VIEW)
+  assert.deepEqual(model.chips.map(chip => [chip.id, chip.swatch, chip.done, chip.total]), [['M1', 'rb-kb-m0', 2, 5], ['M2', 'rb-kb-m1', 0, 3]])
+  assert.equal(model.cards.get('M2.1').swatch, 'rb-kb-m1')
+  const many = { ...VIEW, milestones: Array.from({ length: 10 }, (_, i) => ({ id: `M${i}`, title: '', tasks: [] })) }
+  assert.deepEqual(hooks.kanbanModel(many).chips.map(chip => chip.swatch).slice(7), ['rb-kb-m7', 'rb-kb-m0', 'rb-kb-m1'])
+})
+
+/* ── flags ────────────────────────────────────────────────────────────────── */
+
+test('flags: open questions, undecided revisions, blocked, and waiting-for on locked cards', () => {
+  const questions = [
+    { id: 'q1', taskId: 'M2.1', text: '?', reply: null },
+    { id: 'q2', taskId: 'M2.1', text: '?', reply: { text: 'r', status: 'failed', reason: 'x' } },
+    { id: 'q3', taskId: 'M2.1', text: '?', reply: { text: 'r', status: 'delivered', reason: null } },
+  ]
+  const revisions = [
+    { id: 'r1', taskId: 'M2.1', type: 'spec', version: 1, decision: { version: 1, current: { decision: 'approve' } } },
+    { id: 'r2', taskId: 'M2.1', type: 'spec', version: 2, decision: { version: 0, current: null } },
+    { id: 'r3', taskId: 'M2.1', type: 'plan', version: 1, decision: { version: 1, current: { decision: 'request-changes' } } },
+  ]
+  const model = hooks.kanbanModel(VIEW, { questions, revisions })
+  assert.deepEqual(model.cards.get('M2.1').flags, { questions: 2, revisions: 1, blocked: false, waiting: [] })
+  assert.equal(model.cards.get('M2.2').flags.blocked, true)
+  assert.deepEqual(model.cards.get('M1.4').flags.waiting, ['M1.3', 'M2.1'])
+  assert.deepEqual(model.cards.get('M2.3').flags.waiting, ['M9.9'])
+  assert.deepEqual(model.cards.get('M1.3').flags.waiting, [], 'only locked cards wait')
+})
+
+/* ── filters ──────────────────────────────────────────────────────────────── */
+
+test('search matches id or title, case-insensitively, and keeps totals unfiltered', () => {
+  const byId = hooks.kanbanModel(VIEW, { query: '  m2.  ' })
+  assert.deepEqual(KANBANS(byId), ['M2.3', 'M2.1', 'M2.2'])
+  assert.equal(byId.shown, 3)
+  assert.equal(byId.total, 8)
+  assert.deepEqual(byId.totals, { locked: 2, ready: 1, running: 2, review: 1, done: 2 })
+  const titled = { ...VIEW, milestones: [{ ...VIEW.milestones[0], tasks: [task('M1.1', 'todo', { title: 'Export CSV' })] }] }
+  assert.deepEqual(KANBANS(hooks.kanbanModel(titled, { query: 'csv' })), ['M1.1'])
+  assert.deepEqual(KANBANS(hooks.kanbanModel(titled, { query: 'pdf' })), [])
+})
+
+test('milestone chips hide that milestone; hidden chips stay listed', () => {
+  const model = hooks.kanbanModel(VIEW, { hidden: ['M1'] })
+  assert.deepEqual(KANBANS(model), ['M2.3', 'M2.1', 'M2.2'])
+  assert.deepEqual(model.chips.map(chip => [chip.id, chip.hidden]), [['M1', true], ['M2', false]])
+  const both = hooks.kanbanModel(VIEW, { hidden: ['M1'], query: 'M2.2' })
+  assert.deepEqual(KANBANS(both), ['M2.2'])
+})
+
+/** Every shown card id, column by column. */
+function KANBANS(model) {
+  return hooks.kanbanColumns().flatMap(column => model.columns[column].map(card => card.task.id))
+}
+
+/* ── components ───────────────────────────────────────────────────────────── */
+
+test('Done is collapsed to a rail with its count; open, it lists its cards and can collapse', () => {
+  const model = hooks.kanbanModel(VIEW)
+  const props = { id: 'done', cards: model.columns.done, t, busy: false, startingId: null, selectedId: null, onOpen: () => {}, onToggle: () => {} }
+  const collapsed = hooks.kanbanColumnView({ ...props, collapsed: true })
+  const rail = walk(collapsed).find(node => node.type === 'button')
+  assert.equal(rail.props['aria-expanded'], false)
+  assert.equal(rail.props['aria-label'], 'Show the Done column (2)')
+  assert.equal(walk(collapsed).some(node => node.type === hooks.kanbanCard), false, 'no cards while collapsed')
+  const open = hooks.kanbanColumnView({ ...props, collapsed: false })
+  assert.equal(walk(open).filter(node => node.type === hooks.kanbanCard).length, 2)
+  assert.ok(walk(open).some(node => node.type === 'button' && node.props['aria-label'] === 'Collapse the Done column'))
+  assert.match(textOf(open), /Done2Approved/)
+})
+
+test('an empty column says so', () => {
+  const view = hooks.kanbanColumnView({ id: 'review', cards: [], collapsed: false, t, onOpen: () => {} })
+  assert.match(textOf(view), /No tasks/)
+  assert.equal(view.props['aria-label'], 'Review, 0 tasks')
+})
+
+test('a card shows milestone colour, id, clamped title, claimant and its flags', () => {
+  const questions = [{ id: 'q1', taskId: 'M2.2', text: '?', reply: null }]
+  const revisions = [{ id: 'r1', taskId: 'M2.2', type: 'spec', version: 1, decision: { version: 0, current: null } }]
+  const card = hooks.kanbanModel(VIEW, { questions, revisions }).cards.get('M2.2')
+  const opened = []
+  const element = hooks.kanbanCard({ card, selected: true, busy: false, startingId: null, onOpen: id => opened.push(id), t })
+  assert.match(element.props.className, /rb-kb-card rb-kb-m1/)
+  assert.equal(element.props.tabIndex, 0)
+  assert.equal(element.props['aria-current'], 'true')
+  assert.equal(element.props['aria-label'], 'M2.2: Task M2.2 (Running)')
+  const nodes = walk(element)
+  assert.ok(nodes.some(node => node.props.className === 'rb-kb-tag' && textOf(node) === 'M2.2'))
+  assert.ok(nodes.some(node => node.props.className === 'rb-kb-cardtitle' && textOf(node) === 'Task M2.2'))
+  assert.ok(nodes.some(node => node.props.className === 'rb-kb-avatar' && node.props.title === 'Claimed by session-cc33'))
+  assert.ok(nodes.some(node => /flag-question/.test(node.props.className ?? '') && node.props['aria-label'] === '1 open questions'))
+  assert.ok(nodes.some(node => /flag-revision/.test(node.props.className ?? '') && textOf(node) === '1 awaiting decision'))
+  assert.ok(nodes.some(node => /flag-blocked/.test(node.props.className ?? '') && textOf(node) === 'Blocked'))
+  // Status is shape + text too: every flag carries an SVG glyph.
+  for (const flag of nodes.filter(node => /rb-kb-flag /.test(node.props.className ?? ''))) {
+    assert.ok(expand(flag).some(node => node.type === 'svg'), 'flag glyph')
+  }
+  element.props.onClick()
+  element.props.onKeyDown({ key: 'Enter', target: 'self', currentTarget: 'self', preventDefault() {} })
+  element.props.onKeyDown({ key: 'Enter', target: 'child', currentTarget: 'self', preventDefault() {} })
+  assert.deepEqual(opened, ['M2.2', 'M2.2'], 'click and Enter on the card open it; Enter inside a child does not')
+})
+
+test('a locked card says what it waits for; ready offers Start; review offers Review', () => {
+  const model = hooks.kanbanModel(VIEW)
+  const locked = hooks.kanbanCard({ card: model.cards.get('M1.4'), t, onOpen: () => {} })
+  assert.match(textOf(locked), /Waiting for M1\.3, M2\.1/)
+  const many = hooks.kanbanModel({ ...VIEW, milestones: [{ id: 'M1', title: '', tasks: [task('A', 'todo', { depends: ['x', 'y', 'z'] })] }] })
+  assert.match(textOf(hooks.kanbanCard({ card: many.cards.get('A'), t, onOpen: () => {} })), /Waiting for x, y \+1/)
+
+  const started = []
+  const ready = hooks.kanbanCard({ card: model.cards.get('M1.3'), t, onOpen: () => started.push('open'), onStart: id => started.push(id) })
+  const start = walk(ready).find(node => node.type === 'button')
+  assert.match(textOf(start), /Start/)
+  let stopped = false
+  start.props.onClick({ stopPropagation: () => { stopped = true } })
+  assert.deepEqual(started, ['M1.3'], 'Start does not also open the drawer')
+  assert.equal(stopped, true)
+  // Without the start capability there is no Start button.
+  assert.equal(walk(hooks.kanbanCard({ card: model.cards.get('M1.3'), t, onOpen: () => {} })).some(node => node.type === 'button'), false)
+
+  const opened = []
+  const review = hooks.kanbanCard({ card: model.cards.get('M1.5'), t, onOpen: id => opened.push(id) })
+  const button = walk(review).find(node => node.type === 'button')
+  assert.equal(textOf(button), 'Review')
+  button.props.onClick({ stopPropagation() {} })
+  assert.deepEqual(opened, ['M1.5'])
+  const done = hooks.kanbanCard({ card: model.cards.get('M1.1'), t, onOpen: () => {} })
+  assert.match(done.props.className, /rb-kb-card-done/)
+})
+
+test('the attention strip lists open questions and blockers, each opening its task', () => {
+  const model = hooks.kanbanModel(VIEW)
+  const opened = []
+  const questions = [{ id: 'q1', taskId: 'M2.1', reply: null }, { id: 'q2', taskId: 'M1.5', reply: { status: 'delivered' } }]
+  const strip = hooks.kanbanAttention({ questions, model, onOpen: id => opened.push(id), t })
+  assert.match(textOf(strip), /Needs your attention1 open questions · 1 blocked/)
+  const buttons = walk(strip).filter(node => node.type === 'button')
+  assert.deepEqual(buttons.map(node => textOf(node)), ['M2.1', 'M2.2'])
+  buttons[1].props.onClick()
+  assert.deepEqual(opened, ['M2.2'])
+  const calm = { ...VIEW, milestones: [VIEW.milestones[0]] }
+  assert.equal(hooks.kanbanAttention({ questions: [], model: hooks.kanbanModel(calm), onOpen() {}, t }), null)
+})
+
+test('the drawer reuses the reply, task card (review, revisions, criteria, deps, timeline, actions) and a close button', () => {
+  const view = { ...VIEW }
+  const model = hooks.kanbanModel(view)
+  const card = model.cards.get('M1.5')
+  const attention = {
+    state: { questions: [{ id: 'q9', taskId: 'M1.5', text: 'Which DB?', reply: null }, { id: 'q8', taskId: 'M2.1', text: 'Other', reply: null }], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null },
+    controls: null,
+  }
+  const closed = []
+  const drawer = hooks.kanbanDrawer({
+    card, model, view, projectId: 'p1', now: 10, busy: false, t,
+    handlers: { approve: () => Promise.resolve(), feedback: () => Promise.resolve(), run() {} },
+    attention, feedback: null, notice: null, actionError: null, onClose: () => closed.push(true), onFeedbackLinked() {},
+  })
+  assert.equal(drawer.type, 'aside')
+  assert.equal(drawer.props.role, 'dialog')
+  assert.equal(drawer.props['aria-label'], 'Task M1.5: Task M1.5')
+  const nodes = walk(drawer)
+  const attentionNode = nodes.find(node => node.type?.name === 'AttentionContent')
+  assert.deepEqual(attentionNode.props.state.questions.map(q => q.id), ['q9'], 'only this task’s questions')
+  const taskCard = nodes.find(node => node.type?.name === 'TaskCard')
+  assert.equal(taskCard.props.expanded, true)
+  assert.equal(taskCard.props.task.id, 'M1.5')
+  const text = textOf(drawer)
+  assert.match(text, /Which DB\?/)
+  assert.doesNotMatch(text, /Other/)
+  assert.match(text, /Summary from the agent/, 'ReviewBox')
+  assert.match(text, /Approve/)
+  assert.match(text, /Hide timeline/, 'timeline shown open in the drawer')
+  const close = nodes.find(node => node.type === 'button' && node.props['aria-label'] === 'Close task details')
+  close.props.onClick()
+  assert.deepEqual(closed, [true])
+})
+
+test('the drawer of a done task offers Give feedback and, once asked, the milestone feedback form', () => {
+  const model = hooks.kanbanModel(VIEW)
+  const props = {
+    card: model.cards.get('M1.1'), model, view: VIEW, projectId: 'p1', now: 10, busy: false, t,
+    handlers: { openFeedback() {}, run() {} },
+    attention: { state: { questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }, controls: null },
+    notice: null, actionError: null, onClose() {}, onFeedbackLinked() {},
+  }
+  assert.match(textOf(hooks.kanbanDrawer({ ...props, feedback: null })), /Give feedback/)
+  const asked = hooks.kanbanDrawer({ ...props, feedback: { taskId: 'M1.1', milestoneId: 'M1', nonce: 3 } })
+  const inbox = walk(asked).find(node => node.type?.name === 'FeedbackInbox')
+  assert.ok(inbox, 'the inbox renders in the drawer')
+  assert.deepEqual(inbox.props.capture, { nonce: 3, sourceTaskId: 'M1.1' })
+  assert.equal(inbox.props.milestone.id, 'M1')
+})
+
+test('the board renders header, chips, five columns (Done collapsed) for a seeded project store', () => {
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, VIEW)
+  const board = hooks.kanbanBoard({ store, projects: [{ projectId: 'p1', repoName: 'repo' }], onSelectProject() {}, t })
+  const nodes = expand(board)
+  const columns = nodes.filter(node => node.type === 'section' && typeof node.props['data-kanban-column'] === 'string')
+  assert.deepEqual(columns.map(node => node.props['data-kanban-column']), ['locked', 'ready', 'running', 'review', 'done'])
+  assert.match(columns[4].props.className, /rb-kb-collapsed/)
+  assert.ok(nodes.some(node => node.type === 'input' && node.props['aria-keyshortcuts'] === '/'))
+  const chips = nodes.filter(node => node.type === 'button' && /rb-kb-chip/.test(node.props.className ?? ''))
+  assert.deepEqual(chips.map(node => node.props['aria-pressed']), [true, true])
+  assert.equal(chips[0].props['aria-label'], 'M1 Foundation, 2 of 5 done')
+  const text = textOf(board)
+  assert.match(text, /2\/8 done · 25%/)
+  assert.ok(nodes.some(node => node.props?.role === 'img' && node.props['aria-label'] === 'Tasks by column: Locked 2, Ready 1, Running 2, Review 1, Done 2'))
+  assert.equal(nodes.some(node => node.type === 'aside'), false, 'no drawer until a card is opened')
+  hooks.clear()
+})
+
+test('the panel picks the remembered project while known, else the first', () => {
+  const list = [{ projectId: 'a' }, { projectId: 'b' }]
+  assert.equal(hooks.pickProject(list, 'b'), 'b')
+  assert.equal(hooks.pickProject(list, 'gone'), 'a')
+  assert.equal(hooks.pickProject([], 'b'), null)
+  // Before GET /projects answers, the panel says it is loading.
+  assert.match(textOf(hooks.kanbanPanel({ t })), /Loading the board/)
+})
+
+test('the panel icon is an SVG at the size the sidebar asks for', () => {
+  const icon = hooks.kanbanIcon({ size: 20 })
+  assert.equal(icon.type, 'svg')
+  assert.equal(icon.props.width, 20)
+  assert.equal(icon.props.stroke, 'currentColor')
+  assert.equal(icon.props['aria-hidden'], 'true')
+})
+
+/* ── copy and colours ─────────────────────────────────────────────────────── */
+
+test('every kanban string exists in en and vi with the same placeholders', () => {
+  const keys = Object.keys(locales.en).filter(key => key.startsWith('kanban.'))
+  assert.ok(keys.length >= 30)
+  const placeholders = value => [...String(value).matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort()
+  for (const key of keys) {
+    assert.equal(typeof locales.vi[key], 'string', `vi ${key}`)
+    assert.deepEqual(placeholders(locales.vi[key]), placeholders(locales.en[key]), key)
+  }
+  for (const key of source.matchAll(/t\('(kanban\.[\w.]+)'/g)) assert.ok(key[1] in locales.en, `${key[1]} in en`)
+  for (const column of hooks.kanbanColumns()) {
+    assert.ok(`kanban.column.${column}` in locales.vi && `kanban.hint.${column}` in locales.vi, column)
+  }
+})
+
+test('kanban colours are theme tokens only', () => {
+  const css = source.match(/const CSS = `([\s\S]*?)`\n/)?.[1] ?? ''
+  const rules = css.split('\n').filter(line => line.startsWith('.rb-kb'))
+  assert.ok(rules.length > 30)
+  for (const rule of rules) {
+    assert.equal(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(rule), false, rule)
+    for (const token of rule.match(/--dsw-[a-z0-9-]+/g) ?? []) assert.match(token, /^--dsw-(?:alias-[a-z0-9-]+|radius-(?:xs|sm|md|lg|xl))$/)
+  }
+  assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\.rb-kb \*/)
+})
