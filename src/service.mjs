@@ -948,6 +948,15 @@ export function createRoadmapService({
       return { ...viewOf(record, telemetry), feedbackMarkers: telemetry.missing ? [] : [...(telemetry.parsed.feedbackMarkers ?? [])] }
     },
 
+    /**
+     * The project's main working tree, where `.agent/` lives (M7.1), or null
+     * for a bare repository. Throws unknown-project.
+     * @param {string} projectId @returns {string|null}
+     */
+    projectRoot(projectId) {
+      return gitModule.mainWorktreeRoot(requireRecord(projectId).commonDir)
+    },
+
     listProjects() {
       /** @type {{ projectId: string, repoName: string }[]} */
       const out = []
@@ -1427,6 +1436,7 @@ export function createRoadmapService({
  * @property {(projectId: string, options?: { force?: boolean }) => Promise<BoardView>} refresh
  * @property {(projectId: string) => BoardView} view
  * @property {(projectId: string) => Promise<BoardView>} readView
+ * @property {(projectId: string) => string|null} projectRoot
  * @property {() => { projectId: string, repoName: string }[]} listProjects
  * @property {(projectId: string, fn: (view: BoardView) => void) => (() => void)} subscribe
  * @property {(projectId: string, settings: { baseBranch?: string, roadmapPath?: string, verifyCommand?: string }) => Promise<BoardView>} setProjectSettings

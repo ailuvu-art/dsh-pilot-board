@@ -38,6 +38,11 @@ export const STATUS_BY_CODE = Object.freeze({
   'integration-running': 409,
   'not-integrable': 409,
   'integration-unavailable': 503,
+  'invalid-agent': 400,
+  'agent-not-found': 404,
+  'agent-invalid': 422,
+  'agent-conflict': 409,
+  'agents-unavailable': 503,
 })
 
 /** @param {keyof typeof STATUS_BY_CODE} code @param {string} message @param {Record<string, unknown>} [details] */

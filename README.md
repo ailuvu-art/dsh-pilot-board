@@ -84,6 +84,20 @@ A `todo` task whose dependencies are done shows two controls:
 
 Start never deletes anything: if the branch or path already exists it stops with `worktree-exists`, and a later failure keeps the worktree and session and names them in the error. Both controls need the DSH session controller and working-directory service; without them `GET /api/roadmap-board/capabilities` reports `start: false` and the controls are hidden.
 
+## Project agents
+
+Project agents live in `.agent/agents/<name>.md` of the project's **main working tree** (not a task worktree): YAML frontmatter with `name` (equal to the file name, `a-z`, `0-9` and single `-`, at most 64 characters) and `description` (the agent's purpose, one line, at most 1024 characters); the Markdown body is the agent's instructions (at most 16 KB). This is Claude Code's subagent format.
+
+```markdown
+---
+name: reviewer
+description: Reviews a diff for bugs and missing tests. Never edits code.
+---
+You are a code reviewer. …
+```
+
+The board's collapsible **Project agents** section lists them and creates, edits and removes them. The name is fixed after creation; other frontmatter fields are kept on save. An invalid file is listed with its error and is never rewritten unless a human saves a fix. A save or remove carries the hash of the file the form showed: if the file changed on disk meanwhile, it is refused with `agent-conflict` and the form shows the current file. The board never commits.
+
 ## Milestone feedback inbox
 
 Feedback on accepted work (a bug, an addition, a change) goes to the milestone's **Feedback inbox**, not back into the accepted task. Accepted tasks stay `done`. Feedback isn't scheduled work until you create or link a task. Only humans use the inbox: there are no agent tools for it.

@@ -419,3 +419,23 @@ test('dispose stops the integrator and awaits its runs before closing the servic
   await disposed
   assert.deepEqual(order, ['stop', 'settledAll', 'close'])
 })
+
+test('host boot: agents created from a worktree land in .agent/agents of the main working tree', async (t) => {
+  const r = repo()
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
+  const f = fakeCtx({ s1: r.wt })
+  await apply(f.ctx, {})
+  const srv = http.createServer(f.routes[0].handler).listen(0)
+  await new Promise(res => srv.on('listening', res))
+  t.after(() => srv.close())
+  const base = `http://127.0.0.1:${srv.address().port}/api/roadmap-board`
+  const view = await (await fetch(`${base}/view?sessionId=s1`)).json()
+  const res = await fetch(`${base}/projects/${encodeURIComponent(view.project.projectId)}/agents`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'reviewer', description: 'Reviews diffs.', body: 'Find bugs.' }),
+  })
+  assert.equal(res.status, 201)
+  assert.ok(fs.existsSync(path.join(r.main, '.agent/agents/reviewer.md')))
+  assert.equal(fs.existsSync(path.join(r.wt, '.agent')), false)
+  await f.dispose()
+})

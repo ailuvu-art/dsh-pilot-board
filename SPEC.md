@@ -408,6 +408,17 @@ Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`; cod
 - Each attempt appends one `integrate` event; `merged` then approves the task in approve mode. If that approval fails, the task stays in `review` and a retry, finding the branch gone and the recorded commit in the base branch, only approves.
 - The board never pushes. The check runs with the Host's environment. A Host restart mid-run can leave a rebase or merge in progress; the next attempt reports it as `blocked`. macOS/Linux only.
 
+### 10.7 Project agents
+
+M7.1 (docs/superpowers/specs/2026-11-28-agent-directory-design.md §2–§3). Files live in `.agent/agents/<name>.md` of the project's main working tree; every directory on the way must be a real directory (never a link). `AgentView` = `{ name, description, body, hash, error, model: null, status: 'not-assigned'|'invalid' }`; `hash` is the sha256 of the file text (`null` for an entry that is not a regular file or is larger than 64 KB: the board cannot edit or remove it), `error` is why the file is invalid or `null`.
+
+- `GET /projects/:projectId/agents` → `{ agents: AgentView[] }`, sorted by name; `[]` without the directory. Invalid files are listed with `error` and `status: 'invalid'`.
+- `POST /projects/:projectId/agents` `{ name, description, body }` → 201 `{ agent }`. Creates the file; an existing name is `agent-conflict`.
+- `PUT /projects/:projectId/agents/:name` `{ description, body, hash }` → `{ agent }`. `hash` is the file the editor saw; frontmatter lines other than `name`/`description` are kept.
+- `POST /projects/:projectId/agents/:name/remove` `{ hash }` → `{ removed: name }`. Deletes the file only when `hash` matches.
+- Codes: `invalid-agent` (400, bad name, description, body or missing hash), `agent-not-found` (404), `agent-invalid` (422, `.agent` or `.agent/agents` is not a real directory), `agent-conflict` (409, body adds `agent`: the file as it is now), `agents-unavailable` (503), `unknown-project` (404), `not-a-project` (400, bare repository). Other methods → 405.
+- Writes are atomic (temporary file + rename) and serialised per project. The board never commits.
+
 ## 11. Configuration (`cordis.patch.yml`)
 
 | Key | Default | Meaning |

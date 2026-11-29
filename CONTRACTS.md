@@ -118,6 +118,28 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
 - Conversion rules (SPEC §10.2): `src/feedback-roadmap.mjs` exports the pure helpers `normalizeDraft`, `nextTaskId`, `renderTaskMarkdown`, `verifyTaskMarkdown` and `markerLine(feedbackId)`, and `checkPublication(row, view)` → `{ state: 'published'|'awaiting-publication' } | { state: 'conflict', conflict: { kind: 'collision'|'duplicate-marker'|'misplaced-marker'|'duplicate-task', message, marker?, likelySame? } }` (a view's `duplicate-id` errors keep their `id`). `list` reconciles prepared items on the project queue and turns any per-item failure into `publication.state: 'error'`. Nothing here writes the repository or the task ledger.
 - `FEEDBACK_CATEGORIES` / `FEEDBACK_STATUSES` are the single source; the domain schema in `src/domain.mjs` derives its enums from them.
 
+## src/agents.mjs + src/agent-service.mjs  (lead)
+
+```js
+// src/agents.mjs — files under .agent/ (pure format + safe disk access)
+export const AGENTS_DIR, NAME_MAX, DESCRIPTION_MAX, BODY_MAX_BYTES, FILE_MAX_BYTES
+export function nameError(name) → string|null ; fieldsError({ name, description, body }) → string|null
+export function normalizeBody(text) → string ; hashOf(text) → sha256 hex
+export function parseAgentFile(fileName, text) → AgentFile   // never throws; AgentFile = { name, description, body, extra, hash, error }
+export function serializeAgent({ name, description, body, extra? }) → string
+export async function listAgents(root) → AgentFile[] ; readAgent(root, name) → AgentFile|null
+export async function writeAgent(root, { name, description, body, hash }) → AgentFile   // hash null = create
+export async function removeAgent(root, name, hash) → void
+export async function projectDir(root, parts, { create }) → string|null ; atomicWrite(dir, fileName, text) ; readRegular(file) → string|null
+
+// src/agent-service.mjs
+export function createAgentService({ rootOf }) → {
+  list(projectId) → AgentView[] ; create(projectId, { name, description, body }) → AgentView
+  update(projectId, name, { description, body, hash }) → AgentView ; remove(projectId, name, { hash }) → { removed }
+}   // rootOf = RoadmapService.projectRoot (main working tree, null for bare); mutations serialised per project
+```
+- Shapes and codes: SPEC §10.5. `git.mainWorktreeRoot(commonDir)` → string|null.
+
 ## src/service.mjs, tools.mjs, api.mjs, lifecycle.mjs, client.js
 Built after build step S1 against the contracts above (see later briefs).
 

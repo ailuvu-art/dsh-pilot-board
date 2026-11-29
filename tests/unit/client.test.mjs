@@ -3236,3 +3236,124 @@ test('no tree renders without activity, and a malformed tree degrades to what is
   assert.deepEqual(rows.map(row => row.props['data-session']), ['sess-main', 'c'])
   assert.deepEqual(rows.map(row => row.props['data-state']), ['idle', 'idle'])
 })
+
+/* ── project agents (spec 2026-11-28-agent-directory §3) ─────────────────── */
+
+const AGENT_ROWS = [
+  { name: 'reviewer', description: 'Reviews diffs.', body: 'x', hash: 'h1', error: null, model: null, status: 'not-assigned' },
+  { name: 'bad-file', description: '', body: '', hash: 'h2', error: 'name is missing', model: null, status: 'invalid' },
+]
+
+test('the agents section is collapsed by default and lists agents with their status when open', () => {
+  const t = translate(locales.en)
+  const hooks = face.testHooks()
+  const collapsed = textOf(hooks.agentsPanel({ projectId: 'p1', t }))
+  assert.match(collapsed, /Project agents/)
+  assert.doesNotMatch(collapsed, /New agent/)
+  const open = textOf(hooks.agentsPanel({ projectId: 'p1', t, initial: { open: true, agents: AGENT_ROWS } }))
+  assert.match(open, /New agent/)
+  assert.match(open, /reviewer/)
+  assert.match(open, /Reviews diffs\./)
+  assert.match(open, /no model — cannot be delegated to/)
+  assert.match(open, /Invalid file: name is missing/)
+})
+
+test('the agents section renders in Vietnamese', () => {
+  const t = translate(locales.vi)
+  const open = textOf(face.testHooks().agentsPanel({ projectId: 'p1', t, initial: { open: true, agents: AGENT_ROWS } }))
+  assert.match(open, /Tác tử của dự án/)
+  assert.match(open, /chưa gán model/)
+})
+
+test('the agent form locks the name of an existing agent', () => {
+  const t = translate(locales.en)
+  const form = face.testHooks().agentForm({ draft: { name: 'reviewer', description: 'Reviews.', body: 'x', hash: 'h1' }, busy: false, t, onCancel() {}, onSave() {} })
+  const name = walk(form).find(node => node.type === 'input' && node.props.name === 'name')
+  assert.equal(name.props.disabled, true)
+  assert.match(textOf(form), /Edit reviewer/)
+  const blank = face.testHooks().agentForm({ draft: { name: '', description: '', body: '', hash: null }, busy: false, t, onCancel() {}, onSave() {} })
+  assert.equal(walk(blank).find(node => node.type === 'input' && node.props.name === 'name').props.disabled, false)
+})
+
+test('agent requests use the documented routes and bodies', async () => {
+  requests.length = 0
+  globalThis.fetch = async (url, init = {}) => {
+    requests.push({ url, method: init.method ?? 'GET', body: init.body })
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ agents: [], agent: { name: 'qa' }, removed: 'qa' }) }
+  }
+  try {
+    const r = face.testHooks().agentRequests
+    await r.list('p 1')
+    await r.save('p 1', { name: 'qa', description: 'd', body: 'b', hash: null })
+    await r.save('p 1', { name: 'qa', description: 'd', body: 'b', hash: 'h' })
+    await r.remove('p 1', 'qa', 'h')
+    assert.deepEqual(requests.map(entry => [entry.method, entry.url, entry.body === undefined ? null : JSON.parse(entry.body)]), [
+      ['GET', '/api/roadmap-board/projects/p%201/agents', null],
+      ['POST', '/api/roadmap-board/projects/p%201/agents', { name: 'qa', description: 'd', body: 'b' }],
+      ['PUT', '/api/roadmap-board/projects/p%201/agents/qa', { description: 'd', body: 'b', hash: 'h' }],
+      ['POST', '/api/roadmap-board/projects/p%201/agents/qa/remove', { hash: 'h' }],
+    ])
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+})
+
+test('a failed request keeps the Host payload, so a conflict can show the current file', async () => {
+  globalThis.fetch = async () => ({
+    ok: false, status: 409, statusText: 'Conflict',
+    json: async () => ({ code: 'agent-conflict', message: 'changed', agent: { name: 'qa', description: 'Now.', body: 'b', hash: 'h2' } }),
+  })
+  try {
+    await assert.rejects(face.testHooks().agentRequests.save('p1', { name: 'qa', description: 'd', body: 'b', hash: 'h' }),
+      error => error.code === 'agent-conflict' && error.details.agent.hash === 'h2')
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+})
+
+/* ── review fixes: per-project panel, reload after a conflict ─────────────── */
+
+test('the agents section is keyed by project, so drafts never carry over to another project', () => {
+  assert.match(CSS, /h\(AgentsPanel, \{ key: `agents:\$\{projectId\}`/)
+})
+
+/** Every element of a tree with function components expanded (their hooks are the current ones). */
+function expandTree(node, out = []) {
+  if (Array.isArray(node)) {
+    for (const child of node) expandTree(child, out)
+    return out
+  }
+  if (node === null || typeof node !== 'object' || !('type' in node)) return out
+  if (typeof node.type === 'function') return expandTree(node.type(node.props ?? {}), out)
+  out.push(node)
+  expandTree(node.props?.children, out)
+  return out
+}
+
+test('a remove refused with agent-conflict reloads the list, so the next try uses the current file', async () => {
+  const t = translate(locales.en)
+  const harness = hookHarness()
+  const calls = []
+  const fresh = { ...AGENT_ROWS[0], description: 'Edited outside.', hash: 'h9' }
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push(`${init.method ?? 'GET'} ${url}`)
+    if (init.method === 'POST') {
+      return { ok: false, status: 409, statusText: 'Conflict', json: async () => ({ code: 'agent-conflict', message: 'changed', agent: fresh }) }
+    }
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ agents: [fresh] }) }
+  }
+  try {
+    const props = { projectId: 'p1', t, initial: { open: true, agents: [AGENT_ROWS[0]] } }
+    const render = () => harness.render(() => expandTree(face.testHooks().agentsPanel(props)))
+    const button = (tree, label) => tree.find(node => node.type === 'button' && textOf(node) === label)
+    button(render(), 'Remove').props.onClick()
+    button(render(), 'Remove the file').props.onClick()
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(calls, ['POST /api/roadmap-board/projects/p1/agents/reviewer/remove', 'GET /api/roadmap-board/projects/p1/agents'])
+    const text = textOf(render())
+    assert.match(text, /Edited outside\./)
+    assert.match(text, /changed/)
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+})
