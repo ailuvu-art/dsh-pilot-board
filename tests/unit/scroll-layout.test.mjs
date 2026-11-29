@@ -69,7 +69,7 @@ const PROBE = `(() => {
 const wait = (ms) => new Promise(done => setTimeout(done, ms))
 
 /** Launch Chromium with a fresh profile, open one page and read the Probe. */
-async function measure(chrome, page) {
+async function measure(chrome, page, { probe = PROBE, width = 1200, height = 400 } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'rb-layout-'))
   const pageFile = join(profile, 'page.html')
   writeFileSync(pageFile, page)
@@ -113,9 +113,11 @@ async function measure(chrome, page) {
 
     await call('Page.navigate', { url: `file://${pageFile}` })
     await wait(1000)
-    await call('Emulation.setDeviceMetricsOverride', { width: 1200, height: 400, deviceScaleFactor: 1, mobile: false })
+    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    // Headless pages lack OS focus, so :focus styles never match without this.
+    await call('Emulation.setFocusEmulationEnabled', { enabled: true })
     await wait(200)
-    const result = await call('Runtime.evaluate', { expression: PROBE, returnByValue: true, userGesture: true })
+    const result = await call('Runtime.evaluate', { expression: probe, returnByValue: true, awaitPromise: true, userGesture: true })
     assert.equal(result.exceptionDetails, undefined, result.exceptionDetails?.text)
     return JSON.parse(result.result.value)
   } finally {
@@ -141,4 +143,64 @@ test('Approve on the last card can be scrolled into a short sidebar', async (t) 
   assert.ok(fixed.scrollTop > 0, 'the root must scroll to reach the last card')
   assert.equal(fixed.visible, true, 'Approve must be visible after scrolling')
   assert.equal(fixed.focused, true, 'Approve must be focusable')
+})
+
+/** The real jump helper, lifted from client.js so the browser runs shipped code. */
+const JUMP_SOURCE = read('client.js').match(/function jumpToColumn\(scroller, id\) \{[\s\S]*?\n    \}\n/)[0]
+
+const COLUMNS = ['locked', 'ready', 'running', 'review', 'done']
+/** The compact Kanban in the host's tab body at sidebar width (M9.3). */
+const COMPACT_PAGE = `<!doctype html><meta charset="utf-8"><title>compact kanban</title>
+<style>:root{--dsw-alias-border-selected:#6b7fd7}${HOST_CSS}${ROADMAP_CSS}</style>
+<div class="sidebar"><div class="tabBody"><div class="rb-kb-sidebar" data-roadmap-board="">
+<div class="rb-kb rb-kb-compact" tabindex="-1" data-roadmap-kanban="">
+<header class="rb-kb-head"><button type="button" class="rb-btn rb-kb-full">Open full board</button></header>
+<div class="rb-kb-jumps">${COLUMNS.map(id => `<button type="button" class="rb-btn rb-kb-jump rb-kb-c-${id}" data-kanban-jump="${id}"><span>${id}</span><span class="rb-kb-count">2</span></button>`).join('')}</div>
+<div class="rb-kb-board">${COLUMNS.map(id => `<section class="rb-kb-col rb-kb-c-${id}" tabindex="-1" data-kanban-column="${id}"><div class="rb-kb-colhead">${id}</div><div class="rb-kb-card">card</div></section>`).join('')}</div>
+</div></div></div></div>`
+
+const COMPACT_PROBE = `(async () => {
+  ${JUMP_SOURCE}
+  const board = document.querySelector('.rb-kb-board')
+  const doc = document.scrollingElement
+  const style = getComputedStyle(board)
+  const chips = [...document.querySelectorAll('[data-kanban-jump]')].map(chip => chip.getBoundingClientRect())
+  jumpToColumn(board, 'review')
+  await new Promise(done => setTimeout(done, 400))
+  const review = document.querySelector('[data-kanban-column="review"]')
+  const col = review.getBoundingClientRect()
+  const outline = getComputedStyle(review).outlineStyle
+  return JSON.stringify({
+    pageOverflowX: doc.scrollWidth - doc.clientWidth,
+    pageScrollX: scrollX,
+    boardScrolls: board.scrollWidth > board.clientWidth,
+    snap: style.scrollSnapType,
+    columnWidth: col.width,
+    boardScrollLeft: board.scrollLeft,
+    reviewInView: col.left >= 0 && col.right <= innerWidth,
+    focused: document.activeElement === review,
+    outline,
+    chipMinHeight: Math.min(...chips.map(rect => rect.height)),
+    chipsInView: chips.every(rect => rect.right <= innerWidth),
+  })
+})()`
+
+test('compact Kanban at 380 px: local snap scroll, chip jump, no sideways page scroll', async (t) => {
+  const chrome = findChrome()
+  if (chrome === null) {
+    t.skip('no Chromium build found; set RB_CHROME to run this layout test')
+    return
+  }
+  const result = await measure(chrome, COMPACT_PAGE, { probe: COMPACT_PROBE, width: 380, height: 700 })
+  assert.equal(result.pageOverflowX, 0, 'the page itself never scrolls sideways')
+  assert.equal(result.pageScrollX, 0, 'jumping never moves the page')
+  assert.equal(result.boardScrolls, true, 'the columns scroll inside the board')
+  assert.match(result.snap, /x mandatory/, 'horizontal scroll snaps to columns')
+  assert.equal(result.columnWidth, 300, 'columns keep 300 px at sidebar width')
+  assert.ok(result.boardScrollLeft > 0, 'the jump scrolled the board')
+  assert.equal(result.reviewInView, true, 'the jumped-to column is in view')
+  assert.equal(result.focused, true, 'focus moves to the jumped-to column')
+  assert.notEqual(result.outline, 'none', 'the focused column shows a visible outline')
+  assert.ok(result.chipMinHeight >= 44, 'column chips are at least 44 px tall')
+  assert.equal(result.chipsInView, true, 'chips wrap instead of overflowing')
 })
