@@ -371,7 +371,7 @@ M3.3 (docs/superpowers/specs/2026-11-28-revision-review-board-design.md). `Revis
 
 ### 10.5 Project agents
 
-M7.1 (docs/superpowers/specs/2026-11-28-agent-directory-design.md §2–§3). Files live in `.agent/agents/<name>.md` of the project's main working tree; every directory on the way must be a real directory (never a link). `AgentView` = `{ name, description, body, hash, error, model: null, status: 'not-assigned'|'invalid' }`; `hash` is the sha256 of the file text (`null` for an entry that is not a regular file), `error` is why the file is invalid or `null`.
+M7.1 (docs/superpowers/specs/2026-11-28-agent-directory-design.md §2–§3). Files live in `.agent/agents/<name>.md` of the project's main working tree; every directory on the way must be a real directory (never a link). `AgentView` = `{ name, description, body, hash, error, model: null, status: 'not-assigned'|'invalid' }`; `hash` is the sha256 of the file text (`null` for an entry that is not a regular file or is larger than 64 KB: the board cannot edit or remove it), `error` is why the file is invalid or `null`.
 
 - `GET /projects/:projectId/agents` → `{ agents: AgentView[] }`, sorted by name; `[]` without the directory. Invalid files are listed with `error` and `status: 'invalid'`.
 - `POST /projects/:projectId/agents` `{ name, description, body }` → 201 `{ agent }`. Creates the file; an existing name is `agent-conflict`.

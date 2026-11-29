@@ -248,7 +248,7 @@ window.__ModuleLoader__.load({
         'error.invalid-agent': 'The agent is not valid.',
         'error.agent-invalid': 'The agent file is invalid.',
         'error.agent-not-found': 'The agent no longer exists.',
-        'error.agent-conflict': 'The file changed on disk or already exists; the form now shows the current file.',
+        'error.agent-conflict': 'The file changed on disk or already exists; the board now shows the current file. Review it and try again.',
         'error.agents-unavailable': 'Project agents are not available on this Host.',
         'error.feedback-conflict': 'This item changed meanwhile and now shows its latest state. Your text is kept.',
         'error.invalid-feedback': 'The Host rejected this input.',
@@ -545,7 +545,7 @@ window.__ModuleLoader__.load({
         'error.invalid-agent': 'Tác tử không hợp lệ.',
         'error.agent-invalid': 'File tác tử không hợp lệ.',
         'error.agent-not-found': 'Tác tử không còn tồn tại.',
-        'error.agent-conflict': 'File đã đổi trên đĩa hoặc đã tồn tại; form đang hiển thị file hiện tại.',
+        'error.agent-conflict': 'File đã đổi trên đĩa hoặc đã tồn tại; bảng đang hiển thị file hiện tại. Hãy xem lại rồi thử lại.',
         'error.agents-unavailable': 'Host này chưa hỗ trợ tác tử của dự án.',
         'error.feedback-conflict': 'Mục này vừa thay đổi và đang hiển thị trạng thái mới nhất. Nội dung bạn nhập vẫn được giữ.',
         'error.invalid-feedback': 'Host từ chối dữ liệu này.',
@@ -3615,7 +3615,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
             state.reconnectDelayMs === null ? t('connection.reconnecting')
               : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
           h(ErrorsBlock, { key: 'errors', errors: view.errors, t }),
-          projectId === null ? null : h(AgentsPanel, { key: 'agents', projectId, t }),
+          projectId === null ? null : h(AgentsPanel, { key: `agents:${projectId}`, projectId, t }),
           projectId === null || view.project?.projectId !== projectId ? null
             : h(AttentionSection, { key: `attention:${projectId}`, projectId, view, index, t }),
           keptDrafts.length === 0 ? null : h('p', { key: 'kept-drafts', className: 'rb-notice', role: 'status' },
@@ -3758,7 +3758,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       const refresh = useCallback(() => {
         if (typeof projectId !== 'string' || projectId === '') return Promise.resolve()
-        return loadAgents(projectId).then(setAgents, setError)
+        return loadAgents(projectId).then(setAgents, (failure) => {
+          setError(failure)
+          setAgents(previous => previous ?? [])
+        })
       }, [projectId])
       useEffect(() => {
         if (open) void refresh()
@@ -3777,8 +3780,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
             setBusy(false)
             setError(failure)
             const current = failure?.details?.agent
-            if (failure?.code === 'agent-conflict' && current !== null && typeof current === 'object' && draft !== null && draft.hash !== null) {
+            if (failure?.code === 'agent-conflict' && current !== null && typeof current === 'object' && typeof current.hash === 'string' && draft !== null && draft.hash !== null) {
               setDraft({ name: current.name, description: current.description, body: current.body, hash: current.hash })
+            }
+            // The list is stale: show the files as they are now, so a retry uses the current hash.
+            if (failure?.code === 'agent-conflict' || failure?.code === 'agent-not-found') {
+              setConfirming(null)
+              void refresh()
             }
             throw failure
           },

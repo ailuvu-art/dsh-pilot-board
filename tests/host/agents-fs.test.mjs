@@ -115,3 +115,17 @@ test('readAgent returns null for a missing agent and rejects an invalid name', a
   assert.equal(await readAgent(root, 'reviewer'), null)
   await assert.rejects(readAgent(root, '../etc'), code('invalid-agent'))
 })
+
+test('an oversized file cannot be edited or removed on the board and is left unchanged', async () => {
+  const root = await project()
+  const dir = path.join(root, '.agent/agents')
+  await mkdir(dir, { recursive: true })
+  const big = '---\nname: big\ndescription: x\n---\n' + 'x'.repeat(FILE_MAX_BYTES)
+  await writeFile(path.join(dir, 'big.md'), big)
+  const [listed] = await listAgents(root)
+  assert.equal(listed.hash, null, 'without its content the board offers no edit')
+  assert.match(listed.error, /by hand/)
+  await assert.rejects(writeAgent(root, { ...REVIEWER, name: 'big', hash: hashOf(big) }), code('agent-conflict'))
+  await assert.rejects(removeAgent(root, 'big', hashOf(big)), code('agent-conflict'))
+  assert.equal(await readFile(path.join(dir, 'big.md'), 'utf8'), big)
+})

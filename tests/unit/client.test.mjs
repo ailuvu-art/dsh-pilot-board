@@ -3212,3 +3212,50 @@ test('a failed request keeps the Host payload, so a conflict can show the curren
     globalThis.fetch = defaultFetch
   }
 })
+
+/* ── review fixes: per-project panel, reload after a conflict ─────────────── */
+
+test('the agents section is keyed by project, so drafts never carry over to another project', () => {
+  assert.match(CSS, /h\(AgentsPanel, \{ key: `agents:\$\{projectId\}`/)
+})
+
+/** Every element of a tree with function components expanded (their hooks are the current ones). */
+function expandTree(node, out = []) {
+  if (Array.isArray(node)) {
+    for (const child of node) expandTree(child, out)
+    return out
+  }
+  if (node === null || typeof node !== 'object' || !('type' in node)) return out
+  if (typeof node.type === 'function') return expandTree(node.type(node.props ?? {}), out)
+  out.push(node)
+  expandTree(node.props?.children, out)
+  return out
+}
+
+test('a remove refused with agent-conflict reloads the list, so the next try uses the current file', async () => {
+  const t = translate(locales.en)
+  const harness = hookHarness()
+  const calls = []
+  const fresh = { ...AGENT_ROWS[0], description: 'Edited outside.', hash: 'h9' }
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push(`${init.method ?? 'GET'} ${url}`)
+    if (init.method === 'POST') {
+      return { ok: false, status: 409, statusText: 'Conflict', json: async () => ({ code: 'agent-conflict', message: 'changed', agent: fresh }) }
+    }
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ agents: [fresh] }) }
+  }
+  try {
+    const props = { projectId: 'p1', t, initial: { open: true, agents: [AGENT_ROWS[0]] } }
+    const render = () => harness.render(() => expandTree(face.testHooks().agentsPanel(props)))
+    const button = (tree, label) => tree.find(node => node.type === 'button' && textOf(node) === label)
+    button(render(), 'Remove').props.onClick()
+    button(render(), 'Remove the file').props.onClick()
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(calls, ['POST /api/roadmap-board/projects/p1/agents/reviewer/remove', 'GET /api/roadmap-board/projects/p1/agents'])
+    const text = textOf(render())
+    assert.match(text, /Edited outside\./)
+    assert.match(text, /changed/)
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+})

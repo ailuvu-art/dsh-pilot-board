@@ -83,3 +83,37 @@ test('serializeAgent round-trips through parseAgentFile and keeps extra lines', 
 test('normalizeBody drops leading blank lines and trailing whitespace only', () => {
   assert.equal(normalizeBody('\n\n  indented\nend  \n\n'), '  indented\nend')
 })
+
+/* ── review fixes: an invalid file keeps its content; YAML continuation lines ── */
+
+test('an invalid file keeps its instructions and other frontmatter lines, so a fix loses nothing', () => {
+  const text = '---\nname: x\nmodel: keep-me\ndescription: |\n  folded purpose\n  second line\ntools: Read\n---\nimportant body\n'
+  const agent = parseAgentFile('x.md', text)
+  assert.match(agent.error, /single-line/)
+  assert.equal(agent.body, 'important body')
+  assert.deepEqual(agent.extra, ['model: keep-me', 'tools: Read'], 'block lines belong to description, not extra')
+  assert.equal(agent.description, 'folded purpose second line', 'the form shows the old purpose')
+  const saved = parseAgentFile('x.md', serializeAgent({ name: 'x', description: 'fixed', body: agent.body, extra: agent.extra }))
+  assert.equal(saved.error, null)
+  assert.deepEqual(saved.extra, ['model: keep-me', 'tools: Read'])
+})
+
+test('a file without frontmatter shows its whole text as the instructions', () => {
+  const agent = parseAgentFile('x.md', 'Just text\nmore\n')
+  assert.match(agent.error, /frontmatter/)
+  assert.equal(agent.body, 'Just text\nmore')
+})
+
+test('a multi-line plain description is folded like YAML and never moved to extra', () => {
+  const agent = parseAgentFile('x.md', '---\nname: x\ndescription: first\n  second\ntools:\n  - Read\n---\nBody\n')
+  assert.equal(agent.error, null)
+  assert.equal(agent.description, 'first second')
+  assert.deepEqual(agent.extra, ['tools:', '  - Read'])
+})
+
+test('quoted values may carry a trailing comment; a closing line may carry trailing spaces', () => {
+  const agent = parseAgentFile('x.md', '---\nname: "x" # id\ndescription: \'Checks it\'  # why\n--- \nBody\n')
+  assert.equal(agent.error, null)
+  assert.equal(agent.name, 'x')
+  assert.equal(agent.description, 'Checks it')
+})

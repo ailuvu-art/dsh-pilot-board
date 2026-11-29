@@ -292,6 +292,6 @@
   "error.invalid-agent": "Tác tử không hợp lệ.",
   "error.agent-invalid": "File tác tử không hợp lệ.",
   "error.agent-not-found": "Tác tử không còn tồn tại.",
-  "error.agent-conflict": "File đã đổi trên đĩa hoặc đã tồn tại; form đang hiển thị file hiện tại.",
+  "error.agent-conflict": "File đã đổi trên đĩa hoặc đã tồn tại; bảng đang hiển thị file hiện tại. Hãy xem lại rồi thử lại.",
   "error.agents-unavailable": "Host này chưa hỗ trợ tác tử của dự án."
 }

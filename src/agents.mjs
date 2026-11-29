@@ -57,33 +57,53 @@ export function fieldsError({ name, description, body }) {
 /** @param {string} text @returns {{ head: string[], body: string } | null} */
 function splitFrontmatter(text) {
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
-  if (lines[0] !== '---') return null
-  const end = lines.indexOf('---', 1)
+  const isFence = line => line.trimEnd() === '---'
+  if (!isFence(lines[0])) return null
+  const end = lines.findIndex((line, index) => index > 0 && isFence(line))
   if (end === -1) return null
   return { head: lines.slice(1, end), body: lines.slice(end + 1).join('\n') }
 }
 
-/** The value after `key:` as a one-line YAML scalar, or null when it is not one. */
-function scalarValue(raw) {
-  const value = raw.trim()
-  if (value === '' || value.startsWith('|') || value.startsWith('>')) return null
-  if (value.startsWith('"')) {
+/** A double- or single-quoted YAML scalar, optionally followed by a comment; null when it is not one. */
+function quotedValue(value) {
+  const double = /^("(?:[^"\\]|\\.)*")\s*(?:#.*)?$/.exec(value)
+  if (double !== null) {
     try {
-      const parsed = JSON.parse(value)
+      const parsed = JSON.parse(double[1])
       return typeof parsed === 'string' ? parsed : null
     } catch {
       return null
     }
   }
-  if (value.startsWith("'")) {
-    if (value.length < 2 || !value.endsWith("'")) return null
-    return value.slice(1, -1).replace(/''/g, "'")
-  }
-  return value.replace(/\s+#.*$/, '').trim()
+  const single = /^'((?:[^']|'')*)'\s*(?:#.*)?$/.exec(value)
+  return single === null ? null : single[1].replace(/''/g, "'")
 }
 
 /**
- * Parse one agent file. Never throws: a broken file comes back with `error`.
+ * The value of `key:` from its first line and its indented continuation lines.
+ * A plain scalar folds like YAML (lines joined by one space). Block and
+ * multi-line quoted scalars are not supported: `value` is null and `shown` is
+ * the folded text, so an editor can still show what the file said.
+ * @param {string} first text after `key:` @param {string[]} more continuation lines
+ * @returns {{ value: string|null, shown: string }}
+ */
+function scalarValue(first, more) {
+  const head = first.trim()
+  const rest = more.map(line => line.trim()).filter(line => line !== '')
+  const folded = [head, ...rest].filter(part => part !== '').join(' ')
+  if (head.startsWith('|') || head.startsWith('>')) return { value: null, shown: rest.join(' ') }
+  if (head.startsWith('"') || head.startsWith("'")) {
+    const value = rest.length === 0 ? quotedValue(head) : null
+    return { value, shown: value ?? folded }
+  }
+  const value = [head, ...rest].map(part => part.replace(/(?:^|\s+)#.*$/, '').trim()).filter(part => part !== '').join(' ')
+  return { value, shown: value }
+}
+
+/**
+ * Parse one agent file. Never throws: a broken file comes back with `error`,
+ * and still with the instructions and other frontmatter lines it could read,
+ * so a human's fix through the board loses nothing.
  * @param {string} fileName e.g. `reviewer.md` @param {string} text @returns {AgentFile}
  */
 export function parseAgentFile(fileName, text) {
@@ -92,26 +112,31 @@ export function parseAgentFile(fileName, text) {
   const expected = file.endsWith('.md') ? file.slice(0, -3) : file
   const invalid = (error, fields = {}) => ({ name: expected, description: '', body: '', extra: [], ...fields, hash: hashOf(source), error })
   const parts = splitFrontmatter(source)
-  if (parts === null) return invalid('missing frontmatter: the file must start with a "---" line and close it with another "---" line')
-  /** @type {string|undefined} */
-  let name
-  /** @type {string|undefined} */
-  let description
+  if (parts === null) {
+    return invalid('missing frontmatter: the file must start with a "---" line and close it with another "---" line', { body: normalizeBody(source.replace(/^\uFEFF/, '')) })
+  }
+  /** @type {Record<'name'|'description', { value: string|null, shown: string }>} */
+  const found = {}
   /** @type {string[]} */
   const extra = []
-  for (const line of parts.head) {
-    const match = /^(name|description):(.*)$/.exec(line)
+  const head = parts.head
+  for (let index = 0; index < head.length; index += 1) {
+    const match = /^(name|description):(.*)$/.exec(head[index])
     if (match === null) {
-      extra.push(line)
+      extra.push(head[index])
       continue
     }
-    const value = scalarValue(match[2])
-    if (value === null) return invalid(`${match[1]} must be a single-line value`)
-    if (match[1] === 'name') name = value
-    else description = value
+    // Indented (or blank-then-indented) lines after the key continue its value.
+    const more = []
+    while (index + 1 < head.length && /^[ \t]/.test(head[index + 1])) more.push(head[(index += 1)])
+    found[match[1]] = scalarValue(match[2], more)
   }
-  const fields = { description: description ?? '', body: normalizeBody(parts.body), extra }
-  if (name === undefined) return invalid('name is missing', fields)
+  const fields = { description: found.description?.value ?? found.description?.shown ?? '', body: normalizeBody(parts.body), extra }
+  for (const key of ['name', 'description']) {
+    if (found[key] !== undefined && found[key].value === null) return invalid(`${key} must be a single-line value`, fields)
+  }
+  const name = found.name?.value ?? undefined
+  if (name === undefined || name === '') return invalid('name is missing', fields)
   if (name !== expected) return invalid(`name "${name}" does not match the file name "${expected}.md"`, fields)
   return { name, ...fields, hash: hashOf(source), error: fieldsError({ name, description: fields.description, body: fields.body }) }
 }
@@ -181,7 +206,8 @@ async function readEntry(dir, fileName) {
   const name = fileName.slice(0, -3)
   const broken = error => ({ name, description: '', body: '', extra: [], hash: null, error })
   if (!info.isFile()) return broken('must be a regular file, not a link or a directory')
-  if (info.size > FILE_MAX_BYTES) return { ...broken(`file is larger than ${FILE_MAX_BYTES} bytes`), hash: hashOf(await fs.readFile(file, 'utf8')) }
+  // Not read at all: the board cannot show it, so it offers no edit or remove (hash null).
+  if (info.size > FILE_MAX_BYTES) return broken(`file is larger than ${FILE_MAX_BYTES} bytes; edit it by hand`)
   return parseAgentFile(fileName, await fs.readFile(file, 'utf8'))
 }
 

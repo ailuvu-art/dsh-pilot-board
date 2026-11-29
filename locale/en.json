@@ -292,6 +292,6 @@
   "error.invalid-agent": "The agent is not valid.",
   "error.agent-invalid": "The agent file is invalid.",
   "error.agent-not-found": "The agent no longer exists.",
-  "error.agent-conflict": "The file changed on disk or already exists; the form now shows the current file.",
+  "error.agent-conflict": "The file changed on disk or already exists; the board now shows the current file. Review it and try again.",
   "error.agents-unavailable": "Project agents are not available on this Host."
 }
