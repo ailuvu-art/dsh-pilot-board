@@ -9,9 +9,13 @@
  */
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
 import http from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, mock, test } from 'node:test'
 
+import { createAgentService } from '../../src/agent-service.mjs'
 import { BASE_PATH, MAX_BODY_BYTES, createApiHandler } from '../../src/api.mjs'
 import { RoadmapError, fail } from '../../src/errors.mjs'
 import { createFeedbackService } from '../../src/feedback.mjs'
@@ -118,9 +122,9 @@ function fakeService() {
 }
 
 /** Start a real server for one handler; returns helpers and closes it after the test. */
-async function startServer({ rejection, cwdOfSession = () => '/work/proj-a', starter, startAvailable, feedback } = {}) {
+async function startServer({ rejection, cwdOfSession = () => '/work/proj-a', starter, startAvailable, feedback, agents } = {}) {
   const service = fakeService()
-  const handler = createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback })
+  const handler = createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback, agents })
   /** Live sockets, so a hung SSE response cannot keep a test file open. */
   const sockets = new Set()
   const server = http.createServer(handler)
@@ -259,6 +263,7 @@ test('every route answers 401 or 403 from rejection before it is read', async ()
     ['POST', '/reload', { projectId: 'proj-a' }],
     ['POST', '/tasks/M1/approve', { projectId: 'proj-a' }],
     ['PUT', '/projects/proj-a/settings', { baseBranch: 'main' }],
+    ['GET', '/projects/proj-a/agents'],
     ['GET', '/nope'],
   ]
   for (const [method, path, body] of attempts) {
@@ -1091,4 +1096,41 @@ test('feedback: GET /projects/:projectId/feedback for an unknown project is 404 
   const unknown = await request(origin, 'GET', '/projects/nope/feedback')
   assert.equal(unknown.status, 404)
   assert.equal(unknown.body.code, 'unknown-project')
+})
+
+function agentsFixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'rb-api-agents-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return createAgentService({ rootOf: projectId => (projectId === 'proj-a' ? root : (() => { throw fail('unknown-project', `unknown project: ${projectId}`) })()) })
+}
+const AGENTS_PATH = '/projects/proj-a/agents'
+
+test('agents: create, list, update and remove through HTTP', async (t) => {
+  const { origin } = await server({ agents: agentsFixture(t) })
+  const created = await request(origin, 'POST', AGENTS_PATH, { name: 'reviewer', description: 'Reviews diffs.', body: 'Find bugs.' })
+  assert.equal(created.status, 201)
+  assert.equal(created.body.agent.status, 'not-assigned')
+  const listed = await request(origin, 'GET', AGENTS_PATH)
+  assert.deepEqual(listed.body.agents.map(a => a.name), ['reviewer'])
+  const updated = await request(origin, 'PUT', `${AGENTS_PATH}/reviewer`, { description: 'Reviews.', body: 'Find bugs.', hash: created.body.agent.hash })
+  assert.equal(updated.status, 200)
+  assert.equal(updated.body.agent.description, 'Reviews.')
+  const stale = await request(origin, 'PUT', `${AGENTS_PATH}/reviewer`, { description: 'Again.', body: 'x', hash: created.body.agent.hash })
+  assert.equal(stale.status, 409)
+  assert.equal(stale.body.code, 'agent-conflict')
+  assert.equal(stale.body.agent.description, 'Reviews.', 'a conflict carries the file as it is now')
+  const removed = await request(origin, 'POST', `${AGENTS_PATH}/reviewer/remove`, { hash: updated.body.agent.hash })
+  assert.deepEqual([removed.status, removed.body], [200, { removed: 'reviewer' }])
+})
+
+test('agents: errors and methods', async (t) => {
+  const { origin } = await server({ agents: agentsFixture(t) })
+  assert.equal((await request(origin, 'POST', AGENTS_PATH, { name: 'Bad Name', description: 'x', body: 'y' })).body.code, 'invalid-agent')
+  assert.equal((await request(origin, 'GET', '/projects/nope/agents')).body.code, 'unknown-project')
+  const wrong = await request(origin, 'DELETE', AGENTS_PATH)
+  assert.equal(wrong.status, 405)
+  assert.equal(wrong.headers.get('allow'), 'GET, POST')
+  const none = await server({})
+  const unavailable = await request(none.origin, 'GET', AGENTS_PATH)
+  assert.deepEqual([unavailable.status, unavailable.body.code], [503, 'agents-unavailable'])
 })

@@ -131,13 +131,22 @@ export async function currentBranch(cwd, opts = {}) {
 }
 
 /**
+ * The main working tree of a repository: the parent of its `.git` directory.
+ * @param {string} commonDir realpath of the shared git directory
+ * @returns {string|null} null for a bare repository
+ */
+export function mainWorktreeRoot(commonDir) {
+  return path.basename(commonDir) === '.git' ? path.dirname(commonDir) : null
+}
+
+/**
  * Branch and path for a task's worktree (spec §1): `task/<id>-<slug>` at
  * `<parent of main worktree>/<repoName>-worktrees/<id>`. Pure.
  * @param {{ commonDir: string, repoName: string, taskId: string, title: string }} input
  * @returns {{ root: string, branch: string, path: string }}
  */
 export function worktreeTarget({ commonDir, repoName, taskId, title }) {
-  const root = path.basename(commonDir) === '.git' ? path.dirname(commonDir) : commonDir
+  const root = mainWorktreeRoot(commonDir) ?? commonDir
   const id = String(taskId).toLowerCase().replace(/\./g, '-')
   const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/g, '')
   return {
