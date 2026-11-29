@@ -87,7 +87,8 @@ export function createFeedbackSessions({ feedback, readView, rootOf, sessions, l
       // The view first: an unknown project is unknown-project, not unknown-feedback.
       const view = await readView(projectId)
       const item = await feedback.get(projectId, id)
-      if (item.status !== 'pending') throw fail('feedback-conflict', `Feedback ${item.id} is already ${item.status}.`)
+      // The latest record rides along so a stale card shows the item's real state.
+      if (item.status !== 'pending') throw fail('feedback-conflict', `Feedback ${item.id} is already ${item.status}.`, { feedback: item })
       if (item.conversion !== undefined && item.conversion !== null) {
         throw fail('feedback-conflict', `Feedback ${item.id} has a prepared follow-up task ${item.conversion.taskId}; publish or cancel it first.`)
       }
