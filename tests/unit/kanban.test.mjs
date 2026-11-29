@@ -378,6 +378,34 @@ test('the board renders header, chips, five columns (Done collapsed) for a seede
   hooks.clear()
 })
 
+test('compact chips show visible counts and jump using only the board scroller', () => {
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, VIEW)
+  let opened
+  const board = hooks.kanbanBoard({ store, projects: [], compact: true, onOpenFull: id => { opened = id }, t })
+  const nodes = expand(board)
+  const chips = nodes.filter(node => node.props['data-kanban-jump'] !== undefined)
+  assert.deepEqual(chips.map(node => textOf(node)), ['Locked2', 'Ready1', 'Running2', 'Review1', 'Done2'])
+  const scroller = nodes.find(node => node.props.className === 'rb-kb-board')
+  const calls = []
+  const review = {
+    getBoundingClientRect: () => ({ left: 940 }),
+    focus: options => calls.push(['focus', options]),
+  }
+  scroller.props.ref.current = {
+    querySelector(selector) { assert.equal(selector, '[data-kanban-column="review"]'); return review },
+    getBoundingClientRect: () => ({ left: 10 }),
+    scrollLeft: 200, clientLeft: 0,
+    scrollBy: options => calls.push(['scroll', options]),
+  }
+  chips[3].props.onClick()
+  assert.deepEqual(calls, [['focus', { preventScroll: true }], ['scroll', { left: 930 }]])
+  nodes.find(node => node.type === 'button' && textOf(node) === 'Open full board').props.onClick()
+  assert.equal(opened, 'p1')
+  hooks.clear()
+})
+
 test('the panel picks the remembered project while known, else the first', () => {
   const list = [{ projectId: 'a' }, { projectId: 'b' }]
   assert.equal(hooks.pickProject(list, 'b'), 'b')

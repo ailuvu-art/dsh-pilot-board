@@ -362,6 +362,11 @@ window.__ModuleLoader__.load({
         'error.invalid-revision-id': 'That revision ID is not valid.',
         'error.unavailable': 'Storage on this Host is not available right now.',
         'kanban.panel': 'Roadmap board',
+        'kanban.openFull': 'Open full board',
+        'kanban.openFailed': 'Could not open the full board.',
+        'kanban.projectTools': 'Project tools',
+        'kanban.backToBoard': 'Back to board',
+        'kanban.jumpColumns': 'Jump to a column',
         'kanban.column.locked': 'Locked',
         'kanban.column.ready': 'Ready',
         'kanban.column.running': 'Running',
@@ -706,6 +711,11 @@ window.__ModuleLoader__.load({
         'error.invalid-revision-id': 'Mã bản sửa đổi không hợp lệ.',
         'error.unavailable': 'Nơi lưu trữ trên Host này hiện không dùng được.',
         'kanban.panel': 'Bảng lộ trình',
+        'kanban.openFull': 'Mở bảng đầy đủ',
+        'kanban.openFailed': 'Không thể mở bảng đầy đủ.',
+        'kanban.projectTools': 'Công cụ dự án',
+        'kanban.backToBoard': 'Quay lại bảng',
+        'kanban.jumpColumns': 'Chuyển đến cột',
         'kanban.column.locked': 'Bị khóa',
         'kanban.column.ready': 'Sẵn sàng',
         'kanban.column.running': 'Đang chạy',
@@ -2244,11 +2254,12 @@ window.__ModuleLoader__.load({
     /** The React seat over one store; attaches for the component's lifetime. */
     function useBoard(store) {
       const state = useSyncExternalStore(
-        (listener) => subscribeTo(store, listener),
-        () => store.snapshot,
-        () => store.snapshot,
+        (listener) => store === null ? () => {} : subscribeTo(store, listener),
+        () => store?.snapshot ?? NO_STORE,
+        () => store?.snapshot ?? NO_STORE,
       )
       useEffect(() => {
+        if (store === null) return undefined
         attach(store)
         return () => detach(store)
       }, [store])
@@ -2454,6 +2465,20 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-drawerhead{display:flex;align-items:center;gap:8px;min-width:0;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .rb-kb-colchip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--rb-tone);color:var(--rb-tone);font-size:11px;font-weight:600;white-space:nowrap}
 .rb-kb-drawerbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.rb-kb-sidebar{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:clip}
+.rb-kb-sidebar-tools{flex:none;display:flex;justify-content:flex-end;padding:4px 10px}
+.rb-kb-compact{width:100%;height:auto;overflow:clip auto;overscroll-behavior-x:contain}
+.rb-kb-compact .rb-kb-head{padding:8px 10px}
+.rb-kb-sidebar .rb-btn,.rb-kb-compact .rb-select,.rb-kb-compact .rb-kb-search,.rb-kb-compact .rb-kb-chip,.rb-kb-compact .rb-kb-expand{min-height:32px}
+.rb-kb-compact .rb-kb-full{align-self:flex-start}
+.rb-kb-jumps{display:flex;flex:none;flex-wrap:wrap;gap:4px;padding:4px 10px}
+.rb-kb-compact .rb-kb-jump{min-height:44px;display:inline-flex;align-items:center;gap:4px}
+.rb-kb-jump svg{color:var(--rb-tone)}
+.rb-kb-compact .rb-kb-board{min-height:min(180px,50vh);padding:8px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-padding-inline:8px}
+.rb-kb-compact .rb-kb-col{flex:0 0 300px;min-width:0;scroll-snap-align:start}
+.rb-kb-compact .rb-kb-collapsed{align-self:flex-start}
+.rb-kb-compact .rb-kb-expand{writing-mode:horizontal-tb;padding:6px 10px}
+.rb-kb-compact:focus-visible,.rb-kb-compact .rb-kb-col:focus,.rb-kb-compact button:focus-visible,.rb-kb-sidebar-tools button:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:-2px}
 @media (prefers-reduced-motion:reduce){.rb-kb *{transition:none!important;animation:none!important}}
 `
     let ownsStyle = false
@@ -3737,7 +3762,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      *   t: (key: string, params?: Record<string, unknown>) => string,
      * }} props
      */
-    function RoadmapBoard({ sessionId, openSession, t, initialProjectId }) {
+    function RoadmapBoard({ sessionId, openSession, t, initialProjectId, onProjectChange }) {
       // One store per Session (attach/detach rides useBoard's effect); a project
       // picked from the header lives in its own project-keyed store, remembered here.
       const sessionStore = typeof sessionId === 'string' && sessionId !== '' ? storeFor(sessionId) : null
@@ -3777,7 +3802,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       /** Explicit pick: switch this surface to the project's store. */
       const chooseProject = useCallback((next) => {
         setPickedStore(storeForProject(next))
-      }, [])
+        onProjectChange?.(next)
+      }, [onProjectChange])
 
       // The picker lists what the ledger knows; refreshed once a project resolves.
       useEffect(() => {
@@ -3938,7 +3964,36 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h('div', { className: 'rb-root', 'data-roadmap-board': '' }, header, body)
     }
 
-    /* ── Kanban board in the main panel (M9.1) ───────────────────────────── */
+    /** The sidebar starts on its Session's project. Keep the older project-wide
+     * tools accessible without replacing the default Kanban view. */
+    function CompactRoadmap({ sessionId, openSession, onOpenFull, t }) {
+      const sessionStore = typeof sessionId === 'string' && sessionId !== '' ? storeFor(sessionId) : null
+      const [picked, setPicked] = useState(null)
+      const [tools, setTools] = useState(false)
+      const [projects, setProjects] = useState([])
+      const store = picked === null ? sessionStore : storeForProject(picked)
+      const state = useBoard(store)
+      // When the picker is on a different store, keep current-Session claim
+      // checks live against the Session's own project.
+      useBoard(store === sessionStore ? null : sessionStore)
+      const toolsToggle = useRef(null)
+      useEffect(() => {
+        if (state.projectId === null) return undefined
+        let cancelled = false
+        loadProjects().then(list => { if (!cancelled) setProjects(list) }, () => {})
+        return () => { cancelled = true }
+      }, [state.projectId, state.view?.updatedAt])
+      return h('div', { className: 'rb-kb-sidebar', 'data-roadmap-board': '' },
+        h('div', { className: 'rb-kb-sidebar-tools' }, h('button', {
+          type: 'button', className: 'rb-btn', ref: toolsToggle, 'aria-expanded': tools,
+          onClick: () => { setTools(value => !value); toolsToggle.current?.focus() },
+        }, t(tools ? 'kanban.backToBoard' : 'kanban.projectTools'))),
+        tools ? h(RoadmapBoard, { sessionId, openSession, t, initialProjectId: picked, onProjectChange: setPicked })
+          : h(KanbanBoard, { key: store?.key, store, projects, onSelectProject: setPicked,
+              sessionStore, sessionId, openSession, onOpenFull, compact: true, t }))
+    }
+
+    /* ── Shared main and compact Kanban board ─────────────────────────────── */
 
     /**
      * Column ids in board order; also the copy keys `kanban.column.*` /
@@ -4218,11 +4273,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** One column: tone + glyph + name + count, a hint, and its cards; Done can collapse to a rail. */
-    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, t }) {
+    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, compact, t }) {
       const name = t(`kanban.column.${id}`)
       const label = t('kanban.columnLabel', { name, count: cards.length })
       if (collapsed) {
-        return h('section', { className: `rb-kb-col rb-kb-c-${id} rb-kb-collapsed`, 'aria-label': label, 'data-kanban-column': id },
+        return h('section', { className: `rb-kb-col rb-kb-c-${id} rb-kb-collapsed`, 'aria-label': label, 'data-kanban-column': id, tabIndex: compact ? -1 : undefined },
           h('button', {
             type: 'button', className: 'rb-kb-expand', 'aria-expanded': false,
             'aria-label': t('kanban.doneShow', { count: cards.length }), title: t('kanban.doneShow', { count: cards.length }),
@@ -4232,7 +4287,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('span', null, name),
           h('span', { className: 'rb-kb-count' }, String(cards.length))))
       }
-      return h('section', { className: `rb-kb-col rb-kb-c-${id}`, 'aria-label': label, 'data-kanban-column': id },
+      return h('section', { className: `rb-kb-col rb-kb-c-${id}`, 'aria-label': label, 'data-kanban-column': id, tabIndex: compact ? -1 : undefined },
         h('div', { className: 'rb-kb-colhead' },
           h('span', { className: 'rb-kb-tone', 'aria-hidden': 'true' }),
           h('span', { className: 'rb-kb-colicon' }, h(Glyph, { name: COLUMN_GLYPH[id] })),
@@ -4322,7 +4377,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
     function KanbanHeader({ state, projects, model, busy, onSelectProject, onReload, t }) {
       const view = state.view
       const projectId = state.projectId
-      const known = projects.length > 0 ? projects : (projectId === null ? [] : [{ projectId, repoName: String(view?.project?.repoName ?? '') }])
+      const known = projectId === null || projects.some(project => project.projectId === projectId) ? projects
+        : [{ projectId, repoName: String(view?.project?.repoName ?? '') }, ...projects]
       const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
       const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
       const done = model.totals.done
@@ -4359,7 +4415,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * Live: the store streams BoardViews; questions and revisions are re-read
      * on every view, so cards and flags follow the Host.
      */
-    function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t }) {
+    /** Move only the local horizontal scroller; scrollIntoView can move the shell too. */
+    function jumpToColumn(scroller, id) {
+      const column = scroller?.querySelector(`[data-kanban-column="${id}"]`)
+      if (column === null || column === undefined) return
+      column.focus({ preventScroll: true })
+      scroller.scrollBy({ left: column.getBoundingClientRect().left - scroller.getBoundingClientRect().left - scroller.clientLeft })
+    }
+
+    function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t,
+      compact = false, onOpenFull, sessionStore, sessionId }) {
       const state = useBoard(store)
       const projectId = state.projectId
       const view = state.view
@@ -4380,6 +4445,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [feedback, setFeedback] = useState(null)
       const startRun = useRef({ cancelled: false })
       const rootRef = useRef(null)
+      const scrollerRef = useRef(null)
       const searchRef = useRef(null)
       const returnFocus = useRef(null)
       const keys = useRef({ selected: null, close: () => {} })
@@ -4408,23 +4474,27 @@ textarea.rb-input{min-height:54px;resize:vertical}
         keys.current = { selected: selectedId, close }
       })
 
-      // `/` focuses search; Escape closes the drawer. Only while this panel is on the page.
+      // A compact tab may stay mounted while hidden. Its shortcuts are local;
+      // the full board's document listener also leaves compact events alone.
+      const onBoardKey = (event) => {
+        const action = kanbanKeyAction(event, { selected: keys.current.selected })
+        if (action === null) return
+        event.preventDefault?.()
+        if (action === 'close') keys.current.close()
+        else if (action === 'blur') event.target?.blur?.()
+        else searchRef.current?.focus?.()
+      }
       useEffect(() => {
         const doc = globalThis.document
-        if (typeof doc?.addEventListener !== 'function') return undefined
+        if (compact || typeof doc?.addEventListener !== 'function') return undefined
         const onKey = (event) => {
           const root = rootRef.current
-          if (root === null || root === undefined || root.isConnected === false) return
-          const action = kanbanKeyAction(event, { selected: keys.current.selected })
-          if (action === null) return
-          event.preventDefault?.()
-          if (action === 'close') keys.current.close()
-          else if (action === 'blur') event.target?.blur?.()
-          else searchRef.current?.focus?.()
+          if (root == null || root.isConnected === false || event.target?.closest?.('.rb-kb-sidebar')) return
+          onBoardKey(event)
         }
         doc.addEventListener('keydown', onKey)
         return () => doc.removeEventListener?.('keydown', onKey)
-      }, [])
+      }, [compact])
 
       // A closed drawer gives focus back to its card, else to what opened it, else to the board.
       useEffect(() => {
@@ -4460,16 +4530,30 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         if (view !== null) onRefreshProjects?.()
       }, [projectId, view?.updatedAt])
-      const { handlers } = taskHandlers({
+      const { handlers, begin } = taskHandlers({
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
         startingId, setStartingId, startRun, revisions,
         openFeedback: (milestoneId, taskId) => setFeedback({ milestoneId, taskId: taskId ?? null, nonce: ++captureRequests }),
       })
+      if (compact && begin !== null) {
+        const scope = claimScope(sessionStore, store, sessionId)
+        if (scope.allowed) {
+          handlers.ownTaskId = scope.ownTaskId
+          handlers.claimHere = id => { begin(id, { mode: 'current', sessionId }).catch(() => {}) }
+        }
+      }
       const reload = () => {
         perform(() => reloadProject(store, projectId)).catch(() => {})
       }
       const header = h('header', { className: 'rb-kb-head' },
         h(KanbanHeader, { state, projects, model, busy, onSelectProject, onReload: reload, t }),
+        compact ? h('button', {
+          type: 'button', className: 'rb-btn rb-kb-full', disabled: projectId === null,
+          onClick: () => {
+            try { onOpenFull(projectId); setActionError(null) }
+            catch { setActionError(new BoardError('open-failed', t('kanban.openFailed'))) }
+          },
+        }, t('kanban.openFull')) : null,
         view === null ? null : h('div', { className: 'rb-kb-filters' },
           h('label', { className: 'rb-kb-search' },
             h(Glyph, { name: 'search', size: 14 }),
@@ -4505,8 +4589,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
             }, t('kanban.clearFilters')))),
         view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, t }))
 
+      const rootProps = { className: compact ? 'rb-kb rb-kb-compact' : 'rb-kb', ref: rootRef, tabIndex: -1,
+        'data-roadmap-kanban': '', onKeyDown: compact ? onBoardKey : undefined }
       if (view === null) {
-        return h('div', { className: 'rb-kb', ref: rootRef, tabIndex: -1, 'data-roadmap-kanban': '' }, header,
+        return h('div', rootProps, header, h(ErrorLine, { error: actionError, t }),
           h('div', { className: 'rb-kb-status' },
             state.loadError !== null
               ? h('div', { className: 'rb-card' },
@@ -4523,7 +4609,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }
 
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
-      return h('div', { className: 'rb-kb', ref: rootRef, tabIndex: -1, 'data-roadmap-kanban': '' },
+      return h('div', rootProps,
         header,
         selected !== undefined ? null : h(ErrorLine, { error: actionError, t }),
         selected !== undefined || notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok rb-kb-notice', role: 'status' }, notice),
@@ -4531,10 +4617,19 @@ textarea.rb-input{min-height:54px;resize:vertical}
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
         h(ErrorsBlock, { errors: view.errors, t }),
+        !compact || model.chips.length === 0 ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
+          KANBAN_COLUMNS.map(id => {
+            const name = t(`kanban.column.${id}`)
+            const count = model.columns[id].length
+            return h('button', {
+              key: id, type: 'button', className: `rb-btn rb-kb-jump rb-kb-c-${id}`, 'data-kanban-jump': id,
+              'aria-label': t('kanban.columnLabel', { name, count }), onClick: () => jumpToColumn(scrollerRef.current, id),
+            }, h(Glyph, { name: COLUMN_GLYPH[id], size: 12 }), h('span', null, name), h('span', { className: 'rb-kb-count' }, count))
+          })),
         model.chips.length === 0
           ? h('p', { className: 'rb-notice rb-kb-notice' }, t('milestones.empty'))
-          : h('div', { className: 'rb-kb-board' }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
-              key: id, id, cards: model.columns[id], t, busy, startingId, selectedId,
+          : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
+              key: id, id, cards: model.columns[id], t, busy, startingId, selectedId, compact,
               collapsed: id === 'done' && !doneOpen,
               onToggle: id === 'done' ? () => setDoneOpen(value => !value) : undefined,
               onOpen: open,
@@ -4553,10 +4648,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * GET /projects, the last pick is remembered per browser, and each project
      * renders on its own project-keyed store.
      */
-    function KanbanPanel({ openSession, t }) {
+    function KanbanPanel({ openSession, t, requestedProject = null, onManualProject }) {
       const [projects, setProjects] = useState(null)
       const [loadError, setLoadError] = useState(null)
-      const [projectId, setProjectId] = useState(() => rememberedProject())
+      const [projectId, setProjectId] = useState(() => requestedProject ?? rememberedProject())
       const [attempt, setAttempt] = useState(0)
       useEffect(() => {
         let cancelled = false
@@ -4564,7 +4659,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         loadProjects().then((list) => {
           if (cancelled) return
           setProjects(list)
-          setProjectId(current => pickProject(list, current))
+          if (requestedProject === null) setProjectId(current => pickProject(list, current))
         }, (error) => {
           if (cancelled) return
           setLoadError(failure(error))
@@ -4578,9 +4673,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
         if (typeof next !== 'string' || next === '') return
         setProjectId(next)
         rememberProject(next)
-      }, [])
+        onManualProject?.(next)
+      }, [onManualProject])
       const known = Array.isArray(projects) ? projects : []
-      const active = pickProject(known, projectId)
+      const active = requestedProject === null ? pickProject(known, projectId) : projectId
       if (active === null) {
         return h('div', { className: 'rb-kb', 'data-roadmap-kanban': '' },
           h('div', { className: 'rb-kb-status' },
@@ -4868,7 +4964,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // Every service this apply REQUIRES is declared: Cordis throws on an
       // undeclared read and waits for an injected one that is missing.
       // `uiWorkspace` is optional, so it is resolved lazily in bindOpenSession.
-      inject: ['slots', 'locale', 'sidebarRightTabs'],
+      inject: ['slots', 'locale', 'sidebarRightTabs', 'layout'],
       apply(ctx) {
         // The module system reports activation failures without the reason.
         try {
@@ -4943,11 +5039,36 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // Resolved per click: a shell without the service answers { ok: false }.
       const openSession = bindOpenSession(ctx)
 
+      // The shell's layout.selectPanel takes only the registered main key. Use
+      // an in-memory request shared by both slots (including when already open).
+      let panelRequest = { projectId: null, serial: 0 }
+      const panelListeners = new Set()
+      const subscribePanel = (listener) => {
+        panelListeners.add(listener)
+        return () => panelListeners.delete(listener)
+      }
+      const getPanelRequest = () => panelRequest
+      const openFullBoard = (projectId) => {
+        ctx.layout.selectPanel(PANEL_ID)
+        rememberProject(projectId)
+        panelRequest = { projectId, serial: panelRequest.serial + 1 }
+        for (const notify of panelListeners) notify()
+      }
+      const recordManualProject = (projectId) => {
+        if (panelRequest.projectId === null) return
+        panelRequest = { ...panelRequest, projectId }
+        for (const notify of panelListeners) notify()
+      }
+      function MainBoard() {
+        const { projectId, serial } = useSyncExternalStore(subscribePanel, getPanelRequest, getPanelRequest)
+        return h(KanbanPanel, { key: serial, requestedProject: projectId, onManualProject: recordManualProject, openSession, t })
+      }
+
       ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
         name: 'sidebar.right.pane.tab', key: TAB_ID, locale: NS,
-      }, (props) => h(RoadmapBoard, {
-        sessionId: props?.sessionId,
-        openSession,
+      }, (props) => h(CompactRoadmap, {
+        key: props?.sessionId, sessionId: props?.sessionId,
+        openSession, onOpenFull: openFullBoard,
         t,
       })))
 
@@ -4959,7 +5080,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // left-sidebar entry (the same id addresses both, as ui-schedule does).
       ctx.slots.inject('main', () => ctx.slots.register({
         name: 'main', key: PANEL_ID, locale: NS,
-      }, () => h(KanbanPanel, { openSession, t })))
+      }, () => h(MainBoard)))
 
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
         name: 'sidebar.panellist', id: PANEL_ID, order: 40, locale: NS, label: () => t('kanban.panel'),

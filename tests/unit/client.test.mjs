@@ -231,7 +231,7 @@ test('the face exports apply, inject, and the test hooks, at module level', () =
   assert.equal(typeof face.apply, 'function')
   assert.equal(typeof face.testHooks().renderSnapshot, 'function')
   // uiWorkspace is NOT injected: a missing service would hold activation.
-  assert.deepEqual(face.inject, ['slots', 'locale', 'sidebarRightTabs'])
+  assert.deepEqual(face.inject, ['slots', 'locale', 'sidebarRightTabs', 'layout'])
 })
 
 test('apply registers the tab type, both slots, and the locale', () => {
@@ -328,6 +328,43 @@ test('apply registers the tab type, both slots, and the locale', () => {
   assert.deepEqual(opened, [])
 })
 
+test('sidebar opens the exact full-board project on each navigation, even if the panel stays mounted', () => {
+  const selected = []
+  const slots = applyWith({ layout: { selectPanel: id => selected.push(id) } })
+  const sidebar = slots.find(slot => slot.name === 'sidebar.right.pane.tab').component({ sessionId: 's1' })
+  const panel = slots.find(slot => slot.name === 'main').component()
+  let unsubscribe
+  let notifications = 0
+  const previous = currentHooks
+  currentHooks = {
+    ...STUB_HOOKS,
+    useSyncExternalStore(subscribe, getSnapshot) {
+      unsubscribe ??= subscribe(() => { notifications += 1 })
+      return getSnapshot()
+    },
+  }
+  try {
+    panel.type(panel.props) // Mount the full panel before any sidebar request.
+  } finally {
+    currentHooks = previous
+  }
+  const keys = []
+  try {
+    for (const project of ['same-repo:b', 'same-repo:a', 'same-repo:b', 'same-repo:b']) {
+      sidebar.props.onOpenFull(project)
+      const child = panel.type(panel.props)
+      keys.push(child.props.key)
+      const board = child.type(child.props)
+      assert.equal(board.props.store.projectId, project)
+    }
+  } finally {
+    unsubscribe?.()
+  }
+  assert.equal(notifications, 4, 'each request reaches the mounted panel')
+  assert.equal(new Set(keys).size, 4, 'repeat opens reset any manual picker selection')
+  assert.deepEqual(selected, Array(4).fill('dsh-roadmap-board'))
+})
+
 /** Store teardown from the last apply(): drops every store a test created. */
 let applyTeardown = () => {}
 
@@ -373,9 +410,19 @@ const CLAIMANT_VIEW = {
 }
 
 /** The TaskCard of the first milestone of a CLAIMANT_VIEW board, rendered open. */
+/** Open the retained project workflows through the registered sidebar body. */
+function projectTools(sidebar) {
+  const harness = hookHarness()
+  const render = () => harness.render(() => sidebar.type(sidebar.props))
+  const toggle = walk(render()).find(node => node.props['aria-expanded'] === false)
+  assert.ok(toggle, 'the project tools toggle is available from the default compact board')
+  toggle.props.onClick()
+  return render()
+}
+
 function claimantCard(slots, sessionId) {
   face.testHooks().renderSnapshot(CLAIMANT_VIEW, (key) => key, sessionId)
-  const row = findComponent(slots[0].component({ sessionId }), 'MilestoneRow')
+  const row = findComponent(projectTools(slots[0].component({ sessionId })), 'MilestoneRow')
   assert.ok(row !== undefined, 'the milestone row renders')
   const card = findComponent(row.type({ ...row.props, open: true }), 'TaskCard')
   assert.ok(card !== undefined, 'the task card renders when the milestone is open')
@@ -1063,7 +1110,7 @@ test('uiWorkspace is only found through ctx.get, never rejects', async () => {
   })
   const view = CLAIMANT_VIEW
   face.testHooks().renderSnapshot(view, t, 's-get')
-  const row = findComponent(slots[0].component({ sessionId: 's-get' }), 'MilestoneRow')
+  const row = findComponent(projectTools(slots[0].component({ sessionId: 's-get' })), 'MilestoneRow')
   const card = findComponent(row.type({ ...row.props, open: true }), 'TaskCard')
   const result = await card.props.handlers.openSession('sess-claimant-1')
   assert.deepEqual(result, { ok: false, code: 'no-workspace' })
@@ -1309,7 +1356,7 @@ function startCard(taskId, {
   const tr = translate(dict)
   const slots = applyWith({ locale: { register: () => () => {}, bind: () => tr } })
   hooks.renderSnapshot(view, tr, sessionId, null, undefined, capabilities)
-  let board = slots[0].component({ sessionId })
+  let board = projectTools(slots[0].component({ sessionId }))
   if (picked !== null) {
     // The header picked another store: seed it, then open the board on it.
     hooks.seedView(hooks.pickedStore(picked.projectId), picked.view)
@@ -1576,7 +1623,7 @@ test('Start opens the new session; Claim here claims in this session without nav
     get: (name) => (name === 'uiWorkspace' ? { openSession: (target) => { opened.push(target) } } : undefined),
   })
   hooks.renderSnapshot(startView(), tr, 'render-session', null, undefined, { start: true })
-  const row = findComponent(slots[0].component({ sessionId: 'render-session' }), 'MilestoneRow')
+  const row = findComponent(projectTools(slots[0].component({ sessionId: 'render-session' })), 'MilestoneRow')
   const card = walk(row.type({ ...row.props, open: true })).find(node => node.type?.name === 'TaskCard' && node.props.task.id === 'M1.1')
   const tree = card.type(card.props)
   requests.length = 0
@@ -3168,7 +3215,7 @@ function activityCard({ dict = locales.en, view = activityView(), opened = [] } 
   const tr = translate(dict)
   const slots = applyWith({ locale: { register: () => () => {}, bind: () => tr } })
   hooks.renderSnapshot(view, tr, 'render-session', null, undefined, { start: true })
-  const row = findComponent(slots[0].component({ sessionId: 'render-session' }), 'MilestoneRow')
+  const row = findComponent(projectTools(slots[0].component({ sessionId: 'render-session' })), 'MilestoneRow')
   const card = walk(row.type({ ...row.props, open: true })).find(node => node.type?.name === 'TaskCard' && node.props.task.id === 'M1.2')
   assert.ok(card !== undefined, 'the M1.2 card renders')
   const handlers = { ...card.props.handlers, openSession: (id) => { opened.push(id); return { ok: true } } }
