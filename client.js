@@ -301,6 +301,7 @@ window.__ModuleLoader__.load({
         'error.missing-session': 'This tab needs a Session to resolve its project.',
         'error.unknown-session': 'The Host has no working directory for this Session.',
         'error.open-failed': 'That session could not be opened; it may no longer exist.',
+        'error.open-board-failed': 'Could not open the full board.',
         'error.worktree-exists': 'A worktree or branch for this task already exists.',
         'error.session-busy': 'This session is running; try again when it is idle.',
         'error.session-archived': 'This session is archived.',
@@ -363,7 +364,6 @@ window.__ModuleLoader__.load({
         'error.unavailable': 'Storage on this Host is not available right now.',
         'kanban.panel': 'Roadmap board',
         'kanban.openFull': 'Open full board',
-        'kanban.openFailed': 'Could not open the full board.',
         'kanban.projectTools': 'Project tools',
         'kanban.backToBoard': 'Back to board',
         'kanban.jumpColumns': 'Jump to a column',
@@ -649,6 +649,7 @@ window.__ModuleLoader__.load({
         'error.missing-session': 'Thẻ này cần một phiên để xác định dự án.',
         'error.unknown-session': 'Host không có thư mục làm việc cho phiên này.',
         'error.open-failed': 'Không mở được phiên này; có thể phiên đã không còn.',
+        'error.open-board-failed': 'Không thể mở bảng đầy đủ.',
         'error.worktree-exists': 'Worktree hoặc nhánh cho nhiệm vụ này đã tồn tại.',
         'error.session-busy': 'Phiên này đang chạy; thử lại khi phiên rảnh.',
         'error.session-archived': 'Phiên này đã được lưu trữ.',
@@ -712,7 +713,6 @@ window.__ModuleLoader__.load({
         'error.unavailable': 'Nơi lưu trữ trên Host này hiện không dùng được.',
         'kanban.panel': 'Bảng lộ trình',
         'kanban.openFull': 'Mở bảng đầy đủ',
-        'kanban.openFailed': 'Không thể mở bảng đầy đủ.',
         'kanban.projectTools': 'Công cụ dự án',
         'kanban.backToBoard': 'Quay lại bảng',
         'kanban.jumpColumns': 'Chuyển đến cột',
@@ -2414,6 +2414,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-swatch{width:8px;height:8px;border-radius:2px;flex:none;background:var(--rb-mc)}
 .rb-kb-chip[aria-pressed=false] .rb-kb-swatch{background:transparent;box-shadow:inset 0 0 0 1px var(--rb-mc)}
 .rb-kb:focus{outline:none}
+.rb-kb:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:-2px}
 .rb-kb-chip:focus-visible,.rb-kb-card:focus-visible,.rb-kb-expand:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
 .rb-kb-attn{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:var(--dsw-radius-md);border:1px solid var(--dsw-alias-state-warn-secondary);background:var(--dsw-alias-bg-layer-1)}
 .rb-kb-attn-icon{display:inline-flex;color:var(--dsw-alias-state-warn-primary)}
@@ -2477,6 +2478,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-compact .rb-kb-board{min-height:min(180px,50vh);padding:8px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-padding-inline:8px}
 .rb-kb-compact .rb-kb-col{flex:0 0 300px;min-width:0;scroll-snap-align:start}
 .rb-kb-compact .rb-kb-collapsed{align-self:flex-start}
+/* The compact root scrolls; anchor its drawer to the non-scrolling tab wrapper so it stays in view. */
+.rb-kb-sidebar{position:relative}
+.rb-kb-sidebar .rb-kb-compact{position:static}
 .rb-kb-compact .rb-kb-expand{writing-mode:horizontal-tb;padding:6px 10px}
 .rb-kb-compact:focus-visible,.rb-kb-compact .rb-kb-col:focus,.rb-kb-compact button:focus-visible,.rb-kb-sidebar-tools button:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:-2px}
 @media (prefers-reduced-motion:reduce){.rb-kb *{transition:none!important;animation:none!important}}
@@ -3769,7 +3773,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [pickedStore, setPickedStore] = useState(() => (
         typeof initialProjectId === 'string' && initialProjectId !== '' ? storeForProject(initialProjectId) : null))
       const store = pickedStore ?? sessionStore
-      const state = store === null ? NO_STORE : useBoard(store)
+      const state = useBoard(store)
       const [projects, setProjects] = useState([])
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState(null)
@@ -3971,11 +3975,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [picked, setPicked] = useState(null)
       const [tools, setTools] = useState(false)
       const [projects, setProjects] = useState([])
-      const store = picked === null ? sessionStore : storeForProject(picked)
-      const state = useBoard(store)
-      // When the picker is on a different store, keep current-Session claim
-      // checks live against the Session's own project.
-      useBoard(store === sessionStore ? null : sessionStore)
+      const pickedStore = picked === null ? null : storeForProject(picked)
+      // The Session store stays attached for the tab's lifetime, so picking
+      // another project never resets it (and Claim here keeps its scope).
+      const sessionState = useBoard(sessionStore)
+      const pickedState = useBoard(pickedStore)
+      const store = pickedStore ?? sessionStore
+      const state = pickedStore === null ? sessionState : pickedState
       const toolsToggle = useRef(null)
       useEffect(() => {
         if (state.projectId === null) return undefined
@@ -4424,7 +4430,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t,
-      compact = false, onOpenFull, sessionStore, sessionId }) {
+      compact = false, onOpenFull, sessionStore, sessionId, focusOnMount = false }) {
       const state = useBoard(store)
       const projectId = state.projectId
       const view = state.view
@@ -4452,6 +4458,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       useEffect(() => () => {
         startRun.current.cancelled = true
+      }, [])
+      // Opened from the sidebar: the button that had focus is gone, so focus lands here, not on <body>.
+      useEffect(() => {
+        if (focusOnMount) rootRef.current?.focus?.({ preventScroll: true })
       }, [])
       useCapabilities(setCapabilities)
       useEffect(() => {
@@ -4551,7 +4561,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           type: 'button', className: 'rb-btn rb-kb-full', disabled: projectId === null,
           onClick: () => {
             try { onOpenFull(projectId); setActionError(null) }
-            catch { setActionError(new BoardError('open-failed', t('kanban.openFailed'))) }
+            catch { setActionError(new BoardError('open-board-failed', t('error.open-board-failed'))) }
           },
         }, t('kanban.openFull')) : null,
         view === null ? null : h('div', { className: 'rb-kb-filters' },
@@ -4688,7 +4698,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
               : h('p', { className: 'rb-notice', role: 'status' }, projects === null ? t('loading') : t('error.noProjects'))))
       }
       const store = storeForProject(active)
-      return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t })
+      return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t,
+        focusOnMount: requestedProject !== null })
     }
 
     /* ── project agents (spec 2026-11-28-agent-directory §3) ─────────────── */

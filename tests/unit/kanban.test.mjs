@@ -406,6 +406,40 @@ test('compact chips show visible counts and jump using only the board scroller',
   hooks.clear()
 })
 
+test('compact Open full board: a refused selectPanel is reported, never thrown', () => {
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, VIEW)
+  const board = hooks.kanbanBoard({ store, projects: [], compact: true, t,
+    onOpenFull: () => { throw new Error('layout.selectPanel: main panel "dsh-roadmap-board" is not registered') } })
+  const open = expand(board).find(node => node.type === 'button' && textOf(node) === 'Open full board')
+  assert.doesNotThrow(() => open.props.onClick())
+  assert.equal(locales.en['error.open-board-failed'], 'Could not open the full board.')
+  assert.equal(typeof locales.vi['error.open-board-failed'], 'string')
+  hooks.clear()
+})
+
+test('compact shortcuts live on the compact root; the full board keeps none there', () => {
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, VIEW)
+  const compactRoot = expand(hooks.kanbanBoard({ store, projects: [], compact: true, onOpenFull: () => {}, t }))
+    .find(node => node.props?.['data-roadmap-kanban'] !== undefined)
+  assert.match(compactRoot.props.className, /rb-kb-compact/)
+  assert.equal(typeof compactRoot.props.onKeyDown, 'function')
+  const search = expand(compactRoot).find(node => node.type === 'input' && node.props.type === 'search')
+  let focused = 0
+  search.props.ref.current = { focus: () => { focused += 1 } }
+  let prevented = 0
+  compactRoot.props.onKeyDown({ key: '/', target: { tagName: 'DIV' }, preventDefault: () => { prevented += 1 } })
+  assert.equal(focused, 1, '/ focuses the compact search')
+  assert.equal(prevented, 1)
+  const fullRoot = expand(hooks.kanbanBoard({ store, projects: [], t }))
+    .find(node => node.props?.['data-roadmap-kanban'] !== undefined)
+  assert.equal(fullRoot.props.onKeyDown, undefined, 'the full board listens on the document instead')
+  hooks.clear()
+})
+
 test('the panel picks the remembered project while known, else the first', () => {
   const list = [{ projectId: 'a' }, { projectId: 'b' }]
   assert.equal(hooks.pickProject(list, 'b'), 'b')
