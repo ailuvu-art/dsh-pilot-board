@@ -1055,3 +1055,40 @@ test('feedback: POST /feedback/:id/conversion with cancel drops the draft; bad c
   const closed = await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 3, reason: 'no' })
   assert.equal(closed.status, 200)
 })
+
+test('feedback: GET /projects/:projectId/feedback answers per-milestone counts in one read; methods, auth and 503', async () => {
+  const { feedback } = feedbackFixture()
+  const { origin, service } = await server({ feedback })
+  await request(origin, 'POST', FEEDBACK_PATH, { text: 'a' })
+  await request(origin, 'POST', FEEDBACK_PATH, { text: 'b' })
+  await request(origin, 'POST', '/projects/proj-a/milestones/M2/feedback', { text: 'c' })
+  await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 1, reason: 'no' })
+  const counts = await request(origin, 'GET', '/projects/proj-a/feedback')
+  assert.equal(counts.status, 200)
+  assert.deepEqual(counts.body, { counts: {
+    M1: { pending: 1, linked: 0, closed: 1, prepared: 0 },
+    M2: { pending: 1, linked: 0, closed: 0, prepared: 0 },
+  } })
+  assert.deepEqual(service.calls, [], 'counting never calls the roadmap service')
+  const post = await request(origin, 'POST', '/projects/proj-a/feedback', {})
+  assert.equal(post.status, 405)
+  assert.equal(post.headers.get('allow'), 'GET')
+  assert.equal((await request(origin, 'GET', '/projects/%ZZ/feedback')).status, 400)
+
+  const blocked = await server({ feedback, rejection: () => 403 })
+  assert.equal((await request(blocked.origin, 'GET', '/projects/proj-a/feedback')).status, 403)
+  const none = await server()
+  const unavailable = await request(none.origin, 'GET', '/projects/proj-a/feedback')
+  assert.equal(unavailable.status, 503)
+  assert.equal(unavailable.body.code, 'feedback-unavailable')
+})
+
+test('feedback: GET /projects/:projectId/feedback for an unknown project is 404 when the service knows its projects', async () => {
+  const rows = feedbackTable(memoryTable())
+  const feedback = createFeedbackService({ table: rows, readView: async () => ({}), knowsProject: id => id === 'proj-a' })
+  const { origin } = await server({ feedback })
+  assert.deepEqual((await request(origin, 'GET', '/projects/proj-a/feedback')).body, { counts: {} })
+  const unknown = await request(origin, 'GET', '/projects/nope/feedback')
+  assert.equal(unknown.status, 404)
+  assert.equal(unknown.body.code, 'unknown-project')
+})

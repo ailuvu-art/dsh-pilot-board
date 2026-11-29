@@ -149,6 +149,83 @@ window.__ModuleLoader__.load({
         'attention.uncertain': 'Delivery uncertain — the inbox could not be verified',
         'attention.delivered': 'Delivered to the agent’s inbox (not a read receipt)',
         'attention.noReason': 'No blocker reason recorded.',
+        'feedback.entry': 'Feedback inbox',
+        'feedback.pendingCount': '{count} pending',
+        'feedback.title': 'Feedback inbox — {id}',
+        'feedback.hint': 'Feedback on accepted work. It is not scheduled until you create or link a task.',
+        'feedback.add': 'Add feedback',
+        'feedback.give': 'Give feedback',
+        'feedback.giveHint': 'Report a bug, an addition or a change for this accepted task',
+        'feedback.tabPending': 'Pending ({count})',
+        'feedback.tabHistory': 'History ({count})',
+        'feedback.emptyPending': 'No pending feedback.',
+        'feedback.emptyHistory': 'No linked or closed feedback yet.',
+        'feedback.loading': 'Loading feedback…',
+        'feedback.textLabel': 'Feedback',
+        'feedback.textPlaceholder': 'What should change?',
+        'feedback.sourceLabel': 'Source task',
+        'feedback.sourceNone': 'None (the whole milestone)',
+        'feedback.categoryLabel': 'Category (optional)',
+        'feedback.categoryNone': 'No category',
+        'feedback.category.bug': 'Bug',
+        'feedback.category.addition': 'Addition',
+        'feedback.category.change': 'Change',
+        'feedback.save': 'Save feedback',
+        'feedback.saving': 'Saving…',
+        'feedback.working': 'Working…',
+        'feedback.cancelForm': 'Cancel',
+        'feedback.status.pending': 'Pending',
+        'feedback.status.linked': 'Linked',
+        'feedback.status.closed': 'Closed',
+        'feedback.fromTask': 'From {id}',
+        'feedback.created': 'added {time}',
+        'feedback.convert': 'Create follow-up',
+        'feedback.link': 'Link to task',
+        'feedback.close': 'Close',
+        'feedback.linkLabel': 'Existing task',
+        'feedback.linkPick': 'Pick a task…',
+        'feedback.linkOption': '{id}: {title} ({status})',
+        'feedback.linkSubmit': 'Link task',
+        'feedback.closeLabel': 'Reason for closing',
+        'feedback.closeSubmit': 'Close item',
+        'feedback.reason': 'Reason:',
+        'feedback.convertHint': 'Prepares an ordinary todo task with no dependencies. Nothing is written to the repository: you publish it.',
+        'feedback.convertTitle': 'Task title (one line)',
+        'feedback.convertCriteria': 'Done when (one criterion per line)',
+        'feedback.convertDestination': 'Destination milestone',
+        'feedback.convertSubmit': 'Prepare task',
+        'feedback.draftTitle': 'Follow-up task {id} in {milestone}',
+        'feedback.draftBase': 'Prepared against base commit {commit}',
+        'feedback.draftNoBase': 'Prepared without a base commit',
+        'feedback.draftSteps': 'To publish: on a branch from {base}, add this block under milestone {milestone} in {path}, keep the marker line exactly as it is, and merge it into {base} through your normal Git process. Then press Check publication.',
+        'feedback.copy': 'Copy Markdown',
+        'feedback.copied': 'Copied.',
+        'feedback.copyFailed': 'Could not copy; select the text and copy it yourself.',
+        'feedback.check': 'Check publication',
+        'feedback.checked': 'Checked the base branch just now.',
+        'feedback.regenerate': 'Regenerate task id',
+        'feedback.cancelDraft': 'Cancel draft',
+        'feedback.awaiting': 'Not on {base} yet — waiting for publication.',
+        'feedback.conflict': 'Publication conflict ({kind})',
+        'feedback.collision': 'Task id {id} is already taken on {base}. If that task is this follow-up, add the marker line inside it and check again; otherwise regenerate a new id.',
+        'feedback.kind.collision': 'Task id collision',
+        'feedback.kind.duplicate-marker': 'Duplicate marker',
+        'feedback.kind.misplaced-marker': 'Misplaced marker',
+        'feedback.kind.duplicate-task': 'Duplicate task id',
+        'feedback.keptDrafts': 'Unsent feedback drafts are kept for {milestones}; they come back when the roadmap can be read again.',
+        'feedback.marker': 'Marker line:',
+        'feedback.likelySame': 'The task on {base} has the same title, so it is probably this follow-up: add the marker line inside it.',
+        'feedback.publicationError': 'Could not check publication ({code}); try again.',
+        'feedback.linkedTo': 'Linked to {id}',
+        'feedback.targetGone': 'Linked to {id}, which is no longer in the roadmap.',
+        'feedback.targetUnknown': 'Linked to {id} — status unknown while the roadmap cannot be read.',
+        'feedback.unsent': 'Unsent text (copy to keep)',
+        'error.feedback-unavailable': 'Feedback storage could not be reached; try again.',
+        'error.roadmap-missing': 'The roadmap on the base branch cannot be read right now; try again.',
+        'error.feedback-conflict': 'This item changed meanwhile and now shows its latest state. Your text is kept.',
+        'error.invalid-feedback': 'The Host rejected this input.',
+        'error.unknown-feedback': 'This feedback item no longer exists.',
+        'error.unknown-milestone': 'That milestone is not in the roadmap.',
         'removed.title': 'Removed tasks',
         'removed.hint': 'Tasks the ledger still tracks but ROADMAP.md no longer lists.',
         'removed.release': 'Release task {id}',
@@ -341,6 +418,83 @@ window.__ModuleLoader__.load({
         'attention.uncertain': 'Chưa rõ đã gửi hay chưa — không xác minh được hộp thư',
         'attention.delivered': 'Đã gửi đến hộp thư của tác nhân (chưa xác nhận đã đọc)',
         'attention.noReason': 'Chưa ghi lý do bị chặn.',
+        'feedback.entry': 'Hộp phản hồi',
+        'feedback.pendingCount': '{count} đang chờ',
+        'feedback.title': 'Hộp phản hồi — {id}',
+        'feedback.hint': 'Phản hồi về phần việc đã nghiệm thu. Chưa thành việc cần làm cho đến khi bạn tạo hoặc liên kết một nhiệm vụ.',
+        'feedback.add': 'Thêm phản hồi',
+        'feedback.give': 'Gửi phản hồi',
+        'feedback.giveHint': 'Báo lỗi, bổ sung hoặc thay đổi cho nhiệm vụ đã nghiệm thu này',
+        'feedback.tabPending': 'Đang chờ ({count})',
+        'feedback.tabHistory': 'Lịch sử ({count})',
+        'feedback.emptyPending': 'Không có phản hồi đang chờ.',
+        'feedback.emptyHistory': 'Chưa có phản hồi nào đã liên kết hoặc đã đóng.',
+        'feedback.loading': 'Đang tải phản hồi…',
+        'feedback.textLabel': 'Phản hồi',
+        'feedback.textPlaceholder': 'Cần thay đổi gì?',
+        'feedback.sourceLabel': 'Nhiệm vụ nguồn',
+        'feedback.sourceNone': 'Không có (cả cột mốc)',
+        'feedback.categoryLabel': 'Loại (không bắt buộc)',
+        'feedback.categoryNone': 'Không phân loại',
+        'feedback.category.bug': 'Lỗi',
+        'feedback.category.addition': 'Bổ sung',
+        'feedback.category.change': 'Thay đổi',
+        'feedback.save': 'Lưu phản hồi',
+        'feedback.saving': 'Đang lưu…',
+        'feedback.working': 'Đang xử lý…',
+        'feedback.cancelForm': 'Hủy',
+        'feedback.status.pending': 'Đang chờ',
+        'feedback.status.linked': 'Đã liên kết',
+        'feedback.status.closed': 'Đã đóng',
+        'feedback.fromTask': 'Từ {id}',
+        'feedback.created': 'thêm {time}',
+        'feedback.convert': 'Tạo nhiệm vụ tiếp theo',
+        'feedback.link': 'Liên kết nhiệm vụ',
+        'feedback.close': 'Đóng',
+        'feedback.linkLabel': 'Nhiệm vụ có sẵn',
+        'feedback.linkPick': 'Chọn một nhiệm vụ…',
+        'feedback.linkOption': '{id}: {title} ({status})',
+        'feedback.linkSubmit': 'Liên kết',
+        'feedback.closeLabel': 'Lý do đóng',
+        'feedback.closeSubmit': 'Đóng mục này',
+        'feedback.reason': 'Lý do:',
+        'feedback.convertHint': 'Chuẩn bị một nhiệm vụ cần làm bình thường, không có phụ thuộc. Không ghi gì vào kho mã: bạn tự công bố nó.',
+        'feedback.convertTitle': 'Tên nhiệm vụ (một dòng)',
+        'feedback.convertCriteria': 'Hoàn thành khi (mỗi dòng một tiêu chí)',
+        'feedback.convertDestination': 'Cột mốc đích',
+        'feedback.convertSubmit': 'Chuẩn bị nhiệm vụ',
+        'feedback.draftTitle': 'Nhiệm vụ tiếp theo {id} trong {milestone}',
+        'feedback.draftBase': 'Chuẩn bị trên commit gốc {commit}',
+        'feedback.draftNoBase': 'Chuẩn bị khi chưa có commit gốc',
+        'feedback.draftSteps': 'Để công bố: trên một nhánh tách từ {base}, thêm khối này dưới cột mốc {milestone} trong {path}, giữ nguyên dòng đánh dấu, rồi gộp vào {base} theo quy trình Git thông thường. Sau đó bấm Kiểm tra công bố.',
+        'feedback.copy': 'Sao chép Markdown',
+        'feedback.copied': 'Đã sao chép.',
+        'feedback.copyFailed': 'Không sao chép được; hãy tự chọn và sao chép văn bản.',
+        'feedback.check': 'Kiểm tra công bố',
+        'feedback.checked': 'Vừa kiểm tra nhánh gốc.',
+        'feedback.regenerate': 'Tạo lại mã nhiệm vụ',
+        'feedback.cancelDraft': 'Hủy bản nháp',
+        'feedback.awaiting': 'Chưa có trên {base} — đang chờ công bố.',
+        'feedback.conflict': 'Xung đột khi công bố ({kind})',
+        'feedback.collision': 'Mã nhiệm vụ {id} đã được dùng trên {base}. Nếu đó chính là nhiệm vụ này, hãy thêm dòng đánh dấu vào bên trong rồi kiểm tra lại; nếu không, hãy tạo lại mã mới.',
+        'feedback.kind.collision': 'Trùng mã nhiệm vụ',
+        'feedback.kind.duplicate-marker': 'Dòng đánh dấu bị trùng',
+        'feedback.kind.misplaced-marker': 'Dòng đánh dấu sai chỗ',
+        'feedback.kind.duplicate-task': 'Mã nhiệm vụ bị trùng',
+        'feedback.keptDrafts': 'Bản nháp phản hồi chưa gửi của {milestones} vẫn được giữ; chúng sẽ hiện lại khi đọc được lộ trình.',
+        'feedback.marker': 'Dòng đánh dấu:',
+        'feedback.likelySame': 'Nhiệm vụ trên {base} có cùng tên, nên nhiều khả năng chính là nhiệm vụ này: hãy thêm dòng đánh dấu vào bên trong nó.',
+        'feedback.publicationError': 'Không kiểm tra được việc công bố ({code}); hãy thử lại.',
+        'feedback.linkedTo': 'Đã liên kết với {id}',
+        'feedback.targetGone': 'Đã liên kết với {id}, nhưng nhiệm vụ này không còn trong lộ trình.',
+        'feedback.targetUnknown': 'Đã liên kết với {id} — chưa rõ trạng thái vì hiện không đọc được lộ trình.',
+        'feedback.unsent': 'Nội dung chưa gửi (sao chép để giữ lại)',
+        'error.feedback-unavailable': 'Không kết nối được kho lưu phản hồi; hãy thử lại.',
+        'error.roadmap-missing': 'Hiện không đọc được lộ trình trên nhánh gốc; hãy thử lại.',
+        'error.feedback-conflict': 'Mục này vừa thay đổi và đang hiển thị trạng thái mới nhất. Nội dung bạn nhập vẫn được giữ.',
+        'error.invalid-feedback': 'Host từ chối dữ liệu này.',
+        'error.unknown-feedback': 'Mục phản hồi này không còn tồn tại.',
+        'error.unknown-milestone': 'Cột mốc đó không có trong lộ trình.',
         'removed.title': 'Nhiệm vụ đã gỡ',
         'removed.hint': 'Các nhiệm vụ mà sổ vẫn theo dõi nhưng ROADMAP.md không còn liệt kê.',
         'removed.release': 'Thu hồi nhiệm vụ {id}',
@@ -455,12 +609,13 @@ window.__ModuleLoader__.load({
 
     /** A request failure carrying the Host's stable `code` when it sent one. */
     class BoardError extends Error {
-      /** @param {string} code @param {string} message @param {number} [status] */
-      constructor(code, message, status) {
+      /** @param {string} code @param {string} message @param {number} [status] @param {object | null} [details] the error body (e.g. `feedback` on feedback-conflict) */
+      constructor(code, message, status, details = null) {
         super(message)
         this.name = 'BoardError'
         this.code = code
         this.status = status
+        this.details = details
       }
     }
 
@@ -494,6 +649,7 @@ window.__ModuleLoader__.load({
           typeof payload?.code === 'string' ? payload.code : 'request',
           typeof payload?.message === 'string' && payload.message !== '' ? payload.message : response.statusText,
           response.status,
+          payload !== null && typeof payload === 'object' ? payload : null,
         )
       }
       return payload
@@ -1263,6 +1419,371 @@ window.__ModuleLoader__.load({
       } }
     }
 
+    /* ── milestone feedback inbox (SPEC §10.2) ───────────────────────────── */
+
+    /**
+     * Pending-count cache of GET /projects/:projectId/feedback, by project:
+     * one storage-only request per board view, never one list per milestone.
+     * @type {Map<string, Record<string, { pending: number, linked: number, closed: number, prepared: number }>>}
+     */
+    const FEEDBACK_COUNTS = new Map()
+
+    /** GET /projects/:projectId/feedback → `{ [milestoneId]: counts }`, cached for the board render. */
+    async function loadFeedbackCounts(projectId) {
+      const payload = await request(`/projects/${encodeURIComponent(projectId)}/feedback`)
+      const counts = payload?.counts !== null && typeof payload?.counts === 'object' ? payload.counts : {}
+      FEEDBACK_COUNTS.set(projectId, counts)
+      return counts
+    }
+
+    /**
+     * Unsent inbox drafts by `projectId\nmilestoneId`, in page memory: an inbox
+     * unmounts when its milestone disappears (e.g. the base branch is briefly
+     * unreadable), and the next inbox of that milestone restores its forms and
+     * text. `nonce` is the last Give-feedback request already opened, so a
+     * remount does not replay it. A save or an explicit cancel forgets a draft.
+     * @type {Map<string, { drafts: Map<string, object>, forms: Map<string, string>, filter: string, nonce: number }>}
+     */
+    const FEEDBACK_DRAFTS = new Map()
+    /** Open inboxes per project (`{ [milestoneId]: { nonce, sourceTaskId } }`), kept across a board remount. */
+    const OPEN_INBOXES = new Map()
+    /** Give-feedback requests, numbered page-wide: closing an inbox never makes a new click look already handled. */
+    let captureRequests = 0
+    /**
+     * The live inbox per draft key: a request that a closed inbox finishes
+     * drops the saved draft from the inbox that restored it meanwhile.
+     * @type {Map<string, { dropSent: (key: string, formId: string | undefined, sent: string) => void }>}
+     */
+    const LIVE_INBOXES = new Map()
+    const draftKey = (projectId, milestoneId) => `${projectId}\n${milestoneId}`
+    /** Whether a saved inbox holds text the user typed. */
+    const hasUnsentText = saved => [...(saved?.drafts?.values() ?? [])].some(values => Object.entries(values ?? {})
+      .some(([field, value]) => field !== 'sourceTaskId' && field !== 'destinationMilestoneId' && field !== 'category' && nonBlankText(value)))
+    const nonBlankText = value => typeof value === 'string' && value.trim() !== ''
+    /** Milestones of `projectId` with unsent feedback text, in insertion order. */
+    function keptDraftMilestones(projectId) {
+      const out = []
+      for (const [key, saved] of FEEDBACK_DRAFTS) {
+        const cut = key.indexOf('\n')
+        if (key.slice(0, cut) === projectId && hasUnsentText(saved)) out.push(key.slice(cut + 1))
+      }
+      return out
+    }
+
+    const FEEDBACK_CATEGORIES = ['bug', 'addition', 'change']
+    const nonBlank = value => typeof value === 'string' && value.trim() !== ''
+    /** A pending item with a prepared follow-up task: link/close are locked until it resolves. */
+    const isConverting = item => item?.status === 'pending' && item.conversion !== undefined && item.conversion !== null
+    /** 503s and a silent Host are worth retrying as they are; 4xx answers are not. */
+    /** A linked item whose target is its own prepared follow-up task (linked by publication, not by hand). */
+    const isPublishedFollowUp = item => item?.status === 'linked' && typeof item.conversion?.taskId === 'string'
+      && item.conversion.taskId === item.resolution?.targetTaskId
+    const isRetryable = error => error?.code === 'network' || (typeof error?.status === 'number' && error.status >= 500)
+
+    const emptyInbox = () => ({
+      items: [], loaded: false, loadError: null, filter: 'pending', busy: null,
+      errors: new Map(), drafts: new Map(), forms: new Map(), notices: new Map(),
+    })
+
+    /**
+     * The lifetime of one open milestone inbox, like `createAttention`: the
+     * board renders `FeedbackInboxContent` from the published state. Every
+     * draft (capture text, reason, title, criteria) lives here until its
+     * request succeeds, so a failure or a 409 never discards the user's text.
+     * One request at a time; a listing that started before a mutation is
+     * dropped. `onLinked` runs whenever an item became linked (manual link,
+     * Check publication, cancel-turned-link, or a listing that reconciled a
+     * draft) so the board can force a reload; `onChanged` after every
+     * mutation, so the counts refresh.
+     * @param {string} projectId @param {string} milestoneId
+     * @param {(state: ReturnType<typeof emptyInbox>) => void} onChange
+     * @param {{ onLinked?: () => void, onChanged?: () => void }} [callbacks]
+     */
+    function createFeedbackInbox(projectId, milestoneId, onChange, { onLinked, onChanged } = {}) {
+      const state = emptyInbox()
+      const memoryKey = draftKey(projectId, milestoneId)
+      const saved = FEEDBACK_DRAFTS.get(memoryKey)
+      if (saved !== undefined) {
+        state.drafts = new Map([...saved.drafts].map(([key, values]) => [key, { ...values }]))
+        state.forms = new Map(saved.forms)
+        state.filter = saved.filter === 'history' ? 'history' : 'pending'
+      }
+      let handledNonce = saved?.nonce ?? 0
+      /** Mirror the drafts into page memory (only while this inbox is the live one). */
+      const remember = () => {
+        if (state.drafts.size === 0 && state.forms.size === 0 && state.filter === 'pending' && handledNonce === 0) FEEDBACK_DRAFTS.delete(memoryKey)
+        else FEEDBACK_DRAFTS.set(memoryKey, { drafts: new Map([...state.drafts].map(([key, values]) => [key, { ...values }])), forms: new Map(state.forms), filter: state.filter, nonce: handledNonce })
+      }
+      /**
+       * A request that finished after this inbox closed still forgets the
+       * draft it sent: in page memory and in the live inbox that restored it,
+       * unless that copy was edited since (`sent` is the draft as sent).
+       */
+      const forget = (key, formId, sent) => {
+        const live = LIVE_INBOXES.get(memoryKey)
+        if (live !== undefined && live !== self) {
+          live.dropSent(key, formId, sent)
+          return
+        }
+        const entry = FEEDBACK_DRAFTS.get(memoryKey)
+        if (entry === undefined) return
+        entry.drafts.delete(key)
+        if (formId !== undefined) entry.forms.delete(formId)
+      }
+      const self = {
+        dropSent(key, formId, sent) {
+          if (!active || JSON.stringify(state.drafts.get(key) ?? null) !== sent) return
+          state.drafts.delete(key)
+          if (formId !== undefined) state.forms.delete(formId)
+          publish()
+        },
+      }
+      LIVE_INBOXES.set(memoryKey, self)
+      const lastAction = new Map()
+      let active = true
+      let listing = null
+      let listingEpoch = -1
+      let epoch = 0
+      const project = encodeURIComponent(projectId)
+      const listPath = `/projects/${project}/milestones/${encodeURIComponent(milestoneId)}/feedback`
+      const itemPath = (id, action) => `/projects/${project}/feedback/${encodeURIComponent(id)}/${action}`
+      const publish = () => {
+        if (active) {
+          remember()
+          onChange({
+            ...state, items: [...state.items], errors: new Map(state.errors), drafts: new Map(state.drafts),
+            forms: new Map(state.forms), notices: new Map(state.notices),
+          })
+        }
+      }
+      const call = (fn) => {
+        try {
+          fn?.()
+        } catch {
+          // A board callback never breaks the inbox.
+        }
+      }
+      const find = id => state.items.find(item => item.id === id)
+      /** Swap in the latest record; report a fresh link. */
+      const adopt = (record) => {
+        if (record === null || typeof record !== 'object' || typeof record.id !== 'string') return false
+        const before = find(record.id)
+        state.items = before === undefined ? [...state.items, record] : state.items.map(item => (item.id === record.id ? record : item))
+        return record.status === 'linked' && before?.status !== 'linked'
+      }
+
+      function refresh() {
+        if (!active || state.busy !== null) return Promise.resolve()
+        // A listing started before a mutation is dropped on arrival: list again after it.
+        if (listing !== null) return listingEpoch === epoch ? listing : listing.then(() => refresh())
+        const started = epoch
+        listingEpoch = started
+        listing = request(listPath).then((payload) => {
+          if (!active || started !== epoch) return
+          if (!Array.isArray(payload?.feedback)) throw new BoardError('request', 'Invalid feedback list.')
+          const before = new Map(state.items.map(item => [item.id, item]))
+          state.items = payload.feedback.filter(item => item !== null && typeof item === 'object' && typeof item.id === 'string')
+          // Listing reconciles prepared drafts on the Host, the first listing too: a follow-up
+          // task that became linked here changed the roadmap.
+          const linkedNow = state.items.some(item => isPublishedFollowUp(item) && before.get(item.id)?.status !== 'linked')
+          state.loaded = true
+          state.loadError = null
+          publish()
+          if (linkedNow) call(onLinked)
+          call(onChanged)
+        }).catch((error) => {
+          if (!active || started !== epoch) return
+          state.loadError = failure(error)
+          publish()
+        }).finally(() => {
+          listing = null
+        })
+        return listing
+      }
+
+      function setFilter(filter) {
+        if (!active || (filter !== 'pending' && filter !== 'history')) return
+        state.filter = filter
+        publish()
+      }
+
+      /** Open the capture form; from a done task, with that task as the source (text typed so far is kept). */
+      function openCapture(sourceTaskId = null) {
+        if (!active) return
+        const current = state.drafts.get('capture') ?? { text: '', category: '' }
+        state.drafts.set('capture', { ...current, sourceTaskId: typeof sourceTaskId === 'string' ? sourceTaskId : '' })
+        state.errors.delete('capture')
+        publish()
+      }
+
+      /** A Give-feedback request (`nonce`), opened once even across remounts. True when it opened now. */
+      function captureRequested(nonce, sourceTaskId) {
+        if (!active || !(Number(nonce) > handledNonce)) return false
+        handledNonce = Number(nonce)
+        openCapture(sourceTaskId)
+        return true
+      }
+
+      function cancelCapture() {
+        if (!active || state.busy === 'capture') return
+        state.drafts.delete('capture')
+        state.errors.delete('capture')
+        publish()
+      }
+
+      /** Open one item's link / close / convert form. */
+      function openForm(id, kind) {
+        const item = find(id)
+        if (!active || item === undefined || !['link', 'close', 'convert'].includes(kind)) return
+        const key = `${kind}:${id}`
+        if (!state.drafts.has(key)) {
+          state.drafts.set(key, kind === 'link' ? { targetTaskId: '' }
+            : kind === 'close' ? { reason: '' }
+              : { title: '', criteria: '', destinationMilestoneId: item.milestoneId })
+        }
+        state.forms.set(id, kind)
+        publish()
+      }
+
+      /** Close a form and drop what it held (an explicit Cancel). */
+      function closeForm(id) {
+        if (!active || state.busy === id) return
+        const kind = state.forms.get(id)
+        if (kind !== undefined) state.drafts.delete(`${kind}:${id}`)
+        state.forms.delete(id)
+        publish()
+      }
+
+      function draft(key, patch) {
+        if (!active || state.busy === key || state.busy === key.slice(key.indexOf(':') + 1)) return
+        state.drafts.set(key, { ...(state.drafts.get(key) ?? {}), ...patch })
+        publish()
+      }
+
+      /** The request one action makes, or null when its input is not ready. */
+      function requestFor(action, id) {
+        if (action === 'add') {
+          const capture = state.drafts.get('capture')
+          if (!nonBlank(capture?.text)) return null
+          const body = { text: capture.text }
+          if (FEEDBACK_CATEGORIES.includes(capture.category)) body.category = capture.category
+          if (nonBlank(capture.sourceTaskId)) body.sourceTaskId = capture.sourceTaskId
+          return { key: 'capture', path: listPath, body }
+        }
+        const item = find(id)
+        if (item === undefined || item.status !== 'pending') return null
+        const version = item.version
+        if (action === 'link' || action === 'close' || action === 'convert') {
+          if (isConverting(item)) return null
+          const values = state.drafts.get(`${action}:${id}`)
+          if (action === 'link') return nonBlank(values?.targetTaskId) ? { key: id, path: itemPath(id, 'resolve'), body: { version, targetTaskId: values.targetTaskId } } : null
+          if (action === 'close') return nonBlank(values?.reason) ? { key: id, path: itemPath(id, 'resolve'), body: { version, reason: values.reason } } : null
+          if (!convertReady(values)) return null
+          return { key: id, path: itemPath(id, 'conversion'), body: {
+            version, title: values.title, criteria: values.criteria,
+            destinationMilestoneId: nonBlank(values.destinationMilestoneId) ? values.destinationMilestoneId : item.milestoneId,
+          } }
+        }
+        if (!isConverting(item)) return null
+        if (action === 'regenerate') return { key: id, path: itemPath(id, 'conversion'), body: { version, regenerate: true } }
+        if (action === 'cancel') return { key: id, path: itemPath(id, 'conversion'), body: { version, cancel: true } }
+        if (action === 'reconcile') return { key: id, path: itemPath(id, 'reconcile'), body: {} }
+        return null
+      }
+
+      /**
+       * POST one action. Success adopts the answer and clears that form; a
+       * failure keeps every draft, and a 409 adopts the latest record the Host
+       * returned so the item shows its real state.
+       * @param {'add'|'link'|'close'|'convert'|'regenerate'|'cancel'|'reconcile'} action
+       * @param {string | null} [id]
+       */
+      async function submit(action, id = null) {
+        if (!active || state.busy !== null) return
+        const next = requestFor(action, id)
+        if (next === null) return
+        const { key, path, body } = next
+        const formKey = action === 'add' ? 'capture' : `${action}:${id}`
+        const sent = JSON.stringify(state.drafts.get(formKey) ?? null)
+        lastAction.set(key, { action, id })
+        epoch += 1
+        state.busy = key
+        state.errors.delete(key)
+        state.notices.delete(key)
+        publish()
+        let linked = false
+        let changed = false
+        try {
+          const result = await request(path, { method: 'POST', body })
+          // A closed inbox still reports what happened: the board reloads and recounts.
+          linked = adopt(result?.feedback) || result?.state === 'linked'
+          changed = true
+          if (action === 'add') {
+            state.drafts.delete('capture')
+            forget('capture', undefined, sent)
+          }
+          if (action === 'link' || action === 'close' || action === 'convert') {
+            state.drafts.delete(`${action}:${id}`)
+            state.forms.delete(id)
+            forget(`${action}:${id}`, id, sent)
+          }
+          if (action === 'reconcile') state.notices.set(key, 'checked')
+          lastAction.delete(key)
+        } catch (error) {
+          state.errors.set(key, failure(error))
+          const latest = error?.details?.feedback
+          if (latest !== undefined) {
+            linked = adopt(latest)
+            changed = true
+          }
+        } finally {
+          state.busy = null
+          publish()
+        }
+        if (linked) call(onLinked)
+        if (changed) call(onChanged)
+        // A listing dropped by this mutation never loaded the inbox: list now.
+        if (active && !state.loaded) void refresh()
+      }
+
+      /** Resend the last failed action of `key` ('capture' or an item id) with the text it still holds. */
+      function retry(key) {
+        const last = lastAction.get(key)
+        if (last === undefined) return Promise.resolve()
+        return submit(last.action, last.id)
+      }
+
+      /** Copy prepared Markdown; the browser may refuse (no clipboard, no permission). */
+      async function copy(id, text) {
+        let ok = false
+        try {
+          const clipboard = globalThis.navigator?.clipboard
+          if (typeof clipboard?.writeText === 'function') {
+            await clipboard.writeText(String(text))
+            ok = true
+          }
+        } catch {
+          ok = false
+        }
+        if (!active) return
+        state.notices.set(id, ok ? 'copied' : 'copyFailed')
+        publish()
+      }
+
+      // A restored inbox shows its drafts before the first listing answers.
+      if (saved !== undefined) publish()
+
+      return { refresh, setFilter, openCapture, captureRequested, cancelCapture, openForm, closeForm, draft, submit, retry, copy, dispose: () => {
+        active = false
+        if (LIVE_INBOXES.get(memoryKey) === self) LIVE_INBOXES.delete(memoryKey)
+      } }
+    }
+
+    /** A follow-up title is one nonblank line; criteria are nonblank (one or more lines). */
+    function convertReady(values) {
+      return nonBlank(values?.title) && !/[\r\n]/.test(values.title) && nonBlank(values?.criteria)
+    }
+
     /* ── revisions (M3.3) ─────────────────────────────────────────────────── */
 
     /** Revision types in board order; also the copy keys `revision.type.*`. */
@@ -1671,6 +2192,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-status{display:inline-flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;color:var(--dsw-alias-state-success-primary)}
 .rb-status-off{color:var(--dsw-alias-label-secondary)}
 .rb-status-error{color:var(--dsw-alias-state-error-primary)}
+.rb-criteria{flex-direction:column;gap:1px}
+.rb-criteria-lines{display:flex;flex-direction:column;min-width:0;color:var(--dsw-alias-label-primary)}
+.rb-criteria-line{white-space:pre-wrap}
+.rb-feedback-entry{padding:0 10px 8px}
+.rb-feedback,.rb-feedback-form,.rb-feedback-draft,.rb-feedback-error{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.rb-feedback-item{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:6px}
+.rb-feedback-item .rb-btn,.rb-feedback-error .rb-btn{align-self:flex-start}
+.rb-feedback-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.rb-feedback-draft{padding:7px 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
+.rb-feedback-markdown{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);padding:6px}
 .rb-revisions{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin-top:4px}
 .rb-revisions>.rb-btn-link{align-self:flex-start}
 .rb-revision-group{display:flex;flex-direction:column;gap:6px}
@@ -2065,7 +2596,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** One task: ID, title, badge, claim facts, dependencies, text, timeline. */
-    function TaskCard({ task, index, now, disabled, handlers, t }) {
+    function TaskCard({ task, milestoneId, index, now, disabled, handlers, t }) {
       const [showDescription, setShowDescription] = useState(false)
       const [showTimeline, setShowTimeline] = useState(false)
       const description = plainText(task.description)
@@ -2152,9 +2683,24 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }
 
       if (doneWhen !== null) {
-        children.push(h('div', { key: 'done-when', className: 'rb-task-meta' },
+        // Multi-line criteria (continuation lines) stack one line per criterion; one line stays inline.
+        const lines = doneWhen.split('\n').filter(line => line.trim() !== '')
+        children.push(h('div', { key: 'done-when', className: `rb-task-meta${lines.length > 1 ? ' rb-criteria' : ''}` },
           h('span', { className: 'rb-caption' }, `${t('task.doneWhen')}:`),
-          h('span', null, doneWhen)))
+          lines.length > 1
+            ? h('div', { className: 'rb-criteria-lines' }, lines.map((line, position) => h('span', {
+                key: `criterion-${position}`, className: 'rb-criteria-line',
+              }, line)))
+            : h('span', { className: 'rb-criteria-line' }, lines[0] ?? '')))
+      }
+
+      // Post-acceptance feedback starts from an accepted task, prefilled with it.
+      if (task.status === 'done' && typeof handlers?.openFeedback === 'function' && typeof milestoneId === 'string') {
+        children.push(h('div', { key: 'give-feedback', className: 'rb-row', style: { marginTop: '4px' } },
+          h('button', {
+            type: 'button', className: 'rb-btn rb-btn-link', title: t('feedback.giveHint'),
+            onClick: () => handlers.openFeedback(milestoneId, task.id),
+          }, t('feedback.give'))))
       }
 
       children.push(h('div', { key: 'timeline', style: { marginTop: '4px' } },
@@ -2193,7 +2739,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** An expandable milestone row. */
-    function MilestoneRow({ milestone, index, now, open, disabled, onToggle, handlers, t }) {
+    function MilestoneRow({ milestone, index, now, open, disabled, onToggle, handlers, feedbackCount, inboxOpen, onToggleInbox, inbox, t }) {
       const tasks = Array.isArray(milestone.tasks) ? milestone.tasks : []
       const done = Number(milestone.progress?.done ?? statusCounts(tasks).done)
       const total = Number(milestone.progress?.total ?? tasks.length)
@@ -2214,11 +2760,22 @@ textarea.rb-input{min-height:54px;resize:vertical}
             h('span', { className: 'rb-caption' }, t('milestones.progress', { done, total })),
             h(Counts, { tasks, t }))),
         h('span', { className: 'rb-caption' }, t('milestones.tasks', { count: tasks.length }))),
+        // Every milestone, 100% ones included, has its inbox entry point and pending count.
+        h('div', { className: 'rb-row rb-feedback-entry' },
+          h('button', {
+            type: 'button', className: 'rb-btn', 'aria-expanded': inboxOpen === true,
+            onClick: () => onToggleInbox?.(milestone.id),
+          },
+          t('feedback.entry'),
+          typeof feedbackCount === 'number'
+            ? h('span', { className: 'rb-caption' }, t('feedback.pendingCount', { count: feedbackCount }))
+            : null)),
+        inboxOpen === true && inbox !== null && inbox !== undefined ? h('div', { className: 'rb-milestone-body' }, inbox) : null,
         open
           ? h('div', { className: 'rb-milestone-body', id: bodyId },
               tasks.length === 0
                 ? h('p', { className: 'rb-notice' }, t('milestones.noTasks'))
-                : tasks.map(task => h(TaskCard, { key: task.id, task, index, now, disabled, handlers, t })))
+                : tasks.map(task => h(TaskCard, { key: task.id, task, milestoneId: String(milestone.id), index, now, disabled, handlers, t })))
           : null)
     }
 
@@ -2308,6 +2865,329 @@ textarea.rb-input{min-height:54px;resize:vertical}
             h('h4', { className: 'rb-section-title' }, `${t('attention.blocker')} · ${taskLabel(task.id)}`),
             paragraph(task.blockerReason || t('attention.noReason')))
         }))
+    }
+
+    /* ── milestone feedback inbox ─────────────────────────────────────────── */
+
+    /** An inline error: our copy, the Host's own message, and Try again when the failure is retryable. */
+    function FeedbackError({ error, onRetry, t }) {
+      if (error === null || error === undefined) return null
+      const code = errorCode(error)
+      const key = `error.${code}`
+      const message = String(error.message ?? '')
+      return h('div', { className: 'rb-notice rb-notice-error rb-feedback-error', role: 'alert' },
+        h('span', null, hasCopy(t, key) ? t(key) : t('error.unknown', { code })),
+        message === '' ? null : h('span', { className: 'rb-caption rb-feedback-text' }, message),
+        isRetryable(error) && typeof onRetry === 'function'
+          ? h('button', { type: 'button', className: 'rb-btn', onClick: onRetry }, t('retry'))
+          : null)
+    }
+
+    /** Pending / Linked / Closed, as a badge (not a roadmap task state). */
+    function FeedbackStatus({ status, t }) {
+      const known = ['pending', 'linked', 'closed'].includes(status) ? status : 'pending'
+      const tone = { pending: 'review', linked: 'done', closed: 'todo' }[known]
+      return h('span', { className: `rb-badge rb-st-${tone}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`feedback.status.${known}`))
+    }
+
+    /** The capture form: text (required), optional category, optional done source task. */
+    function CaptureForm({ milestone, state, controls, captureRef, t }) {
+      const values = state.drafts.get('capture')
+      const busy = state.busy === 'capture'
+      const locked = state.busy !== null
+      const done = (Array.isArray(milestone.tasks) ? milestone.tasks : []).filter(task => task?.status === 'done')
+      const source = typeof values.sourceTaskId === 'string' ? values.sourceTaskId : ''
+      return h('form', {
+        className: 'rb-feedback-form', 'aria-label': t('feedback.add'),
+        onSubmit: (event) => {
+          event?.preventDefault?.()
+          void controls?.submit('add')
+        },
+      },
+      h('label', { className: 'rb-label' }, t('feedback.sourceLabel'),
+        h('select', {
+          className: 'rb-select', name: 'sourceTaskId', value: source, disabled: busy,
+          onChange: (event) => controls?.draft('capture', { sourceTaskId: String(event.target.value ?? '') }),
+        },
+        h('option', { value: '' }, t('feedback.sourceNone')),
+        done.map(task => h('option', { key: task.id, value: task.id }, `${task.id}: ${String(task.title ?? '')}`)))),
+      h('label', { className: 'rb-label' }, t('feedback.categoryLabel'),
+        h('select', {
+          className: 'rb-select', name: 'category', value: FEEDBACK_CATEGORIES.includes(values.category) ? values.category : '', disabled: busy,
+          onChange: (event) => controls?.draft('capture', { category: String(event.target.value ?? '') }),
+        },
+        h('option', { value: '' }, t('feedback.categoryNone')),
+        FEEDBACK_CATEGORIES.map(category => h('option', { key: category, value: category }, t(`feedback.category.${category}`))))),
+      h('label', { className: 'rb-label' }, t('feedback.textLabel'),
+        h('textarea', {
+          className: 'rb-input', name: 'text', rows: 3, value: String(values.text ?? ''), disabled: busy, ref: captureRef,
+          placeholder: t('feedback.textPlaceholder'), 'aria-label': t('feedback.textLabel'),
+          onChange: (event) => controls?.draft('capture', { text: String(event.target.value ?? '') }),
+        })),
+      h(FeedbackError, { error: state.errors.get('capture') ?? null, t, onRetry: () => { void controls?.retry('capture') } }),
+      h('div', { className: 'rb-row' },
+        h('span', { className: 'rb-grow' }),
+        h('button', { type: 'button', className: 'rb-btn', disabled: busy, onClick: () => controls?.cancelCapture() }, t('feedback.cancelForm')),
+        h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: locked || !nonBlank(values.text) },
+          busy ? t('feedback.saving') : t('feedback.save'))))
+    }
+
+    /** Link / close / create-follow-up form of one pending item. */
+    function ItemForm({ item, kind, milestones, index, state, controls, t }) {
+      const key = `${kind}:${item.id}`
+      const values = state.drafts.get(key) ?? {}
+      const busy = state.busy === item.id
+      const locked = state.busy !== null
+      const field = (patch) => controls?.draft(key, patch)
+      const fields = []
+      let ready = false
+      let submitLabel = ''
+      if (kind === 'link') {
+        const tasks = [...index.values()].filter(task => task.removed !== true)
+        fields.push(h('label', { key: 'target', className: 'rb-label' }, t('feedback.linkLabel'),
+          h('select', {
+            className: 'rb-select', name: 'targetTaskId', value: String(values.targetTaskId ?? ''), disabled: busy,
+            onChange: (event) => field({ targetTaskId: String(event.target.value ?? '') }),
+          },
+          h('option', { value: '' }, t('feedback.linkPick')),
+          tasks.map(task => h('option', { key: task.id, value: task.id }, t('feedback.linkOption', {
+            id: task.id, title: String(task.title ?? ''), status: hasCopy(t, `status.${task.status}`) ? t(`status.${task.status}`) : String(task.status ?? ''),
+          }))))))
+        ready = nonBlank(values.targetTaskId)
+        submitLabel = t('feedback.linkSubmit')
+      } else if (kind === 'close') {
+        fields.push(h('label', { key: 'reason', className: 'rb-label' }, t('feedback.closeLabel'),
+          h('textarea', {
+            className: 'rb-input', name: 'reason', rows: 2, value: String(values.reason ?? ''), disabled: busy,
+            'aria-label': t('feedback.closeLabel'), onChange: (event) => field({ reason: String(event.target.value ?? '') }),
+          })))
+        ready = nonBlank(values.reason)
+        submitLabel = t('feedback.closeSubmit')
+      } else {
+        fields.push(
+          h('p', { key: 'hint', className: 'rb-caption rb-feedback-text' }, t('feedback.convertHint')),
+          h('label', { key: 'title', className: 'rb-label' }, t('feedback.convertTitle'),
+            h('input', {
+              className: 'rb-input', name: 'title', value: String(values.title ?? ''), disabled: busy, autoComplete: 'off',
+              onChange: (event) => field({ title: String(event.target.value ?? '') }),
+            })),
+          h('label', { key: 'criteria', className: 'rb-label' }, t('feedback.convertCriteria'),
+            h('textarea', {
+              className: 'rb-input', name: 'criteria', rows: 3, value: String(values.criteria ?? ''), disabled: busy,
+              onChange: (event) => field({ criteria: String(event.target.value ?? '') }),
+            })),
+          h('label', { key: 'destination', className: 'rb-label' }, t('feedback.convertDestination'),
+            h('select', {
+              className: 'rb-select', name: 'destinationMilestoneId', value: String(values.destinationMilestoneId ?? item.milestoneId), disabled: busy,
+              onChange: (event) => field({ destinationMilestoneId: String(event.target.value ?? '') }),
+            }, milestones.map(milestone => h('option', { key: milestone.id, value: milestone.id }, `${milestone.id}: ${String(milestone.title ?? '')}`)))))
+        ready = convertReady(values)
+        submitLabel = t('feedback.convertSubmit')
+      }
+      return h('form', {
+        className: 'rb-feedback-form',
+        onSubmit: (event) => {
+          event?.preventDefault?.()
+          void controls?.submit(kind, item.id)
+        },
+      },
+      fields,
+      h('div', { className: 'rb-row' },
+        h('span', { className: 'rb-grow' }),
+        h('button', { type: 'button', className: 'rb-btn', disabled: busy, onClick: () => controls?.closeForm(item.id) }, t('feedback.cancelForm')),
+        h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: locked || !ready },
+          busy ? t('feedback.working') : submitLabel)))
+    }
+
+    /** A prepared follow-up task: what to publish, how, and where publication stands. */
+    function DraftPanel({ item, milestones, baseBranch, roadmapPath, state, controls, t }) {
+      const preview = item.preview ?? {}
+      const conversion = item.conversion ?? {}
+      const taskId = String(preview.taskId ?? conversion.taskId ?? '')
+      const destinationId = String(preview.destinationMilestoneId ?? conversion.destinationMilestoneId ?? item.milestoneId)
+      const destination = milestones.find(milestone => milestone.id === destinationId)
+      const milestoneLabel = destination === undefined ? destinationId : `${destinationId}: ${String(destination.title ?? '')}`
+      const commit = shortCommit(preview.baseCommit ?? conversion.baseCommit)
+      const markdown = typeof preview.markdown === 'string' ? preview.markdown : ''
+      const publication = item.publication ?? { state: 'awaiting-publication' }
+      const conflict = publication.conflict ?? null
+      const locked = state.busy !== null
+      const busy = state.busy === item.id
+      const base = String(baseBranch ?? 'main')
+      const notice = state.notices.get(item.id)
+      const status = []
+      if (publication.state === 'awaiting-publication') {
+        status.push(h('p', { key: 'awaiting', className: 'rb-notice', role: 'status' }, t('feedback.awaiting', { base })))
+      } else if (publication.state === 'conflict' && conflict !== null) {
+        status.push(h('div', { key: 'conflict', className: 'rb-notice rb-notice-error rb-feedback-error', role: 'status' },
+          h('span', null, t('feedback.conflict', {
+            kind: hasCopy(t, `feedback.kind.${conflict.kind}`) ? t(`feedback.kind.${conflict.kind}`) : String(conflict.kind ?? ''),
+          })),
+          h('span', { className: 'rb-feedback-text' }, String(conflict.message ?? '')),
+          conflict.kind === 'collision' ? h('span', null, t('feedback.collision', { id: taskId, base })) : null,
+          typeof conflict.marker === 'string' && conflict.marker !== ''
+            ? h('span', null, t('feedback.marker'), ' ', h('code', { className: 'rb-mono' }, conflict.marker))
+            : null,
+          conflict.likelySame === true ? h('span', null, t('feedback.likelySame', { base })) : null))
+      } else if (publication.state === 'error') {
+        status.push(h('div', { key: 'error', className: 'rb-notice rb-notice-error rb-feedback-error', role: 'status' },
+          h('span', null, t('feedback.publicationError', { code: String(publication.error?.code ?? 'error') })),
+          h('span', { className: 'rb-feedback-text' }, String(publication.error?.message ?? ''))))
+      }
+      return h('div', { className: 'rb-feedback-draft' },
+        h('h5', { className: 'rb-section-title' }, t('feedback.draftTitle', { id: taskId, milestone: milestoneLabel })),
+        h('span', { className: 'rb-caption rb-mono' }, commit === null ? t('feedback.draftNoBase') : t('feedback.draftBase', { commit })),
+        h('p', { className: 'rb-feedback-text' }, t('feedback.draftSteps', { base, milestone: destinationId, path: String(roadmapPath ?? 'ROADMAP.md') })),
+        h('pre', { className: 'rb-pre rb-mono rb-feedback-markdown' }, markdown),
+        status,
+        notice === undefined ? null : h('p', { className: 'rb-caption', role: 'status' }, t(`feedback.${notice}`)),
+        h('div', { className: 'rb-row rb-wrap' },
+          h('button', { type: 'button', className: 'rb-btn', disabled: markdown === '', onClick: () => { void controls?.copy(item.id, markdown) } }, t('feedback.copy')),
+          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: () => { void controls?.submit('reconcile', item.id) } },
+            busy ? t('feedback.working') : t('feedback.check')),
+          publication.state === 'conflict' && conflict?.kind === 'collision'
+            ? h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => { void controls?.submit('regenerate', item.id) } }, t('feedback.regenerate'))
+            : null,
+          h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => { void controls?.submit('cancel', item.id) } }, t('feedback.cancelDraft'))))
+    }
+
+    /** A linked item's target, read from the board's canonical state first. */
+    function LinkedTarget({ item, index, t }) {
+      const id = String(item.resolution?.targetTaskId ?? item.target?.taskId ?? '')
+      if (item.targetAvailable === false) return h('p', { className: 'rb-notice rb-feedback-text' }, t('feedback.targetGone', { id }))
+      if (item.targetAvailable === null) return h('p', { className: 'rb-notice rb-feedback-text' }, t('feedback.targetUnknown', { id }))
+      const task = index.get(id) ?? (item.target ? { id, title: item.target.title, status: item.target.status } : null)
+      return h('div', { className: 'rb-row rb-wrap' },
+        h('span', { className: 'rb-caption' }, t('feedback.linkedTo', { id })),
+        task === null ? null : h('span', { className: 'rb-task-title' }, String(task.title ?? '')),
+        task === null ? null : h(StatusBadge, { status: task.status, t }))
+    }
+
+    /** Text the user typed into a form that can no longer be shown (the item moved on): kept, copyable. */
+    function unsentText(item, state) {
+      if (item.status === 'pending' && !isConverting(item)) return ''
+      const close = state.drafts.get(`close:${item.id}`)
+      const convert = state.drafts.get(`convert:${item.id}`)
+      return [close?.reason, convert?.title, convert?.criteria].filter(nonBlank).join('\n')
+    }
+
+    /** One feedback item card. */
+    function FeedbackItem({ item, milestones, index, baseBranch, roadmapPath, state, controls, t }) {
+      const locked = state.busy !== null
+      const form = state.forms.get(item.id)
+      const converting = isConverting(item)
+      const unsent = unsentText(item, state)
+      const category = FEEDBACK_CATEGORIES.includes(item.category) ? item.category : null
+      const parts = [
+        h('div', { key: 'head', className: 'rb-row rb-wrap' },
+          h(FeedbackStatus, { status: item.status, t }),
+          category === null ? null : h('span', { className: 'rb-chip' }, t(`feedback.category.${category}`)),
+          nonBlank(item.sourceTaskId) ? h('span', { className: 'rb-chip' }, t('feedback.fromTask', { id: item.sourceTaskId })) : null,
+          h('span', { className: 'rb-grow' }),
+          h('span', { className: 'rb-caption' }, t('feedback.created', { time: relativeTime(item.createdAt, Date.now(), t) }))),
+        h('p', { key: 'text', className: 'rb-feedback-text' }, String(item.text ?? '')),
+      ]
+      if (item.status === 'closed') {
+        parts.push(h('p', { key: 'reason', className: 'rb-feedback-text' },
+          h('span', { className: 'rb-caption' }, `${t('feedback.reason')} `), String(item.resolution?.reason ?? '')))
+      }
+      if (item.status === 'linked') parts.push(h(LinkedTarget, { key: 'target', item, index, t }))
+      if (converting) parts.push(h(DraftPanel, { key: 'draft', item, milestones, baseBranch, roadmapPath, state, controls, t }))
+      if (item.status === 'pending' && !converting) {
+        if (form === undefined) {
+          parts.push(h('div', { key: 'actions', className: 'rb-row rb-wrap' },
+            h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: () => controls?.openForm(item.id, 'convert') }, t('feedback.convert')),
+            h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => controls?.openForm(item.id, 'link') }, t('feedback.link')),
+            h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => controls?.openForm(item.id, 'close') }, t('feedback.close'))))
+        } else {
+          parts.push(h(ItemForm, { key: 'form', item, kind: form, milestones, index, state, controls, t }))
+        }
+      }
+      if (unsent !== '') {
+        parts.push(h('label', { key: 'unsent', className: 'rb-label' }, t('feedback.unsent'),
+          h('textarea', { className: 'rb-input', rows: 2, readOnly: true, value: unsent })))
+      }
+      parts.push(h(FeedbackError, { key: 'error', error: state.errors.get(item.id) ?? null, t, onRetry: () => { void controls?.retry(item.id) } }))
+      return h('article', { className: 'rb-feedback-item', 'aria-label': String(item.id) }, parts)
+    }
+
+    /**
+     * One milestone's inbox, rendered from a `createFeedbackInbox` state:
+     * Pending by default (plus any item whose last action failed, so its
+     * error and kept text stay in view), History for linked and closed items.
+     * Every user or Host string is a text child; nothing is parsed as HTML.
+     */
+    function FeedbackInboxContent({ milestone, milestones, index, baseBranch, roadmapPath, state, controls, captureRef, t }) {
+      const items = Array.isArray(state.items) ? state.items : []
+      const pending = items.filter(item => item.status === 'pending')
+      const history = items.filter(item => item.status !== 'pending')
+      const shown = state.filter === 'history' ? history : items.filter(item => item.status === 'pending' || state.errors.has(item.id))
+      const tab = (filter, label) => h('button', {
+        type: 'button', className: `rb-btn${state.filter === filter ? ' rb-btn-primary' : ''}`, 'aria-pressed': state.filter === filter,
+        onClick: () => controls?.setFilter(filter),
+      }, label)
+      return h('section', { className: 'rb-feedback', 'aria-label': t('feedback.title', { id: milestone.id }) },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('h4', { className: 'rb-section-title' }, t('feedback.title', { id: milestone.id })),
+          h('span', { className: 'rb-grow' }),
+          tab('pending', t('feedback.tabPending', { count: pending.length })),
+          tab('history', t('feedback.tabHistory', { count: history.length })),
+          state.drafts.has('capture') ? null : h('button', {
+            type: 'button', className: 'rb-btn', disabled: state.busy !== null, onClick: () => controls?.openCapture(null),
+          }, t('feedback.add'))),
+        h('p', { className: 'rb-caption rb-feedback-text' }, t('feedback.hint')),
+        state.drafts.has('capture') ? h(CaptureForm, { milestone, state, controls, captureRef, t }) : null,
+        state.loadError === null ? null : h(FeedbackError, { error: state.loadError, t, onRetry: () => { void controls?.refresh() } }),
+        !state.loaded && state.loadError === null ? h('p', { className: 'rb-caption', role: 'status' }, t('feedback.loading')) : null,
+        state.loaded && shown.length === 0
+          ? h('p', { className: 'rb-notice' }, state.filter === 'history' ? t('feedback.emptyHistory') : t('feedback.emptyPending'))
+          : null,
+        shown.map(item => h(FeedbackItem, { key: item.id, item, milestones, index, baseBranch, roadmapPath, state, controls, t })))
+    }
+
+    /** Focus a field and scroll it into view without jumping the whole sidebar. */
+    function focusField(element) {
+      try {
+        element?.focus?.()
+        element?.scrollIntoView?.({ block: 'nearest' })
+      } catch {
+        // Focus is a convenience; a detached node must not break the inbox.
+      }
+    }
+
+    /** The mounted inbox of one milestone: owns its controller, like AttentionSection. */
+    function FeedbackInbox({ projectId, milestone, milestones, index, baseBranch, roadmapPath, capture: open, onLinked, onChanged, t }) {
+      const [state, setState] = useState(emptyInbox)
+      const control = useRef(null)
+      const callbacks = useRef({ onLinked, onChanged })
+      callbacks.current = { onLinked, onChanged }
+      useEffect(() => {
+        const inbox = createFeedbackInbox(projectId, milestone.id, setState, {
+          onLinked: () => callbacks.current.onLinked?.(),
+          onChanged: () => callbacks.current.onChanged?.(),
+        })
+        control.current = inbox
+        void inbox.refresh()
+        return () => {
+          inbox.dispose()
+          control.current = null
+        }
+      }, [projectId, milestone.id])
+      const captureRef = useRef(null)
+      const wantFocus = useRef(false)
+      // "Give feedback" on a done task opens the capture form, prefilled; the field may be far below.
+      useEffect(() => {
+        if (Number(open?.nonce) > 0 && control.current?.captureRequested(open.nonce, open.sourceTaskId ?? null) === true) {
+          wantFocus.current = true
+        }
+      }, [open?.nonce])
+      // Once the field is mounted (the render after openCapture), focus it and bring it into view.
+      useEffect(() => {
+        if (!wantFocus.current || captureRef.current === null) return
+        wantFocus.current = false
+        focusField(captureRef.current)
+      })
+      return h(FeedbackInboxContent, { milestone, milestones, index, baseBranch, roadmapPath, state, controls: control.current, captureRef, t })
     }
 
     function RemovedTasks({ tasks, now, disabled, handlers, t }) {
@@ -2447,6 +3327,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [now, setNow] = useState(() => Date.now())
       const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
       const [startingId, setStartingId] = useState(null)
+      // Open feedback inboxes by milestone id: `{ nonce, sourceTaskId }` (nonce > 0 opens the capture form).
+      // Open inboxes are remembered per project: another project has its own set.
+      // (the open map itself lives in OPEN_INBOXES; this state only re-renders on a change)
+      const [, setInboxState] = useState(null)
+      const [, setCountsVersion] = useState(0)
       // The navigation retry of the latest Start; cancelled by the next Start or on unmount.
       const startRun = useRef({ cancelled: false })
       const projectId = state.projectId
@@ -2503,6 +3388,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }
       }, [state.projectId, state.view?.updatedAt])
 
+      // Inbox counts: one storage-only request per board view, never a list per milestone.
+      const refreshCounts = useCallback(() => {
+        if (state.projectId === null) return
+        loadFeedbackCounts(state.projectId).then(() => setCountsVersion(value => value + 1), () => {})
+      }, [state.projectId])
+      useEffect(() => {
+        refreshCounts()
+      }, [refreshCounts, state.view?.updatedAt])
+
       // Relative ages tick without asking the Host anything.
       useEffect(() => {
         const timer = setInterval(() => setNow(Date.now()), 30_000)
@@ -2528,6 +3422,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
         )
       }, [])
 
+      // Open inboxes live in page memory per project, so a board remount or a
+      // project switch and back restores them; the state only re-renders.
+      const inboxes = projectId === null ? {} : (OPEN_INBOXES.get(projectId) ?? {})
+      /** Change this project's open inboxes. */
+      const updateInboxes = (change) => {
+        if (projectId === null) return
+        const next = change(OPEN_INBOXES.get(projectId) ?? {})
+        OPEN_INBOXES.set(projectId, next)
+        setInboxState({ projectId, open: next })
+      }
       const view = state.view
       const index = taskIndex(view)
       const milestones = usableMilestones(view)
@@ -2542,6 +3446,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
         onFailure: (failure) => setActionError(new BoardError(failure.code ?? 'open-failed', 'The claimant session could not be opened.')),
         ownTaskId: null,
         startingId,
+        openFeedback: (milestoneId, taskId) => updateInboxes(current => ({
+          ...current, [milestoneId]: { nonce: ++captureRequests, sourceTaskId: taskId ?? null },
+        })),
         revisions: projectId !== null && view?.project?.projectId === projectId && revisionState.projectId === projectId
           ? { state: revisionState, controls: revisionControl.current } : undefined,
       }
@@ -2626,6 +3533,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
         onError: (error) => setActionError(error),
       })
 
+      const counts = projectId === null ? null : (FEEDBACK_COUNTS.get(projectId) ?? null)
+      // Unsent inbox text of milestones the board cannot show right now (kept in memory).
+      const keptDrafts = projectId === null ? [] : keptDraftMilestones(projectId).filter(id => !milestones.some(milestone => milestone.id === id))
+      /** A feedback link changed the roadmap: re-read it now (GET /view is throttled), then recount. */
+      const forceReload = () => {
+        reloadProject(store, projectId).catch(() => {})
+        refreshCounts()
+      }
+
       const body = [
           h(ErrorLine, { key: 'action-error', error: actionError, t }),
           notice === null ? null : h('p', { key: 'notice', className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
@@ -2635,6 +3551,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h(ErrorsBlock, { key: 'errors', errors: view.errors, t }),
           projectId === null || view.project?.projectId !== projectId ? null
             : h(AttentionSection, { key: `attention:${projectId}`, projectId, view, index, t }),
+          keptDrafts.length === 0 ? null : h('p', { key: 'kept-drafts', className: 'rb-notice', role: 'status' },
+            t('feedback.keptDrafts', { milestones: keptDrafts.join(', ') })),
           milestones.length === 0
             ? h('p', { key: 'empty', className: 'rb-notice' }, t('milestones.empty'))
             : h('div', { key: 'milestones', style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, milestones.map(milestone => h(MilestoneRow, {
@@ -2642,6 +3560,19 @@ textarea.rb-input{min-height:54px;resize:vertical}
                 open: openMilestones[milestone.id] === true,
                 disabled: busy,
                 onToggle: (id) => setOpenMilestones(current => ({ ...current, [id]: current[id] !== true })),
+                feedbackCount: counts === null ? undefined : Number(counts[milestone.id]?.pending ?? 0),
+                inboxOpen: inboxes[milestone.id] !== undefined,
+                onToggleInbox: (id) => updateInboxes((current) => {
+                  const next = { ...current }
+                  if (next[id] === undefined) next[id] = { nonce: 0, sourceTaskId: null }
+                  else delete next[id]
+                  return next
+                }),
+                inbox: inboxes[milestone.id] === undefined || projectId === null ? null : h(FeedbackInbox, {
+                  key: `inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index, t,
+                  baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath,
+                  capture: inboxes[milestone.id], onLinked: forceReload, onChanged: refreshCounts,
+                }),
               }))),
           h(RemovedTasks, { key: 'removed', tasks: view.removedTasks, now, disabled: busy, handlers, t }),
           h(ProjectTimeline, { key: 'timeline', index, milestones: milestoneChoices(view), t }),
@@ -2748,6 +3679,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
         STORES.clear()
         workHandler = null
         CAPABILITIES = null
+        FEEDBACK_COUNTS.clear()
+        FEEDBACK_DRAFTS.clear()
+        OPEN_INBOXES.clear()
+        LIVE_INBOXES.clear()
       }, 'roadmap-board: stores')
 
       // A Host that was unreachable (fetch throws, streams never open) recovers
@@ -2856,6 +3791,21 @@ textarea.rb-input{min-height:54px;resize:vertical}
         startNotice: (t, id, result) => startNotice(t, id, result),
         attention: createAttention,
         attentionContent: AttentionContent,
+        /** A milestone inbox controller: `(projectId, milestoneId, onChange, { onLinked, onChanged })`. */
+        feedbackInbox: createFeedbackInbox,
+        /** The inbox body for a controller state (props: milestone, milestones, index, baseBranch, state, controls, t). */
+        feedbackContent: (props) => FeedbackInboxContent(props),
+        emptyInbox: () => emptyInbox(),
+        /** Forget every unsent inbox draft and open inbox (a test's clean slate). */
+        clearFeedbackDrafts: () => {
+          FEEDBACK_DRAFTS.clear()
+          OPEN_INBOXES.clear()
+          LIVE_INBOXES.clear()
+        },
+        /** Call the mounted inbox component itself (for a hook harness). */
+        feedbackInboxComponent: (props) => FeedbackInbox(props),
+        /** Call the board component itself (for a hook harness). */
+        boardComponent: (props) => RoadmapBoard(props),
         revisions: createRevisions,
         emptyRevisions: (projectId) => emptyRevisions(projectId),
         revisionGroups: (list, taskId) => revisionGroups(list, taskId),
@@ -2904,6 +3854,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
             const store = storeFor(sessionId)
             return startRequest(store, taskId, body ?? {}, store.projectId)
           },
+          /** GET /projects/:projectId/feedback, cached for the next board render. */
+          feedbackCounts: (projectId) => loadFeedbackCounts(projectId),
           /** GET /capabilities through the page-load cache; `{ refresh: true }` skips it. */
           capabilities: (options) => loadCapabilities(options),
         },
@@ -2933,6 +3885,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
           STORES.clear()
           workHandler = null
           CAPABILITIES = null
+          FEEDBACK_COUNTS.clear()
+          FEEDBACK_DRAFTS.clear()
+          OPEN_INBOXES.clear()
+          LIVE_INBOXES.clear()
         },
         /** What the transport does after a browser "online" event. */
         recover: () => recoverAll(),

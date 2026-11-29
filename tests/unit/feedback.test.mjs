@@ -323,3 +323,34 @@ test('list: a prepared conversion never fails the listing; a read or write failu
   assert.equal(linked.status, 'linked')
   assert.equal(linked.resolution.targetTaskId, 'M1.3')
 })
+
+test('counts: per-milestone status counts for the whole project, from storage only (no roadmap read)', async () => {
+  const git = fakeGit()
+  const { feedback, projectId } = await setup({ git })
+  const a = await feedback.add(projectId, { milestoneId: 'M1', text: 'one' }, HUMAN)
+  const b = await feedback.add(projectId, { milestoneId: 'M1', sourceTaskId: 'M1.1', text: 'two' }, HUMAN)
+  await feedback.add(projectId, { milestoneId: 'M1', text: 'three' }, HUMAN)
+  await feedback.add(projectId, { milestoneId: 'M2', text: 'four' }, HUMAN)
+  await feedback.resolve(projectId, a.id, { version: 1, reason: 'no' }, HUMAN)
+  await feedback.resolve(projectId, b.id, { version: 1, targetTaskId: 'M2.1' }, HUMAN)
+  const c = (await feedback.list(projectId, 'M1')).find(item => item.text === 'three')
+  await feedback.prepareConversion(projectId, c.id, { version: 1, title: 'Follow up', criteria: 'works' }, HUMAN)
+
+  let reads = 0
+  const readBaseFile = git.readBaseFile
+  git.readBaseFile = async (...args) => { reads += 1; return readBaseFile(...args) }
+  assert.deepEqual(await feedback.counts(projectId), {
+    M1: { pending: 1, linked: 1, closed: 1, prepared: 1 },
+    M2: { pending: 1, linked: 0, closed: 0, prepared: 0 },
+  })
+  assert.equal(reads, 0, 'counting never reads git')
+})
+
+test('counts: a project without feedback is empty; an unknown project is 404 when the host knows its projects', async () => {
+  const { feedback, projectId } = await setup()
+  assert.deepEqual(await feedback.counts(projectId), {})
+  const rows = feedbackTable(memoryTable())
+  const scoped = createFeedbackService({ table: rows, readView: async () => { throw new Error('not read') }, knowsProject: id => id === projectId })
+  assert.deepEqual(await scoped.counts(projectId), {})
+  await rejects(scoped.counts('nope'), 'unknown-project', 404)
+})

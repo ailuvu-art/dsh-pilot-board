@@ -130,8 +130,13 @@ const hookNames = [
   'useLayoutEffect', 'useId', 'useTransition', 'useDeferredValue', 'useContext', 'useReducer',
 ]
 const stubReact = { Fragment: Symbol('Fragment'), createElement }
+/** The default hooks: every hook returns its initial value and no effect runs. */
+const STUB_HOOKS = {}
+/** What the bundle's hooks call right now; a test may swap in `hookHarness()` (the bundle destructures React once). */
+let currentHooks = STUB_HOOKS
 for (const name of hookNames) {
-  stubReact[name] = {
+  stubReact[name] = (...args) => currentHooks[name](...args)
+  STUB_HOOKS[name] = {
     useCallback: (fn) => fn,
     useEffect: () => undefined,
     useLayoutEffect: () => undefined,
@@ -2069,4 +2074,1067 @@ test('only the pending decision button reads Saving…', () => {
   const tree = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: revisionState({ list: [row], pending: PLAN1, pendingDecision: 'request-changes' }), controls: {}, t })
   assert.ok(buttonNamed(tree, 'Approve Plan v1'))
   assert.ok(buttonNamed(tree, 'Saving…'))
+})
+
+/* ── milestone feedback inbox (M6.3) ─────────────────────────────────────── */
+
+/** A 100% milestone M1 (M1.1 done, M1.2 done) and an open M2. */
+function feedbackView() {
+  const task = (id, status, extra = {}) => ({
+    id, title: `Task ${id}`, description: '', doneWhen: null, depends: [], status, claim: null, lastSummary: null, timeline: [], ...extra,
+  })
+  return {
+    v: 1,
+    project: { projectId: 'p1', repoName: 'repo', baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abcdef1234567890' },
+    title: 'Demo', errors: [],
+    milestones: [
+      { id: 'M1', title: 'Foundation', progress: { done: 2, total: 2 }, tasks: [task('M1.1', 'done'), task('M1.2', 'done')] },
+      { id: 'M2', title: 'Later', progress: { done: 0, total: 1 }, tasks: [task('M2.1', 'in_progress')] },
+    ],
+    removedTasks: [], updatedAt: 5,
+  }
+}
+
+const fbItem = (id, extra = {}) => ({
+  id, projectId: 'p1', milestoneId: 'M1', sourceTaskId: null, text: `Feedback ${id}`, category: null, actor: 'human',
+  createdAt: 1_800_000_000_000, version: 1, status: 'pending', resolution: null, ...extra,
+})
+const preparedItem = (id, publication, extra = {}) => fbItem(id, {
+  version: 2,
+  conversion: { destinationMilestoneId: 'M1', title: 'Fix it', criteria: 'works\nand is tested', taskId: 'M1.3', baseCommit: 'abcdef1234567890', actor: 'human', createdAt: 1 },
+  preview: {
+    taskId: 'M1.3', baseCommit: 'abcdef1234567890', destinationMilestoneId: 'M1',
+    markdown: `### M1.3: Fix it\n- Done when: works\n  and is tested\n- Depends: —\n<!-- roadmap-feedback:${id} -->\n`,
+  },
+  publication,
+  ...extra,
+})
+
+/** A fetch scripted by `route(url, init)` → body (or a Response-like with ok:false), recording calls. */
+/** Requests a scripted fetch received after its test's withFetch had returned (checked by the last test). */
+const lateCalls = []
+
+function scriptedFetch(route) {
+  const calls = []
+  const fetchImpl = async (url, init = {}) => {
+    if (fetchImpl.closed) {
+      lateCalls.push(`${init.method ?? 'GET'} ${url}`)
+      throw new Error(`late request after the test: ${url}`)
+    }
+    calls.push({ url, method: init.method ?? 'GET', body: init.body === undefined ? undefined : JSON.parse(init.body) })
+    fetchImpl.inFlight += 1
+    try {
+      const answer = await route(url, init)
+      if (answer !== null && typeof answer === 'object' && answer.__status !== undefined) {
+        const { __status, ...payload } = answer
+        return { ok: false, status: __status, statusText: 'Error', json: async () => payload }
+      }
+      return { ok: true, status: 200, statusText: 'OK', json: async () => answer }
+    } finally {
+      fetchImpl.inFlight -= 1
+    }
+  }
+  fetchImpl.inFlight = 0
+  fetchImpl.closed = false
+  return { calls, fetchImpl }
+}
+
+/**
+ * Run `fn` with `fetchImpl` as the page's fetch, then let fire-and-forget work
+ * (count refreshes, forced reloads, follow-up listings) settle before the
+ * fetch is restored: no request of this test can land in a later one.
+ */
+async function withFetch(fetchImpl, fn) {
+  const old = globalThis.fetch
+  globalThis.fetch = fetchImpl
+  try {
+    return await fn()
+  } finally {
+    for (let round = 0; round < 20; round += 1) {
+      await flush()
+      if (!(fetchImpl.inFlight > 0)) break
+    }
+    await flush()
+    fetchImpl.closed = true
+    globalThis.fetch = old
+  }
+}
+
+/** An inbox controller over `items`, with its last published state. */
+function inbox(milestoneId = 'M1', callbacks = {}, { keepDrafts = false } = {}) {
+  // Unsent drafts outlive an inbox (module memory); each test starts clean unless it tests that.
+  if (!keepDrafts) hooks.clearFeedbackDrafts()
+  const box = { state: null, linked: 0, changed: 0 }
+  box.controls = hooks.feedbackInbox('p1', milestoneId, (value) => { box.state = value }, {
+    onLinked: () => { box.linked += 1 }, onChanged: () => { box.changed += 1 }, ...callbacks,
+  })
+  return box
+}
+
+/** A tree with every function component rendered (the hooks are stubs), so walk() sees nested elements. */
+function expand(node, depth = 0) {
+  if (Array.isArray(node)) return node.map(child => expand(child, depth))
+  if (node === null || typeof node !== 'object' || !('type' in node) || depth > 60) return node
+  if (typeof node.type === 'function') return expand(node.type(node.props ?? {}), depth + 1)
+  return { ...node, props: { ...node.props, children: expand(node.props?.children, depth + 1) } }
+}
+
+function inboxTree(state, { milestoneId = 'M1', controls = {}, dict = locales.en, view = feedbackView() } = {}) {
+  const milestone = view.milestones.find(entry => entry.id === milestoneId)
+  return expand(hooks.feedbackContent({
+    milestone, milestones: view.milestones, index: hooks.taskIndex(view), baseBranch: view.project.baseBranch,
+    state, controls, t: translate(dict),
+  }))
+}
+
+const LIST = '/api/roadmap-board/projects/p1/milestones/M1/feedback'
+
+test('feedback counts come from one project-wide request and show on a 100% milestone', async () => {
+  const { calls, fetchImpl } = scriptedFetch(() => ({ counts: { M1: { pending: 2, linked: 1, closed: 0, prepared: 1 } } }))
+  const counts = await withFetch(fetchImpl, () => hooks.requests.feedbackCounts('p &1'))
+  assert.deepEqual(calls.map(call => `${call.method} ${call.url}`), ['GET /api/roadmap-board/projects/p%20%261/feedback'])
+  assert.deepEqual(counts.M1, { pending: 2, linked: 1, closed: 0, prepared: 1 })
+
+  await withFetch(scriptedFetch(() => ({ counts: { M1: { pending: 2, linked: 1, closed: 0, prepared: 1 } } })).fetchImpl,
+    () => hooks.requests.feedbackCounts('p1'))
+  const tr = translate(locales.en)
+  hooks.renderSnapshot(feedbackView(), tr, 'fb-render')
+  const board = hooks.board({ sessionId: 'fb-render', t: tr })
+  const row = findComponent(board, 'MilestoneRow')
+  assert.equal(row.props.milestone.id, 'M1')
+  assert.deepEqual(row.props.milestone.progress, { done: 2, total: 2 })
+  const tree = row.type(row.props)
+  const entry = buttonsOf(tree).find(node => /Feedback inbox/.test(textOf(node)))
+  assert.ok(entry, 'a 100% milestone still has a Feedback inbox entry point')
+  assert.match(textOf(entry), /2 pending/)
+  // Collapsed or not, the entry point renders; zero is shown too.
+  const other = row.type({ ...row.props, milestone: feedbackView().milestones[1], feedbackCount: 0 })
+  assert.match(textOf(buttonsOf(other).find(node => /Feedback inbox/.test(textOf(node)))), /0 pending/)
+})
+
+test('a done task offers Give feedback with its task id; other tasks do not', () => {
+  const tr = translate(locales.en)
+  const opened = []
+  hooks.renderSnapshot(feedbackView(), tr, 'fb-card')
+  const board = hooks.board({ sessionId: 'fb-card', t: tr })
+  const row = findComponent(board, 'MilestoneRow')
+  const handlers = { ...row.props.handlers, openFeedback: (milestoneId, taskId) => opened.push([milestoneId, taskId]) }
+  const cards = walk(row.type({ ...row.props, open: true, handlers })).filter(node => node.type?.name === 'TaskCard')
+  const done = cards.find(card => card.props.task.id === 'M1.1')
+  const button = buttonNamed(done.type(done.props), 'Give feedback')
+  assert.ok(button, 'done task has Give feedback')
+  button.props.onClick()
+  assert.deepEqual(opened, [['M1', 'M1.1']])
+  const m2 = findComponent(board, 'MilestoneRow')
+  const active = walk(m2.type({ ...m2.props, milestone: feedbackView().milestones[1], open: true, handlers }))
+    .find(node => node.type?.name === 'TaskCard')
+  assert.equal(buttonNamed(active.type(active.props), 'Give feedback'), undefined, 'not for an unfinished task')
+})
+
+test('capture from a done task prefills the source task and posts text, category and sourceTaskId', async () => {
+  const added = fbItem('fb-9', { sourceTaskId: 'M1.1', category: 'bug', text: 'CI is slow' })
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'POST' ? { feedback: added } : { feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openCapture('M1.1')
+    let tree = inboxTree(box.state, { controls: box.controls })
+    const source = walk(tree).find(node => node.type === 'select' && node.props.name === 'sourceTaskId')
+    assert.equal(source.props.value, 'M1.1', 'the source task is prefilled')
+    assert.deepEqual(walk(source).filter(node => node.type === 'option').map(node => node.props.value), ['', 'M1.1', 'M1.2'], 'only done tasks of this milestone')
+    const save = buttonNamed(tree, 'Save feedback')
+    assert.equal(save.props.disabled, true, 'blank text cannot be saved')
+    box.controls.draft('capture', { text: 'CI is slow', category: 'bug' })
+    tree = inboxTree(box.state, { controls: box.controls })
+    assert.equal(buttonNamed(tree, 'Save feedback').props.disabled, false)
+    const posting = box.controls.submit('add')
+    assert.equal(box.state.busy, 'capture', 'in flight')
+    assert.equal(buttonNamed(inboxTree(box.state, { controls: box.controls }), 'Saving…').props.disabled, true)
+    await posting
+    assert.deepEqual(box.state.items.map(item => item.id), ['fb-9'])
+    assert.equal(box.state.drafts.has('capture'), false, 'the form closes after saving')
+    assert.equal(box.changed, 2, 'counts refresh after the listing and after the add')
+  })
+  assert.deepEqual(calls.map(call => `${call.method} ${call.url}`), [`GET ${LIST}`, `POST ${LIST}`])
+  assert.deepEqual(calls[1].body, { text: 'CI is slow', category: 'bug', sourceTaskId: 'M1.1' })
+})
+
+test('a milestone capture omits the source task and a blank category', async () => {
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'POST' ? { feedback: fbItem('fb-1') } : { feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    box.controls.openCapture(null)
+    box.controls.draft('capture', { text: '  docs are thin  ' })
+    await box.controls.submit('add')
+  })
+  assert.deepEqual(calls.find(call => call.method === 'POST').body, { text: '  docs are thin  ' })
+})
+
+test('the inbox shows pending items by default and linked/closed ones in history', async () => {
+  const items = [
+    fbItem('fb-1'),
+    fbItem('fb-2', { status: 'closed', version: 2, resolution: { actor: 'human', at: 2, reason: 'Not a bug' } }),
+    fbItem('fb-3', { status: 'linked', version: 2, resolution: { actor: 'human', at: 2, targetTaskId: 'M2.1' }, targetAvailable: true, target: { taskId: 'M2.1', title: 'Task M2.1', status: 'todo', milestoneId: 'M2' } }),
+  ]
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: items }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    let tree = inboxTree(box.state, { controls: box.controls })
+    let text = textOf(tree)
+    assert.match(text, /Feedback fb-1/)
+    assert.doesNotMatch(text, /Feedback fb-2|Feedback fb-3/)
+    assert.ok(buttonsOf(tree).find(node => /Pending \(1\)/.test(textOf(node))))
+    assert.ok(buttonsOf(tree).find(node => /History \(2\)/.test(textOf(node))))
+    box.controls.setFilter('history')
+    tree = inboxTree(box.state, { controls: box.controls })
+    text = textOf(tree)
+    assert.doesNotMatch(text, /Feedback fb-1/)
+    assert.match(text, /Feedback fb-2/)
+    assert.match(text, /Closed/)
+    assert.match(text, /Not a bug/)
+    assert.match(text, /Linked/)
+    // The target's status comes from the board's canonical state (in_progress), not the stale item (todo).
+    assert.match(text, /M2\.1.*Task M2\.1.*In progress/)
+  })
+})
+
+test('link and close post the item version; a link forces a board reload', async () => {
+  const linked = fbItem('fb-1', { status: 'linked', version: 2, resolution: { actor: 'human', at: 2, targetTaskId: 'M2.1' }, targetAvailable: true, target: null })
+  const closed = fbItem('fb-2', { status: 'closed', version: 4, resolution: { actor: 'human', at: 2, reason: 'dup' } })
+  const { calls, fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'GET') return { feedback: [fbItem('fb-1'), fbItem('fb-2', { version: 3 })] }
+    return { feedback: JSON.parse(init.body).targetTaskId ? linked : closed }
+  })
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openForm('fb-1', 'link')
+    let tree = inboxTree(box.state, { controls: box.controls })
+    const select = walk(tree).find(node => node.type === 'select' && node.props.name === 'targetTaskId')
+    assert.deepEqual(walk(select).filter(node => node.type === 'option').map(node => node.props.value), ['', 'M1.1', 'M1.2', 'M2.1'])
+    assert.equal(buttonNamed(tree, 'Link task').props.disabled, true, 'pick a task first')
+    box.controls.draft('link:fb-1', { targetTaskId: 'M2.1' })
+    await box.controls.submit('link', 'fb-1')
+    assert.equal(box.linked, 1, 'a manual link forces the board reload')
+
+    box.controls.openForm('fb-2', 'close')
+    tree = inboxTree(box.state, { controls: box.controls })
+    assert.equal(buttonNamed(tree, 'Close item').props.disabled, true, 'a reason is required')
+    box.controls.draft('close:fb-2', { reason: '   ' })
+    await box.controls.submit('close', 'fb-2')
+    box.controls.draft('close:fb-2', { reason: 'dup' })
+    await box.controls.submit('close', 'fb-2')
+    assert.equal(box.linked, 1, 'closing does not reload the board')
+    assert.deepEqual(box.state.items.map(item => item.status), ['linked', 'closed'])
+  })
+  const posts = calls.filter(call => call.method === 'POST')
+  assert.deepEqual(posts.map(call => call.url), [
+    '/api/roadmap-board/projects/p1/feedback/fb-1/resolve',
+    '/api/roadmap-board/projects/p1/feedback/fb-2/resolve',
+  ], 'a blank reason is never sent')
+  assert.deepEqual(posts.map(call => call.body), [{ version: 1, targetTaskId: 'M2.1' }, { version: 3, reason: 'dup' }])
+})
+
+test('create follow-up defaults to the source milestone and can target another one', async () => {
+  const { calls, fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'GET') return { feedback: [fbItem('fb-1'), fbItem('fb-2')] }
+    const id = url.includes('fb-1') ? 'fb-1' : 'fb-2'
+    const item = preparedItem(id, { state: 'awaiting-publication' })
+    return { feedback: item, preview: item.preview }
+  })
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openForm('fb-1', 'convert')
+    let tree = inboxTree(box.state, { controls: box.controls })
+    const destination = walk(tree).find(node => node.type === 'select' && node.props.name === 'destinationMilestoneId')
+    assert.equal(destination.props.value, 'M1', 'the source milestone by default')
+    assert.deepEqual(walk(destination).filter(node => node.type === 'option').map(node => node.props.value), ['M1', 'M2'])
+    assert.equal(buttonNamed(tree, 'Prepare task').props.disabled, true, 'title and criteria are required')
+    box.controls.draft('convert:fb-1', { title: 'Two\nlines', criteria: 'ok' })
+    tree = inboxTree(box.state, { controls: box.controls })
+    assert.equal(buttonNamed(tree, 'Prepare task').props.disabled, true, 'the title is one line')
+    box.controls.draft('convert:fb-1', { title: 'Fix it', criteria: 'works\nand is tested' })
+    await box.controls.submit('convert', 'fb-1')
+    box.controls.openForm('fb-2', 'convert')
+    box.controls.draft('convert:fb-2', { title: 'Elsewhere', criteria: 'done', destinationMilestoneId: 'M2' })
+    await box.controls.submit('convert', 'fb-2')
+  })
+  const posts = calls.filter(call => call.method === 'POST')
+  assert.deepEqual(posts.map(call => call.url), [
+    '/api/roadmap-board/projects/p1/feedback/fb-1/conversion',
+    '/api/roadmap-board/projects/p1/feedback/fb-2/conversion',
+  ])
+  assert.deepEqual(posts[0].body, { version: 1, title: 'Fix it', criteria: 'works\nand is tested', destinationMilestoneId: 'M1' })
+  assert.deepEqual(posts[1].body, { version: 1, title: 'Elsewhere', criteria: 'done', destinationMilestoneId: 'M2' })
+})
+
+test('a prepared draft shows the task id, base commit, Markdown as text and publication steps; Check publication waits', async () => {
+  const item = preparedItem('fb-1', { state: 'awaiting-publication' })
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET'
+    ? { feedback: [item] }
+    : { state: 'awaiting-publication', feedback: item }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    let tree = inboxTree(box.state, { controls: box.controls })
+    const text = textOf(tree)
+    assert.match(text, /M1\.3/)
+    assert.match(text, /abcdef1/)
+    assert.match(text, /ROADMAP\.md/)
+    assert.match(text, /main/)
+    assert.match(text, /marker line/)
+    const pre = walk(tree).find(node => node.type === 'pre' && /roadmap-feedback:fb-1/.test(textOf(node)))
+    assert.equal(textOf(pre), item.preview.markdown, 'the exact Markdown, as text')
+    assert.ok(buttonNamed(tree, 'Copy Markdown'))
+    assert.match(text, /Not on main yet/)
+    assert.equal(buttonNamed(tree, 'Regenerate task id'), undefined, 'no regenerate without a collision')
+    for (const label of ['Link to task', 'Close', 'Create follow-up']) assert.equal(buttonNamed(tree, label), undefined, `${label} is locked while a draft is prepared`)
+    await box.controls.submit('reconcile', 'fb-1')
+    assert.equal(box.linked, 0)
+    tree = inboxTree(box.state, { controls: box.controls })
+    assert.match(textOf(tree), /Not on main yet/)
+  })
+  assert.deepEqual(calls.at(-1), { url: '/api/roadmap-board/projects/p1/feedback/fb-1/reconcile', method: 'POST', body: {} })
+})
+
+test('Check publication links once published and forces a board reload', async () => {
+  const item = preparedItem('fb-1', { state: 'awaiting-publication' })
+  const linked = { ...item, status: 'linked', version: 3, publication: undefined, preview: undefined, resolution: { actor: 'human', at: 3, targetTaskId: 'M1.3' }, targetAvailable: true, target: { taskId: 'M1.3', title: 'Fix it', status: 'todo', milestoneId: 'M1' } }
+  const { fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET' ? { feedback: [item] } : { state: 'linked', feedback: linked }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    await box.controls.submit('reconcile', 'fb-1')
+    assert.equal(box.linked, 1)
+    assert.equal(box.state.items[0].status, 'linked')
+  })
+})
+
+test('a listing that reconciled a prepared item to linked also reloads the board', async () => {
+  let linkedNow = false
+  const item = preparedItem('fb-1', { state: 'awaiting-publication' })
+  const linked = { ...item, status: 'linked', version: 3, resolution: { actor: 'human', at: 3, targetTaskId: 'M1.3' }, targetAvailable: true, target: null }
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: [linkedNow ? linked : item] }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    assert.equal(box.linked, 0)
+    linkedNow = true
+    await box.controls.refresh()
+    assert.equal(box.linked, 1)
+  })
+})
+
+test('a collision shows the server message, the marker line, the likely-same hint and Regenerate', async () => {
+  const conflict = { kind: 'collision', message: 'M1.3 is already on main without the marker.', marker: '<!-- roadmap-feedback:fb-1 -->', likelySame: true }
+  const item = preparedItem('fb-1', { state: 'conflict', conflict })
+  const regenerated = preparedItem('fb-1', { state: 'awaiting-publication' }, { version: 3 })
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET' ? { feedback: [item] } : { feedback: regenerated, preview: regenerated.preview }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    const tree = inboxTree(box.state, { controls: box.controls })
+    const text = textOf(tree)
+    assert.match(text, /already on main without the marker/)
+    assert.ok(walk(tree).some(node => (node.type === 'pre' || node.type === 'code') && textOf(node) === conflict.marker), 'the marker line is shown verbatim')
+    assert.match(text, /same title/)
+    const regenerate = buttonNamed(tree, 'Regenerate task id')
+    assert.ok(regenerate)
+    await box.controls.submit('regenerate', 'fb-1')
+    assert.equal(box.state.items[0].version, 3)
+  })
+  assert.deepEqual(calls.at(-1).body, { version: 2, regenerate: true })
+  assert.equal(calls.at(-1).url, '/api/roadmap-board/projects/p1/feedback/fb-1/conversion')
+})
+
+test('other publication conflicts show their message without Regenerate', () => {
+  const item = preparedItem('fb-1', { state: 'conflict', conflict: { kind: 'misplaced-marker', message: 'The marker sits under M2.1; move it into M1.3.' } })
+  const tree = inboxTree({ ...hooks.emptyInbox(), loaded: true, items: [item] })
+  assert.match(textOf(tree), /move it into M1\.3/)
+  assert.equal(buttonNamed(tree, 'Regenerate task id'), undefined)
+  const errored = preparedItem('fb-1', { state: 'error', error: { code: 'roadmap-missing', message: 'ROADMAP.md is missing on main.' } })
+  assert.match(textOf(inboxTree({ ...hooks.emptyInbox(), loaded: true, items: [errored] })), /ROADMAP\.md is missing on main/)
+})
+
+test('Cancel draft posts cancel with the version and unlocks the item; a linked answer reloads the board', async () => {
+  const item = preparedItem('fb-1', { state: 'awaiting-publication' })
+  let answer = { state: 'cancelled', feedback: fbItem('fb-1', { version: 3, conversion: null, retiredTaskIds: ['M1.3'] }) }
+  const { calls, fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET' ? { feedback: [item] } : answer))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    assert.ok(buttonNamed(inboxTree(box.state, { controls: box.controls }), 'Cancel draft'))
+    await box.controls.submit('cancel', 'fb-1')
+    const tree = inboxTree(box.state, { controls: box.controls })
+    assert.ok(buttonNamed(tree, 'Create follow-up'), 'the item is pending again')
+    assert.equal(box.linked, 0)
+    answer = { state: 'linked', feedback: { ...item, status: 'linked', version: 3, resolution: { actor: 'human', at: 3, targetTaskId: 'M1.3' }, targetAvailable: true, target: null } }
+    await box.controls.refresh()
+    await box.controls.submit('cancel', 'fb-1')
+    assert.equal(box.linked, 1)
+  })
+  assert.deepEqual(calls.filter(call => call.method === 'POST')[0].body, { version: 2, cancel: true })
+})
+
+test('a linked target that left the roadmap and one that is unknown render distinctly', () => {
+  const base = { status: 'linked', version: 2, resolution: { actor: 'human', at: 2, targetTaskId: 'M7.7' } }
+  const state = (extra) => ({ ...hooks.emptyInbox(), loaded: true, filter: 'history', items: [fbItem('fb-1', { ...base, ...extra })] })
+  const gone = textOf(inboxTree(state({ targetAvailable: false, target: null })))
+  const unknown = textOf(inboxTree(state({ targetAvailable: null, target: null })))
+  assert.match(gone, /M7\.7/)
+  assert.match(gone, /no longer in the roadmap/)
+  assert.match(unknown, /M7\.7/)
+  assert.match(unknown, /status unknown/)
+  assert.doesNotMatch(unknown, /no longer in the roadmap/)
+})
+
+test('a 409 keeps the entered text and refreshes the item from the returned latest record', async () => {
+  const latest = fbItem('fb-1', { status: 'closed', version: 2, resolution: { actor: 'human', at: 2, reason: 'someone else closed it' } })
+  const { fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET'
+    ? { feedback: [fbItem('fb-1')] }
+    : { __status: 409, code: 'feedback-conflict', message: 'Feedback fb-1 is already closed.', feedback: latest }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openForm('fb-1', 'convert')
+    box.controls.draft('convert:fb-1', { title: 'My title', criteria: 'My criteria' })
+    await box.controls.submit('convert', 'fb-1')
+    assert.equal(box.state.items[0].version, 2, 'the latest record replaced the stale one')
+    assert.equal(box.state.items[0].status, 'closed')
+    assert.deepEqual(box.state.drafts.get('convert:fb-1'), { title: 'My title', criteria: 'My criteria', destinationMilestoneId: 'M1' })
+    assert.equal(box.state.errors.get('fb-1')?.code, 'feedback-conflict')
+    const tree = inboxTree(box.state, { controls: box.controls })
+    const text = textOf(tree)
+    assert.match(text, /Feedback fb-1/, 'the conflicted item stays visible in the pending view')
+    assert.match(text, /already closed/)
+    const kept = walk(tree).filter(node => node.type === 'textarea' && node.props.readOnly).map(node => node.props.value)
+    assert.ok(kept.some(value => /My title/.test(value) && /My criteria/.test(value)), 'the unsent text stays copyable')
+  })
+})
+
+test('a 409 on a still-pending item keeps the form open with the draft for a retry at the new version', async () => {
+  let fail = true
+  const { calls, fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'GET') return { feedback: [fbItem('fb-1')] }
+    if (fail) {
+      fail = false
+      return { __status: 409, code: 'feedback-conflict', message: 'changed', feedback: fbItem('fb-1', { version: 5 }) }
+    }
+    return { feedback: fbItem('fb-1', { status: 'closed', version: 6, resolution: { actor: 'human', at: 1, reason: 'Kept reason' } }) }
+  })
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openForm('fb-1', 'close')
+    box.controls.draft('close:fb-1', { reason: 'Kept reason' })
+    await box.controls.submit('close', 'fb-1')
+    const tree = inboxTree(box.state, { controls: box.controls })
+    const field = walk(tree).find(node => node.type === 'textarea' && node.props.name === 'reason')
+    assert.equal(field.props.value, 'Kept reason')
+    await box.controls.submit('close', 'fb-1')
+  })
+  assert.deepEqual(calls.filter(call => call.method === 'POST').map(call => call.body.version), [1, 5])
+})
+
+test('a 503 is a retryable inline error; Try again resends the same request', async () => {
+  let down = true
+  const { calls, fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'GET') return { feedback: [] }
+    if (down) return { __status: 503, code: 'feedback-unavailable', message: 'storage closed' }
+    return { feedback: fbItem('fb-1', { text: 'Keep me' }) }
+  })
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openCapture(null)
+    box.controls.draft('capture', { text: 'Keep me' })
+    await box.controls.submit('add')
+    assert.equal(box.state.errors.get('capture')?.code, 'feedback-unavailable')
+    assert.equal(box.state.drafts.get('capture').text, 'Keep me')
+    const tree = inboxTree(box.state, { controls: box.controls })
+    assert.match(textOf(tree), /could not be reached.*try again/i)
+    const again = buttonNamed(tree, 'Try again')
+    assert.ok(again)
+    down = false
+    again.props.onClick()
+    await flush()
+    assert.deepEqual(box.state.items.map(item => item.text), ['Keep me'])
+    assert.equal(box.state.errors.has('capture'), false)
+  })
+  assert.equal(calls.filter(call => call.method === 'POST').length, 2)
+})
+
+test('a failed inbox listing shows the error with Try again', async () => {
+  let down = true
+  const { fetchImpl } = scriptedFetch(() => (down ? { __status: 503, code: 'roadmap-missing', message: 'no roadmap' } : { feedback: [fbItem('fb-1')] }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    const tree = inboxTree(box.state, { controls: box.controls })
+    assert.equal(box.state.loadError?.code, 'roadmap-missing')
+    down = false
+    buttonNamed(tree, 'Try again').props.onClick()
+    await flush()
+    assert.equal(box.state.loadError, null)
+    assert.equal(box.state.items.length, 1)
+  })
+})
+
+test('only one inbox request runs at a time', async () => {
+  let release
+  let posts = 0
+  const { fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'GET') return { feedback: [fbItem('fb-1'), fbItem('fb-2')] }
+    posts += 1
+    return new Promise((resolve) => { release = () => resolve({ feedback: fbItem('fb-1', { status: 'closed', version: 2, resolution: { actor: 'human', at: 1, reason: 'r' } }) }) })
+  })
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    box.controls.openForm('fb-1', 'close')
+    box.controls.draft('close:fb-1', { reason: 'r' })
+    box.controls.openForm('fb-2', 'close')
+    box.controls.draft('close:fb-2', { reason: 'r' })
+    const first = box.controls.submit('close', 'fb-1')
+    await box.controls.submit('close', 'fb-2')
+    const tree = inboxTree(box.state, { controls: box.controls })
+    assert.ok(buttonsOf(tree).filter(node => /Close item|Closing…/.test(textOf(node))).every(node => node.props.disabled === true))
+    assert.equal(posts, 1)
+    release()
+    await first
+  })
+})
+
+test('feedback text, reasons and Markdown render as text, never as HTML', () => {
+  const evil = '<img src=x onerror=alert(1)> **bold**'
+  const items = [
+    fbItem('fb-1', { text: evil }),
+    preparedItem('fb-2', { state: 'awaiting-publication' }, { text: evil, preview: { taskId: 'M1.3', baseCommit: null, destinationMilestoneId: 'M1', markdown: `### M1.3: ${evil}\n` } }),
+  ]
+  const tree = inboxTree({ ...hooks.emptyInbox(), loaded: true, items })
+  const strings = []
+  const collect = (node) => {
+    if (typeof node === 'string') strings.push(node)
+    else if (Array.isArray(node)) node.forEach(collect)
+    else if (node && typeof node === 'object') collect(node.props?.children)
+  }
+  collect(tree)
+  assert.ok(strings.includes(evil), 'the raw text is one text child, unparsed')
+  assert.ok(strings.includes(`### M1.3: ${evil}\n`), 'Markdown is shown verbatim')
+  assert.equal(walk(tree).some(node => node.props?.dangerouslySetInnerHTML !== undefined), false)
+})
+
+test('multi-line done-when criteria keep their line breaks on every task card', () => {
+  const view = feedbackView()
+  view.milestones[1].tasks[0].doneWhen = 'first line\nsecond line\nthird line'
+  const tr = translate(locales.en)
+  hooks.renderSnapshot(view, tr, 'fb-criteria')
+  const board = hooks.board({ sessionId: 'fb-criteria', t: tr })
+  const row = findComponent(board, 'MilestoneRow')
+  const card = walk(row.type({ ...row.props, milestone: view.milestones[1], open: true })).find(node => node.type?.name === 'TaskCard')
+  const tree = card.type(card.props)
+  const lines = walk(tree).filter(node => node.props?.className === 'rb-criteria-line').map(node => textOf(node))
+  assert.deepEqual(lines, ['first line', 'second line', 'third line'])
+})
+
+test('the inbox renders in Vietnamese', () => {
+  const tree = inboxTree({ ...hooks.emptyInbox(), loaded: true, items: [fbItem('fb-1')] }, { dict: locales.vi })
+  assert.ok(buttonNamed(tree, 'Tạo nhiệm vụ tiếp theo'))
+  assert.ok(buttonsOf(tree).find(node => /Đang chờ \(1\)/.test(textOf(node))))
+})
+
+/* ── review fixes: hook harness for one component at a time ─────────────── */
+
+/**
+ * A minimal hook runtime for ONE function component: state and refs persist
+ * across `render()` calls (in hook order), effects run on `flush()` when
+ * their deps changed. Child components stay unrendered elements.
+ */
+function hookHarness() {
+  const slots = []
+  let cursor = 0
+  let queue = []
+  const changed = (before, deps) => before === undefined || deps === undefined || deps.length !== before.length || deps.some((dep, i) => !Object.is(dep, before[i]))
+  const hooksImpl = {
+    ...STUB_HOOKS,
+    useState(initial) {
+      const at = cursor++
+      if (!(at in slots)) slots[at] = { value: typeof initial === 'function' ? initial() : initial }
+      const slot = slots[at]
+      return [slot.value, (next) => { slot.value = typeof next === 'function' ? next(slot.value) : next }]
+    },
+    useRef(initial) {
+      const at = cursor++
+      if (!(at in slots)) slots[at] = { current: initial }
+      return slots[at]
+    },
+    useCallback(fn, deps) {
+      const at = cursor++
+      if (!(at in slots) || changed(slots[at].deps, deps)) slots[at] = { fn, deps }
+      return slots[at].fn
+    },
+    useEffect(fn, deps) {
+      const at = cursor++
+      const before = slots[at]
+      if (before !== undefined && !changed(before.deps, deps)) return
+      slots[at] = { deps, cleanup: before?.cleanup }
+      queue.push(() => {
+        before?.cleanup?.()
+        const cleanup = fn()
+        slots[at].cleanup = typeof cleanup === 'function' ? cleanup : undefined
+      })
+    },
+  }
+  return {
+    render(fn) {
+      const previous = currentHooks
+      currentHooks = hooksImpl
+      cursor = 0
+      try {
+        return fn()
+      } finally {
+        currentHooks = previous
+      }
+    },
+    flush() {
+      const run = queue
+      queue = []
+      for (const effect of run) effect()
+    },
+    unmount() {
+      for (const slot of slots) slot?.cleanup?.()
+    },
+  }
+}
+
+test('opening an inbox whose draft the Host links during the first listing reloads the board and recounts', async () => {
+  const item = preparedItem('fb-1', { state: 'awaiting-publication' })
+  const linkedOnHost = { ...item, status: 'linked', version: 3, publication: undefined, preview: undefined, resolution: { actor: 'human', at: 3, targetTaskId: 'M1.3' }, targetAvailable: true, target: null }
+  const manual = fbItem('fb-2', { status: 'linked', version: 2, resolution: { actor: 'human', at: 2, targetTaskId: 'M2.1' }, targetAvailable: true, target: null })
+  let answer = [linkedOnHost, manual]
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: answer }))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    assert.equal(box.linked, 1, 'a follow-up linked by the Host while listing changed the roadmap')
+    assert.equal(box.changed, 1, 'every successful listing recounts')
+    await box.controls.refresh()
+    assert.equal(box.linked, 1, 'an item already seen linked does not reload again')
+    assert.equal(box.changed, 2)
+    const only = inbox()
+    answer = [manual]
+    await only.controls.refresh()
+    assert.equal(only.linked, 0, 'a manual link from the past is not a fresh publication')
+  })
+})
+
+test('a mutation during the first listing still ends with a loaded inbox', async () => {
+  let releaseList
+  let lists = 0
+  const { fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'POST') return { feedback: fbItem('fb-9', { text: 'new' }) }
+    lists += 1
+    if (lists === 1) return new Promise((resolve) => { releaseList = () => resolve({ feedback: [] }) })
+    return { feedback: [fbItem('fb-9', { text: 'new' })] }
+  })
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    const first = box.controls.refresh()
+    box.controls.openCapture(null)
+    box.controls.draft('capture', { text: 'new' })
+    await box.controls.submit('add')
+    releaseList()
+    await first
+    await flush()
+    assert.equal(box.state.loaded, true, 'not stuck on Loading')
+    assert.deepEqual(box.state.items.map(item => item.id), ['fb-9'])
+  })
+})
+
+test('closing an inbox mid-request still reloads the board and recounts', async () => {
+  let release
+  const linked = fbItem('fb-1', { status: 'linked', version: 2, resolution: { actor: 'human', at: 2, targetTaskId: 'M2.1' }, targetAvailable: true, target: null })
+  const { fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET'
+    ? { feedback: [fbItem('fb-1')] }
+    : new Promise((resolve) => { release = () => resolve({ feedback: linked }) })))
+  await withFetch(fetchImpl, async () => {
+    const box = inbox()
+    await box.controls.refresh()
+    const changedBefore = box.changed
+    box.controls.openForm('fb-1', 'link')
+    box.controls.draft('link:fb-1', { targetTaskId: 'M2.1' })
+    const posting = box.controls.submit('link', 'fb-1')
+    box.controls.dispose()
+    release()
+    await posting
+    assert.equal(box.linked, 1)
+    assert.equal(box.changed, changedBefore + 1)
+  })
+})
+
+test('conflict kinds have localized labels', () => {
+  for (const [dict, label] of [[locales.en, /Duplicate marker/], [locales.vi, /Dòng đánh dấu bị trùng/]]) {
+    const item = preparedItem('fb-1', { state: 'conflict', conflict: { kind: 'duplicate-marker', message: 'two markers' } })
+    const text = textOf(inboxTree({ ...hooks.emptyInbox(), loaded: true, items: [item] }, { dict }))
+    assert.match(text, label)
+    assert.doesNotMatch(text, /\(duplicate-marker\)/)
+  }
+  for (const kind of ['collision', 'duplicate-marker', 'misplaced-marker', 'duplicate-task']) {
+    for (const locale of ['en', 'vi']) assert.equal(typeof locales[locale][`feedback.kind.${kind}`], 'string', `${locale} ${kind}`)
+  }
+})
+
+test('a single-line Done when keeps the row layout; only multi-line criteria stack', () => {
+  const view = feedbackView()
+  const tr = translate(locales.en)
+  const cardFor = (doneWhen) => {
+    view.milestones[1].tasks[0].doneWhen = doneWhen
+    hooks.renderSnapshot(view, tr, 'fb-criteria-row')
+    const row = findComponent(hooks.board({ sessionId: 'fb-criteria-row', t: tr }), 'MilestoneRow')
+    const card = walk(row.type({ ...row.props, milestone: view.milestones[1], open: true })).find(node => node.type?.name === 'TaskCard')
+    return walk(card.type(card.props)).find(node => /rb-task-meta/.test(node.props?.className ?? '') && /Done when/.test(textOf(node)))
+  }
+  const single = cardFor('pipeline green')
+  assert.doesNotMatch(single.props.className, /rb-criteria\b/)
+  assert.match(textOf(single), /pipeline green/)
+  assert.match(cardFor('one\ntwo').props.className, /rb-criteria\b/)
+})
+
+test('Give feedback focuses the capture field and scrolls it into view', async () => {
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const harness = hookHarness()
+    const view = feedbackView()
+    const props = (nonce) => ({
+      projectId: 'p1', milestone: view.milestones[0], milestones: view.milestones, index: hooks.taskIndex(view),
+      baseBranch: 'main', roadmapPath: 'ROADMAP.md', capture: { nonce, sourceTaskId: 'M1.1' }, t: translate(locales.en),
+    })
+    harness.render(() => hooks.feedbackInboxComponent(props(0)))
+    harness.flush()
+    await flush()
+    harness.render(() => hooks.feedbackInboxComponent(props(1)))
+    harness.flush()
+    const element = harness.render(() => hooks.feedbackInboxComponent(props(1)))
+    assert.equal(element.props.state.drafts.get('capture')?.sourceTaskId, 'M1.1')
+    const calls = []
+    element.props.captureRef.current = { focus: () => calls.push('focus'), scrollIntoView: (options) => calls.push(['scroll', options]) }
+    harness.flush()
+    assert.deepEqual(calls, ['focus', ['scroll', { block: 'nearest' }]])
+    const form = walk(expand(element)).find(node => node.type === 'textarea' && node.props.name === 'text')
+    assert.equal(form.props.ref, element.props.captureRef, 'the capture textarea carries the focus ref')
+    harness.render(() => hooks.feedbackInboxComponent(props(1)))
+    harness.flush()
+    assert.equal(calls.length, 2, 'focus happens once per Give feedback')
+    harness.unmount()
+  })
+})
+
+/** Board-level wiring with real state: render RoadmapBoard through the harness. */
+function boardHarness(sessionId, view = feedbackView(), { keepDrafts = false } = {}) {
+  if (!keepDrafts) hooks.clearFeedbackDrafts()
+  const tr = translate(locales.en)
+  hooks.renderSnapshot(view, tr, sessionId)
+  const harness = hookHarness()
+  const render = () => harness.render(() => hooks.boardComponent({ sessionId, t: tr }))
+  const rows = (tree) => walk(tree).filter(node => node.type?.name === 'MilestoneRow')
+  return { harness, render, rows }
+}
+
+test('board wiring: the inbox toggle and Give feedback open the milestone inbox; Linked reloads and recounts', async () => {
+  const { render, rows } = boardHarness('fb-wiring')
+  let tree = render()
+  let [m1] = rows(tree)
+  assert.equal(m1.props.inboxOpen, false)
+  assert.equal(m1.props.inbox, null)
+  m1.props.onToggleInbox('M1')
+  tree = render();
+  [m1] = rows(tree)
+  assert.equal(m1.props.inboxOpen, true)
+  assert.equal(m1.props.inbox.type.name, 'FeedbackInbox')
+  assert.equal(m1.props.inbox.props.capture.nonce, 0, 'the toggle does not open the capture form')
+  m1.props.onToggleInbox('M1')
+  tree = render();
+  [m1] = rows(tree)
+  assert.equal(m1.props.inboxOpen, false, 'the toggle closes it again')
+
+  m1.props.handlers.openFeedback('M1', 'M1.1')
+  tree = render();
+  [m1] = rows(tree)
+  const firstNonce = m1.props.inbox.props.capture.nonce
+  assert.ok(firstNonce > 0)
+  assert.equal(m1.props.inbox.props.capture.sourceTaskId, 'M1.1')
+  m1.props.handlers.openFeedback('M1', 'M1.2')
+  tree = render();
+  [m1] = rows(tree)
+  assert.ok(m1.props.inbox.props.capture.nonce > firstNonce, 'every Give feedback is a new request')
+  assert.equal(m1.props.inbox.props.capture.sourceTaskId, 'M1.2')
+
+  const { calls, fetchImpl } = scriptedFetch((url) => (url.endsWith('/reload') ? feedbackView() : { counts: { M1: { pending: 0, linked: 1, closed: 0, prepared: 0 } } }))
+  await withFetch(fetchImpl, async () => {
+    m1.props.inbox.props.onLinked()
+    await flush()
+  })
+  assert.deepEqual(calls.map(call => `${call.method} ${call.url}`), [
+    'POST /api/roadmap-board/reload',
+    'GET /api/roadmap-board/projects/p1/feedback',
+  ])
+  assert.deepEqual(calls[0].body, { projectId: 'p1' })
+  tree = render();
+  [m1] = rows(tree)
+  assert.equal(m1.props.feedbackCount, 0, 'the recount reaches the row')
+})
+
+test('board wiring: open inboxes reset when the project changes', () => {
+  const { render, rows } = boardHarness('fb-project')
+  let [m1] = rows(render())
+  m1.props.onToggleInbox('M1')
+  ;[m1] = rows(render())
+  assert.equal(m1.props.inboxOpen, true)
+  const other = feedbackView()
+  other.project = { ...other.project, projectId: 'p2' }
+  hooks.seedView(hooks.store('fb-project'), other)
+  ;[m1] = rows(render())
+  assert.equal(m1.props.inboxOpen, false, 'another project starts with every inbox closed')
+})
+
+/* ── unsent drafts survive an inbox unmount (QA: roadmap-missing hides milestones) ── */
+
+test('unsent capture and per-item drafts are restored by the next inbox of the same milestone', async () => {
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: [fbItem('fb-1'), fbItem('fb-2')] }))
+  await withFetch(fetchImpl, async () => {
+    const first = inbox()
+    await first.controls.refresh()
+    first.controls.openCapture('M1.1')
+    first.controls.draft('capture', { text: 'Typed but not saved', category: 'change' })
+    first.controls.openForm('fb-1', 'convert')
+    first.controls.draft('convert:fb-1', { title: 'T', criteria: 'C', destinationMilestoneId: 'M2' })
+    first.controls.openForm('fb-2', 'close')
+    first.controls.draft('close:fb-2', { reason: 'Because' })
+    first.controls.dispose()
+
+    const second = inbox('M1', {}, { keepDrafts: true })
+    assert.deepEqual(second.state?.drafts.get('capture'), { text: 'Typed but not saved', category: 'change', sourceTaskId: 'M1.1' }, 'restored at once')
+    await second.controls.refresh()
+    assert.deepEqual(second.state.drafts.get('convert:fb-1'), { title: 'T', criteria: 'C', destinationMilestoneId: 'M2' })
+    assert.equal(second.state.forms.get('fb-1'), 'convert')
+    assert.equal(second.state.forms.get('fb-2'), 'close')
+    const tree = inboxTree(second.state, { controls: second.controls })
+    assert.equal(walk(tree).find(node => node.type === 'textarea' && node.props.name === 'text').props.value, 'Typed but not saved')
+    assert.equal(walk(tree).find(node => node.type === 'textarea' && node.props.name === 'reason').props.value, 'Because')
+
+    const other = inbox('M2', {}, { keepDrafts: true })
+    assert.equal(other.state?.drafts.has('capture') ?? false, false, 'drafts are per milestone')
+    second.controls.dispose()
+  })
+})
+
+test('a saved or cancelled draft is forgotten; a draft finished after the inbox closed too', async () => {
+  let release
+  const { fetchImpl } = scriptedFetch((url, init) => {
+    if (init.method === 'GET') return { feedback: [fbItem('fb-1')] }
+    if (url.endsWith('/resolve')) return new Promise((resolve) => { release = () => resolve({ feedback: fbItem('fb-1', { status: 'closed', version: 2, resolution: { actor: 'human', at: 1, reason: 'r' } }) }) })
+    return { feedback: fbItem('fb-9', { text: 'saved' }) }
+  })
+  await withFetch(fetchImpl, async () => {
+    const first = inbox()
+    await first.controls.refresh()
+    first.controls.openCapture(null)
+    first.controls.draft('capture', { text: 'saved' })
+    await first.controls.submit('add')
+    first.controls.openForm('fb-1', 'link')
+    first.controls.closeForm('fb-1')
+    first.controls.dispose()
+    const second = inbox('M1', {}, { keepDrafts: true })
+    assert.equal(second.state?.drafts.size ?? 0, 0, 'nothing left after a save and an explicit cancel')
+    await second.controls.refresh()
+    second.controls.openForm('fb-1', 'close')
+    second.controls.draft('close:fb-1', { reason: 'r' })
+    const closing = second.controls.submit('close', 'fb-1')
+    second.controls.dispose()
+    release()
+    await closing
+    const third = inbox('M1', {}, { keepDrafts: true })
+    assert.equal(third.state?.drafts.has('close:fb-1') ?? false, false, 'a request that succeeded after unmount clears its draft')
+    third.controls.dispose()
+  })
+})
+
+test('board wiring: hidden milestones keep the open inbox and its unsent text, with a note; they come back with the roadmap', async () => {
+  hooks.clearFeedbackDrafts()
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const { render, rows } = boardHarness('fb-kept')
+    let [m1] = rows(render())
+    m1.props.onToggleInbox('M1')
+    ;[m1] = rows(render())
+    // Mount the inbox, open the capture form and type without saving.
+    const inboxHarness = hookHarness()
+    inboxHarness.render(() => m1.props.inbox.type(m1.props.inbox.props))
+    inboxHarness.flush()
+    await flush()
+    let element = inboxHarness.render(() => m1.props.inbox.type(m1.props.inbox.props))
+    element.props.controls.openCapture(null)
+    element.props.controls.draft('capture', { text: 'Do not lose me' })
+
+    // The base branch goes missing: every milestone disappears and the inbox unmounts.
+    const missing = { ...feedbackView(), milestones: [], errors: [{ code: 'roadmap-missing', message: 'no branch' }] }
+    hooks.seedView(hooks.store('fb-kept'), missing)
+    inboxHarness.unmount()
+    const hidden = render()
+    assert.equal(rows(hidden).length, 0)
+    assert.match(textOf(hidden), /Unsent feedback drafts are kept/)
+    assert.match(textOf(hidden), /M1/)
+
+    // The roadmap is back: the inbox is open again with the form and the text.
+    hooks.seedView(hooks.store('fb-kept'), feedbackView())
+    const back = render()
+    assert.doesNotMatch(textOf(back), /Unsent feedback drafts are kept/)
+    ;[m1] = rows(back)
+    assert.equal(m1.props.inboxOpen, true)
+    const again = hookHarness()
+    again.render(() => m1.props.inbox.type(m1.props.inbox.props))
+    again.flush()
+    await flush()
+    element = again.render(() => m1.props.inbox.type(m1.props.inbox.props))
+    assert.equal(element.props.state.drafts.get('capture')?.text, 'Do not lose me')
+    const field = walk(expand(element)).find(node => node.type === 'textarea' && node.props.name === 'text')
+    assert.equal(field.props.value, 'Do not lose me')
+    again.unmount()
+  })
+})
+
+test('the board remembers open inboxes per project across a remount', () => {
+  hooks.clearFeedbackDrafts()
+  const first = boardHarness('fb-remount')
+  let [m1] = first.rows(first.render())
+  m1.props.handlers.openFeedback('M1', 'M1.1')
+  const second = boardHarness('fb-remount', feedbackView(), { keepDrafts: true })
+  ;[m1] = second.rows(second.render())
+  assert.equal(m1.props.inboxOpen, true)
+  assert.ok(m1.props.inbox.props.capture.nonce > 0)
+  assert.equal(m1.props.inbox.props.capture.sourceTaskId, 'M1.1')
+})
+
+test('a remounted inbox does not replay an old Give feedback over a cancelled capture', async () => {
+  hooks.clearFeedbackDrafts()
+  const { fetchImpl } = scriptedFetch(() => ({ feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const view = feedbackView()
+    const props = { projectId: 'p1', milestone: view.milestones[0], milestones: view.milestones, index: hooks.taskIndex(view), baseBranch: 'main', roadmapPath: 'ROADMAP.md', capture: { nonce: 1, sourceTaskId: 'M1.1' }, t: translate(locales.en) }
+    const one = hookHarness()
+    one.render(() => hooks.feedbackInboxComponent(props))
+    one.flush()
+    let element = one.render(() => hooks.feedbackInboxComponent(props))
+    assert.equal(element.props.state.drafts.has('capture'), true)
+    element.props.controls.cancelCapture()
+    one.unmount()
+    const two = hookHarness()
+    two.render(() => hooks.feedbackInboxComponent(props))
+    two.flush()
+    element = two.render(() => hooks.feedbackInboxComponent(props))
+    assert.equal(element.props.state.drafts.has('capture'), false, 'the same request is not opened twice')
+    two.unmount()
+    await flush()
+  })
+})
+
+test('the kept-drafts note has Vietnamese copy', () => {
+  assert.match(locales.vi['feedback.keptDrafts'], /\{milestones\}/)
+  assert.match(locales.en['feedback.keptDrafts'], /\{milestones\}/)
+})
+
+/* ── review of 45893e1 ──────────────────────────────────────────────────── */
+
+/** Board + one mounted inbox for milestone M1, driven like the page: render, flush effects, re-render. */
+function liveInbox(sessionId) {
+  const board = boardHarness(sessionId)
+  let inboxHarness = null
+  const m1 = () => board.rows(board.render())[0]
+  const mountInbox = async () => {
+    const row = m1()
+    if (inboxHarness === null) inboxHarness = hookHarness()
+    inboxHarness.render(() => row.props.inbox.type(row.props.inbox.props))
+    inboxHarness.flush()
+    await flush()
+    const element = inboxHarness.render(() => row.props.inbox.type(row.props.inbox.props))
+    inboxHarness.flush()
+    return element
+  }
+  const unmountInbox = () => {
+    inboxHarness?.unmount()
+    inboxHarness = null
+  }
+  return { m1, mountInbox, unmountInbox }
+}
+
+test('Give feedback opens the form again after the inbox was closed (cancel or save in between)', async () => {
+  const { fetchImpl } = scriptedFetch((url, init) => (init.method === 'POST' ? { feedback: fbItem('fb-7', { sourceTaskId: 'M1.1' }) } : { feedback: [] }))
+  await withFetch(fetchImpl, async () => {
+    const page = liveInbox('fb-nonce')
+    page.m1().props.handlers.openFeedback('M1', 'M1.1')
+    let element = await page.mountInbox()
+    assert.equal(element.props.state.drafts.get('capture')?.sourceTaskId, 'M1.1')
+    element.props.controls.cancelCapture()
+    page.m1().props.onToggleInbox('M1')
+    page.unmountInbox()
+    assert.equal(page.m1().props.inboxOpen, false)
+
+    page.m1().props.handlers.openFeedback('M1', 'M1.2')
+    element = await page.mountInbox()
+    assert.equal(element.props.state.drafts.get('capture')?.sourceTaskId, 'M1.2', 'the form opens again, prefilled with the new task')
+
+    element.props.controls.draft('capture', { text: 'saved one' })
+    await element.props.controls.submit('add')
+    page.m1().props.onToggleInbox('M1')
+    page.unmountInbox()
+    page.m1().props.handlers.openFeedback('M1', 'M1.1')
+    element = await page.mountInbox()
+    assert.deepEqual(element.props.state.drafts.get('capture'), { text: '', category: '', sourceTaskId: 'M1.1' }, 'a fresh form after a save')
+    page.unmountInbox()
+  })
+})
+
+test('a draft saved by a closed inbox is dropped from the live inbox that restored it (unless edited since)', async () => {
+  let release
+  const { fetchImpl } = scriptedFetch((url, init) => (init.method === 'GET'
+    ? { feedback: [] }
+    : new Promise((resolve) => { release = () => resolve({ feedback: fbItem('fb-8', { text: 'once' }) }) })))
+  await withFetch(fetchImpl, async () => {
+    const first = inbox()
+    await first.controls.refresh()
+    first.controls.openCapture(null)
+    first.controls.draft('capture', { text: 'once' })
+    const saving = first.controls.submit('add')
+    first.controls.dispose()
+    const second = inbox('M1', {}, { keepDrafts: true })
+    await second.controls.refresh()
+    assert.equal(second.state.drafts.get('capture')?.text, 'once', 'restored while the save is in flight')
+    release()
+    await saving
+    await flush()
+    assert.equal(second.state.drafts.has('capture'), false, 'the saved text is not offered again')
+    second.controls.dispose()
+
+    // Edited in the live inbox meanwhile: kept.
+    const third = inbox()
+    await third.controls.refresh()
+    third.controls.openCapture(null)
+    third.controls.draft('capture', { text: 'v1' })
+    const again = third.controls.submit('add')
+    third.controls.dispose()
+    const fourth = inbox('M1', {}, { keepDrafts: true })
+    fourth.controls.draft('capture', { text: 'v2, edited' })
+    release()
+    await again
+    await flush()
+    assert.equal(fourth.state.drafts.get('capture')?.text, 'v2, edited')
+    fourth.controls.dispose()
+  })
+})
+
+// Keep this last: every scripted request happened inside its own test.
+test('no scripted request outlived its test', () => {
+  assert.deepEqual(lateCalls, [])
 })

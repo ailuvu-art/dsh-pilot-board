@@ -203,6 +203,7 @@ The follow-up is a user message in the session log, so it is reconstructable fro
 - **Review cards**: summary from `submit`, **Approve** and **Feedback** (text box) buttons.
 - **Actions menu** per card: Release, Reopen (when allowed).
 - **Timeline**: per task inside the card, and a project-wide view (newest first, filter by milestone).
+- **Feedback inbox** (§10.2): every milestone row has an inbox entry with its pending count (one `GET /projects/:projectId/feedback` per board view); a `done` task card offers Give feedback with the task pre-filled. Pending/History views, link, close with a reason, create follow-up (prepare, publication instructions, Check publication, Regenerate on collision, Cancel draft). A link forces `POST /reload`. Multi-line done criteria render one line per criterion.
 - **Errors**: validation errors from §4 at the top, with line numbers.
 - **Live update**: the board subscribes to an SSE stream; every mutation pushes a new view. No client polling.
 - Strings come from the `roadmapBoard` locale namespace (`en`, `vi`); colours only from `--dsw-alias-*` tokens.
@@ -306,6 +307,7 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | POST | `/tasks/:taskId/reopen` | `{ projectId }` | `BoardView` |
 | GET | `/capabilities` | — | `{ start: boolean }` |
 | POST | `/tasks/:taskId/start` | `{ projectId, mode: 'new' \| 'current', sessionId? }` | `{ sessionId, worktree?, branch?, kickoff: { ok, code? } }` |
+| GET | `/projects/:projectId/feedback` | — | `{ counts: { [milestoneId]: { pending, linked, closed, prepared } } }` |
 | GET | `/projects/:projectId/milestones/:milestoneId/feedback` | — | `{ feedback: FeedbackItem[] }` |
 | POST | `/projects/:projectId/milestones/:milestoneId/feedback` | `{ text, sourceTaskId?, category? }` | 201 `{ feedback: FeedbackRecord }` |
 | POST | `/projects/:projectId/feedback/:id/resolve` | `{ version, targetTaskId?, reason? }` | `{ feedback: FeedbackItem }` |
@@ -323,6 +325,7 @@ Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404)
 Post-acceptance feedback (docs/superpowers/specs/2026-11-28-milestone-feedback-design.md) is a human board action only: no agent tool reads or writes it. The actor is the board actor `human`, never a payload field.
 
 - **Add** needs nonblank `text` and a milestone in the current roadmap. `sourceTaskId`, if given, must be a `done` task of that milestone.
+- **Counts** (`GET /projects/:projectId/feedback`) answers each milestone's item counts by status for the whole project in one request, read from feedback storage only (no Git read), so the board shows every inbox count without one list per milestone. `pending` includes items with a prepared follow-up task (also counted in `prepared`); a draft that was published stays `pending` until its inbox is listed or reconciled. Milestones without feedback are absent. An unknown project is `unknown-project` (404).
 - **List** returns the milestone's items oldest first. An unknown or removed milestone answers 200 with its stored history (empty when none), not 404, so feedback stays readable after a milestone is renamed or removed. A `FeedbackItem` is a `FeedbackRecord` (§9); a `linked` item adds `targetAvailable: boolean | null` and `target: { taskId, title, status, milestoneId } | null`, read from the current roadmap. A target that left the roadmap keeps `resolution.targetTaskId` with `targetAvailable: false`. While the roadmap cannot be read (`roadmap-missing`), the target is unknown: `targetAvailable: null` and `target: null`, never `false`.
 - **Resolve** needs the item's current `version` and exactly one of `targetTaskId` (any task in the roadmap: link) or a nonblank `reason` (close). Mutations of one project are serialized, so of two resolutions with the same version exactly one wins; the other gets `feedback-conflict`.
 - **Follow-up task (conversion).** The plugin never writes the repository; the human publishes the task through the project's normal Git process.

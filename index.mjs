@@ -73,7 +73,11 @@ export function installHost(ctx, config, domainSpecs) {
     })
     host.service = service
     // Human board feedback only: no agent tool reads or writes it.
-    const feedback = createFeedbackService({ table: store.feedback, readView: projectId => service.readView(projectId) })
+    const feedback = createFeedbackService({
+      table: store.feedback,
+      readView: projectId => service.readView(projectId),
+      knowsProject: projectId => service.listProjects().some(project => project.projectId === projectId),
+    })
     host.feedback = feedback
     const tracker = lifecycle.createTurnTracker()
     lifecycle.wireLifecycle(ctx, { service, config, log, tracker })

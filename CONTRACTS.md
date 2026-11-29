@@ -79,7 +79,9 @@ export async function addWorktree({ root, branch, path, baseBranch }, opts) → 
 ## src/feedback.mjs  (lead)
 
 ```js
-export function createFeedbackService({ table, readView, now = Date.now, createId }) → {
+export function createFeedbackService({ table, readView, now = Date.now, createId, knowsProject? }) → {
+  counts(projectId): Promise<Record<milestoneId, { pending, linked, closed, prepared }>>   // storage only, never readView;
+                                                           // unknown-project when knowsProject(projectId) is false
   list(projectId, milestoneId): Promise<FeedbackItem[]>   // unknown milestone → [] / its stored history, never 404;
                                                            // linked target: targetAvailable true | false (left roadmap) | null (roadmap unreadable)
   add(projectId, { milestoneId, sourceTaskId?, text, category? }, actor): Promise<FeedbackRecord>
@@ -92,7 +94,7 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
     : Promise<{ state: 'cancelled'|'linked', feedback: FeedbackItem }>   // links instead when the marker is published; 409 when it is misplaced;
                                                                         // a cancelled task id goes to retiredTaskIds and is never reallocated
 }
-// table: feedbackTable(...) ; readView(projectId) → BoardView & { feedbackMarkers } (RoadmapService.readView: fresh read, not published)
+// knowsProject(projectId) → boolean, sync (index.mjs: service.listProjects()) ; table: feedbackTable(...) ; readView(projectId) → BoardView & { feedbackMarkers } (RoadmapService.readView: fresh read, not published)
 ```
 - Validation, codes and shapes: SPEC §6 (feedback codes), §9 `FeedbackRecord`, §10.2. Add and link need a readable roadmap (`roadmap-missing` otherwise); close does not.
 - Mutations run on a per-project promise chain and re-read the stored record inside it. Never writes the task ledger.

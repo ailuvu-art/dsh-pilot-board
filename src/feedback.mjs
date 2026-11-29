@@ -81,8 +81,10 @@ function findTask(view, taskId) {
  * @param {(projectId: string) => Promise<BoardView>} options.readView current roadmap view; throws unknown-project
  * @param {() => number} [options.now] clock, epoch ms
  * @param {() => string} [options.createId] new feedback id
+ * @param {(projectId: string) => boolean} [options.knowsProject] whether the Host knows a project
+ *   (sync, no Git read); without it `counts` answers `{}` for an unknown project
  */
-export function createFeedbackService({ table, readView, now = Date.now, createId = () => `fb_${randomUUID()}` } = {}) {
+export function createFeedbackService({ table, readView, now = Date.now, createId = () => `fb_${randomUUID()}`, knowsProject } = {}) {
   if (table === undefined || table === null) throw new TypeError('dsh-roadmap-board: createFeedbackService needs a table')
   if (typeof readView !== 'function') throw new TypeError('dsh-roadmap-board: createFeedbackService needs readView')
 
@@ -190,6 +192,27 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
   }
 
   return {
+    /**
+     * Status counts of every milestone with feedback, from storage only: no
+     * roadmap (Git) read, so a board shows every inbox count with one cheap
+     * request. `pending` includes items with a prepared follow-up task, which
+     * `prepared` also counts; a published draft stays `pending` until the
+     * inbox list or a reconcile links it.
+     * @param {string} projectId
+     * @returns {Promise<Record<string, { pending: number, linked: number, closed: number, prepared: number }>>}
+     */
+    async counts(projectId) {
+      if (typeof knowsProject === 'function' && !knowsProject(projectId)) throw fail('unknown-project', `unknown project: ${String(projectId)}`)
+      /** @type {Record<string, { pending: number, linked: number, closed: number, prepared: number }>} */
+      const out = {}
+      for (const row of await table.list(projectId)) {
+        const entry = out[row.milestoneId] ??= { pending: 0, linked: 0, closed: 0, prepared: 0 }
+        if (FEEDBACK_STATUSES.includes(row.status)) entry[row.status] += 1
+        if (converting(row)) entry.prepared += 1
+      }
+      return out
+    },
+
     /**
      * Every feedback item of one milestone, oldest first.
      * @param {string} projectId @param {string} milestoneId
