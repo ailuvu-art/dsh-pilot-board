@@ -54,7 +54,7 @@ button equivalent; keyboard users never need drag.
 
 ### Where it renders
 - **Main panel** (primary): a root-scoped page registered on slot `main` with
-  key `roadmap-board` plus an icon on `sidebar.panellist`, the same pattern
+  key `dsh-roadmap-board` plus an icon on `sidebar.panellist`, the same pattern
   as the shipped schedule and plugin-manager panels. With no Session in scope,
   the project comes from the project picker (`GET /projects`), remembered per
   browser.
