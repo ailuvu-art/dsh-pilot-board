@@ -1283,13 +1283,18 @@ test('feedback: a session that cannot open keeps the saved item and reports why;
   assert.equal(unavailable.status, 503)
 
   const ready = sessionsDouble({ deliverResult: { ok: false, code: 'session-archived' } })
-  const retrySessions = createFeedbackSessions({ feedback, readView: async () => board, rootOf: () => '/work/proj-a', sessions: ready })
+  const projectView = async (projectId) => {
+    if (projectId !== 'proj-a') throw fail('unknown-project', `Unknown project ${projectId}.`)
+    return board
+  }
+  const retrySessions = createFeedbackSessions({ feedback, readView: projectView, rootOf: () => '/work/proj-a', sessions: ready })
   const second = await server({ feedback, feedbackSessions: retrySessions })
   const retried = await request(second.origin, 'POST', '/projects/proj-a/feedback/fb-1/session', {})
   assert.equal(retried.status, 200)
   assert.deepEqual(retried.body.session, { sessionId: 'sess-1', kickoff: { ok: false, code: 'session-archived' } })
   assert.equal(retried.body.feedback.sessions.length, 1)
   assert.equal((await request(second.origin, 'POST', '/projects/proj-a/feedback/fb-9/session', {})).status, 404)
+  assert.equal((await request(second.origin, 'POST', '/projects/nope/feedback/fb-1/session', {})).body.code, 'unknown-project')
   await request(second.origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 1, reason: 'done' })
   const closed = await request(second.origin, 'POST', '/projects/proj-a/feedback/fb-1/session', {})
   assert.equal(closed.status, 409, 'only a pending item opens a session')

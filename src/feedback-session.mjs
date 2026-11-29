@@ -29,14 +29,17 @@ const oneLine = value => bounded(String(value ?? '').replace(/\s+/g, ' '), LINE_
 /**
  * The first prompt of a session opened from a feedback item.
  * @param {{ milestone: { id: string, title?: string, description?: string, tasks?: Array<{ id: string, title?: string, status?: string, doneWhen?: string|null }> },
- *           item: { id: string, text: string, category?: string|null, sourceTaskId?: string|null } }} input
+ *           item: { id: string, text: string, category?: string|null, sourceTaskId?: string|null },
+ *           milestones?: Array<{ tasks?: Array<{ id: string, title?: string, status?: string, doneWhen?: string|null }> }> }} input
  * @returns {string}
  */
-export function feedbackKickoff({ milestone, item }) {
+export function feedbackKickoff({ milestone, item, milestones = [milestone] }) {
   const tasks = Array.isArray(milestone.tasks) ? milestone.tasks : []
   const done = tasks.filter(task => task?.status === 'done').length
+  // The source task may have moved to another milestone since the feedback was sent.
+  const everyTask = [...tasks, ...(Array.isArray(milestones) ? milestones : []).flatMap(entry => (Array.isArray(entry?.tasks) ? entry.tasks : []))]
   const source = typeof item.sourceTaskId === 'string' && item.sourceTaskId !== ''
-    ? tasks.find(task => task?.id === item.sourceTaskId) ?? { id: item.sourceTaskId }
+    ? everyTask.find(task => task?.id === item.sourceTaskId) ?? { id: item.sourceTaskId }
     : null
   const goal = bounded(milestone.description, GOAL_LIMIT)
   const lines = [
@@ -77,13 +80,17 @@ export function createFeedbackSessions({ feedback, readView, rootOf, sessions, l
      * then recorded on the item (best effort: a failed record is logged, the
      * session is kept and still answered).
      * @param {string} projectId @param {string} id
-     * @returns {Promise<{ sessionId: string, kickoff: { ok: true } | { ok: false, code: string }, feedback: object }>}
+     * @returns {Promise<{ sessionId: string, kickoff: { ok: true } | { ok: false, code: string }, feedback: object|null }>}
      */
     async open(projectId, id) {
       if (sessions?.available?.() !== true) throw fail('start-unavailable', 'Opening a session needs the DSH session controller.')
-      const item = await feedback.get(projectId, id)
-      if (item.status !== 'pending') throw fail('feedback-conflict', `Feedback ${item.id} is already ${item.status}.`, { feedback: item })
+      // The view first: an unknown project is unknown-project, not unknown-feedback.
       const view = await readView(projectId)
+      const item = await feedback.get(projectId, id)
+      if (item.status !== 'pending') throw fail('feedback-conflict', `Feedback ${item.id} is already ${item.status}.`)
+      if (item.conversion !== undefined && item.conversion !== null) {
+        throw fail('feedback-conflict', `Feedback ${item.id} has a prepared follow-up task ${item.conversion.taskId}; publish or cancel it first.`)
+      }
       const missing = view.errors?.find(error => error.code === 'roadmap-missing')
       if (missing !== undefined) throw fail('roadmap-missing', `${missing.message} The session prompt needs a readable roadmap; retry once it is back.`)
       const milestone = view.milestones.find(entry => entry.id === item.milestoneId)
@@ -91,8 +98,9 @@ export function createFeedbackSessions({ feedback, readView, rootOf, sessions, l
       const root = rootOf(projectId)
       if (typeof root !== 'string' || root === '') throw fail('no-working-tree', `Project ${projectId} has no main working tree to open a session in.`)
       const sessionId = await sessions.create(root)
-      const kickoff = await deliver(sessionId, feedbackKickoff({ milestone, item }))
-      let record = item
+      const kickoff = await deliver(sessionId, feedbackKickoff({ milestone, item, milestones: view.milestones }))
+      /** @type {object|null} null when the record failed: the caller keeps the record it has */
+      let record = null
       try {
         record = await feedback.recordSession(projectId, item.id, { sessionId })
       } catch (error) {

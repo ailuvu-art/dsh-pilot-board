@@ -3733,7 +3733,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         return typeof openSession === 'function'
           ? h('button', {
               key: `${entry.sessionId}:${at}`, type: 'button', className: 'rb-chip rb-mono', title: entry.sessionId,
-              'data-feedback-session': entry.sessionId, onClick: () => { void openSession(entry.sessionId) },
+              'data-feedback-session': entry.sessionId, onClick: () => { void openWithRetry(openSession, entry.sessionId) },
             }, label)
           : h('span', { key: `${entry.sessionId}:${at}`, className: 'rb-chip rb-mono', title: entry.sessionId, 'data-feedback-session': entry.sessionId }, label)
       }))

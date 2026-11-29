@@ -26,6 +26,8 @@ test('feedbackKickoff without a source task, goal or tasks stays readable', () =
   assert.match(text, /Source task: none/)
   assert.match(text, /Milestone goal:\n {2}—/)
   assert.match(text, /Tasks \(0\/0 done\):\n {2}—/)
+  const moved = feedbackKickoff({ milestone, milestones: [milestone, { id: 'M7', tasks: [{ id: 'M7.1', title: 'Moved', status: 'todo' }] }], item: { id: 'fb_5', text: 'y', sourceTaskId: 'M7.1' } })
+  assert.match(moved, /Source task: M7\.1 "Moved" — todo/, 'a source task that moved milestones is still found')
   const gone = feedbackKickoff({ milestone, item: { id: 'fb_3', text: 'y', sourceTaskId: 'M6.9' } })
   assert.match(gone, /Source task: M6\.9 \(no longer in the roadmap\)/)
   const long = feedbackKickoff({ milestone, item: { id: 'fb_4', text: 'z'.repeat(10_000) } })
@@ -58,6 +60,7 @@ test('open creates a session in the main tree, sends the kickoff and records the
 test('open refuses before creating anything when it cannot build the prompt', async () => {
   for (const [options, code] of [
     [{ item: { id: 'fb_1', milestoneId: 'M6', status: 'closed' } }, 'feedback-conflict'],
+    [{ item: { id: 'fb_1', milestoneId: 'M6', status: 'pending', conversion: { taskId: 'M6.5' } } }, 'feedback-conflict'],
     [{ view: { milestones: [], errors: [{ code: 'roadmap-missing', message: 'gone' }] } }, 'roadmap-missing'],
     [{ view: { milestones: [], errors: [] } }, 'unknown-milestone'],
     [{ root: null }, 'no-working-tree'],
@@ -72,5 +75,6 @@ test('a failed record keeps the session and is logged', async () => {
   const { opener, logs } = deps({ record: async () => { throw new Error('disk full') } })
   const result = await opener.open('p', 'fb_1')
   assert.equal(result.sessionId, 'sess-1')
+  assert.equal(result.feedback, null, 'the caller keeps the record it has')
   assert.match(logs[0], /disk full/)
 })
