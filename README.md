@@ -123,6 +123,18 @@ flowchart LR
 - **Errors and retry.** Errors appear inline in the inbox, and your typed text is kept. Unsent text in an inbox form is also kept in page memory while the board cannot show the milestone, for example when the base branch is briefly unreadable. A note says so, and the inbox reopens with your text when the roadmap is back. Saving or choosing Cancel clears it; reloading the page drops it. If someone else changed the item first (409), the item shows its latest state, and your unsent text stays available to copy. If the Host can't reach feedback storage or the roadmap (503), choose **Try again** to resend the same request.
 - Counts come from `GET /api/roadmap-board/projects/<projectId>/feedback`. This single request reads feedback storage, not Git. A published draft stays pending until you check publication or open its inbox.
 
+## Agent activity
+
+A claimed task (`in_progress`, `blocked`, `review`) shows a live **Agents** tree: the claimant session (`main`) and its sub-agents at any depth, each with its model (and reasoning effort), preset, and **working** or **idle**. Click a row to open that session. Archived sessions are hidden.
+
+```
+● main      anthropic/claude (high)  preset: default   working
+  └ ● impl-3  anthropic/claude                          working
+  └ ● review-2                                          idle
+```
+
+The tree is in memory only. It follows the Host's session events live and, after a restart, is rebuilt from the session store the first time the board shows the task. Changes reach the board over the existing stream, at most once per second per project.
+
 ## Install (web profile)
 
 ```bash

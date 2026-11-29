@@ -52,9 +52,9 @@ export function installHost(ctx, config, domainSpecs) {
     await store?.close?.()
   }, 'roadmap-board: service')
   host.ready = (async () => {
-    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }] = await Promise.all([
+    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createActivityTracker, withActivity }] = await Promise.all([
       import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/lifecycle.mjs'),
-      import('./src/start.mjs'), import('./src/git.mjs'), import('./src/feedback.mjs'),
+      import('./src/start.mjs'), import('./src/git.mjs'), import('./src/feedback.mjs'), import('./src/activity.mjs'),
     ])
     store = await openTable(ctx, domainSpecs)
     if (host.disposed) return
@@ -80,7 +80,16 @@ export function installHost(ctx, config, domainSpecs) {
     })
     host.feedback = feedback
     const tracker = lifecycle.createTurnTracker()
-    lifecycle.wireLifecycle(ctx, { service, config, log, tracker })
+    // In memory only: rebuilt from sessionQuery on the first view after a restart.
+    const activity = createActivityTracker({
+      query: () => ctx.get('sessionQuery'),
+      isLive: (id) => ctx.get('sessions')?.get?.(id) !== undefined,
+      archived: () => ctx.get('workspaceRegistry')?.archivedSessionIds,
+      log,
+    })
+    lifecycle.wireLifecycle(ctx, { service, config, log, tracker, activity })
+    // The browser transport sees `activity` on claimed tasks; the tools keep the plain service.
+    const boardService = withActivity(service, activity)
 
     const { createApiHandler, BASE_PATH } = await import('./src/api.mjs')
     if (host.disposed) return
@@ -106,7 +115,7 @@ export function installHost(ctx, config, domainSpecs) {
       const sessionsPort = lifecycle.createSessionsPort(ctx, { tracker, deliver, cwdOf: (id) => cwdOfSession(ctx, id) })
       const starter = createStarter({ service, git: gitModule, sessions: sessionsPort, gitOptions: { timeoutMs: config.gitTimeoutMs } })
       const handler = createApiHandler({
-        service,
+        service: boardService,
         rejection: (req) => connection.requestRejection?.(req),
         cwdOfSession: (sessionId) => cwdOfSession(ctx, sessionId),
         starter,

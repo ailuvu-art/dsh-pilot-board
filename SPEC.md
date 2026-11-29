@@ -288,6 +288,15 @@ interface TaskView {
   claim: { sessionId; worktree; branch; at } | null
   lastSummary: string | null
   timeline: LedgerEvent[]          // newest last, bounded
+  activity?: Activity | null       // REST/SSE only (§10.2): the claimant's agent tree on in_progress/blocked/review, else null
+}
+
+interface Activity {
+  sessionId: string
+  name: string                     // 'main' for the claimant, else the sub-agent's descriptor label (or a short id)
+  provider?: string; model?: string; effort?: string; preset?: string
+  state: 'working' | 'idle'
+  children: Activity[]
 }
 ```
 
@@ -368,6 +377,15 @@ M3.3 (docs/superpowers/specs/2026-11-28-revision-review-board-design.md). `Revis
 - Storing a revision or recording a decision republishes the project's current BoardView, so an open board re-reads the list.
 - A task card with revisions shows a collapsed section with the count and how many await a decision. Each revision shows its type and version, full ID, author, time and current decision; opened, its content (plain text), its decision history (newest first, with reasons) and the decision form: one reason box, Approve (reason optional) and Request changes (needs a reason). A decision carries the version the row showed; `stale-decision` shows a notice, keeps the reason draft and re-reads the list.
 - Compare: for a type with two or more revisions, pick two (default previous → latest) for a line diff; very large inputs show a notice instead.
+
+### 10.2 Agent activity on task cards
+
+Every claimed task (`in_progress`, `blocked`, `review`) carries `activity`: the claimant session (`main`) and every sub-agent below it at any depth (`origin: 'subagent'` and a `parentSession` chain that reaches the claimant). Archived sessions are hidden. Clicking a row opens that session.
+
+- **Live** (`src/activity.mjs`, `createActivityTracker`): the global `session/event` feed. `turn/start` → working, `turn/end` → idle; `request/header` (the route a request used; an adapter-defaulted effort is dropped) and `model/selection` (latest wins) give the model (+effort); `agent-preset/selected` the preset; the session's own `subagent/descriptor` label the name (never an inherited one of a fork). A sub-agent first seen live is filled in from its log once.
+- **Rebuild**: on the first view of a claimant (after a restart, too), `sessionQuery.filterSessions([])` lists the sessions; the claimant's subtree is folded from each session's log (`inspectSession`, else `readSession`). An open turn in the log counts as working only for a live session. Live facts win over the log. A failed rebuild is logged and retried after 30 s.
+- **Storage**: none. The tracker is in memory; the ledger and the storage schema are unchanged. The agent tools (`roadmap_status`) do not carry `activity`.
+- **Push**: an activity change re-sends the project's view on the existing SSE stream, at most once per second per project, and only when some task's `activity` changed.
 
 ## 11. Configuration (`cordis.patch.yml`)
 
