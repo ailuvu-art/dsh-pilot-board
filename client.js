@@ -2286,7 +2286,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-diff-del{color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-fill-l1);text-decoration:line-through}
 .rb-diff-add .rb-diff-mark,.rb-diff-del .rb-diff-mark{color:inherit}
 .rb-kb{position:relative;box-sizing:border-box;display:flex;flex-direction:column;flex:1 1 auto;height:100%;min-height:0;min-width:0;overflow:hidden;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);overflow-wrap:anywhere}
-.rb-kb-head{display:flex;flex-direction:column;gap:8px;padding:12px 16px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.rb-kb-head{display:flex;flex-direction:column;gap:8px;padding:12px 16px;padding-top:calc(12px + var(--dsh-frame-top-clearance, 0px));border-bottom:1px solid var(--dsw-alias-border-l1)}
 .rb-kb-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .rb-kb-project{max-width:240px}
 .rb-kb-title{margin:0;font-size:15px;font-weight:600;line-height:1.3;min-width:0;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2295,7 +2295,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-seg>span{display:block;min-width:2px;background:var(--rb-tone)}
 .rb-kb-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .rb-kb-search{display:flex;align-items:center;gap:6px;box-sizing:border-box;height:28px;padding:0 8px;flex:1 1 200px;max-width:300px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-tertiary)}
-.rb-kb-search:focus-within{border-color:var(--dsw-alias-border-selected)}
+.rb-kb-search:focus-within{border-color:var(--dsw-alias-border-selected);outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
 .rb-kb-search input{flex:1 1 auto;min-width:0;border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;outline:none}
 .rb-kb-chips{display:flex;gap:4px;flex-wrap:wrap}
 .rb-kb-chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}
@@ -2303,6 +2303,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-chip[aria-pressed=false]{background:transparent;color:var(--dsw-alias-label-tertiary);text-decoration:line-through}
 .rb-kb-swatch{width:8px;height:8px;border-radius:2px;flex:none;background:var(--rb-mc)}
 .rb-kb-chip[aria-pressed=false] .rb-kb-swatch{background:transparent;box-shadow:inset 0 0 0 1px var(--rb-mc)}
+.rb-kb:focus{outline:none}
 .rb-kb-chip:focus-visible,.rb-kb-card:focus-visible,.rb-kb-expand:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
 .rb-kb-attn{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:var(--dsw-radius-md);border:1px solid var(--dsw-alias-state-warn-secondary);background:var(--dsw-alias-bg-layer-1)}
 .rb-kb-attn-icon{display:inline-flex;color:var(--dsw-alias-state-warn-primary)}
@@ -3910,6 +3911,25 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
     }
 
+    /**
+     * What one document keystroke does on the Kanban panel:
+     *  - `close` — Escape with the drawer open and focus outside a field;
+     *  - `blur`  — Escape inside a field of the open drawer (the first Escape
+     *              leaves the field, so typed text is never thrown away);
+     *  - `search` — `/` outside a field, without modifiers;
+     *  - null — anything else, an IME composition, or a key a field already handled.
+     */
+    function kanbanKeyAction(event, { selected = null } = {}) {
+      if (event === null || typeof event !== 'object' || event.isComposing === true || event.keyCode === 229) return null
+      if (event.defaultPrevented === true) return null
+      if (event.key === 'Escape') {
+        if (selected === null || selected === undefined) return null
+        return isEditable(event.target) ? 'blur' : 'close'
+      }
+      if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !isEditable(event.target)) return 'search'
+      return null
+    }
+
     /** Two letters of a claimant id for its avatar. */
     const avatarText = sessionId => String(sessionId ?? '').replace(/^session-/, '').replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || '··'
 
@@ -3961,7 +3981,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const flagNodes = []
       if (flags.questions > 0) {
         const label = t('kanban.flag.questions', { count: flags.questions })
-        flagNodes.push(h('span', { key: 'q', className: 'rb-kb-flag rb-kb-flag-question', title: label, 'aria-label': label },
+        flagNodes.push(h('span', { key: 'q', className: 'rb-kb-flag rb-kb-flag-question', title: label, role: 'img', 'aria-label': label },
           h(Glyph, { name: 'msg', size: 11 }), String(flags.questions)))
       }
       if (flags.revisions > 0) {
@@ -4003,6 +4023,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         className: `rb-kb-card ${swatch}${column === 'done' ? ' rb-kb-card-done' : ''}`,
         tabIndex: 0,
         'data-kanban-task': task.id,
+        'aria-haspopup': 'dialog',
         'aria-current': selected === true ? 'true' : undefined,
         'aria-label': t('kanban.cardLabel', { id: task.id, title, column: t(`kanban.column.${column}`) }),
         onClick: () => onOpen(task.id),
@@ -4016,7 +4037,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h('span', { className: 'rb-kb-tag', title: `${card.milestoneId}: ${card.milestoneTitle}` }, String(task.id)),
         h('span', { className: 'rb-grow' }),
         claimant === null ? null : h('span', {
-          className: 'rb-kb-avatar', title: t('task.claimant', { id: claimant }), 'aria-label': t('task.claimant', { id: claimant }),
+          className: 'rb-kb-avatar', title: t('task.claimant', { id: claimant }), role: 'img', 'aria-label': t('task.claimant', { id: claimant }),
         }, avatarText(claimant)),
         column === 'done' ? h('span', { className: 'rb-kb-donemark', title: t('status.done') }, h(Glyph, { name: 'check', size: 14 })) : null),
       h('div', { className: 'rb-kb-cardtitle', title }, title),
@@ -4059,7 +4080,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
     /** "Needs your attention": open questions and blockers, each a button to its task. */
     function KanbanAttention({ questions, model, onOpen, t }) {
-      const open = (Array.isArray(questions) ? questions : []).filter(questionOpen)
+      const open = (Array.isArray(questions) ? questions : []).filter(question => questionOpen(question) && model.cards.has(question?.taskId))
       const blockers = [...model.cards.values()].filter(card => card.task.status === 'blocked')
       if (open.length === 0 && blockers.length === 0) return null
       const ids = []
@@ -4166,7 +4187,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * Live: the store streams BoardViews; questions and revisions are re-read
      * on every view, so cards and flags follow the Host.
      */
-    function KanbanBoard({ store, projects, onSelectProject, openSession, t }) {
+    function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t }) {
       const state = useBoard(store)
       const projectId = state.projectId
       const view = state.view
@@ -4202,7 +4223,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       const perform = usePerform(setBusy, setActionError, setNotice)
       const open = useCallback((id) => {
-        returnFocus.current = id
+        const active = globalThis.document?.activeElement
+        returnFocus.current = { id, opener: active !== null && typeof active === 'object' ? active : null }
         setFeedback(current => (current !== null && current.taskId !== id ? null : current))
         setSelectedId(id)
       }, [])
@@ -4210,7 +4232,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
         setSelectedId(null)
         setFeedback(null)
       }, [])
-      keys.current = { selected: selectedId, close }
+      useEffect(() => {
+        keys.current = { selected: selectedId, close }
+      })
 
       // `/` focuses search; Escape closes the drawer. Only while this panel is on the page.
       useEffect(() => {
@@ -4219,33 +4243,27 @@ textarea.rb-input{min-height:54px;resize:vertical}
         const onKey = (event) => {
           const root = rootRef.current
           if (root === null || root === undefined || root.isConnected === false) return
-          if (event.key === 'Escape' && keys.current.selected !== null && event.defaultPrevented !== true) {
-            event.preventDefault?.()
-            keys.current.close()
-            return
-          }
-          if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !isEditable(event.target)) {
-            event.preventDefault?.()
-            searchRef.current?.focus?.()
-          }
+          const action = kanbanKeyAction(event, { selected: keys.current.selected })
+          if (action === null) return
+          event.preventDefault?.()
+          if (action === 'close') keys.current.close()
+          else if (action === 'blur') event.target?.blur?.()
+          else searchRef.current?.focus?.()
         }
         doc.addEventListener('keydown', onKey)
         return () => doc.removeEventListener?.('keydown', onKey)
       }, [])
 
-      // A closed drawer gives focus back to the card it was opened from.
+      // A closed drawer gives focus back to its card, else to what opened it, else to the board.
       useEffect(() => {
         if (selectedId !== null || returnFocus.current === null) return
-        const id = returnFocus.current
+        const { id, opener } = returnFocus.current
         returnFocus.current = null
         try {
-          const cards = rootRef.current?.querySelectorAll?.('[data-kanban-task]') ?? []
-          for (const element of cards) {
-            if (element.getAttribute('data-kanban-task') === id) {
-              element.focus?.()
-              break
-            }
-          }
+          const root = rootRef.current
+          const card = [...(root?.querySelectorAll?.('[data-kanban-task]') ?? [])].find(element => element.getAttribute('data-kanban-task') === id)
+          const target = card ?? (opener?.isConnected === true && opener !== globalThis.document?.body ? opener : root)
+          target?.focus?.()
         } catch {
           // Focus is a convenience.
         }
@@ -4256,6 +4274,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
         questions: viewProject === null ? [] : attention.state.questions,
         revisions: viewProject !== null && revisions.state.projectId === viewProject ? revisions.state.list : [],
       })
+      // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
+      const selectionGone = selectedId !== null && view !== null && !model.cards.has(selectedId)
+      useEffect(() => {
+        if (selectionGone) close()
+      }, [selectionGone])
+      // The picker follows the projects the Host knows.
+      useEffect(() => {
+        if (view !== null) onRefreshProjects?.()
+      }, [projectId, view?.updatedAt])
       const { handlers } = taskHandlers({
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
         startingId, setStartingId, startRun, revisions,
@@ -4302,7 +4329,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, t }))
 
       if (view === null) {
-        return h('div', { className: 'rb-kb', ref: rootRef, 'data-roadmap-kanban': '' }, header,
+        return h('div', { className: 'rb-kb', ref: rootRef, tabIndex: -1, 'data-roadmap-kanban': '' }, header,
           h('div', { className: 'rb-kb-status' },
             state.loadError !== null
               ? h('div', { className: 'rb-card' },
@@ -4310,13 +4337,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
                   h(ErrorLine, { error: state.loadError, t }),
                   h('button', {
                     type: 'button', className: 'rb-btn', style: { marginTop: '6px' },
-                    onClick: () => { perform(() => retry(store)).catch(() => {}) },
+                    onClick: () => {
+                      onRefreshProjects?.()
+                      perform(() => retry(store)).catch(() => {})
+                    },
                   }, t('retry')))
               : h('p', { className: 'rb-notice', role: 'status' }, t('loading'))))
       }
 
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
-      return h('div', { className: 'rb-kb', ref: rootRef, 'data-roadmap-kanban': '' },
+      return h('div', { className: 'rb-kb', ref: rootRef, tabIndex: -1, 'data-roadmap-kanban': '' },
         header,
         selected !== undefined ? null : h(ErrorLine, { error: actionError, t }),
         selected !== undefined || notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok rb-kb-notice', role: 'status' }, notice),
@@ -4366,6 +4396,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           cancelled = true
         }
       }, [attempt])
+      const refresh = useCallback(() => setAttempt(value => value + 1), [])
       const choose = useCallback((next) => {
         if (typeof next !== 'string' || next === '') return
         setProjectId(next)
@@ -4384,7 +4415,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
               : h('p', { className: 'rb-notice', role: 'status' }, projects === null ? t('loading') : t('error.noProjects'))))
       }
       const store = storeForProject(active)
-      return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, openSession, t })
+      return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t })
     }
 
     /* ── registration ─────────────────────────────────────────────────────── */
@@ -4642,6 +4673,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         plainText: (source) => plainText(source),
         /** M9.1 Kanban: the column rule, the whole model, and the components. */
         kanbanColumn: (task, index) => kanbanColumn(task, index),
+        kanbanKeyAction: (event, state) => kanbanKeyAction(event, state),
         kanbanModel: (view, filters) => kanbanModel(view, filters),
         kanbanColumns: () => [...KANBAN_COLUMNS],
         pickProject: (projects, remembered) => pickProject(projects, remembered),

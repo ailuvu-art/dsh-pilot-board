@@ -31,6 +31,7 @@ const stubReact = {
   useEffect: () => undefined,
   useMemo: fn => fn(),
   useRef: value => ({ current: value }),
+  useLayoutEffect: () => undefined,
   useState: value => [typeof value === 'function' ? value() : value, () => {}],
   useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
 }
@@ -393,6 +394,29 @@ test('the panel icon is an SVG at the size the sidebar asks for', () => {
   assert.equal(icon.props.width, 20)
   assert.equal(icon.props.stroke, 'currentColor')
   assert.equal(icon.props['aria-hidden'], 'true')
+})
+
+test('keys: Escape closes the drawer, leaves a field first, and never fires mid-composition; / focuses search', () => {
+  const key = (k, extra = {}) => ({ key: k, target: { tagName: 'DIV' }, ...extra })
+  const field = { tagName: 'textarea' }
+  assert.equal(hooks.kanbanKeyAction(key('Escape'), { selected: 'M1.1' }), 'close')
+  assert.equal(hooks.kanbanKeyAction(key('Escape'), { selected: null }), null, 'nothing to close')
+  assert.equal(hooks.kanbanKeyAction(key('Escape', { target: field }), { selected: 'M1.1' }), 'blur', 'typed text is kept')
+  assert.equal(hooks.kanbanKeyAction(key('Escape', { target: { isContentEditable: true } }), { selected: 'M1.1' }), 'blur')
+  assert.equal(hooks.kanbanKeyAction(key('Escape', { isComposing: true }), { selected: 'M1.1' }), null, 'IME composition')
+  assert.equal(hooks.kanbanKeyAction(key('Escape', { keyCode: 229 }), { selected: 'M1.1' }), null)
+  assert.equal(hooks.kanbanKeyAction(key('Escape', { defaultPrevented: true }), { selected: 'M1.1' }), null, 'a field handled it (search clears)')
+  assert.equal(hooks.kanbanKeyAction(key('/'), {}), 'search')
+  assert.equal(hooks.kanbanKeyAction(key('/', { target: { tagName: 'INPUT' } }), {}), null, 'typing a slash')
+  assert.equal(hooks.kanbanKeyAction(key('/', { metaKey: true }), {}), null)
+  assert.equal(hooks.kanbanKeyAction(key('/', { ctrlKey: true }), {}), null)
+  assert.equal(hooks.kanbanKeyAction(key('a'), { selected: 'M1.1' }), null)
+})
+
+test('the attention strip counts only questions on tasks the board shows', () => {
+  const model = hooks.kanbanModel({ ...VIEW, milestones: [VIEW.milestones[0]] })
+  const strip = hooks.kanbanAttention({ questions: [{ id: 'q', taskId: 'M0.1', reply: null }], model, onOpen() {}, t })
+  assert.equal(strip, null, 'a removed task’s question has no reply path here')
 })
 
 /* ── copy and colours ─────────────────────────────────────────────────────── */
