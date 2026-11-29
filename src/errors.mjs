@@ -42,6 +42,7 @@ export const STATUS_BY_CODE = Object.freeze({
   'agent-not-found': 404,
   'agent-invalid': 422,
   'agent-conflict': 409,
+  'link-conflict': 409,
   'agents-unavailable': 503,
 })
 

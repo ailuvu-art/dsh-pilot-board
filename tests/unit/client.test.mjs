@@ -3357,3 +3357,77 @@ test('a remove refused with agent-conflict reloads the list, so the next try use
     globalThis.fetch = defaultFetch
   }
 })
+
+test('the links preview lists every path with its state, and Create is enabled only without conflicts', () => {
+  const t = translate(locales.en)
+  const links = [
+    { path: '.claude/agents', target: '../.agent/agents', state: 'missing' },
+    { path: '.codex/agents', target: '../.agent/targets/codex/agents', state: 'linked' },
+  ]
+  const view = face.testHooks().agentLinks({ projectId: 'p1', t, initial: links })
+  assert.match(textOf(view), /\.claude\/agents → \.\.\/\.agent\/agents/)
+  assert.match(textOf(view), /will be created/)
+  const create = walk(view).find(node => node.type === 'button' && textOf(node) === 'Create links')
+  assert.equal(create.props.disabled, false)
+  const blocked = face.testHooks().agentLinks({ projectId: 'p1', t, initial: [...links, { path: '.agents/skills', target: '../.agent/skills', state: 'conflict', detail: 'taken' }] })
+  assert.match(textOf(blocked), /conflict: taken/)
+  assert.equal(walk(blocked).find(node => node.type === 'button' && textOf(node) === 'Create links').props.disabled, true)
+})
+
+test('the open agents section offers the link action; the collapsed one does not', () => {
+  const t = translate(locales.en)
+  const harness = hookHarness()
+  const label = (tree) => tree.some(node => node.type === 'button' && textOf(node) === 'Link for Codex and Claude Code')
+  assert.equal(label(harness.render(() => expandTree(face.testHooks().agentsPanel({ projectId: 'p1', t })))), false)
+  const open = hookHarness()
+  assert.equal(label(open.render(() => expandTree(face.testHooks().agentsPanel({ projectId: 'p1', t, initial: { open: true, agents: [] } })))), true)
+})
+
+test('the link action previews, then a link-conflict shows the conflicting path and blocks Create', async () => {
+  const t = translate(locales.en)
+  const harness = hookHarness()
+  const calls = []
+  const missing = [{ path: '.claude/agents', target: '../.agent/agents', state: 'missing' }]
+  const conflicted = [{ path: '.claude/agents', target: '../.agent/agents', state: 'conflict', detail: '.claude/agents already exists and is not this link' }]
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push(`${init.method ?? 'GET'} ${url}`)
+    if (init.method === 'POST') return { ok: false, status: 409, statusText: 'Conflict', json: async () => ({ code: 'link-conflict', message: 'Nothing was changed', links: conflicted }) }
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ links: missing }) }
+  }
+  try {
+    const render = () => harness.render(() => expandTree(face.testHooks().agentLinks({ projectId: 'p1', t })))
+    const button = (tree, text) => tree.find(node => node.type === 'button' && textOf(node) === text)
+    assert.equal(button(render(), 'Create links'), undefined, 'no Create before a preview')
+    button(render(), 'Link for Codex and Claude Code').props.onClick()
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve))
+    assert.match(textOf(render()), /will be created/)
+    button(render(), 'Create links').props.onClick()
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve))
+    const tree = render()
+    assert.deepEqual(calls, ['GET /api/roadmap-board/projects/p1/agent-links', 'POST /api/roadmap-board/projects/p1/agent-links'])
+    assert.match(textOf(tree), /A link path is taken; nothing was changed\./)
+    assert.match(textOf(tree), /conflict: \.claude\/agents already exists/)
+    assert.equal(button(tree, 'Create links').props.disabled, true)
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+})
+
+test('Create links shows the Host warning about a hand-written Codex copy', async () => {
+  const t = translate(locales.en)
+  const harness = hookHarness()
+  const missing = [{ path: '.codex/agents', target: '../.agent/targets/codex/agents', state: 'missing' }]
+  globalThis.fetch = async (url, init = {}) => init.method === 'POST'
+    ? { ok: true, status: 200, statusText: 'OK', json: async () => ({ links: [{ ...missing[0], state: 'linked' }], warning: 'Codex copy not updated for hand-written files: reviewer.toml.' }) }
+    : { ok: true, status: 200, statusText: 'OK', json: async () => ({ links: missing }) }
+  try {
+    const render = () => harness.render(() => expandTree(face.testHooks().agentLinks({ projectId: 'p1', t, initial: missing })))
+    render().find(node => node.type === 'button' && textOf(node) === 'Create links').props.onClick()
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve))
+    const text = textOf(render())
+    assert.match(text, /linked/)
+    assert.match(text, /hand-written files: reviewer\.toml/)
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+})

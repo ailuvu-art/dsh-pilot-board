@@ -255,6 +255,13 @@ window.__ModuleLoader__.load({
         'error.agent-not-found': 'The agent no longer exists.',
         'error.agent-conflict': 'The file changed on disk or already exists; the board now shows the current file. Review it and try again.',
         'error.agents-unavailable': 'Project agents are not available on this Host.',
+        'agents.links.title': 'Codex and Claude Code',
+        'agents.links.preview': 'Link for Codex and Claude Code',
+        'agents.links.apply': 'Create links',
+        'agents.links.state.missing': 'will be created',
+        'agents.links.state.linked': 'linked',
+        'agents.links.state.conflict': 'conflict: {detail}',
+        'error.link-conflict': 'A link path is taken; nothing was changed.',
         'error.feedback-conflict': 'This item changed meanwhile and now shows its latest state. Your text is kept.',
         'error.invalid-feedback': 'The Host rejected this input.',
         'error.unknown-feedback': 'This feedback item no longer exists.',
@@ -591,6 +598,13 @@ window.__ModuleLoader__.load({
         'error.agent-not-found': 'Tác tử không còn tồn tại.',
         'error.agent-conflict': 'File đã đổi trên đĩa hoặc đã tồn tại; bảng đang hiển thị file hiện tại. Hãy xem lại rồi thử lại.',
         'error.agents-unavailable': 'Host này chưa hỗ trợ tác tử của dự án.',
+        'agents.links.title': 'Codex và Claude Code',
+        'agents.links.preview': 'Liên kết cho Codex và Claude Code',
+        'agents.links.apply': 'Tạo liên kết',
+        'agents.links.state.missing': 'sẽ được tạo',
+        'agents.links.state.linked': 'đã liên kết',
+        'agents.links.state.conflict': 'xung đột: {detail}',
+        'error.link-conflict': 'Đường dẫn liên kết đã bị chiếm; không thay đổi gì.',
         'error.feedback-conflict': 'Mục này vừa thay đổi và đang hiển thị trạng thái mới nhất. Nội dung bạn nhập vẫn được giữ.',
         'error.invalid-feedback': 'Host từ chối dữ liệu này.',
         'error.unknown-feedback': 'Mục phản hồi này không còn tồn tại.',
@@ -2325,7 +2339,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-agent-status{font-size:11px;color:var(--dsw-alias-label-secondary)}
 .rb-agent-status-ready{color:var(--dsw-alias-state-success-primary)}
 .rb-agent-status-not-assigned,.rb-agent-status-model-unavailable{color:var(--dsw-alias-state-warn-primary)}
-.rb-agent-status-invalid{color:var(--dsw-alias-state-error-primary)}
+.rb-agent-status-invalid,.rb-agent-link-conflict{color:var(--dsw-alias-state-error-primary)}
+.rb-agent-link-linked{color:var(--dsw-alias-state-success-primary)}
 .rb-btn-danger{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
 .rb-btn-danger:hover{background:var(--dsw-alias-interactive-bg-hover-danger)}
 .rb-notice-ok{border-color:var(--dsw-alias-state-success-secondary);color:var(--dsw-alias-label-primary)}
@@ -4603,6 +4618,58 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return request(agentsPath(projectId, `/${encodeURIComponent(name)}/remove`), { method: 'POST', body: { hash } })
     }
 
+    /** GET /projects/:id/agent-links: what the link action would do. */
+    async function loadLinks(projectId) {
+      const payload = await request(`/projects/${encodeURIComponent(projectId)}/agent-links`)
+      return { links: Array.isArray(payload?.links) ? payload.links : [], warning: null }
+    }
+
+    /** POST /projects/:id/agent-links: create the missing links. */
+    async function applyLinksRequest(projectId) {
+      const payload = await request(`/projects/${encodeURIComponent(projectId)}/agent-links`, { method: 'POST', body: {} })
+      return { links: Array.isArray(payload?.links) ? payload.links : [], warning: typeof payload?.warning === 'string' ? payload.warning : null }
+    }
+
+    const LINK_STATES = ['missing', 'linked', 'conflict']
+
+    /** Preview, then create, the links that let Codex and Claude Code read `.agent/`. */
+    function AgentLinks({ projectId, t, initial }) {
+      const [links, setLinks] = useState(() => initial ?? null)
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const [warning, setWarning] = useState(null)
+      const act = (work) => {
+        setBusy(true)
+        setError(null)
+        setWarning(null)
+        return Promise.resolve().then(work).then((value) => {
+          setBusy(false)
+          setLinks(value.links)
+          setWarning(value.warning)
+        }, (failure) => {
+          setBusy(false)
+          setError(failure)
+          if (Array.isArray(failure?.details?.links)) setLinks(failure.details.links)
+        })
+      }
+      const list = Array.isArray(links) ? links : []
+      const canApply = list.some(link => link.state === 'missing') && !list.some(link => link.state === 'conflict')
+      return h('div', { className: 'rb-agent-links' },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('h4', { className: 'rb-section-title' }, t('agents.links.title')),
+          h('span', { className: 'rb-grow' }),
+          h('button', { type: 'button', className: 'rb-btn', disabled: busy, onClick: () => act(() => loadLinks(projectId)) }, t('agents.links.preview')),
+          links === null ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy || !canApply, onClick: () => act(() => applyLinksRequest(projectId)) }, t('agents.links.apply'))),
+        h(AgentError, { error, t }),
+        warning === null ? null : h('p', { className: 'rb-notice', role: 'status' }, warning),
+        links === null ? null : h('ul', { className: 'rb-agent-dir' }, list.map(link => {
+          const state = LINK_STATES.includes(link.state) ? link.state : 'conflict'
+          return h('li', { key: link.path, className: 'rb-row rb-wrap' },
+            h('span', { className: 'rb-mono' }, `${link.path} → ${link.target}`),
+            h('span', { className: `rb-agent-status rb-agent-link-${state}` }, t(`agents.links.state.${state}`, { detail: String(link.detail ?? '') })))
+        })))
+    }
+
     const AGENT_STATUSES = ['ready', 'not-assigned', 'model-unavailable', 'invalid']
 
     /** A failure from the agents API: the copy for its code, then the Host's reason. */
@@ -4756,7 +4823,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         !open ? null
           : agents === null ? h('p', { className: 'rb-notice', role: 'status' }, t('agents.loading'))
             : list.length === 0 ? h('p', { className: 'rb-notice' }, t('agents.empty'))
-              : h('ul', { className: 'rb-agent-dir', 'aria-label': t('agents.title') }, rows))
+              : h('ul', { className: 'rb-agent-dir', 'aria-label': t('agents.title') }, rows),
+        open ? h(AgentLinks, { key: `links:${projectId}`, projectId, t }) : null)
     }
 
     /* ── registration ─────────────────────────────────────────────────────── */
@@ -4974,6 +5042,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     function testHooks() {
       return {
         /** The project agents section; `initial` seeds open/agents/draft. */
+        agentLinks: (props) => AgentLinks(props),
         agentsPanel: (props) => AgentsPanel(props),
         agentForm: (props) => AgentForm(props),
         agentRequests: {

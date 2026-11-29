@@ -1,11 +1,11 @@
 /** Agent files on a real file system (spec 2026-11-28-agent-directory §2–§3). */
 import assert from 'node:assert/strict'
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, test } from 'node:test'
 
-import { FILE_MAX_BYTES, hashOf, listAgents, readAgent, removeAgent, writeAgent } from '../../src/agents.mjs'
+import { AGENT_LINKS, applyLinks, planLinks, BODY_MAX_BYTES, GENERATED_HEADER, syncCodexAgents, FILE_MAX_BYTES, hashOf, listAgents, readAgent, removeAgent, writeAgent } from '../../src/agents.mjs'
 import { RoadmapError } from '../../src/errors.mjs'
 
 const roots = []
@@ -128,4 +128,117 @@ test('an oversized file cannot be edited or removed on the board and is left unc
   await assert.rejects(writeAgent(root, { ...REVIEWER, name: 'big', hash: hashOf(big) }), code('agent-conflict'))
   await assert.rejects(removeAgent(root, 'big', hashOf(big)), code('agent-conflict'))
   assert.equal(await readFile(path.join(dir, 'big.md'), 'utf8'), big)
+})
+
+test('syncCodexAgents writes valid agents and removes only stale generated files', async () => {
+  const root = await project()
+  await writeAgent(root, { ...REVIEWER, hash: null })
+  await writeFile(path.join(root, '.agent/agents/invalid.md'), 'no frontmatter')
+  const dir = path.join(root, '.agent/targets/codex/agents')
+  await mkdir(dir, { recursive: true })
+  for (const name of ['gone', 'invalid']) {
+    await writeFile(path.join(dir, `${name}.toml`), `${GENERATED_HEADER}${name}.md\nname = "${name}"\n`)
+  }
+  await writeFile(path.join(dir, 'mine.toml'), 'name = "mine"\n')
+  assert.deepEqual(await syncCodexAgents(root), { written: ['reviewer.toml'], removed: ['gone.toml', 'invalid.toml'], skipped: [] })
+  assert.match(await readFile(path.join(dir, 'reviewer.toml'), 'utf8'), /^developer_instructions = "Find bugs\."$/m)
+  assert.deepEqual((await readdir(dir)).sort(), ['mine.toml', 'reviewer.toml'])
+  assert.deepEqual(await syncCodexAgents(root), { written: [], removed: [], skipped: [] })
+})
+
+test('syncCodexAgents preserves hand-written and linked destinations', async () => {
+  const root = await project()
+  await writeAgent(root, { ...REVIEWER, hash: null })
+  await writeAgent(root, { ...REVIEWER, name: 'linked', hash: null })
+  const dir = path.join(root, '.agent/targets/codex/agents')
+  await mkdir(dir, { recursive: true })
+  const handwritten = path.join(dir, 'reviewer.toml')
+  await writeFile(handwritten, 'name = "hand written"\n')
+  await symlink(handwritten, path.join(dir, 'linked.toml'))
+  assert.deepEqual(await syncCodexAgents(root), { written: [], removed: [], skipped: ['linked.toml', 'reviewer.toml'] })
+  assert.equal(await readFile(handwritten, 'utf8'), 'name = "hand written"\n')
+  assert.ok((await lstat(path.join(dir, 'linked.toml'))).isSymbolicLink())
+})
+
+test('syncCodexAgents recognizes generated files that expand beyond the Markdown size limit', async () => {
+  const root = await project()
+  const agent = await writeAgent(root, { ...REVIEWER, body: '\u0001'.repeat(BODY_MAX_BYTES), hash: null })
+  assert.deepEqual((await syncCodexAgents(root)).written, ['reviewer.toml'])
+  assert.deepEqual(await syncCodexAgents(root), { written: [], removed: [], skipped: [] })
+  await removeAgent(root, agent.name, agent.hash)
+  assert.deepEqual((await syncCodexAgents(root)).removed, ['reviewer.toml'])
+})
+
+test('applyLinks creates the four relative links with real parent directories', async () => {
+  const root = await project()
+  await writeAgent(root, { ...REVIEWER, hash: null })
+  assert.deepEqual((await planLinks(root)).map(link => link.state), ['missing', 'missing', 'missing', 'missing'])
+  const links = await applyLinks(root)
+  assert.deepEqual(links.map(link => link.state), ['linked', 'linked', 'linked', 'linked'])
+  for (const link of AGENT_LINKS) {
+    assert.equal(await readlink(path.join(root, link.path)), link.target)
+    assert.ok((await lstat(path.dirname(path.join(root, link.path)))).isDirectory())
+  }
+  assert.match(await readFile(path.join(root, '.claude/agents/reviewer.md'), 'utf8'), /Find bugs/)
+  assert.match(await readFile(path.join(root, '.codex/agents/reviewer.toml'), 'utf8'), /developer_instructions/)
+  assert.ok((await lstat(path.join(root, '.agent/skills'))).isDirectory())
+  assert.deepEqual((await applyLinks(root)).map(link => link.state), ['linked', 'linked', 'linked', 'linked'], 'idempotent')
+})
+
+test('an existing path stops the link action and nothing is changed', async () => {
+  const root = await project()
+  await mkdir(path.join(root, '.claude/agents'), { recursive: true })
+  await writeFile(path.join(root, '.claude/agents/mine.md'), 'mine')
+  await mkdir(path.join(root, '.agents'))
+  await writeFile(path.join(root, '.agents/skills'), '../.agent/skills')
+  await assert.rejects(applyLinks(root), error => error.code === 'link-conflict'
+    && error.details.links.filter(link => link.state === 'conflict').map(link => link.path).join(',') === '.claude/agents,.agents/skills'
+    && /core\.symlinks/.test(error.message))
+  await assert.rejects(lstat(path.join(root, '.codex')), { code: 'ENOENT' })
+  assert.equal(await readFile(path.join(root, '.claude/agents/mine.md'), 'utf8'), 'mine')
+  assert.deepEqual((await readdir(root)).sort(), ['.agents', '.claude'])
+  assert.equal(await readFile(path.join(root, '.agents/skills'), 'utf8'), '../.agent/skills')
+})
+
+test('a symlinked link parent blocks all setup and is not followed', async () => {
+  const root = await project()
+  const outside = await project()
+  await symlink(outside, path.join(root, '.claude'))
+  const plan = await planLinks(root)
+  assert.deepEqual(plan.map(link => link.state), ['conflict', 'missing', 'missing', 'conflict'])
+  await assert.rejects(applyLinks(root), { code: 'link-conflict' })
+  assert.deepEqual(await readdir(root), ['.claude'])
+  assert.deepEqual(await readdir(outside), [])
+})
+
+test('a conflicting canonical directory blocks setup before any directory is created', async () => {
+  const root = await project()
+  await mkdir(path.join(root, '.agent/targets'), { recursive: true })
+  await writeFile(path.join(root, '.agent/targets/codex'), 'keep')
+  const plan = await planLinks(root)
+  assert.deepEqual(plan.map(link => link.state), ['missing', 'conflict', 'missing', 'missing'])
+  await assert.rejects(applyLinks(root), { code: 'link-conflict' })
+  assert.deepEqual(await readdir(root), ['.agent'])
+  assert.deepEqual(await readdir(path.join(root, '.agent')), ['targets'])
+  assert.equal(await readFile(path.join(root, '.agent/targets/codex'), 'utf8'), 'keep')
+})
+
+test('a link parent replaced after the preview is reported as link-conflict', async () => {
+  const root = await project()
+  const real = (await import('node:fs/promises')).default
+  const original = real.mkdir
+  // Simulate a racing process: when setup creates .codex, a file named .codex appears first.
+  real.mkdir = async (dir, ...rest) => {
+    if (path.basename(String(dir)) === '.codex') {
+      await writeFile(dir, 'racer')
+      real.mkdir = original
+    }
+    return original.call(real, dir, ...rest)
+  }
+  try {
+    await assert.rejects(applyLinks(root), error => error.code === 'link-conflict' && Array.isArray(error.details.links))
+  } finally {
+    real.mkdir = original
+  }
+  assert.equal(await readFile(path.join(root, '.codex'), 'utf8'), 'racer')
 })

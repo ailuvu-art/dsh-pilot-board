@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { fieldsError, hashOf, nameError, normalizeBody, parseAgentFile, serializeAgent } from '../../src/agents.mjs'
+import { GENERATED_HEADER, renderCodexAgent, tomlString, fieldsError, hashOf, nameError, normalizeBody, parseAgentFile, serializeAgent } from '../../src/agents.mjs'
 
 const FILE = `---
 name: reviewer
@@ -129,4 +129,16 @@ test('a blank line inside a value stays part of it and never reaches extra', () 
   assert.deepEqual(block.extra, ['', 'model: m'], 'a blank line not followed by an indented one stays in extra')
   const saved = parseAgentFile('x.md', serializeAgent({ name: 'x', description: 'fixed', body: block.body, extra: block.extra }))
   assert.equal(saved.error, null)
+})
+
+test('renderCodexAgent encodes the Codex fields as TOML basic strings', () => {
+  const agent = { name: 'reviewer', description: 'Says "hi" \\ there', body: 'Line 1\n\tLine 2 \u007f end' }
+  const [header, ...lines] = renderCodexAgent(agent).trimEnd().split('\n')
+  assert.ok(header.startsWith(GENERATED_HEADER))
+  assert.deepEqual(Object.fromEntries(lines.map(line => {
+    const [, key, value] = /^(\w+) = (".*")$/.exec(line)
+    return [key, JSON.parse(value)]
+  })), { name: agent.name, description: agent.description, developer_instructions: agent.body })
+  assert.equal(/[\u0000-\u001f\u007f]/.test(lines.join('')), false)
+  assert.equal(tomlString('\u007f'), '"\\u007F"')
 })

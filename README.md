@@ -98,6 +98,17 @@ You are a code reviewer. …
 
 The board's collapsible **Project agents** section lists them and creates, edits and removes them. The name is fixed after creation; other frontmatter fields are kept on save. An invalid file is listed with its error and is never rewritten unless a human saves a fix. A save or remove carries the hash of the file the form showed: if the file changed on disk meanwhile, it is refused with `agent-conflict` and the form shows the current file. The board never commits.
 
+In **Project agents**, choose **Link for Codex and Claude Code** to preview the four relative links into `.agent/`, then **Create links** to create the missing ones:
+
+| Link | Target |
+|---|---|
+| `.claude/agents` | `../.agent/agents` |
+| `.codex/agents` | `../.agent/targets/codex/agents` |
+| `.agents/skills` | `../.agent/skills` |
+| `.claude/skills` | `../.agent/skills` |
+
+Claude Code reads the original Markdown agents directly. Codex reads the generated TOML files; edit the Markdown or use the board, not the TOML. Both tools link the whole skills directory. MCP and hooks are not linked. Commit the links and their contents (including the generated TOML) to share them. Existing conflicts stop setup without changing anything. If Git checks out links as plain files (`core.symlinks=false`), enable symlink support and check those paths out again.
+
 ## Milestone feedback inbox
 
 Feedback on accepted work (a bug, an addition, a change) goes to the milestone's **Feedback inbox**, not back into the accepted task. Accepted tasks stay `done`. Feedback isn't scheduled work until you create or link a task. Only humans use the inbox: there are no agent tools for it.
