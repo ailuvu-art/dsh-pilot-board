@@ -290,6 +290,35 @@ window.__ModuleLoader__.load({
         'event.block': 'blocked',
         'event.unblock': 'unblocked',
         'event.approve': 'approved',
+        'event.integrate': 'merge',
+        'header.verifyCommandLabel': 'Check command (runs before merging)',
+        'integrate.confirmTitle': 'Approve merges the branch',
+        'integrate.rebaseAndMerge': 'Rebase {branch} onto {base}, then merge it with a merge commit.',
+        'integrate.confirmCheck': 'Run the check if the rebase changes commits: {command}',
+        'integrate.confirmNoCheck': 'No check command is set (Settings); no check runs.',
+        'integrate.confirmRemove': 'Remove worktree {path}.',
+        'integrate.confirmDelete': 'Delete branch {branch}.',
+        'integrate.confirmStop': 'On a conflict or a failed check nothing is merged and nothing is removed.',
+        'integrate.confirmApprove': 'Approve and merge',
+        'integrate.confirmMerge': 'Merge',
+        'integrate.cancel': 'Cancel',
+        'integrate.merge': 'Merge',
+        'integrate.mergeHint': 'This branch is not in {base} yet.',
+        'integrate.started': 'Merging started; the card shows the progress.',
+        'integrate.running': 'Merging: {step}…',
+        'integrate.step.preflight': 'checking',
+        'integrate.step.rebase': 'rebasing',
+        'integrate.step.check': 'running the check',
+        'integrate.step.merge': 'merging',
+        'integrate.step.cleanup': 'cleaning up',
+        'integrate.outcome.merged': 'Merged as {commit}',
+        'integrate.outcome.conflict': 'Conflict — not merged',
+        'integrate.outcome.check-failed': 'Check failed — not merged',
+        'integrate.outcome.blocked': 'Not merged',
+        'error.integration-running': 'Another task is being merged; wait for it to finish.',
+        'error.not-integrable': 'This task has no branch of its own to merge.',
+        'integrate.mergeTitle': 'Merge the branch',
+        'error.integration-unavailable': 'Merging is unavailable while the board shuts down.',
         'event.feedback': 'sent feedback',
         'event.release': 'released',
         'event.reopen': 'reopened',
@@ -671,6 +700,35 @@ window.__ModuleLoader__.load({
         'event.block': 'đã chặn',
         'event.unblock': 'đã bỏ chặn',
         'event.approve': 'đã duyệt',
+        'event.integrate': 'merge',
+        'header.verifyCommandLabel': 'Lệnh kiểm tra (chạy trước khi merge)',
+        'integrate.confirmTitle': 'Duyệt sẽ merge branch',
+        'integrate.rebaseAndMerge': 'Rebase {branch} lên {base}, rồi merge bằng một merge commit.',
+        'integrate.confirmCheck': 'Chạy lệnh kiểm tra nếu rebase đổi commit: {command}',
+        'integrate.confirmNoCheck': 'Chưa đặt lệnh kiểm tra (Cài đặt); bỏ qua bước kiểm tra.',
+        'integrate.confirmRemove': 'Xoá worktree {path}.',
+        'integrate.confirmDelete': 'Xoá branch {branch}.',
+        'integrate.confirmStop': 'Nếu conflict hoặc kiểm tra lỗi thì không merge và không xoá gì.',
+        'integrate.confirmApprove': 'Duyệt và merge',
+        'integrate.confirmMerge': 'Merge',
+        'integrate.cancel': 'Huỷ',
+        'integrate.merge': 'Merge',
+        'integrate.mergeHint': 'Branch này chưa vào {base}.',
+        'integrate.started': 'Đã bắt đầu merge; tiến độ hiện trên card.',
+        'integrate.running': 'Đang merge: {step}…',
+        'integrate.step.preflight': 'kiểm tra điều kiện',
+        'integrate.step.rebase': 'rebase',
+        'integrate.step.check': 'chạy lệnh kiểm tra',
+        'integrate.step.merge': 'merge',
+        'integrate.step.cleanup': 'dọn dẹp',
+        'integrate.outcome.merged': 'Đã merge: {commit}',
+        'integrate.outcome.conflict': 'Conflict — chưa merge',
+        'integrate.outcome.check-failed': 'Kiểm tra lỗi — chưa merge',
+        'integrate.outcome.blocked': 'Chưa merge',
+        'error.integration-running': 'Đang merge một task khác; hãy chờ xong.',
+        'error.not-integrable': 'Task này không có branch riêng để merge.',
+        'integrate.mergeTitle': 'Merge branch',
+        'error.integration-unavailable': 'Không thể merge khi bảng đang tắt.',
         'event.feedback': 'đã gửi phản hồi',
         'event.release': 'đã thu hồi',
         'event.reopen': 'đã mở lại',
@@ -2541,6 +2599,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-agent-link-linked{color:var(--dsw-alias-state-success-primary)}
 .rb-btn-danger{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
 .rb-btn-danger:hover{background:var(--dsw-alias-interactive-bg-hover-danger)}
+.rb-integrate{margin-top:6px;padding:6px 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l1)}
+.rb-integrate-head{margin:0;font-weight:600}
+.rb-integrate-merged .rb-integrate-head{color:var(--dsw-alias-state-success-primary)}
+.rb-integrate-conflict .rb-integrate-head,.rb-integrate-check-failed .rb-integrate-head{color:var(--dsw-alias-state-error-primary)}
+.rb-integrate-blocked .rb-integrate-head{color:var(--dsw-alias-state-warn-primary)}
+.rb-integrate-detail{max-height:180px;overflow:auto}
+.rb-integrate-steps{margin:4px 0;padding-left:18px}
 .rb-notice-ok{border-color:var(--dsw-alias-state-success-secondary);color:var(--dsw-alias-label-primary)}
 .rb-timeline{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;max-height:320px;overflow:auto}
 .rb-timeline-row{display:grid;grid-template-columns:auto auto 1fr;gap:1px 6px;align-items:baseline;padding:3px 0;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px}
@@ -2751,6 +2816,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     function SettingsForm({ view, busy, onClose, onSave, onError, t }) {
       const [baseBranch, setBaseBranch] = useState(() => String(view?.project?.baseBranch ?? ''))
       const [roadmapPath, setRoadmapPath] = useState(() => String(view?.project?.roadmapPath ?? ''))
+      const [verifyCommand, setVerifyCommand] = useState(() => String(view?.project?.verifyCommand ?? ''))
       const first = useRef(null)
       useEffect(() => {
         if (typeof first.current?.focus === 'function') first.current.focus()
@@ -2760,6 +2826,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         const patch = {}
         if (baseBranch.trim() !== '' && baseBranch.trim() !== view?.project?.baseBranch) patch.baseBranch = baseBranch.trim()
         if (roadmapPath.trim() !== '' && roadmapPath.trim() !== view?.project?.roadmapPath) patch.roadmapPath = roadmapPath.trim()
+        if (verifyCommand.trim() !== String(view?.project?.verifyCommand ?? '')) patch.verifyCommand = verifyCommand.trim()
         if (Object.keys(patch).length === 0) {
           onClose()
           return
@@ -2786,6 +2853,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
             id: 'rb-roadmap-path', className: 'rb-input', name: 'roadmapPath', value: roadmapPath,
             autoComplete: 'off', spellCheck: false, disabled: busy === true,
             onChange: (event) => setRoadmapPath(String(event.target.value ?? '')),
+          })),
+        h('label', { className: 'rb-label', htmlFor: 'rb-verify-command' }, t('header.verifyCommandLabel'),
+          h('input', {
+            id: 'rb-verify-command', className: 'rb-input rb-mono', name: 'verifyCommand', value: verifyCommand,
+            autoComplete: 'off', spellCheck: false, disabled: busy === true, maxLength: 1000,
+            placeholder: 'npm run check && npm test',
+            onChange: (event) => setVerifyCommand(String(event.target.value ?? '')),
           })),
         h('div', { className: 'rb-row', style: { marginTop: '2px' } },
           h('span', { className: 'rb-grow' }),
@@ -2829,17 +2903,65 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }, t(`task.${kind}`)))) : null)
     }
 
+    /** What Approve or Merge will do; confirming is the human's consent to the deletions (spec §1). */
+    function IntegrationConfirmation({ task, project, mode, busy, t, onConfirm, onCancel }) {
+      const branch = String(task.target?.branch ?? '')
+      const worktree = typeof task.target?.worktree === 'string' && task.target.worktree !== '' ? task.target.worktree : null
+      const command = typeof project?.verifyCommand === 'string' ? project.verifyCommand : ''
+      const base = String(project?.baseBranch ?? 'main')
+      return h('div', { className: 'rb-card rb-integrate-confirm', role: 'group', 'aria-label': t(mode === 'approve' ? 'integrate.confirmTitle' : 'integrate.mergeTitle') },
+        h('h4', { className: 'rb-section-title' }, t(mode === 'approve' ? 'integrate.confirmTitle' : 'integrate.mergeTitle')),
+        h('ul', { className: 'rb-integrate-steps' },
+          h('li', null, t('integrate.rebaseAndMerge', { branch, base })),
+          h('li', null, command === '' ? t('integrate.confirmNoCheck') : t('integrate.confirmCheck', { command })),
+          worktree === null ? null : h('li', null, t('integrate.confirmRemove', { path: worktree })),
+          h('li', null, t('integrate.confirmDelete', { branch }))),
+        h('p', { className: 'rb-caption' }, t('integrate.confirmStop')),
+        h('div', { className: 'rb-row' },
+          h('span', { className: 'rb-grow' }),
+          h('button', { type: 'button', className: 'rb-btn', disabled: busy === true, onClick: onCancel }, t('integrate.cancel')),
+          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy === true, onClick: onConfirm },
+            mode === 'approve' ? t('integrate.confirmApprove') : t('integrate.confirmMerge'))))
+    }
+
+    const INTEGRATION_OUTCOMES = ['merged', 'conflict', 'check-failed', 'blocked']
+    const INTEGRATION_STEPS = ['preflight', 'rebase', 'check', 'merge', 'cleanup']
+
+    /** The running step, or the last outcome with its detail; null when there is neither. */
+    function IntegrationStatus({ task, integrating, t }) {
+      if (integrating !== null && integrating !== undefined && integrating.taskId === task.id) {
+        const step = INTEGRATION_STEPS.includes(integrating.step) ? integrating.step : 'preflight'
+        return h('p', { className: 'rb-notice rb-integrate-running', role: 'status' }, t('integrate.running', { step: t(`integrate.step.${step}`) }))
+      }
+      const last = task.integration
+      if (last === null || last === undefined || !INTEGRATION_OUTCOMES.includes(last.outcome)) return null
+      const headline = last.outcome === 'merged'
+        ? t('integrate.outcome.merged', { commit: String(last.commit ?? '').slice(0, 7) })
+        : t(`integrate.outcome.${last.outcome}`)
+      return h('div', { className: `rb-integrate rb-integrate-${last.outcome}`, role: last.outcome === 'merged' ? 'status' : 'alert' },
+        h('p', { className: 'rb-integrate-head' }, headline),
+        h('p', { className: 'rb-caption' }, String(last.text ?? '')),
+        typeof last.detail === 'string' && last.detail !== '' ? h('pre', { className: 'rb-pre rb-integrate-detail' }, last.detail) : null)
+    }
+
     /** Review block: the agent's summary, Approve, and a feedback box. */
-    function ReviewBox({ task, disabled, onApprove, onFeedback, t }) {
+    function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating }) {
       const [feedback, setFeedback] = useState('')
       const [busy, setBusy] = useState(null)
       const [notice, setNotice] = useState(null)
-      const locked = disabled === true || busy !== null
+      const [confirming, setConfirming] = useState(false)
+      const running = integrating !== null && integrating !== undefined
+      const ownBranch = typeof task.target?.branch === 'string' && task.target.branch !== '' && task.target.branch !== project?.baseBranch
+      const locked = disabled === true || busy !== null || running
       const summary = plainText(task.lastSummary)
       const approve = () => {
         setNotice(null)
+        setConfirming(false)
         setBusy('approve')
-        onApprove(task.id).then(() => setNotice(t('review.approved')), () => setNotice(null)).finally(() => setBusy(null))
+        onApprove(task.id).then(
+          (view) => setNotice(view?.integrating?.taskId === task.id ? t('integrate.started') : ownBranch ? null : t('review.approved')),
+          () => setNotice(null),
+        ).finally(() => setBusy(null))
       }
       const send = () => {
         const text = feedback.trim()
@@ -2855,9 +2977,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h('h4', { className: 'rb-section-title' }, t('review.summary')),
         h('pre', { className: 'rb-pre' }, summary === '' ? '—' : summary),
         h('div', { className: 'rb-row' },
-          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: approve },
+          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming(true) : approve },
             busy === 'approve' ? t('review.approving') : t('review.approve')),
-          notice === null ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
+          notice === null || (notice === t('integrate.started') && integrating?.taskId !== task.id)
+            ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
+        confirming ? h(IntegrationConfirmation, { task, project, mode: 'approve', busy: locked, t, onConfirm: approve, onCancel: () => setConfirming(false) }) : null,
         h('label', { className: 'rb-label' }, t('review.feedbackLabel'),
           h('textarea', {
             className: 'rb-input', rows: 3, value: feedback, placeholder: t('review.empty'), disabled: locked,
@@ -2869,6 +2993,24 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('button', {
             type: 'button', className: 'rb-btn', disabled: locked || feedback.trim() === '', onClick: send,
           }, busy === 'feedback' ? t('review.feedbackSending') : t('review.feedbackSend'))))
+    }
+
+    /** Merge for a done task whose branch never reached the base branch. */
+    function MergeBox({ task, project, integrating, disabled, onMerge, t }) {
+      const [confirming, setConfirming] = useState(false)
+      const [busy, setBusy] = useState(false)
+      const locked = disabled === true || busy || (integrating !== null && integrating !== undefined)
+      const merge = () => {
+        setConfirming(false)
+        setBusy(true)
+        Promise.resolve(onMerge(task.id)).catch(() => {}).finally(() => setBusy(false))
+      }
+      return h('div', { className: 'rb-merge' },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('span', { className: 'rb-caption' }, t('integrate.mergeHint', { base: String(project?.baseBranch ?? 'main') })),
+          h('span', { className: 'rb-grow' }),
+          confirming ? null : h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => setConfirming(true) }, t('integrate.merge'))),
+        confirming ? h(IntegrationConfirmation, { task, project, mode: 'merge', busy: locked, t, onConfirm: merge, onCancel: () => setConfirming(false) }) : null)
     }
 
     /** Undecided / Approved / Changes requested, as a badge. */
@@ -3332,6 +3474,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
           }, t('feedback.give'))))
       }
 
+      const status = h(IntegrationStatus, { key: 'integration', task, integrating: handlers?.integrating ?? null, t })
+      children.push(status)
+
+      if (task.status === 'done' && task.mergeable === true && typeof handlers?.merge === 'function') {
+        children.push(h(MergeBox, { key: 'merge', task, project: handlers.project, integrating: handlers.integrating ?? null, disabled, onMerge: handlers.merge, t }))
+      }
+
       children.push(h('div', { key: 'timeline', style: { marginTop: '4px' } },
         h('button', {
           type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': showTimeline,
@@ -3355,7 +3504,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       if (task.status === 'review') {
         children.push(h(ReviewBox, {
-          key: 'review', task, disabled, t,
+          key: 'review', task, disabled, t, project: handlers.project, integrating: handlers.integrating,
           onApprove: (id) => handlers.approve(id),
           onFeedback: (id, text) => handlers.feedback(id, text),
         }))
@@ -4053,7 +4202,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const canOpen = typeof openSession === 'function'
       const handlers = {
         openSession: canOpen ? (id) => openSession(id) : undefined,
-        approve: (id) => perform(() => taskRequest(store, id, 'approve', {}, projectId)).then(() => setNotice(t('review.approved'))),
+        approve: (id) => perform(() => taskRequest(store, id, 'approve', {}, projectId)).then((result) => {
+          const approved = taskIndex(result).get(id)
+          if (approved?.status === 'done' && !approved.integration) setNotice(t('review.approved'))
+          return result
+        }),
+        merge: (id) => perform(() => taskRequest(store, id, 'merge', {}, projectId)),
+        integrating: view?.integrating ?? null,
+        project: view?.project ?? null,
         feedback: (id, text) => perform(() => taskRequest(store, id, 'feedback', { text }, projectId)),
         run: (kind, id) => {
           perform(() => taskRequest(store, id, kind, {}, projectId)).catch(() => {}) // the error is rendered from actionError
@@ -5546,6 +5702,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
         artifactItem: ArtifactItemView,
         compareView: CompareView,
         taskCard: TaskCard,
+        settingsForm: SettingsForm,
+        integrationConfirmation: IntegrationConfirmation,
+        integrationStatus: IntegrationStatus,
         lineDiff: (before, after) => lineDiff(before, after),
         /** The board element itself; `initialProjectId` opens it on a picked project. */
         board: (props) => h(RoadmapBoard, props),

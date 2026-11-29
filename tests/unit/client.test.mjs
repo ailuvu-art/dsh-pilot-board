@@ -3693,3 +3693,109 @@ test('Create links shows the Host warning about a hand-written Codex copy', asyn
     globalThis.fetch = defaultFetch
   }
 })
+
+const PROJECT = { projectId: 'p1', repoName: 'repo', baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abc', verifyCommand: 'npm test' }
+const REVIEW_TASK = {
+  id: 'M1.1', title: 'CI', status: 'review', target: { branch: 'task/m1-1-ci', worktree: '/w/repo-worktrees/m1-1' },
+  integration: null, mergeable: false,
+}
+
+test('the merge plan names the branch, base, check, worktree and branch to delete', () => {
+  const t = translate(locales.en)
+  const text = textOf(face.testHooks().integrationConfirmation({ task: REVIEW_TASK, project: PROJECT, mode: 'approve', busy: false, t, onConfirm() {}, onCancel() {} }))
+  assert.match(text, /Rebase task\/m1-1-ci onto main, then merge it with a merge commit\./)
+  assert.match(text, /npm test/)
+  assert.match(text, /Remove worktree \/w\/repo-worktrees\/m1-1\./)
+  assert.match(text, /Delete branch task\/m1-1-ci\./)
+  assert.match(text, /Approve and merge/)
+  const noCheck = textOf(face.testHooks().integrationConfirmation({ task: { ...REVIEW_TASK, target: { branch: 'b', worktree: null } }, project: { ...PROJECT, verifyCommand: '' }, mode: 'merge', busy: false, t, onConfirm() {}, onCancel() {} }))
+  assert.match(noCheck, /No check command is set/)
+  assert.doesNotMatch(noCheck, /Remove worktree/)
+})
+
+test('the integration status shows progress, then the outcome', () => {
+  const t = translate(locales.en)
+  const hooks = face.testHooks()
+  assert.match(textOf(hooks.integrationStatus({ task: REVIEW_TASK, integrating: { taskId: 'M1.1', step: 'rebase' }, t })), /Merging: rebasing…/)
+  const conflict = { ...REVIEW_TASK, integration: { outcome: 'conflict', text: 'Rebasing stopped.', detail: 'conflict: a.txt', at: 1 } }
+  const text = textOf(hooks.integrationStatus({ task: conflict, integrating: null, t }))
+  assert.match(text, /Conflict — not merged/)
+  assert.match(text, /conflict: a\.txt/)
+  const merged = { ...REVIEW_TASK, status: 'done', integration: { outcome: 'merged', text: 'Merged.', commit: 'abcdef1234', detail: 'Removed worktree /w.', at: 2 } }
+  assert.match(textOf(hooks.integrationStatus({ task: merged, integrating: null, t })), /Merged as abcdef1/)
+  assert.equal(hooks.integrationStatus({ task: { ...REVIEW_TASK }, integrating: null, t }), null)
+})
+
+test('the integration copy renders in Vietnamese', () => {
+  const t = translate(locales.vi)
+  assert.match(textOf(face.testHooks().integrationStatus({ task: REVIEW_TASK, integrating: { taskId: 'M1.1', step: 'check' }, t })), /Đang merge: chạy lệnh kiểm tra…/)
+})
+
+test('merge posts to /tasks/:id/merge', async () => {
+  requests.length = 0
+  face.testHooks().reset('s1')
+  const store = face.testHooks().store('s1')
+  store.projectId = 'p1'
+  await face.testHooks().requests.task('M1.1', 'merge', {}, 's1').catch(() => {})
+  const last = requests.at(-1)
+  assert.deepEqual([last.method, last.url, JSON.parse(last.body)], ['POST', '/api/roadmap-board/tasks/M1.1/merge', { projectId: 'p1' }])
+})
+
+// Keep state across direct renders of one component without mounting the Web GUI.
+function componentHarness() {
+  const values = []
+  let cursor
+  const localFace = registered.factory(() => ({
+    ...stubReact,
+    useState(initial) {
+      const index = cursor++
+      if (!(index in values)) values[index] = typeof initial === 'function' ? initial() : initial
+      return [values[index], next => { values[index] = typeof next === 'function' ? next(values[index]) : next }]
+    },
+  }))
+  return { hooks: localFace.testHooks(), render: (type, props) => { cursor = 0; return type(props) } }
+}
+
+test('approve of a task branch waits for confirmation; cancel sends nothing', () => {
+  const { hooks, render } = componentHarness()
+  const approvals = []
+  const card = deepCardComponent(hooks, REVIEW_TASK, { project: PROJECT, approve: async id => { approvals.push(id) } }, 'ReviewBox')
+  const draw = () => render(card.type, card.props)
+  buttonNamed(draw(), 'Approve').props.onClick()
+  assert.deepEqual(approvals, [])
+  buttonNamed(deep(draw()), 'Cancel').props.onClick()
+  assert.deepEqual(approvals, [])
+  buttonNamed(draw(), 'Approve').props.onClick()
+  buttonNamed(deep(draw()), 'Approve and merge').props.onClick()
+  assert.deepEqual(approvals, ['M1.1'])
+})
+
+function deepCardComponent(hooks, task, handlers, name) {
+  return walk(hooks.taskCard({ task, handlers, now: 1, t: translate(locales.en) })).find(node => node.type?.name === name)
+}
+
+test('done mergeable tasks require confirmation before Merge', () => {
+  const { hooks, render } = componentHarness()
+  const merges = []
+  const handlers = { project: PROJECT, merge: async id => { merges.push(id) } }
+  const done = { ...REVIEW_TASK, status: 'done', mergeable: true }
+  assert.equal(deepCardComponent(hooks, { ...done, mergeable: false }, handlers, 'MergeBox'), undefined)
+  const card = deepCardComponent(hooks, done, handlers, 'MergeBox')
+  const draw = () => render(card.type, card.props)
+  buttonNamed(draw(), 'Merge').props.onClick()
+  assert.deepEqual(merges, [])
+  buttonNamed(deep(draw()), 'Merge').props.onClick()
+  assert.deepEqual(merges, ['M1.1'])
+})
+
+test('settings send an empty check command when cleared', () => {
+  const { hooks, render } = componentHarness()
+  const patches = []
+  const props = { view: { project: PROJECT }, t: translate(locales.en), onClose() {}, onSave: async patch => { patches.push(patch) } }
+  const draw = () => render(hooks.settingsForm, props)
+  const input = walk(draw()).find(node => node.props?.name === 'verifyCommand')
+  assert.equal(input.props.value, 'npm test')
+  input.props.onChange({ target: { value: '  ' } })
+  walk(draw()).find(node => node.type === 'form').props.onSubmit()
+  assert.deepEqual(patches, [{ verifyCommand: '' }])
+})
