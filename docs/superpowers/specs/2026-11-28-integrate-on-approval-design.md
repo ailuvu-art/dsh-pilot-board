@@ -11,11 +11,11 @@ Roadmap: milestone **M8** (§8). Every task follows AGENTS.md: code → code rev
 | Who integrates | The board, with fixed git commands. No agent, no remote, no push. |
 | When | **Approve** on a task in review whose claim has its own branch; **Merge** on a done task whose branch is not in the base branch. |
 | Approve means merged | The `approve` event is recorded only after the merge succeeded. On any stop the task stays in review. |
-| Order | preflight → rebase → check (only if the rebase changed commits) → `merge --no-ff` → cleanup → record. |
+| Order | preflight → rebase → check (if verification is owed by a changed rebase) → `merge --no-ff` → cleanup → record. |
 | Conflict | Abort the rebase or merge, change nothing else, show the conflicting files on the card. The human decides (usually feedback to the agent). |
 | Check | A project setting `verifyCommand` (for example `npm run check && npm test`), run with `/bin/sh -c` in the task worktree, timeout `verifyTimeoutMs` (default 600000). Empty: skipped. |
-| Cleanup | `git worktree remove <path>` (never `--force`) and `git branch -d <branch>` (never `-D`). A refusal is kept and reported; the session is kept. |
-| Consent | Approve and Merge open a confirmation that names the branch, the base branch, the check, the worktree to remove and the branch to delete. Confirming is the human's explicit approval to delete exactly those two (AGENTS.md). |
+| Cleanup | `git worktree remove <path>` (never `--force`) and a guarded ref deletion (exact task tip, exact base tip, proven ancestry, not checked out). A refusal is kept and reported; the session is kept. |
+| Consent | Approve and Merge open a confirmation that names the branch, the base branch, the check, the worktree to remove and the branch to delete. Confirming sends the displayed task’s `integrationToken`, the human's explicit approval to delete exactly those two (AGENTS.md). |
 
 A task claimed without its own branch (Claim here on the base branch, or no recorded branch) is approved as before, without merging.
 
@@ -35,7 +35,7 @@ flowchart LR
   V -->|no| M
   T -->|passes| M[merge --no-ff in the main tree]
   M -->|conflict| C2[merge --abort<br/>conflict on card]
-  M -->|ok| X[cleanup: worktree remove, branch -d]
+  M -->|ok| X[cleanup: worktree remove and guarded ref deletion]
   X --> D[record merged; approve and tell the agent]
 ```
 
@@ -43,9 +43,9 @@ flowchart LR
 
 - The repository has a main working tree (`mainWorktreeRoot`), on the base branch, with no tracked changes and no merge, rebase or cherry-pick in progress. Untracked files are allowed; git itself refuses a merge that would overwrite one.
 - The task branch exists.
-- If the task worktree still exists: it is on the task branch, has no tracked changes and no operation in progress. If it no longer exists, the rebase and check are skipped and the merge is tried directly.
+- If the task worktree still exists, it must be the registered checkout in the same canonical Git common directory, on the full task branch ref, with no tracked changes or Git operation. An occupied path failing those checks blocks integration. A missing checkout skips rebase, but blocks if verification is owed and a check is configured.
 
-**Already merged:** when the branch is already an ancestor of the base branch (a merge done by hand, or an earlier run that stopped after merging), the board skips to cleanup and records `merged` with the base head as the commit. A retry is therefore safe.
+**Already merged:** when the branch is already an ancestor of the base branch (a merge done by hand, or an earlier run that stopped after merging), the board skips the merge itself (any owed check still runs) and records `merged` with the base head as the commit. A retry is therefore safe.
 
 **Merge commit:** message `Merge <task id> <task title>`.
 
@@ -68,6 +68,7 @@ For Approve, `integrate` (merged) and `approve` are two writes: if the task left
 
 - `integration`: the last `integrate` event (`outcome`, `text`, `commit?`, `detail?`, `at`), or null.
 - `target`: `{ branch, worktree }` from the claim, or for a done task from its last claim, or null.
+- `integrationToken`: opaque snapshot token for the own-branch action.
 - `mergeable`: a done task whose `target.branch` is not the base branch and is listed by `git for-each-ref --no-merged=refs/heads/<base> refs/heads/` (read with the roadmap).
 
 **Board view** gains `integrating: { taskId, step } | null` (in memory; lost on restart). One integration runs per project at a time; another request gets `integration-running` (409).
@@ -78,12 +79,12 @@ For Approve, `integrate` (merged) and `approve` are two writes: if the task left
 
 | Route | Behaviour |
 |---|---|
-| `POST /tasks/:id/approve` | With an own branch: starts the integration and answers **202** with the BoardView (carrying `integrating`). Without: approves as before (200). |
+| `POST /tasks/:id/approve` | With an own branch, after matching `confirmation` to the current token: starts the integration and answers **202** with the BoardView (carrying `integrating`). Without: approves as before (200). |
 | `POST /tasks/:id/approve` `{ projectId, merge: false }` | Approves without merging (200), e.g. a branch merged and deleted by hand; `merge` must be a boolean when present (else 400). |
-| `POST /tasks/:id/merge` | Done task with an own branch: starts the integration, 202 with the BoardView. |
+| `POST /tasks/:id/merge` | Done task with an own branch and matching `confirmation`: starts the integration, 202 with the BoardView. |
 | `PUT /projects/:projectId/settings` | Also accepts `verifyCommand` (string, at most 1000 characters, no NUL or newline; `''` clears it). |
 
-New error codes: `integration-running` 409, `not-integrable` 409.
+New error codes: `integration-running` 409, `not-integrable` 409, and `integration-confirmation-required` 409 (missing or stale snapshot; rejected before Git).
 
 ## 5. Board
 
@@ -91,12 +92,15 @@ New error codes: `integration-running` 409, `not-integrable` 409.
 - **Merge** on a `mergeable` done task opens the same confirmation.
 - While `integrating.taskId` is the task: "Merging: rebase…" (the current step); Approve and Merge are disabled for the whole project.
 - The card shows the last `integration`: merged (short sha), conflict (files), check failed (output in a scrollable block), blocked (reason), and the cleanup lines.
+- A failed own-branch approval shows a secondary **Approve without merging** action for explicit recovery. Cancel remains usable while another integration runs, and opening the inline confirmation focuses Cancel. Focus restoration on close is deferred.
 - Settings gains a **Check command** field.
 
 ## 6. Safety
 
 - Branch names are checked like the base branch (no revision characters, no leading `-`) and passed as `refs/heads/<branch>`.
-- Only `git worktree remove` without `--force` and `git branch -d` delete anything; git refuses a dirty worktree and an unmerged branch.
+- Only unforced `git worktree remove` and guarded branch ref deletion remove anything. Revalidate both checkouts and pins before merge and cleanup. Prove task-tip ancestry and compare the task/base refs during deletion.
+- Persist verification debt before rewriting a branch with a configured check. A failed, interrupted or blocked attempt leaves that debt for the next retry; clearing the command explicitly disables checking. Report failed aborts and other unexpected failures durably. Report cleanup failures without losing a verified merge.
+- A delayed mutation response cannot replace a newer streamed view.
 - The check command is set by a human on the board and runs only in the task worktree.
 - A Host restart during a run leaves at most a rebase or merge in progress; the next preflight reports it as `blocked` and the human finishes or aborts it.
 - AGENTS.md and the M1.1 design ("the plugin never deletes worktrees, branches or sessions") are updated: the board deletes a task's worktree and branch only after the human confirms Approve or Merge.

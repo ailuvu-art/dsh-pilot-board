@@ -53,9 +53,10 @@ test('rebaseOnto replays the branch on the base and says whether commits changed
   f.commit(f.wt, 'b.txt', 'b\n', 'task work')
   f.commit(f.main, 'c.txt', 'c\n', 'main moved')
   const moved = await git.rebaseOnto(f.wt, 'main', OPTS)
-  assert.deepEqual(moved, { ok: true, changed: true, conflicts: [] })
+  const tip = f.run(f.wt, 'rev-parse', 'HEAD')
+  assert.deepEqual(moved, { ok: true, changed: true, tip, conflicts: [] })
   assert.ok(fs.existsSync(path.join(f.wt, 'c.txt')))
-  assert.deepEqual(await git.rebaseOnto(f.wt, 'main', OPTS), { ok: true, changed: false, conflicts: [] })
+  assert.deepEqual(await git.rebaseOnto(f.wt, 'main', OPTS), { ok: true, changed: false, tip, conflicts: [] })
 })
 
 test('a rebase conflict is aborted and reported with its files', async (t) => {

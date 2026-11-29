@@ -871,7 +871,7 @@ function hostFor(route) {
     if (answer.deferred === true) {
       let resolve
       const promise = new Promise((done) => { resolve = done })
-      held.push({ entry, resolve: (response) => resolve(respond(answer)) })
+      held.push({ entry, resolve: (response) => resolve(respond(response)) })
       return promise
     }
     return respond(answer)
@@ -3759,7 +3759,7 @@ function componentHarness() {
 test('approve of a task branch waits for confirmation; cancel sends nothing', () => {
   const { hooks, render } = componentHarness()
   const approvals = []
-  const card = deepCardComponent(hooks, REVIEW_TASK, { project: PROJECT, approve: async id => { approvals.push(id) } }, 'ReviewBox')
+  const card = deepCardComponent(hooks, { ...REVIEW_TASK, integrationToken: 'shown-token' }, { project: PROJECT, approve: async (id, body) => { approvals.push([id, body]) } }, 'ReviewBox')
   const draw = () => render(card.type, card.props)
   buttonNamed(draw(), 'Approve').props.onClick()
   assert.deepEqual(approvals, [])
@@ -3767,7 +3767,7 @@ test('approve of a task branch waits for confirmation; cancel sends nothing', ()
   assert.deepEqual(approvals, [])
   buttonNamed(draw(), 'Approve').props.onClick()
   buttonNamed(deep(draw()), 'Approve and merge').props.onClick()
-  assert.deepEqual(approvals, ['M1.1'])
+  assert.deepEqual(approvals, [['M1.1', { confirmation: 'shown-token' }]])
 })
 
 function deepCardComponent(hooks, task, handlers, name) {
@@ -3798,4 +3798,22 @@ test('settings send an empty check command when cleared', () => {
   input.props.onChange({ target: { value: '  ' } })
   walk(draw()).find(node => node.type === 'form').props.onSubmit()
   assert.deepEqual(patches, [{ verifyCommand: '' }])
+})
+
+test('late integration HTTP response cannot overwrite the final SSE view', async () => {
+  await withHost(entry => entry.url.includes('/tasks/') ? { deferred: true } : { view: viewFor('p1') }, async host => {
+    const h = face.testHooks()
+    h.reset('s-merge-race')
+    h.attach('s-merge-race')
+    const store = h.store('s-merge-race')
+    await h.requests.view('p1', 's-merge-race')
+    const pending = h.requests.task('M1.1', 'approve', {}, 's-merge-race')
+    await flush()
+    store.onFrame({ data: JSON.stringify({ ...viewFor('p1', { title: 'Final' }), v: 1, integrating: null }) })
+    host.release(0, { ok: true, view: { ...viewFor('p1', { title: 'Stale' }), integrating: { taskId: 'M1.1', step: 'preflight' } } })
+    await pending
+    assert.equal(store.snapshot.view.title, 'Final')
+    assert.equal(store.snapshot.view.integrating, null)
+    h.reset('s-merge-race')
+  })
 })

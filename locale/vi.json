@@ -126,6 +126,7 @@
   "integrate.confirmApprove": "Duyệt và merge",
   "integrate.confirmMerge": "Merge",
   "integrate.cancel": "Huỷ",
+  "integrate.approveWithoutMerge": "Phê duyệt mà không hợp nhất",
   "integrate.merge": "Merge",
   "integrate.mergeHint": "Branch này chưa vào {base}.",
   "integrate.started": "Đã bắt đầu merge; tiến độ hiện trên card.",

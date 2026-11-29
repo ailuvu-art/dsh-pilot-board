@@ -116,23 +116,34 @@ export function createIntegrator({ service, config, git = gitModule, check = run
 
   /**
    * Check the board side, then start the run in the background.
-   * @param {string} projectId @param {string} taskId @param {'approve'|'merge'} mode
+   * @param {string} projectId @param {string} taskId @param {'approve'|'merge'} mode @param {string|undefined} confirmation
    * @returns {Promise<boolean>} false when the task has no own branch (approve only)
    */
-  async function begin(projectId, taskId, mode) {
+  async function begin(projectId, taskId, mode, confirmation) {
     if (stopped) throw fail('integration-unavailable', 'The board is shutting down; merging is not available until it restarts.')
-    const { task, project } = await service.integrationTarget({ projectId, taskId })
+    const { task, project, verificationPending } = await service.integrationTarget({ projectId, taskId }, { cached: true })
     const wanted = mode === 'approve' ? 'review' : 'done'
     if (task.status !== wanted) throw fail('invalid-transition', `Task ${task.id} is ${task.status}, not ${wanted}.`)
     if (task.target === null || task.target.branch === project.baseBranch) {
-      if (mode === 'approve') return false
+      if (mode === 'approve' && confirmation === undefined) return false
+      if (mode === 'approve') throw fail('integration-confirmation-required', 'The task no longer matches the confirmed integration. Reopen the confirmation.')
       throw fail('not-integrable', `Task ${task.id} has no branch of its own to merge.`)
     }
     if (stopped) throw fail('integration-unavailable', 'The board is shutting down; merging is not available until it restarts.')
     if (running.has(projectId)) throw fail('integration-running', 'Another task of this project is being merged; wait for it to finish.')
+    if (typeof confirmation !== 'string' || confirmation !== task.integrationToken) {
+      throw fail('integration-confirmation-required', 'The confirmation is missing or outdated. Reopen the confirmation and review it again.')
+    }
     service.setIntegrating(projectId, { taskId: task.id, step: 'preflight' })
-    const job = run(projectId, task, project, mode)
-      .catch(error => logger?.warn?.(`roadmap-board: merging ${task.id} failed: ${String(error?.stack ?? error)}`))
+    const job = run(projectId, task, project, mode, verificationPending)
+      .catch(async error => {
+        logger?.warn?.(`roadmap-board: merging ${task.id} failed: ${String(error?.stack ?? error)}`)
+        try {
+          await service.recordIntegration({ projectId, taskId: task.id, outcome: 'blocked', text: 'Integration stopped unexpectedly; inspect Git before retrying.', detail: tail(error?.message ?? error) })
+        } catch (recordError) {
+          logger?.warn?.(`roadmap-board: could not record integration failure: ${String(recordError?.message ?? recordError)}`)
+        }
+      })
       .finally(() => {
         running.delete(projectId)
         try {
@@ -147,7 +158,7 @@ export function createIntegrator({ service, config, git = gitModule, check = run
   }
 
   /** @param {string} projectId @param {any} task @param {{ commonDir: string, baseBranch: string, verifyCommand: string }} project @param {'approve'|'merge'} mode */
-  async function run(projectId, task, project, mode) {
+  async function run(projectId, task, project, mode, verificationPending) {
     const { branch, worktree } = task.target
     const base = project.baseBranch
     const step = name => service.setIntegrating(projectId, { taskId: task.id, step: name })
@@ -167,73 +178,99 @@ export function createIntegrator({ service, config, git = gitModule, check = run
     const main = await git.worktreeStatus(root, gitOptions)
     const mainProblem = notReady(main, base)
     if (mainProblem !== null) return record('blocked', `The main working tree ${root} is not ready: ${mainProblem}. Nothing was changed.`)
-    if (await git.branchHead(root, branch, gitOptions) === null) {
-      // A retry after a merge whose approval failed: only the approval is left (spec §2).
-      if (await mergedEarlier(root, task, base)) {
+    const baseTip = await git.branchHead(root, base, gitOptions)
+    const baseMatches = tip => tip !== null && git.checkoutMatches(root, project.commonDir, base, tip, gitOptions)
+    if (!(await baseMatches(baseTip))) return record('blocked', 'The base checkout or commit changed. Nothing was merged.')
+    let taskTip = await git.branchHead(root, branch, gitOptions)
+    const wantedTree = () => worktree ? git.integrationWorktree(root, worktree, project.commonDir, branch, gitOptions) : null
+    const tree = await wantedTree()
+    if (tree === false) return record('blocked', `Path ${worktree} is not the registered task worktree. Nothing was changed.`)
+    const taskMatches = async () => (await git.branchHead(root, branch, gitOptions)) === taskTip &&
+      (await wantedTree()) === tree && (tree === null || await git.checkoutMatches(tree, project.commonDir, branch, taskTip, gitOptions))
+    if (taskTip === null) {
+      if (!verificationPending && await mergedEarlier(root, task, base) && await baseMatches(baseTip)) {
         return approveMerged(projectId, task, mode, { base, commit: task.integration.commit, notes: ['Already merged earlier; nothing else to clean up.'] })
       }
       return record('blocked', `Branch ${branch} does not exist. Nothing was changed. If it was merged by hand, approve without merging.`)
     }
-    const tree = typeof worktree === 'string' && worktree !== '' ? await git.worktreeStatus(worktree, gitOptions) : { exists: false }
-    if (tree.exists) {
-      const problem = notReady(/** @type {any} */ (tree), branch)
+    if (tree !== null) {
+      const problem = notReady(await git.worktreeStatus(tree, gitOptions), branch)
       if (problem !== null) return record('blocked', `The task worktree ${worktree} is not ready: ${problem}. Nothing was changed.`)
     }
 
-    const already = await git.isAncestor(root, branch, base, gitOptions)
-    let rebased = false
-    if (!already && tree.exists) {
+    const already = await git.commitInBranch(root, taskTip, base, gitOptions)
+    if (!already && tree !== null) {
       if (halted('rebase')) return
       step('rebase')
-      const result = await git.rebaseOnto(worktree, base, gitOptions)
-      if (!result.ok) return record('conflict', `Rebasing ${branch} onto ${base} stopped; it was aborted and nothing changed.`, { detail: conflictDetail(result) })
-      rebased = result.changed
+      if (!(await baseMatches(baseTip)) || !(await taskMatches())) return record('blocked', 'The base or task checkout changed before rebase.')
+      // Persist the debt before Git may rewrite the branch (including unload or an uncertain Git failure).
+      const mayRewrite = !(await git.commitInBranch(root, baseTip, branch, gitOptions))
+      if (mayRewrite && project.verifyCommand !== '' && !verificationPending) {
+        await record('blocked', 'Verification is pending if the rebase changes the task branch.', { verificationPending: true })
+      }
+      if (halted('rebase')) return
+      if (!(await baseMatches(baseTip)) || !(await taskMatches())) return record('blocked', 'The base or task checkout changed before rebase.')
+      const result = await git.rebaseOnto(tree, base, { ...gitOptions, commonDir: project.commonDir, baseTip, taskTip, taskBranch: branch })
+      if (!result.ok) return record('conflict', `Rebasing ${branch} onto ${base} stopped; it was aborted and nothing changed.`, { detail: conflictDetail(result), verificationPending: Boolean(verificationPending) })
+      verificationPending ||= result.changed && project.verifyCommand !== ''
+      taskTip = result.tip
     }
-    if (rebased && project.verifyCommand !== '') {
+    if (verificationPending && project.verifyCommand !== '') {
+      if (tree === null || !(await taskMatches())) return record('blocked', 'Verification is owed, but the registered task worktree or tip is unavailable.')
       if (halted('check')) return
       step('check')
       const controller = new AbortController()
       checks.add(controller)
       let checked
       try {
-        checked = await check(project.verifyCommand, worktree, { timeoutMs: config.verifyTimeoutMs, signal: controller.signal })
+        checked = await check(project.verifyCommand, tree, { timeoutMs: config.verifyTimeoutMs, signal: controller.signal })
       } finally {
         checks.delete(controller)
       }
       if (halted('the merge')) return
-      if (!checked.ok) return record('check-failed', `The check failed after rebasing ${branch} onto ${base}; nothing was merged. The branch keeps the rebase.`, { detail: checked.output })
+      if (!checked.ok) return record('check-failed', `The check failed after rebasing ${branch} onto ${base}; nothing was merged. The branch keeps the rebase.`, { detail: checked.output, verificationPending: true })
     }
 
-    // The board may have moved on meanwhile; a merge is only recorded in the wanted state.
     if (halted('the merge')) return
-    const { task: current } = await service.integrationTarget({ projectId, taskId: task.id })
+    const { task: current, project: currentProject } = await service.integrationTarget({ projectId, taskId: task.id })
     if (current.status !== wanted) {
       logger?.warn?.(`roadmap-board: not merging ${task.id}: task ${task.id} is ${current.status}, not ${wanted}. Nothing was merged.`)
       return
     }
+    if (current.integrationToken !== task.integrationToken || currentProject.commonDir !== project.commonDir || currentProject.baseBranch !== base || currentProject.verifyCommand !== project.verifyCommand ||
+        current.target?.branch !== branch || current.target?.worktree !== worktree || !(await baseMatches(baseTip)) || !(await taskMatches()) ||
+        (tree !== null && notReady(await git.worktreeStatus(tree, gitOptions), branch) !== null)) {
+      return record('blocked', 'The confirmed settings, base checkout, or task checkout changed. Nothing was merged.')
+    }
     if (halted('the merge')) return
 
-    // From here on the run is not interrupted: merge, cleanup, record and approve belong together.
-    let commit
-    if (already) {
-      commit = await git.branchHead(root, base, gitOptions)
-    } else {
+    let commit = baseTip
+    if (!already) {
       step('merge')
-      const merged = await git.mergeNoFf(root, branch, `Merge ${task.id} ${task.title}`, gitOptions)
+      const merged = await git.mergeNoFf(root, branch, `Merge ${task.id} ${task.title}`, { ...gitOptions, commonDir: project.commonDir, baseBranch: base, baseTip, taskTip })
       if (!merged.ok) return record('conflict', `Merging ${branch} into ${base} stopped; it was aborted.`, { detail: conflictDetail(merged) })
       commit = merged.commit
     }
-
-    step('cleanup')
-    const notes = []
-    if (tree.exists) {
-      const removed = await git.removeWorktree(root, worktree, gitOptions)
-      notes.push(removed.ok ? `Removed worktree ${worktree}.` : `Kept worktree ${worktree}: ${removed.message}`)
+    if (!(await baseMatches(commit)) || !(await git.commitInBranch(root, taskTip, base, gitOptions))) {
+      return record('blocked', 'Could not verify that the base checkout contains the exact task tip; cleanup was skipped.')
     }
-    const deleted = await git.deleteBranch(root, branch, gitOptions)
-    notes.push(deleted.ok ? `Deleted branch ${branch}.` : `Kept branch ${branch}: ${deleted.message}`)
 
-    await record('merged', already ? `${branch} was already in ${base}.` : `Merged ${branch} into ${base} as ${String(commit).slice(0, 7)}.`, { commit, detail: notes.join('\n') })
+    const notes = []
+    try {
+      step('cleanup')
+      if (!(await baseMatches(commit)) || !(await taskMatches()) || !(await git.commitInBranch(root, taskTip, base, gitOptions))) {
+        throw new Error('The base or task checkout changed after merge.')
+      }
+      if (tree !== null) {
+        const removed = await git.removeWorktree(root, tree, gitOptions)
+        notes.push(removed.ok ? `Removed worktree ${worktree}.` : `Kept worktree ${worktree}: ${removed.message}`)
+      }
+      const deleted = await git.deleteBranch(root, branch, { ...gitOptions, commonDir: project.commonDir, baseBranch: base, baseTip: commit, taskTip })
+      notes.push(deleted.ok ? `Deleted branch ${branch}.` : `Kept branch ${branch}: ${deleted.message}`)
+    } catch (error) {
+      notes.push(`Cleanup stopped: ${String(error?.message ?? error)}`)
+    }
+    await record('merged', already ? `${branch} was already in ${base}.` : `Merged ${branch} into ${base} as ${String(commit).slice(0, 7)}.`, { commit, detail: notes.join('\n'), verificationPending: false })
     await approveMerged(projectId, task, mode, { base, commit, notes })
   }
 
@@ -262,11 +299,11 @@ export function createIntegrator({ service, config, git = gitModule, check = run
   }
 
   return {
-    /** @param {{ projectId: string, taskId: string }} op @returns {Promise<boolean>} */
-    approve: ({ projectId, taskId }) => begin(String(projectId), String(taskId), 'approve'),
-    /** @param {{ projectId: string, taskId: string }} op */
-    async merge({ projectId, taskId }) {
-      await begin(String(projectId), String(taskId), 'merge')
+    /** @param {{ projectId: string, taskId: string, confirmation?: string }} op @returns {Promise<boolean>} */
+    approve: ({ projectId, taskId, confirmation }) => begin(String(projectId), String(taskId), 'approve', confirmation),
+    /** @param {{ projectId: string, taskId: string, confirmation?: string }} op */
+    async merge({ projectId, taskId, confirmation }) {
+      await begin(String(projectId), String(taskId), 'merge', confirmation)
     },
     /** Resolves when the project's running integration (if any) has finished. */
     settled: projectId => running.get(String(projectId)) ?? Promise.resolve(),

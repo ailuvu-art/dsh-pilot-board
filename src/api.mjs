@@ -494,6 +494,9 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       const action = task[2]
       const body = await readBody(req)
       const projectId = requiredString(body, 'projectId')
+      if (action === 'approve' || action === 'merge') {
+        if (body.confirmation !== undefined && (typeof body.confirmation !== 'string' || !/^[a-f0-9]{64}$/.test(body.confirmation))) throw badRequest('confirmation must be the integration confirmation token.')
+      }
       if (action === 'approve') {
         // `merge: false`: the human approves without merging, e.g. a branch merged by hand.
         if (body.merge !== undefined && typeof body.merge !== 'boolean') throw badRequest('merge must be a boolean.')
@@ -501,14 +504,15 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
         if (!merge && service.view(projectId).integrating?.taskId === taskId) {
           throw fail('integration-running', `Task ${taskId} is being merged; wait for it to finish.`)
         }
-        if (merge && integrator !== undefined && integrator !== null && await integrator.approve({ projectId, taskId })) {
+        if (merge && integrator !== undefined && integrator !== null && await integrator.approve({ projectId, taskId, confirmation: body.confirmation })) {
           return sendJson(res, 202, service.view(projectId))
         }
-        return sendJson(res, 200, await service.approve({ projectId, taskId }))
+        if (merge && body.confirmation !== undefined) throw fail('integration-confirmation-required', 'The confirmed integration is no longer available.')
+        return sendJson(res, 200, await service.approve({ projectId, taskId, directOnly: merge }))
       }
       if (action === 'merge') {
         if (integrator === undefined || integrator === null) throw fail('not-integrable', 'Merging is not available on this Host.')
-        await integrator.merge({ projectId, taskId })
+        await integrator.merge({ projectId, taskId, confirmation: body.confirmation })
         return sendJson(res, 202, service.view(projectId))
       }
       if (action === 'reopen') return sendJson(res, 200, await service.reopen({ projectId, taskId }))

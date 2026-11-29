@@ -302,6 +302,7 @@ window.__ModuleLoader__.load({
         'integrate.confirmApprove': 'Approve and merge',
         'integrate.confirmMerge': 'Merge',
         'integrate.cancel': 'Cancel',
+        'integrate.approveWithoutMerge': 'Approve without merging',
         'integrate.merge': 'Merge',
         'integrate.mergeHint': 'This branch is not in {base} yet.',
         'integrate.started': 'Merging started; the card shows the progress.',
@@ -712,6 +713,7 @@ window.__ModuleLoader__.load({
         'integrate.confirmApprove': 'Duyệt và merge',
         'integrate.confirmMerge': 'Merge',
         'integrate.cancel': 'Huỷ',
+        'integrate.approveWithoutMerge': 'Phê duyệt mà không hợp nhất',
         'integrate.merge': 'Merge',
         'integrate.mergeHint': 'Branch này chưa vào {base}.',
         'integrate.started': 'Đã bắt đầu merge; tiến độ hiện trên card.',
@@ -1177,6 +1179,7 @@ window.__ModuleLoader__.load({
         key,
         sessionId,
         attached: 0,
+        streamRevision: 0,
         detachTimer: null,
         mode: sessionId === null ? 'project' : 'session',
         projectId: null,
@@ -1473,7 +1476,7 @@ window.__ModuleLoader__.load({
         }
         // A complete view arrived: no resync read is needed for this connection.
         if (needView === true && payload.updatedAt !== undefined) needView = false
-        applyView(store, payload)
+        if (store.source === source && applyView(store, payload)) store.streamRevision += 1
         closeHealthTimer(store)
         let healthy = false
         store.onHealthy = () => {
@@ -1562,6 +1565,7 @@ window.__ModuleLoader__.load({
     async function mutate(store, projectId, path, { method = 'POST', body } = {}) {
       if (store === null || projectId === null || projectId === '') throw new BoardError('missing-project', 'No project selected.')
       const generation = store.generation
+      const streamRevision = store.streamRevision
       report(store, true)
       let state
       try {
@@ -1569,7 +1573,10 @@ window.__ModuleLoader__.load({
       } finally {
         report(store, false)
       }
-      if (current(store, generation, projectId)) applyView(store, state, projectId)
+      if (current(store, generation, projectId)) {
+        if (store.streamRevision === streamRevision || (state?.viewRevision > (store.view?.viewRevision ?? Infinity))) applyView(store, state, projectId)
+        return store.view
+      }
       return state
     }
 
@@ -2919,7 +2926,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h('p', { className: 'rb-caption' }, t('integrate.confirmStop')),
         h('div', { className: 'rb-row' },
           h('span', { className: 'rb-grow' }),
-          h('button', { type: 'button', className: 'rb-btn', disabled: busy === true, onClick: onCancel }, t('integrate.cancel')),
+          h('button', { type: 'button', className: 'rb-btn', autoFocus: true, onClick: onCancel }, t('integrate.cancel')),
           h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy === true, onClick: onConfirm },
             mode === 'approve' ? t('integrate.confirmApprove') : t('integrate.confirmMerge'))))
     }
@@ -2954,11 +2961,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const ownBranch = typeof task.target?.branch === 'string' && task.target.branch !== '' && task.target.branch !== project?.baseBranch
       const locked = disabled === true || busy !== null || running
       const summary = plainText(task.lastSummary)
-      const approve = () => {
+      const approve = (body = {}) => {
         setNotice(null)
         setConfirming(false)
         setBusy('approve')
-        onApprove(task.id).then(
+        onApprove(task.id, body).then(
           (view) => setNotice(view?.integrating?.taskId === task.id ? t('integrate.started') : ownBranch ? null : t('review.approved')),
           () => setNotice(null),
         ).finally(() => setBusy(null))
@@ -2977,11 +2984,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h('h4', { className: 'rb-section-title' }, t('review.summary')),
         h('pre', { className: 'rb-pre' }, summary === '' ? '—' : summary),
         h('div', { className: 'rb-row' },
-          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming(true) : approve },
+          confirming ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming({ task, project }) : () => approve() },
             busy === 'approve' ? t('review.approving') : t('review.approve')),
+          !confirming && ownBranch && ['blocked', 'conflict', 'check-failed'].includes(task.integration?.outcome)
+            ? h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => approve({ merge: false }) }, t('integrate.approveWithoutMerge')) : null,
           notice === null || (notice === t('integrate.started') && integrating?.taskId !== task.id)
             ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
-        confirming ? h(IntegrationConfirmation, { task, project, mode: 'approve', busy: locked, t, onConfirm: approve, onCancel: () => setConfirming(false) }) : null,
+        confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'approve', busy: locked, t, onConfirm: () => approve({ confirmation: confirming.task.integrationToken }), onCancel: () => setConfirming(false) }) : null,
         h('label', { className: 'rb-label' }, t('review.feedbackLabel'),
           h('textarea', {
             className: 'rb-input', rows: 3, value: feedback, placeholder: t('review.empty'), disabled: locked,
@@ -3003,14 +3012,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const merge = () => {
         setConfirming(false)
         setBusy(true)
-        Promise.resolve(onMerge(task.id)).catch(() => {}).finally(() => setBusy(false))
+        Promise.resolve(onMerge(task.id, { confirmation: confirming.task.integrationToken })).catch(() => {}).finally(() => setBusy(false))
       }
       return h('div', { className: 'rb-merge' },
         h('div', { className: 'rb-row rb-wrap' },
           h('span', { className: 'rb-caption' }, t('integrate.mergeHint', { base: String(project?.baseBranch ?? 'main') })),
           h('span', { className: 'rb-grow' }),
-          confirming ? null : h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => setConfirming(true) }, t('integrate.merge'))),
-        confirming ? h(IntegrationConfirmation, { task, project, mode: 'merge', busy: locked, t, onConfirm: merge, onCancel: () => setConfirming(false) }) : null)
+          confirming ? null : h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => setConfirming({ task, project }) }, t('integrate.merge'))),
+        confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'merge', busy: locked, t, onConfirm: merge, onCancel: () => setConfirming(false) }) : null)
     }
 
     /** Undecided / Approved / Changes requested, as a badge. */
@@ -3505,7 +3514,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       if (task.status === 'review') {
         children.push(h(ReviewBox, {
           key: 'review', task, disabled, t, project: handlers.project, integrating: handlers.integrating,
-          onApprove: (id) => handlers.approve(id),
+          onApprove: handlers.approve,
           onFeedback: (id, text) => handlers.feedback(id, text),
         }))
       }
@@ -4202,12 +4211,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const canOpen = typeof openSession === 'function'
       const handlers = {
         openSession: canOpen ? (id) => openSession(id) : undefined,
-        approve: (id) => perform(() => taskRequest(store, id, 'approve', {}, projectId)).then((result) => {
+        approve: (id, body) => perform(() => taskRequest(store, id, 'approve', body, projectId)).then((result) => {
           const approved = taskIndex(result).get(id)
           if (approved?.status === 'done' && !approved.integration) setNotice(t('review.approved'))
           return result
         }),
-        merge: (id) => perform(() => taskRequest(store, id, 'merge', {}, projectId)),
+        merge: (id, body) => perform(() => taskRequest(store, id, 'merge', body, projectId)),
         integrating: view?.integrating ?? null,
         project: view?.project ?? null,
         feedback: (id, text) => perform(() => taskRequest(store, id, 'feedback', { text }, projectId)),
