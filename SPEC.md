@@ -151,6 +151,7 @@ All tools resolve the project from the calling session's working directory. They
 | `roadmap_block` | `task_id`, `reason` | Confirmation |
 | `roadmap_unblock` | `task_id`, `text?` | Confirmation |
 | `roadmap_submit_revision` | `type` (`spec`\|`plan`), `content` | New revision ID, type, task, author, content length and its read route; never the content |
+| `roadmap_attach_artifact` | `revision_id`, `kind` (`html`\|`mermaid`), `title`, `content` | New artifact ID, the revision it is on, kind, title, length and its read route; never the content (§10.5) |
 
 - Revisions (M3.1) are append-only rows in their own `revisions` table, outside the compactable ledger. The caller must hold the task `in_progress`; author and task come from that claim. Content is stored exactly. Read one with `GET /projects/:projectId/revisions/:revisionId` (lowercase canonical UUID). Since M3.3 a new row also stores `number` (v1, v2 … per task and type, assigned in the project write slot) and `at` (submission ms); M3.1 rows without them stay valid and sort first. The tool result names the version. Codes: `invalid-revision` (400, bad type or blank content), `invalid-revision-id` (400), `unknown-revision` (404, also for another project's revision), `revision-id-collision` (500), `unavailable` (503, no revision storage).
 
@@ -245,6 +246,8 @@ interface LedgerEvent {
 // Active domain dsh_roadmap_board_v2 also holds:
 //   table revisions, key = revision UUID: Revision (§6), immutable
 //   table decisions, key = revision UUID: { revisionId, projectId, taskId, entries: DecisionEntry[] } (§10.3)
+//   table artifacts, key = artifact UUID: Artifact (§10.5), immutable
+//   table revision_feedback, key = feedback UUID: RevisionFeedback (§10.5), append-only
 interface FeedbackRecord {         // domain dsh_roadmap_board_feedback_v1, table feedback, key = encoding of [projectId, id]
   id: string
   projectId: string
@@ -337,6 +340,9 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | GET | `/projects/:projectId/revisions/:revisionId` | — | `Revision` (§6) |
 | GET | `/projects/:projectId/revisions/:revisionId/decision` | — | `DecisionView` (§10.3) |
 | POST | `/projects/:projectId/revisions/:revisionId/decision` | `{ decision: 'approve' \| 'request-changes', reason?, expectedVersion }` | `DecisionView` (§10.3) |
+| GET | `/projects/:projectId/revisions/:revisionId/feedback` | — | `{ feedback: RevisionFeedback[] }` (§10.5) |
+| POST | `/projects/:projectId/revisions/:revisionId/feedback` | `{ text, artifactId? }` | 201 `{ feedback: RevisionFeedback }` (§10.5) |
+| GET | `/projects/:projectId/artifacts/:artifactId` | — | `Artifact` (§10.5) |
 
 Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404), `integration-running` (409, another task of the project is being merged) and `not-integrable` (409, merge of a task without its own branch, or no integrator on the Host). An error may carry extra fields (`feedback-conflict` adds `feedback`).
 
@@ -388,6 +394,16 @@ M3.3 (docs/superpowers/specs/2026-11-28-revision-review-board-design.md). `Revis
 - Storing a revision or recording a decision republishes the project's current BoardView, so an open board re-reads the list.
 - A task card with revisions shows a collapsed section with the count and how many await a decision. Each revision shows its type and version, full ID, author, time and current decision; opened, its content (plain text), its decision history (newest first, with reasons) and the decision form: one reason box, Approve (reason optional) and Request changes (needs a reason). A decision carries the version the row showed; `stale-decision` shows a notice, keeps the reason draft and re-reads the list.
 - Compare: for a type with two or more revisions, pick two (default previous → latest) for a line diff; very large inputs show a notice instead.
+
+### 10.5 Artifacts and feedback on a revision
+
+M4.1 (docs/superpowers/specs/2026-11-29-revision-artifacts-design.md). Both name exactly one revision ID; publishing a newer revision never moves, copies or hides them.
+
+- `Artifact` = `{ id, projectId, taskId, revisionId, kind: 'html'|'mermaid', title, content, author, at }`, attached with `roadmap_attach_artifact` by the session holding that revision's task `in_progress`. Title: one nonblank line ≤ 200 characters; content: nonblank, ≤ 200,000 characters. Immutable. Codes: `invalid-artifact` (400), `invalid-revision-id` (400), `unknown-revision` (404), `not-claim-holder` (403, no in-progress claim or another task's revision), `unavailable` (503).
+- `RevisionFeedback` = `{ id, projectId, taskId, revisionId, artifactId: string|null, text, actor, at }`, posted by the board (actor `human`, never a payload field). Text nonblank ≤ 10,000 characters; `artifactId` must be an artifact of the same revision. Append-only. Codes: `invalid-feedback` (400), `invalid-artifact-id` (400), `unknown-artifact` (404, also an artifact of another revision), `unknown-revision` (404), `unavailable` (503). Other methods 405 `Allow: GET, POST`.
+- `GET /artifacts/:artifactId`: `invalid-artifact-id` (400), `unknown-artifact` (404, also another project's), `unavailable` (503); other methods 405 `Allow: GET`.
+- `RevisionSummary` (§10.4) also carries `artifacts` (each without `content`, plus `length`) and `feedback`, each oldest first; `[]` without their storage. Attaching or posting feedback republishes the BoardView.
+- Board: an opened revision lists its artifacts (kind, title, full ID, author, time; **Show source** as plain text — previews are M4.2/M4.3) and its feedback (newest first, with the artifact it is about) and a feedback form with a target select (the revision or one of its artifacts). The collapsed row shows the artifact and feedback counts.
 
 ### 10.5 Agent activity on task cards
 

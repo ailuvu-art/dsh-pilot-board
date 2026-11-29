@@ -51,7 +51,15 @@
  * @typedef {{ revisionId: string, projectId: string, taskId: string, version: number,
  *             current: DecisionEntry|null, history: DecisionEntry[] }} DecisionView
  * @typedef {{ get: (key: string) => DecisionRow|undefined, put: (key: string, value: DecisionRow) => Promise<void> }} DecisionTable
- * @typedef {Omit<StoredRevision, 'content'> & { version: number, length: number, decision: DecisionView|null }} RevisionSummary
+ * @typedef {'html'|'mermaid'} ArtifactKind
+ * @typedef {{ id: string, projectId: string, taskId: string, revisionId: string, kind: ArtifactKind, title: string,
+ *             content: string, author: string, at: number }} Artifact
+ * @typedef {Omit<Artifact, 'content'> & { length: number }} ArtifactSummary
+ * @typedef {{ id: string, projectId: string, taskId: string, revisionId: string, artifactId: string|null,
+ *             text: string, actor: string, at: number }} RevisionFeedback
+ * @typedef {{ get: (key: string) => any, entries: () => Iterable<[string, any]>, put: (key: string, value: any) => Promise<void> }} RowTable
+ * @typedef {Omit<StoredRevision, 'content'> & { version: number, length: number, decision: DecisionView|null,
+ *             artifacts: ArtifactSummary[], feedback: RevisionFeedback[] }} RevisionSummary
  */
 
 import { randomUUID } from 'node:crypto'
@@ -84,8 +92,19 @@ const MAX_DECISION_REASON = 10_000
 /** The revision types (M3.1), in board order: spec before its implementation steps. */
 const REVISION_TYPES = Object.freeze(['spec', 'plan'])
 
+/** M4.1: visual design artifacts an agent attaches to one exact revision. */
+const ARTIFACT_KINDS = Object.freeze(['html', 'mermaid'])
+const MAX_ARTIFACT_TITLE = 200
+const MAX_ARTIFACT_CONTENT = 200_000
+/** Bound on one revision feedback entry, well inside the HTTP body limit. */
+const MAX_REVISION_FEEDBACK = 10_000
+const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
 /** Code-unit order, locale independent. @param {string} a @param {string} b */
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+
+/** Creation order of artifact and feedback rows: time, then ID. @param {{ at: number, id: string }} a @param {{ at: number, id: string }} b */
+const compareCreated = (a, b) => (a.at ?? 0) - (b.at ?? 0) || compareText(a.id, b.id)
 
 /**
  * Submission order within one task and type (M3.3): the stored number, then
@@ -356,6 +375,8 @@ function deriveView(parsed, record) {
  * @param {(sessionId: string, message: string) => Promise<{ ok: boolean, code?: string }>} [options.deliverFeedback]
  * @param {RevisionTable} [options.revisions]
  * @param {DecisionTable} [options.decisions] M3.2 decision rows, keyed by revision ID
+ * @param {RowTable} [options.artifacts] M4.1 artifact rows, keyed by artifact ID
+ * @param {RowTable} [options.revisionFeedback] M4.1 revision feedback rows, keyed by feedback ID
  * @param {QuestionDelivery} [options.questionDelivery]
  * @param {{ info?: Function, warn?: Function }} [options.logger]
  * @returns {RoadmapService}
@@ -365,6 +386,8 @@ export function createRoadmapService({
   archives,
   revisions,
   decisions,
+  artifacts,
+  revisionFeedback,
   config,
   git = gitModule,
   now = Date.now,
@@ -896,6 +919,66 @@ export function createRoadmapService({
     return undefined
   }
 
+  /** M4.1: a stored artifact row that is what its key says, in this project. @param {string} key @param {any} row @param {string} projectId */
+  function isArtifactRow(key, row, projectId) {
+    return row?.id === key && row.projectId === projectId && typeof row.revisionId === 'string' && typeof row.taskId === 'string'
+      && ARTIFACT_KINDS.includes(row.kind) && typeof row.title === 'string' && typeof row.content === 'string'
+  }
+
+  /** M4.1: a stored revision feedback row that is what its key says, in this project. @param {string} key @param {any} row @param {string} projectId */
+  function isFeedbackRow(key, row, projectId) {
+    return row?.id === key && row.projectId === projectId && typeof row.revisionId === 'string' && typeof row.taskId === 'string'
+      && typeof row.text === 'string' && (row.artifactId === null || typeof row.artifactId === 'string')
+  }
+
+  /**
+   * One project's rows of an M4.1 table, grouped by the revision they name and
+   * sorted by creation. A row is only ever shown on that revision.
+   * @param {RowTable|undefined} rows @param {string} projectId @param {(key: string, row: any, projectId: string) => boolean} valid
+   * @returns {Map<string, any[]>}
+   */
+  function byRevision(rows, projectId, valid) {
+    /** @type {Map<string, any[]>} */
+    const grouped = new Map()
+    if (rows === undefined || rows === null) return grouped
+    for (const [key, row] of rows.entries()) {
+      if (!valid(key, row, projectId)) continue
+      if (!grouped.has(row.revisionId)) grouped.set(row.revisionId, [])
+      grouped.get(row.revisionId).push(row)
+    }
+    for (const group of grouped.values()) group.sort(compareCreated)
+    return grouped
+  }
+
+  /**
+   * A fresh UUID that no row of `rows` (or a write in flight) uses.
+   * @param {RowTable} rows @param {string} what
+   */
+  function newRowId(rows, what) {
+    const id = randomUUID()
+    if (pendingRevisionIds.has(id) || rows.get(id) !== undefined) {
+      throw new RoadmapError(`${what}-id-collision`, `Could not allocate a unique ${what} ID.`, 500)
+    }
+    return id
+  }
+
+  /** Store a new row under its fresh ID, reserving the ID while the write runs. @param {RowTable} rows @param {string} id @param {any} row */
+  async function putNewRow(rows, id, row) {
+    pendingRevisionIds.add(id)
+    try {
+      await rows.put(id, row)
+    } finally {
+      pendingRevisionIds.delete(id)
+    }
+  }
+
+  /** Republish the shown view of a project, so open boards re-read their lists. @param {string} projectId */
+  function republishShown(projectId) {
+    // Only a view of this project: a placeholder would blank the board.
+    const shown = live.get(projectId)?.view
+    if (shown?.project?.projectId === projectId) publish(projectId, shown)
+  }
+
   /** @param {BoardCaller} op @param {string} questionId
    * @param {{ reconcile: true } | { retry: true } | { retry: false, text: unknown }} request */
   async function answerQuestion(op, questionId, request) {
@@ -1144,6 +1227,9 @@ export function createRoadmapService({
       }
       const groups = [...byTask.values()].sort((a, b) => compareText(a[0].taskId, b[0].taskId)
         || REVISION_TYPES.indexOf(a[0].type) - REVISION_TYPES.indexOf(b[0].type))
+      // M4.1: attachments are listed on the revision they name, never on a later one.
+      const artifactRows = byRevision(artifacts, projectId, isArtifactRow)
+      const feedbackRows = byRevision(revisionFeedback, projectId, isFeedbackRow)
       /** @type {RevisionSummary[]} */
       const list = []
       for (const group of groups) {
@@ -1155,6 +1241,11 @@ export function createRoadmapService({
             version: position + 1,
             length: content.length,
             decision: decisions === undefined || decisions === null ? null : decisionView(row, ownDecisionRow(row)),
+            artifacts: (artifactRows.get(row.id) ?? []).filter(item => item.taskId === row.taskId).map(item => {
+              const { content: source, ...summary } = structuredClone(item)
+              return { ...summary, length: source.length }
+            }),
+            feedback: (feedbackRows.get(row.id) ?? []).filter(item => item.taskId === row.taskId).map(item => structuredClone(item)),
           })
         })
       }
@@ -1222,10 +1313,107 @@ export function createRoadmapService({
         const next = { revisionId: revision.id, projectId: revision.projectId, taskId: revision.taskId, entries: [...(row?.entries ?? []), entry] }
         await decisions.put(revision.id, next)
         // Every open board (another tab too) re-reads the revision list.
-        // Only a view of this project: a placeholder would blank the board.
-        const shown = live.get(revision.projectId)?.view
-        if (shown?.project?.projectId === revision.projectId) publish(revision.projectId, shown)
+        republishShown(revision.projectId)
         return decisionView(revision, next)
+      })
+    },
+
+    /**
+     * Attach a visual design artifact to one exact revision of the task this
+     * session holds in progress (M4.1). The row names that revision only, so
+     * a later revision never shows or inherits it. Immutable once stored.
+     * @param {Caller} op @param {{ revisionId: unknown, kind: unknown, title: unknown, content: unknown }} input
+     * @returns {Promise<Artifact>}
+     */
+    async attachArtifact(op, { revisionId, kind, title, content }) {
+      const sessionId = op?.sessionId
+      if (!isPlainString(sessionId)) throw fail('invalid-transition', 'the tool call has no session id')
+      if (!ARTIFACT_KINDS.includes(/** @type {any} */ (kind))) {
+        throw new RoadmapError('invalid-artifact', 'An artifact kind is "html" or "mermaid".', 400)
+      }
+      if (typeof title !== 'string' || title.trim() === '' || /[\r\n]/.test(title) || title.trim().length > MAX_ARTIFACT_TITLE) {
+        throw new RoadmapError('invalid-artifact', `An artifact title is one nonblank line of at most ${MAX_ARTIFACT_TITLE} characters.`, 400)
+      }
+      if (typeof content !== 'string' || content.trim() === '' || content.length > MAX_ARTIFACT_CONTENT) {
+        throw new RoadmapError('invalid-artifact', `Artifact content must be nonblank and at most ${MAX_ARTIFACT_CONTENT} characters.`, 400)
+      }
+      const projectId = await projectForCwd(op.cwd)
+      return serialize(projectId, async () => {
+        const record = requireRecord(projectId)
+        const view = viewOf(record, await readRoadmap(record))
+        const taskId = ownTaskOf(view, sessionId)
+        if (taskId === null || findTask(view, taskId)?.task.status !== 'in_progress') {
+          throw fail('not-claim-holder', 'An in-progress task claim is required to attach an artifact.')
+        }
+        const revision = api.getRevision({ projectId, revisionId: /** @type {string} */ (revisionId) })
+        if (revision.taskId !== taskId) {
+          throw fail('not-claim-holder', `Revision ${revision.id} belongs to ${revision.taskId}; attach artifacts only to revisions of ${taskId}, the task this session holds.`)
+        }
+        if (artifacts === undefined || artifacts === null) throw new RoadmapError('unavailable', 'Artifact storage is unavailable.', 503)
+        const id = newRowId(artifacts, 'artifact')
+        /** @type {Artifact} */
+        const row = {
+          id, projectId, taskId, revisionId: revision.id, kind: /** @type {ArtifactKind} */ (kind), title: title.trim(), content, author: sessionId, at: now(),
+        }
+        await putNewRow(artifacts, id, row)
+        publish(projectId, view)
+        return structuredClone(row)
+      })
+    },
+
+    /** One artifact with its content (M4.1). @param {{ projectId: string, artifactId: string }} query @returns {Artifact} */
+    getArtifact({ projectId, artifactId }) {
+      if (typeof artifactId !== 'string' || !CANONICAL_UUID.test(artifactId)) {
+        throw new RoadmapError('invalid-artifact-id', 'A canonical artifact UUID is required.', 400)
+      }
+      requireRecord(projectId)
+      if (artifacts === undefined || artifacts === null) throw new RoadmapError('unavailable', 'Artifact storage is unavailable.', 503)
+      const row = artifacts.get(artifactId)
+      if (!isArtifactRow(artifactId, row, projectId)) throw new RoadmapError('unknown-artifact', 'Artifact not found in this project.', 404)
+      return structuredClone(row)
+    },
+
+    /**
+     * The feedback on one exact revision (M4.1), oldest first.
+     * @param {{ projectId: string, revisionId: string }} query @returns {{ feedback: RevisionFeedback[] }}
+     */
+    listRevisionFeedback({ projectId, revisionId }) {
+      const revision = api.getRevision({ projectId, revisionId })
+      if (revisionFeedback === undefined || revisionFeedback === null) throw new RoadmapError('unavailable', 'Feedback storage is unavailable.', 503)
+      const rows = (byRevision(revisionFeedback, revision.projectId, isFeedbackRow).get(revision.id) ?? []).filter(row => row.taskId === revision.taskId)
+      return { feedback: rows.map(row => structuredClone(row)) }
+    },
+
+    /**
+     * Record human feedback on one exact revision (M4.1), optionally about one
+     * of that revision's artifacts. Append-only; never moved to another revision.
+     * @param {{ projectId: string, revisionId: string, artifactId?: unknown, text: unknown }} input
+     * @param {string} [actor]
+     * @returns {Promise<RevisionFeedback>}
+     */
+    async addRevisionFeedback({ projectId, revisionId, artifactId, text }, actor = 'human') {
+      const revision = api.getRevision({ projectId, revisionId })
+      if (typeof text !== 'string' || text.trim() === '' || text.length > MAX_REVISION_FEEDBACK) {
+        throw new RoadmapError('invalid-feedback', `Feedback must be nonblank text of at most ${MAX_REVISION_FEEDBACK} characters.`, 400)
+      }
+      const target = artifactId === undefined || artifactId === null || artifactId === '' ? null : artifactId
+      if (target !== null && (typeof target !== 'string' || !CANONICAL_UUID.test(target))) {
+        throw new RoadmapError('invalid-artifact-id', 'A canonical artifact UUID is required.', 400)
+      }
+      if (revisionFeedback === undefined || revisionFeedback === null) throw new RoadmapError('unavailable', 'Feedback storage is unavailable.', 503)
+      return serialize(revision.projectId, async () => {
+        if (target !== null) {
+          const artifact = artifacts?.get(target)
+          if (!isArtifactRow(target, artifact, revision.projectId) || artifact.revisionId !== revision.id) {
+            throw new RoadmapError('unknown-artifact', 'Artifact not found on this revision.', 404)
+          }
+        }
+        const id = newRowId(revisionFeedback, 'feedback')
+        /** @type {RevisionFeedback} */
+        const row = { id, projectId: revision.projectId, taskId: revision.taskId, revisionId: revision.id, artifactId: target, text, actor, at: now() }
+        await putNewRow(revisionFeedback, id, row)
+        republishShown(revision.projectId)
+        return structuredClone(row)
       })
     },
 
@@ -1451,6 +1639,10 @@ export function createRoadmapService({
  * @property {(query: { projectId: string, taskId?: string }) => { revisions: RevisionSummary[] }} listRevisions
  * @property {(query: { projectId: string, revisionId: string }) => DecisionView} getDecision
  * @property {(input: { projectId: string, revisionId: string, decision: unknown, reason?: unknown, expectedVersion: unknown }, actor?: string) => Promise<DecisionView>} decideRevision
+ * @property {(op: Caller, input: { revisionId: unknown, kind: unknown, title: unknown, content: unknown }) => Promise<Artifact>} attachArtifact
+ * @property {(query: { projectId: string, artifactId: string }) => Artifact} getArtifact
+ * @property {(query: { projectId: string, revisionId: string }) => { feedback: RevisionFeedback[] }} listRevisionFeedback
+ * @property {(input: { projectId: string, revisionId: string, artifactId?: unknown, text: unknown }, actor?: string) => Promise<RevisionFeedback>} addRevisionFeedback
  * @property {(op: Caller, input: { text: string }) => Promise<Question>} askQuestion
  * @property {(op: Caller, input: { taskId: string, questionId: string, text: string }) => Promise<Question>} acknowledgeQuestion
  * @property {(op: BoardCaller) => Question[]} listQuestions

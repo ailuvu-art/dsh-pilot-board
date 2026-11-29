@@ -6,6 +6,8 @@
  *   ProjectRecord with the retained events and compact checkpoints.
  *   Table `revisions` holds immutable spec/plan rows keyed by UUID.
  *   Table `decisions` holds the human decisions on one revision, keyed by its UUID.
+ *   Table `artifacts` holds immutable artifacts, each on one revision, keyed by UUID.
+ *   Table `revision_feedback` holds append-only feedback, each on one revision, keyed by UUID.
  * - `dsh_roadmap_board_archive_v2`: table `archives`, key = a deterministic
  *   encoding of `[projectId, taskId, seq]`, value = the archived LedgerEvent.
  *
@@ -229,6 +231,8 @@ export function fromDomain(domain, archives, feedbackDomain) {
     table: active,
     revisions: domain.table('revisions'),
     decisions: domain.table('decisions'),
+    artifacts: domain.table('artifacts'),
+    revisionFeedback: domain.table('revision_feedback'),
     archives: {
       /** @param {string} key @param {any} value */
       put: async (key, value) => (await ensureArchive()).put(key, value),

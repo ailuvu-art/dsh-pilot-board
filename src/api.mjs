@@ -395,6 +395,23 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       }, BOARD_ACTOR))
     }
 
+    // M4.1: feedback on one exact revision (optionally about one of its artifacts).
+    const revisionFeedback = /^\/projects\/([^/]+)\/revisions\/([^/]+)\/feedback$/.exec(rest)
+    if (revisionFeedback !== null) {
+      if (method !== 'GET' && method !== 'POST') return methodNotAllowed('GET, POST')
+      const query = { projectId: pathParam(revisionFeedback[1]), revisionId: pathParam(revisionFeedback[2]) }
+      if (method === 'GET') return sendJson(res, 200, service.listRevisionFeedback(query))
+      const body = await readBody(req)
+      return sendJson(res, 201, { feedback: await service.addRevisionFeedback({ ...query, artifactId: body.artifactId, text: body.text }, BOARD_ACTOR) })
+    }
+
+    // M4.1: one artifact with its source.
+    const artifact = /^\/projects\/([^/]+)\/artifacts\/([^/]+)$/.exec(rest)
+    if (artifact !== null) {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      return sendJson(res, 200, service.getArtifact({ projectId: pathParam(artifact[1]), artifactId: pathParam(artifact[2]) }))
+    }
+
     const revision = /^\/projects\/([^/]+)\/revisions\/([^/]+)$/.exec(rest)
     if (revision !== null) {
       if (method !== 'GET') return methodNotAllowed('GET')
