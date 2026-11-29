@@ -120,6 +120,7 @@ stateDiagram-v2
 | `feedback` | human | task is `review`; text non-empty; claim kept |
 | `release` | human | task is `in_progress`, `blocked`, or `review` |
 | `reopen` | human | task is `done`; reassigned to the last claimant's session when it still exists, otherwise moved to `todo` |
+| `integrate` | human | task is `review` or `done`; records one merge attempt (`outcome` `merged` \| `conflict` \| `check-failed` \| `blocked`, `text`, `commit?`, `detail?`); status unchanged (§10.6) |
 
 Rules enforced inside the service, not only in prompts:
 
@@ -227,12 +228,15 @@ interface LedgerEvent {
   seq: number                      // monotonic per project
   taskId: string
   kind: 'claim' | 'note' | 'submit' | 'block' | 'unblock'
-      | 'approve' | 'feedback' | 'release' | 'reopen'
+      | 'approve' | 'feedback' | 'release' | 'reopen' | 'integrate'
   actor: 'agent' | 'human' | 'system'
   sessionId?: string               // claimant for agent events
   worktree?: string
   branch?: string
-  text?: string                    // note, summary, reason, or feedback
+  text?: string                    // note, summary, reason, feedback, or integration summary
+  outcome?: 'merged' | 'conflict' | 'check-failed' | 'blocked'   // integrate only
+  commit?: string                  // integrate: full sha of the merge (or base head when already merged)
+  detail?: string                  // integrate: conflicts, check output or cleanup notes, ≤ 4000 chars (end kept)
   at: number                       // epoch ms
 }
 ```
@@ -273,13 +277,15 @@ Task status and claims are **derived** by folding `events` in order; the fold is
 ```ts
 interface BoardView {              // the one payload for REST and SSE
   v: 1
-  project: { projectId, repoName, baseBranch, roadmapPath, baseCommit: string | null }
+  project: { projectId, repoName, baseBranch, roadmapPath, baseCommit: string | null,
+             verifyCommand: string }   // check run before a merge; '' = none
   title: string | null
   errors: { code: string; message: string; line?: number }[]
   milestones: { id; title; description; progress: { done: number; total: number };
                 tasks: TaskView[] }[]
   removedTasks: TaskView[]
   updatedAt: number
+  integrating: { taskId: string; step: 'preflight' | 'rebase' | 'check' | 'merge' | 'cleanup' } | null   // in memory only
 }
 
 interface TaskView {
@@ -288,7 +294,10 @@ interface TaskView {
   claim: { sessionId; worktree; branch; at } | null
   lastSummary: string | null
   timeline: LedgerEvent[]          // newest last, bounded
-  activity?: Activity | null       // REST/SSE only (§10.2): the claimant's agent tree on in_progress/blocked/review, else null
+  target: { branch; worktree: string | null } | null   // the (last) claim's branch; null when none or detached
+  integration: { outcome; text; at; commit?; detail? } | null   // the last integrate event
+  mergeable: boolean               // done, has a target, and its branch is not in the base branch
+  activity?: Activity | null       // REST/SSE only (§10.5): the claimant's agent tree on in_progress/blocked/review, else null
 }
 
 interface Activity {
@@ -310,7 +319,9 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | GET | `/view` | `?projectId=` or `?sessionId=` | `BoardView` |
 | GET | `/stream` | `?projectId=` | SSE of `BoardView` |
 | POST | `/reload` | `{ projectId }` | `BoardView` |
-| POST | `/tasks/:taskId/approve` | `{ projectId }` | `BoardView` |
+| POST | `/tasks/:taskId/approve` | `{ projectId, merge? }` | `BoardView`; 202 + `BoardView` when the task has its own branch (§10.6); `merge: false` (boolean) approves without merging |
+| POST | `/tasks/:taskId/merge` | `{ projectId }` | 202 + `BoardView` (§10.6) |
+| PUT | `/projects/:projectId/settings` | `{ baseBranch?, roadmapPath?, verifyCommand? }` | `BoardView` |
 | POST | `/tasks/:taskId/feedback` | `{ projectId, text }` | `BoardView` |
 | POST | `/tasks/:taskId/release` | `{ projectId, reason? }` | `BoardView` |
 | POST | `/tasks/:taskId/reopen` | `{ projectId }` | `BoardView` |
@@ -327,7 +338,7 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | GET | `/projects/:projectId/revisions/:revisionId/decision` | — | `DecisionView` (§10.3) |
 | POST | `/projects/:projectId/revisions/:revisionId/decision` | `{ decision: 'approve' \| 'request-changes', reason?, expectedVersion }` | `DecisionView` (§10.3) |
 
-Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404). An error may carry extra fields (`feedback-conflict` adds `feedback`).
+Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404), `integration-running` (409, another task of the project is being merged) and `not-integrable` (409, merge of a task without its own branch, or no integrator on the Host). An error may carry extra fields (`feedback-conflict` adds `feedback`).
 
 ### 10.2 Milestone feedback
 
@@ -378,7 +389,7 @@ M3.3 (docs/superpowers/specs/2026-11-28-revision-review-board-design.md). `Revis
 - A task card with revisions shows a collapsed section with the count and how many await a decision. Each revision shows its type and version, full ID, author, time and current decision; opened, its content (plain text), its decision history (newest first, with reasons) and the decision form: one reason box, Approve (reason optional) and Request changes (needs a reason). A decision carries the version the row showed; `stale-decision` shows a notice, keeps the reason draft and re-reads the list.
 - Compare: for a type with two or more revisions, pick two (default previous → latest) for a line diff; very large inputs show a notice instead.
 
-### 10.2 Agent activity on task cards
+### 10.5 Agent activity on task cards
 
 Every claimed task (`in_progress`, `blocked`, `review`) carries `activity`: the claimant session (`main`) and every sub-agent below it at any depth (`origin: 'subagent'` and a `parentSession` chain that reaches the claimant). Archived sessions are hidden. Clicking a row opens that session.
 
@@ -386,6 +397,16 @@ Every claimed task (`in_progress`, `blocked`, `review`) carries `activity`: the 
 - **Rebuild**: on the first view of a claimant (after a restart, too), `sessionQuery.filterSessions([])` lists the sessions; the claimant's subtree is folded from each session's log (`inspectSession`, else `readSession`). An open turn in the log counts as working only for a live session. Live facts win over the log. A failed rebuild is logged and retried after 30 s.
 - **Storage**: none. The tracker is in memory; the ledger and the storage schema are unchanged. The agent tools (`roadmap_status`) do not carry `activity`.
 - **Push**: an activity change re-sends the project's view on the existing SSE stream, at most once per second per project, and only when some task's `activity` changed.
+
+### 10.6 Merge on approval
+
+Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`; code: `src/integrate.mjs`.
+
+- **Approve** of a `review` task whose `target` branch is not the base branch answers 202 with the current view and integrates in the background; any other task is approved at once (200). **Merge** (`done` task, own branch) runs the same steps without changing status; otherwise `not-integrable`.
+- One integration per project (`integration-running`); `BoardView.integrating` shows its step.
+- Steps: preflight (main working tree on the base branch, clean, no merge/rebase/cherry-pick in progress; the task worktree, if present, likewise on its branch; else `blocked`, nothing changed) → rebase onto the base branch in the worktree (skipped without one) → the project's `verifyCommand`, only when the rebase changed the branch (`/bin/sh -c` in the worktree, own process group killed after `verifyTimeoutMs`, output capped at 16 MB) → `merge --no-ff` in the main working tree → `git worktree remove` (no `--force`) and `git branch -d`. A stopped rebase or merge is aborted (`conflict`); a failed check keeps the rebase and merges nothing (`check-failed`). A branch already in the base branch skips to cleanup.
+- Each attempt appends one `integrate` event; `merged` then approves the task in approve mode. If that approval fails, the task stays in `review` and a retry, finding the branch gone and the recorded commit in the base branch, only approves.
+- The board never pushes. The check runs with the Host's environment. A Host restart mid-run can leave a rebase or merge in progress; the next attempt reports it as `blocked`. macOS/Linux only.
 
 ## 11. Configuration (`cordis.patch.yml`)
 
@@ -398,8 +419,9 @@ Every claimed task (`in_progress`, `blocked`, `review`) carries `activity`: the 
 | `maxEventsPerProject` | `5000` | Ledger cap |
 | `toolResultMaxChars` | `6000` | Bound of every tool result |
 | `autoReleaseOnError` | `true` | §5 auto-release |
+| `verifyTimeoutMs` | `600000` | Timeout of the check command before a merge (§10.6); min 1000 |
 
-Per-project overrides of `baseBranch` and `roadmapPath` are stored on the `ProjectRecord` and editable from the board header.
+Per-project overrides of `baseBranch` and `roadmapPath`, and the project's `verifyCommand` (one line, ≤ 1000 chars, blank clears it), are stored on the `ProjectRecord` and editable from the board.
 
 ## 12. DSH integration points
 

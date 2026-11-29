@@ -17,6 +17,7 @@ try {
     roadmapPath: z.string().default('ROADMAP.md'),
     pollIntervalMs: z.number().min(250).default(5000),
     gitTimeoutMs: z.number().min(250).default(5000),
+    verifyTimeoutMs: z.number().min(1000).default(600000),
     maxEventsPerProject: z.number().min(10).default(5000),
     toolResultMaxChars: z.number().min(500).default(6000),
     autoReleaseOnError: z.boolean().default(true),
@@ -39,7 +40,7 @@ export async function apply(ctx, rawConfig = {}) {
 
 export function installHost(ctx, config, domainSpecs) {
   const log = (m) => ctx.logger?.warn?.(m)
-  const host = { config, service: null, feedback: null, api: null, ready: null, disposed: false }
+  const host = { config, service: null, feedback: null, integrator: null, api: null, ready: null, disposed: false }
   /** @type {null | { close?: () => Promise<void> }} */
   let store = null
   let service = null
@@ -48,13 +49,23 @@ export function installHost(ctx, config, domainSpecs) {
   ctx.effect(() => async () => {
     host.disposed = true
     await host.ready?.catch(() => {})
+    // Stop merges that have not merged yet; let one past its merge record (M8.1).
+    if (host.integrator) {
+      host.integrator.stop()
+      let timer
+      await Promise.race([
+        host.integrator.settledAll(),
+        new Promise((resolve) => { timer = setTimeout(resolve, 30_000) }),
+      ]).finally(() => clearTimeout(timer))
+    }
     await service?.close()
     await store?.close?.()
   }, 'roadmap-board: service')
   host.ready = (async () => {
-    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createActivityTracker, withActivity }] = await Promise.all([
+    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createActivityTracker, withActivity }, { createIntegrator }] = await Promise.all([
       import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/lifecycle.mjs'),
       import('./src/start.mjs'), import('./src/git.mjs'), import('./src/feedback.mjs'), import('./src/activity.mjs'),
+      import('./src/integrate.mjs'),
     ])
     store = await openTable(ctx, domainSpecs)
     if (host.disposed) return
@@ -72,6 +83,9 @@ export function installHost(ctx, config, domainSpecs) {
       logger: { info: m => ctx.logger?.info?.(m), warn: log },
     })
     host.service = service
+    // Approve merges the task branch and cleans up (M8.1).
+    const integrator = createIntegrator({ service, config, logger: { warn: log } })
+    host.integrator = integrator
     // Human board feedback only: no agent tool reads or writes it.
     const feedback = createFeedbackService({
       table: store.feedback,
@@ -121,6 +135,7 @@ export function installHost(ctx, config, domainSpecs) {
         starter,
         startAvailable: () => sessionsPort.available(),
         feedback,
+        integrator,
       })
       host.api = handler
       scope.effect(() => {

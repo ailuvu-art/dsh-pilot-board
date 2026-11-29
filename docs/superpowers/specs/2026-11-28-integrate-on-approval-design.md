@@ -79,6 +79,7 @@ For Approve, `integrate` (merged) and `approve` are two writes: if the task left
 | Route | Behaviour |
 |---|---|
 | `POST /tasks/:id/approve` | With an own branch: starts the integration and answers **202** with the BoardView (carrying `integrating`). Without: approves as before (200). |
+| `POST /tasks/:id/approve` `{ projectId, merge: false }` | Approves without merging (200), e.g. a branch merged and deleted by hand; `merge` must be a boolean when present (else 400). |
 | `POST /tasks/:id/merge` | Done task with an own branch: starts the integration, 202 with the BoardView. |
 | `PUT /projects/:projectId/settings` | Also accepts `verifyCommand` (string, at most 1000 characters, no NUL or newline; `''` clears it). |
 

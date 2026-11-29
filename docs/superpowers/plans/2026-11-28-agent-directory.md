@@ -794,6 +794,8 @@ Expected: PASS, 3 tests.
 
 - [ ] **Step 5: Add `mainWorktreeRoot` and `projectRoot`**
 
+If `mainWorktreeRoot` already exists in `src/git.mjs` (M8.1), keep it and only add `projectRoot` to the service.
+
 In `src/git.mjs`, add above `worktreeTarget`:
 
 ```js

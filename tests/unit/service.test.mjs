@@ -186,7 +186,9 @@ test('refresh derives the view from parser + fold: title, milestones, progress, 
     baseBranch: 'main',
     roadmapPath: 'ROADMAP.md',
     baseCommit: 'c0ffee0000000000000000000000000000000001',
+    verifyCommand: '',
   })
+  assert.equal(view.integrating, null)
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.milestones.map((milestone) => milestone.id), ['M1'])
   assert.deepEqual(view.milestones[0].progress, { done: 0, total: 3 })
@@ -202,6 +204,9 @@ test('refresh derives the view from parser + fold: title, milestones, progress, 
     lastSummary: null,
     blockerReason: null,
     timeline: [],
+    target: null,
+    integration: null,
+    mergeable: false,
   })
   assert.equal(git.state.readCalls, 1)
 })
@@ -1287,4 +1292,75 @@ test('storing a revision and recording a decision republish the board view', asy
   assert.equal(seen.length, 2)
   await assert.rejects(() => service.decideRevision({ projectId, revisionId: id, decision: 'approve', expectedVersion: 0 }), { code: 'stale-decision' })
   assert.equal(seen.length, 2, 'a refused decision publishes nothing')
+})
+
+test('task views carry the target branch, the last integration and mergeable', async () => {
+  const git = fakeGit()
+  git.unmergedBranches = async () => ['feat/a']
+  const { service, projectId } = setup({ git })
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  await service.submit({ ...A(), taskId: 'M1.1', text: 'done' })
+  let task = (await service.refresh(projectId, { force: true })).milestones[0].tasks[0]
+  assert.deepEqual([task.target, task.integration, task.mergeable], [{ branch: 'feat/a', worktree: '/worktrees/demo-a' }, null, false])
+  await service.recordIntegration({ projectId, taskId: 'M1.1', outcome: 'conflict', text: 'Rebase stopped.', detail: 'conflict: a.txt' })
+  await service.approve({ projectId, taskId: 'M1.1' })
+  task = (await service.refresh(projectId, { force: true })).milestones[0].tasks[0]
+  assert.equal(task.status, 'done')
+  assert.deepEqual(task.target, { branch: 'feat/a', worktree: '/worktrees/demo-a' }, 'a done task keeps its last claim as target')
+  assert.deepEqual([task.integration.outcome, task.integration.text, task.integration.detail], ['conflict', 'Rebase stopped.', 'conflict: a.txt'])
+  assert.equal(task.mergeable, true)
+  git.unmergedBranches = async () => []
+  assert.equal((await service.refresh(projectId, { force: true })).milestones[0].tasks[0].mergeable, false)
+})
+
+test('integrationTarget answers the task and the project facts', async () => {
+  const { service, projectId } = setup()
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  const { task, project } = await service.integrationTarget({ projectId, taskId: 'M1.1' })
+  assert.deepEqual([task.id, task.status, project.commonDir, project.baseBranch, project.verifyCommand], ['M1.1', 'in_progress', REPO.commonDir, 'main', ''])
+  await assert.rejects(service.integrationTarget({ projectId, taskId: 'M9.9' }), error => error.code === 'unknown-task')
+})
+
+test('verifyCommand is a project setting shown on the view', async () => {
+  const { service, projectId } = setup()
+  assert.equal((await service.setProjectSettings(projectId, { verifyCommand: '  npm test  ' })).project.verifyCommand, 'npm test')
+  assert.equal((await service.setProjectSettings(projectId, { verifyCommand: '' })).project.verifyCommand, '')
+  for (const bad of ['a\nb', 'x'.repeat(1001), 'a\0b', 42]) {
+    await assert.rejects(service.setProjectSettings(projectId, { verifyCommand: bad }), error => error.code === 'bad-request', JSON.stringify(bad))
+  }
+})
+
+test('setIntegrating publishes the running step on the view', async () => {
+  const { service, projectId } = setup()
+  await service.refresh(projectId, { force: true })
+  const seen = []
+  const off = service.subscribe(projectId, view => seen.push(view.integrating))
+  service.setIntegrating(projectId, { taskId: 'M1.1', step: 'rebase' })
+  assert.deepEqual(service.view(projectId).integrating, { taskId: 'M1.1', step: 'rebase' })
+  service.setIntegrating(projectId, null)
+  off()
+  assert.deepEqual(seen, [{ taskId: 'M1.1', step: 'rebase' }, null])
+  assert.equal((await service.refresh(projectId, { force: true })).integrating, null)
+})
+
+test('approvalMessage reports the merge and the cleanup', () => {
+  const base = '[Roadmap review] Approved M1.1 "CI": the task is done and your claim is released. Do not change this task further.'
+  assert.equal(approvalMessage({ id: 'M1.1', title: 'CI' }), base)
+  assert.equal(approvalMessage({ id: 'M1.1', title: 'CI' }, { base: 'main', commit: 'abcdef1234', notes: ['Removed worktree /wt.', 'Deleted branch task/m1-1.'] }),
+    `${base}\nMerged into main as abcdef1.\nRemoved worktree /wt.\nDeleted branch task/m1-1.`)
+})
+
+test('a task being merged is never released, sent feedback or reopened', async () => {
+  const { service, projectId, notices } = setup()
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  service.setIntegrating(projectId, { taskId: 'M1.1', step: 'check' })
+  assert.equal(await service.releaseSession('sess-a', 'workspace/session-archived'), 0)
+  assert.ok(notices.some(m => /M1\.1.*being merged/.test(m)), notices.join('\n'))
+  const refused = error => error instanceof RoadmapError && error.code === 'integration-running' && error.status === 409
+  await assert.rejects(async () => service.release({ projectId, taskId: 'M1.1' }), refused)
+  await assert.rejects(async () => service.feedback({ projectId, taskId: 'M1.1', text: 'x' }), refused)
+  await assert.rejects(async () => service.reopen({ projectId, taskId: 'M1.1' }), refused)
+  assert.equal(task(await service.refresh(projectId, { force: true }), 'M1.1').status, 'in_progress')
+  service.setIntegrating(projectId, null)
+  assert.equal(await service.releaseSession('sess-a', 'error'), 1, 'released once the merge is over')
 })

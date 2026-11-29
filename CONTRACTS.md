@@ -71,6 +71,23 @@ export async function addWorktree({ root, branch, path, baseBranch }, opts) → 
 - repoName = basename of the main worktree (dirname of commonDir when it ends in `.git`).
 - Tests: `tests/host/git.test.mjs` create temp repos with `git init -b main`, a second worktree, detached HEAD.
 
+Merging approved work (SPEC §10.3):
+
+```js
+export function mainWorktreeRoot(commonDir) → string | null   // dirname of commonDir ending in `.git`; null = bare
+export async function worktreeStatus(dir, opts) → { exists, branch: string|null, dirty: string[], operation: 'merge'|'rebase'|'cherry-pick'|null }
+export async function branchHead(dir, branch, opts) → string | null       // full sha
+export async function isAncestor(dir, branch, baseBranch, opts) → boolean  // branch already in base
+export async function commitInBranch(dir, commit, baseBranch, opts) → boolean
+export async function unmergedBranches(dir, baseBranch, opts) → string[]   // throws on git failure
+export async function rebaseOnto(worktree, baseBranch, opts) → { ok, changed, conflicts: string[], message? }
+export async function mergeNoFf(root, branch, message, opts) → { ok, commit: string|null, conflicts: string[], message? }
+export async function removeWorktree(root, dir, opts) → { ok, message }    // no --force
+export async function deleteBranch(root, branch, opts) → { ok, message }   // -d only
+```
+- `rebaseOnto` and `mergeNoFf` refuse without acting while a merge, rebase or cherry-pick is in progress; `mergeNoFf` also refuses a dirty tree. They abort only their own stopped operation, also when git throws.
+- Tests: `tests/host/git-integrate.test.mjs`.
+
 ## src/store.mjs  (lead)
 `memoryTable()` and `fromDomain(domain)` like dsh-working-note; table `projects`, key projectId, value `ProjectRecord` (SPEC §9).
 - `fromDomain(domain, archives?, feedbackDomain?)`: the archive (`dsh_roadmap_board_archive_v2`) and feedback (`dsh_roadmap_board_feedback_v1`, table `feedback`, key `feedbackKey(projectId, id)`) domains open lazily on first use.
@@ -233,3 +250,19 @@ export function withActivity(service, tracker, { intervalMs = 1000, now, setTime
 - One corpus listing is shared by the rebuilds started in one synchronous pass (e.g. one board view). A failed log read is retried after 30 s on a later view and logged once per session. Sub-agent events whose parent is unknown are dropped (picked up on the next event, or by the claimant's rebuild).
 - Live facts win over the log per group (model+provider+effort, preset, label, working). An open turn in a log is working only when `isLive(id)`.
 - `withActivity` decorates every BoardView-returning method and `subscribe`; a tracker change re-sends `service.view(projectId)` at most once per `intervalMs`, only when the activity signature changed; every check (changed or not) opens the window. Only the HTTP/SSE layer gets the wrapped service; the tools keep the plain one.
+
+## src/integrate.mjs  (lead)
+
+```js
+export function runCheck(command, cwd, { timeoutMs }) → Promise<{ ok: boolean, output: string }>   // never throws
+export function createIntegrator({ service, config, git = gitModule, check = runCheck, logger }) → {
+  approve({ projectId, taskId }): Promise<boolean>   // false: no own branch, the caller approves directly
+  merge({ projectId, taskId }): Promise<void>        // done task; not-integrable without its own branch
+  settled(projectId): Promise<void>                  // resolves when the running integration has finished
+}
+// service: { integrationTarget, setIntegrating, recordIntegration, approve({ projectId, taskId, merged }) }
+```
+- Steps, outcomes and codes: SPEC §10.3. `approve`/`merge` check the board side, then run in the background; one run per project (`integration-running`).
+- `runCheck`: `/bin/sh -c` in the task worktree, its own process group killed on timeout, output capped at 16 MB; on failure the output is the reason first, then the output's end, ≤ 4000 chars.
+- A retry after a partial success (merged and recorded, approve failed) only approves.
+- Tests: `tests/host/integrate.test.mjs`.

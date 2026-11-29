@@ -118,9 +118,9 @@ function fakeService() {
 }
 
 /** Start a real server for one handler; returns helpers and closes it after the test. */
-async function startServer({ rejection, cwdOfSession = () => '/work/proj-a', starter, startAvailable, feedback } = {}) {
+async function startServer({ rejection, cwdOfSession = () => '/work/proj-a', starter, startAvailable, feedback, integrator } = {}) {
   const service = fakeService()
-  const handler = createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback })
+  const handler = createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback, integrator })
   /** Live sockets, so a hung SSE response cannot keep a test file open. */
   const sockets = new Set()
   const server = http.createServer(handler)
@@ -465,11 +465,11 @@ test('PUT /projects/:projectId/settings passes the overrides through', async () 
   const result = await request(origin, 'PUT', '/projects/proj-a/settings', { baseBranch: 'develop', roadmapPath: 'docs/ROADMAP.md' })
   assert.equal(result.status, 200)
   assert.equal(result.body.project.projectId, 'proj-a')
-  assert.deepEqual(service.lastCall('setProjectSettings').args, ['proj-a', { baseBranch: 'develop', roadmapPath: 'docs/ROADMAP.md' }])
+  assert.deepEqual(service.lastCall('setProjectSettings').args, ['proj-a', { baseBranch: 'develop', roadmapPath: 'docs/ROADMAP.md', verifyCommand: undefined }])
 
   const partial = await request(origin, 'PUT', '/projects/proj-b/settings', { roadmapPath: 'ROADMAP.md' })
   assert.equal(partial.status, 200)
-  assert.deepEqual(service.lastCall('setProjectSettings').args, ['proj-b', { baseBranch: undefined, roadmapPath: 'ROADMAP.md' }])
+  assert.deepEqual(service.lastCall('setProjectSettings').args, ['proj-b', { baseBranch: undefined, roadmapPath: 'ROADMAP.md', verifyCommand: undefined }])
 
   const unknown = await request(origin, 'PUT', '/projects/missing/settings', { baseBranch: 'main' })
   assert.equal(unknown.status, 404)
@@ -1091,4 +1091,70 @@ test('feedback: GET /projects/:projectId/feedback for an unknown project is 404 
   const unknown = await request(origin, 'GET', '/projects/nope/feedback')
   assert.equal(unknown.status, 404)
   assert.equal(unknown.body.code, 'unknown-project')
+})
+
+test('PUT /projects/:projectId/settings passes verifyCommand through, even when empty', async () => {
+  const { service, origin } = await server()
+  const cleared = await request(origin, 'PUT', '/projects/proj-a/settings', { verifyCommand: '' })
+  assert.equal(cleared.status, 200)
+  assert.deepEqual(service.lastCall('setProjectSettings').args, ['proj-a', { baseBranch: undefined, roadmapPath: undefined, verifyCommand: '' }])
+  const set = await request(origin, 'PUT', '/projects/proj-a/settings', { verifyCommand: 'npm test' })
+  assert.equal(set.status, 200)
+  assert.equal(service.lastCall('setProjectSettings').args[1].verifyCommand, 'npm test')
+  const calls = service.calls.length
+  const empty = await request(origin, 'PUT', '/projects/proj-a/settings', {})
+  assert.equal(empty.status, 400)
+  assert.equal(empty.body.code, 'bad-request')
+  const nonString = await request(origin, 'PUT', '/projects/proj-a/settings', { verifyCommand: 42 })
+  assert.equal(nonString.status, 400)
+  assert.equal(service.calls.length, calls, 'invalid bodies never reach the service')
+})
+
+test('approve with an integrator answers 202 when it merges, 200 when it does not', async () => {
+  const calls = []
+  const integrator = {
+    approve: async ({ taskId }) => { calls.push(['approve', taskId]); return taskId === 'M1.1' },
+    merge: async ({ taskId }) => { calls.push(['merge', taskId]) },
+  }
+  const { origin, service } = await server({ integrator })
+  assert.equal((await request(origin, 'POST', '/tasks/M1.1/approve', { projectId: 'proj-a' })).status, 202)
+  assert.equal((await request(origin, 'POST', '/tasks/M1.2/approve', { projectId: 'proj-a' })).status, 200)
+  assert.equal(service.lastCall('approve').args[0].taskId, 'M1.2')
+  assert.equal((await request(origin, 'POST', '/tasks/M1.1/merge', { projectId: 'proj-a' })).status, 202)
+  assert.deepEqual(calls, [['approve', 'M1.1'], ['approve', 'M1.2'], ['merge', 'M1.1']])
+})
+
+test('approve with merge:false skips the integrator; a non-boolean merge is a 400', async () => {
+  const calls = []
+  const integrator = {
+    approve: async ({ taskId }) => { calls.push(['approve', taskId]); return true },
+    merge: async () => {},
+  }
+  const { origin, service } = await server({ integrator })
+  assert.equal((await request(origin, 'POST', '/tasks/M1.1/approve', { projectId: 'proj-a', merge: false })).status, 200)
+  assert.equal(service.lastCall('approve').args[0].taskId, 'M1.1')
+  const bad = await request(origin, 'POST', '/tasks/M1.1/approve', { projectId: 'proj-a', merge: 'no' })
+  assert.equal(bad.status, 400)
+  assert.equal(bad.body.code, 'bad-request')
+  assert.deepEqual(calls, [])
+})
+
+test('approve without merge is refused while that task is being merged', async () => {
+  const { origin, service } = await server({ integrator: { approve: async () => true, merge: async () => {} } })
+  service.view = projectId => ({ ...view(projectId), integrating: { taskId: 'M1.1', step: 'check' } })
+  const refused = await request(origin, 'POST', '/tasks/M1.1/approve', { projectId: 'proj-a', merge: false })
+  assert.deepEqual([refused.status, refused.body.code], [409, 'integration-running'])
+  assert.equal(service.lastCall('approve'), undefined)
+  assert.equal((await request(origin, 'POST', '/tasks/M1.2/approve', { projectId: 'proj-a', merge: false })).status, 200, 'another task is approved')
+})
+
+test('approve answers 503 when the integrator has stopped', async () => {
+  const integrator = {
+    approve: async () => { throw fail('integration-unavailable', 'The board is shutting down.') },
+    merge: async () => { throw fail('integration-unavailable', 'The board is shutting down.') },
+  }
+  const { origin } = await server({ integrator })
+  const approved = await request(origin, 'POST', '/tasks/M1.1/approve', { projectId: 'proj-a' })
+  assert.deepEqual([approved.status, approved.body.code], [503, 'integration-unavailable'])
+  assert.equal((await request(origin, 'POST', '/tasks/M1.1/merge', { projectId: 'proj-a' })).status, 503)
 })

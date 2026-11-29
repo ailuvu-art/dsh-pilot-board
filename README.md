@@ -135,6 +135,20 @@ A claimed task (`in_progress`, `blocked`, `review`) shows a live **Agents** tree
 
 The tree is in memory only. It follows the Host's session events live and, after a restart, is rebuilt from the session store the first time the board shows the task. Changes reach the board over the existing stream, at most once per second per project.
 
+## Approve merges the task
+
+When a task in `review` has a branch of its own (the claim's branch, not the base branch), **Approve** answers `202` and merges it in the background, one task per project at a time:
+
+1. **Preflight**: the main working tree must be on the base branch, clean, with no merge, rebase, or cherry-pick in progress; the task worktree likewise on its branch. Otherwise the attempt is `blocked` and nothing changes.
+2. **Rebase** the task branch onto the base branch in its worktree. A stop is aborted (`conflict`).
+3. **Check**: when the rebase changed the branch, run the project's check command (board settings, `verifyCommand`) with `/bin/sh -c` in the worktree, bounded by `verifyTimeoutMs`. A failure (`check-failed`) keeps the rebase and merges nothing.
+4. **Merge** `--no-ff` into the base branch in the main working tree. A stop is aborted (`conflict`).
+5. **Clean up** with git's safe commands: `git worktree remove` (no `--force`) and `git branch -d`. Whatever git refuses is kept and named. Sessions are kept.
+
+Every attempt is an `integrate` event on the timeline; conflicts and failed checks show on the card with their detail, and the task stays in `review`. A task without its own branch is approved as before. A `done` task whose branch is still unmerged shows **Merge**, which runs the same steps without changing its status.
+
+Limits: the check runs with the Host's environment; the board never pushes; a Host restart mid-run can leave a rebase or merge in progress, which the next attempt reports as `blocked`; macOS/Linux only (`/bin/sh`).
+
 ## Install (web profile)
 
 ```bash
@@ -154,6 +168,7 @@ or the `plugin_manager` tool with `action: install_bundle`, `target: /absolute/p
 | `maxEventsPerProject` | `5000` | Soft ledger cap; only notes are trimmed |
 | `toolResultMaxChars` | `6000` | Bound of every tool result |
 | `autoReleaseOnError` | `true` | Release a claim when its turn ends with an error |
+| `verifyTimeoutMs` | `600000` | Timeout of the check command before a merge (min 1000) |
 
 ## Ledger retention and rollback
 
@@ -162,6 +177,8 @@ On a ledger write, a completed task whose ledger holds more than 50 events keeps
 Normal board loads open only the active domain and derive task status from its checkpoints and retained events. They don't open or read the archive. The archive is read only when a new claimant needs the task's earlier feedback: the events archived up to the checkpoint's high-water mark are scanned, in sequence order, and their feedback is appended to the retained window's.
 
 Storage reset at the Milestone/Task rename: this release starts fresh in `dsh_roadmap_board_v2` and `dsh_roadmap_board_archive_v2`. The old `dsh_roadmap_board` and `dsh_roadmap_board_archive` domains are left untouched and are never read. Rolling back to a pre-rename release reopens the old domains as they were at the rename; work recorded in the v2 domains is not carried over. Per-project settings (`baseBranch`, `roadmapPath` overrides) live in the project record, so they also reset to the `cordis.patch.yml` defaults.
+
+Rolling back past M8 (approve merges): older releases refuse a ledger record that contains an `integrate` event (unknown kind). Before starting such a release, remove the `integrate` events from the affected project records (in a backup copy, then restore it), or stay on M8 and fix forward.
 
 Back up `dsh_roadmap_board_v2` and `dsh_roadmap_board_archive_v2` together before upgrading, plus `dsh_roadmap_board_feedback_v1` (milestone feedback; independent of the ledger, so it can be restored on its own). To roll back to a release that cannot read checkpoints, stop the Host and restore the pre-compaction backup before starting the older release. Restoring that snapshot loses later changes unless you migrate them separately. To preserve post-backup history, first reconstruct the full ledger offline from a copy of both domains: for each project, merge retained events with archived events for that project's checkpointed tasks up through each task's checkpoint sequence (ignoring any later rows left by interrupted writes), deduplicate by sequence, and sort by sequence. Verify status and history, then replace the active records with the reconstructed ledger without checkpoint or sequence-floor fields. Don't downgrade directly against compacted records: the old release won't replay the archived prefix, and removing the archive won't restore it.
 
