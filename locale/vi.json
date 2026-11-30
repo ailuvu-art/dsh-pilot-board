@@ -333,6 +333,7 @@
   "kanban.progress": "{done}/{total} đã xong · {percent}%",
   "kanban.segments": "Nhiệm vụ theo cột: {summary}",
   "kanban.cardLabel": "{id}: {title} ({column})",
+  "kanban.cardLabelInput": "{id}: {title} ({column}, cần bạn phản hồi)",
   "kanban.flag.questions": "{count} câu hỏi chưa trả lời",
   "kanban.flag.revisions": "{count} chờ quyết định",
   "kanban.flag.blocked": "Bị chặn",
@@ -395,5 +396,6 @@
   "chat.openFailed": "Không mở được phiên trong DSH ({code}).",
   "input.badge": "Cần bạn phản hồi",
   "input.open": "{id} cần bạn phản hồi: mở trò chuyện của nhiệm vụ",
-  "input.noChat": "chưa có trò chuyện — mở nhiệm vụ"
+  "input.noChat": "chưa có trò chuyện — mở nhiệm vụ",
+  "input.noChatHere": "chưa có trò chuyện liên kết"
 }

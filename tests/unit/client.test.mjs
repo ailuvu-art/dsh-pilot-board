@@ -4584,7 +4584,7 @@ const inputBadges = (tree) => walk(tree).filter(node => node.props?.['data-kanba
 test('human input: copy exists in every dictionary, Vietnamese included', () => {
   assert.equal(locales.en['input.badge'], 'Needs your input')
   assert.equal(locales.vi['input.badge'], 'Cần bạn phản hồi')
-  for (const key of ['input.badge', 'input.open', 'input.noChat']) {
+  for (const key of ['input.badge', 'input.open', 'input.noChat', 'input.noChatHere', 'kanban.cardLabelInput']) {
     assert.equal(typeof locales.en[key], 'string', key)
     assert.equal(typeof locales.vi[key], 'string', key)
   }
@@ -4699,6 +4699,38 @@ test('human input: the drawer’s attention row shows the badge; a plain blocker
   const plainTree = hooks.attentionContent({ t, index: new Map([[plain.id, plain]]), state, controls: {}, onChat() {} })
   assert.equal(inputBadges(plainTree).length, 0)
   assert.equal(buttonsOf(plainTree).length, 0)
+})
+
+test('human input: the card’s accessible label names the input state only when the task needs input', () => {
+  for (const [lang, phrase] of [['en', 'needs your input'], ['vi', 'cần bạn phản hồi']]) {
+    const t = translate(locales[lang])
+    const marked = hooks.kanbanCard({ card: blockedCardOf(inputTask(['s'])), t, onOpen() {}, onChat() {} })
+    assert.match(marked.props['aria-label'], new RegExp(`^M2\\.1: .*${phrase}`), lang)
+    for (const task of [
+      chatTask(['s'], { status: 'blocked', blockerReason: 'runner down' }),
+      chatTask(['s'], { status: 'in_progress', needsHumanInput: true }),
+    ]) {
+      const plain = hooks.kanbanCard({ card: blockedCardOf(task), t, onOpen() {}, onChat() {} })
+      assert.doesNotMatch(plain.props['aria-label'], new RegExp(phrase), `${lang} ${JSON.stringify(task)}`)
+    }
+  }
+})
+
+test('human input: inside the task drawer the no-chat note does not tell the user to open the task', () => {
+  const state = { questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }
+  const marked = inputTask([], { chatSessionIds: [] })
+  for (const lang of ['en', 'vi']) {
+    const t = translate(locales[lang])
+    const inDrawer = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat() {}, inTask: true })
+    const [badge] = inputBadges(inDrawer)
+    assert.match(textOf(badge), new RegExp(t('input.noChatHere')), lang)
+    assert.doesNotMatch(textOf(badge), new RegExp(t('input.noChat')), lang)
+    const elsewhere = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat() {} })
+    assert.match(textOf(inputBadges(elsewhere)[0]), new RegExp(t('input.noChat')), lang)
+  }
+  assert.doesNotMatch(locales.en['input.noChatHere'], /open the task/)
+  // The drawer renders its attention row in the in-task mode.
+  assert.match(clientSource, /h\(AttentionContent, \{ index: own,[^)]*inTask: true \}\)/)
 })
 
 test('human input: a legacy pending question beside a marked task is still answered through its own form', () => {

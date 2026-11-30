@@ -333,6 +333,7 @@
   "kanban.progress": "{done}/{total} done · {percent}%",
   "kanban.segments": "Tasks by column: {summary}",
   "kanban.cardLabel": "{id}: {title} ({column})",
+  "kanban.cardLabelInput": "{id}: {title} ({column}, needs your input)",
   "kanban.flag.questions": "{count} open questions",
   "kanban.flag.revisions": "{count} awaiting decision",
   "kanban.flag.blocked": "Blocked",
@@ -395,5 +396,6 @@
   "chat.openFailed": "Could not open the session in DSH ({code}).",
   "input.badge": "Needs your input",
   "input.open": "{id} needs your input: open its chat",
-  "input.noChat": "no chat yet — open the task"
+  "input.noChat": "no chat yet — open the task",
+  "input.noChatHere": "no linked chat yet"
 }
