@@ -67,10 +67,10 @@ export async function resolveCommit(gitDir, commit, { timeoutMs = 5000 } = {}) {
   }
   // Every object whose name starts with the prefix; keep the commits.
   const names = (await run('rev-parse', `--disambiguate=${commit}`) ?? '').split('\n').map(line => line.trim()).filter(line => /^[0-9a-f]{40,64}$/.test(line))
-  const commits = []
-  for (const name of names) {
-    if ((await run('cat-file', '-t', name))?.trim() === 'commit') commits.push(name)
-  }
+  // A prefix that matches this many objects is too short to name one commit.
+  if (names.length === 0 || names.length > 16) return null
+  const types = await Promise.all(names.map(name => run('cat-file', '-t', name)))
+  const commits = names.filter((_, index) => types[index]?.trim() === 'commit')
   return commits.length === 1 ? commits[0] : null
 }
 

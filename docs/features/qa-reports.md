@@ -48,7 +48,7 @@ All GET only; other methods 405 `Allow: GET`.
 ## Storage
 
 - Active domain `dsh_roadmap_board_v2`: tables `qa_reports` (`QaReport`) and `qa_evidence` (`{ id, projectId, taskId, reportId, title, kind, mediaType, length, blob, at }`, metadata only). New tables; existing rows are unchanged.
-- Domain `dsh_roadmap_board_qa_blobs_v1`: table `blobs`, key `sha256-<hex>`, value `{ sha256, content, at }`, one row per distinct content. Opened lazily on the first evidence write or read, so a normal board load never holds evidence in memory. Once opened, it stays loaded until the plugin unloads.
+- Domain `dsh_roadmap_board_qa_blobs_v1`: table `blobs`, key `sha256-<hex>`, value `{ sha256, content, at }`, one row per distinct content. Opened lazily on the first evidence write or read, so a normal board load never holds evidence in memory. Once opened, it stays loaded until the plugin unloads. **Known limit:** the domain holds all evidence of all projects in memory and has no retention or cleanup yet; this needs a follow-up (idle close, or a size/retention policy).
 - Schemas: `src/features/qa-reports/schema.mjs`, wired in `src/domain.mjs`.
 
 ## Copy
