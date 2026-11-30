@@ -2839,7 +2839,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-sidebar .rb-kb-compact{position:static}
 .rb-kb-compact .rb-kb-expand{writing-mode:horizontal-tb;padding:6px 10px}
 .rb-kb-compact:focus-visible,.rb-kb-compact .rb-kb-col:focus,.rb-kb-compact button:focus-visible,.rb-kb-sidebar-tools button:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:-2px}
-.rb-kb-chatopen:not(.rb-kb-compact)>:not(.rb-kb-chat){margin-right:min(440px,48%)}
+.rb-kb-chatopen:not(.rb-kb-compact)>:not(.rb-kb-chat):not(dialog){margin-right:min(440px,48%)}
 .rb-kb-chat{position:absolute;top:0;right:0;bottom:0;z-index:4;box-sizing:border-box;width:min(440px,48%);display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--dsw-alias-bg-base);border-left:1px solid var(--dsw-alias-border-l2)}
 .rb-kb-chathead{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .rb-kb-chattitle{flex:1 1 120px;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2849,9 +2849,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-chatstate{padding:12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .rb-kb-chat .rb-btn:focus-visible,.rb-kb-chat .rb-select:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
 .rb-kb-compact.rb-kb-chatopen{flex:1 1 auto;min-height:0;overflow:hidden}
-.rb-kb-compact.rb-kb-chatopen>:not(.rb-kb-chat){display:none}
+.rb-kb-compact.rb-kb-chatopen>:not(.rb-kb-chat):not(dialog){display:none}
 .rb-kb-compact .rb-kb-chat{position:relative;top:auto;right:auto;bottom:auto;width:100%;flex:1 1 auto;min-height:360px;border-left:0}
-@media (max-width:900px){.rb-kb-chatopen:not(.rb-kb-compact)>:not(.rb-kb-chat){margin-right:0;visibility:hidden}.rb-kb-chatopen:not(.rb-kb-compact) .rb-kb-chat{width:100%;border-left:0}}
+@media (max-width:900px){.rb-kb-chatopen:not(.rb-kb-compact)>:not(.rb-kb-chat):not(dialog){margin-right:0;visibility:hidden}.rb-kb-chatopen:not(.rb-kb-compact) .rb-kb-chat{width:100%;border-left:0}}
 @keyframes rb-kb-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:no-preference){.rb-kb-spin{animation:rb-kb-spin 1s linear infinite}}
 @media (prefers-reduced-motion:reduce){.rb-kb *{transition:none!important;animation:none!important}}

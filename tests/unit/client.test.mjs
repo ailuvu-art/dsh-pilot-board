@@ -3836,7 +3836,7 @@ for (const [locale, reload, label, close] of [
     const first = render()
     const toolbar = first.find(node => node.props?.className === 'rb-kb-top')
     const buttons = walk(toolbar).filter(node => node.type === 'button')
-    // An icon button in the compact toolbar, right after Reload; its name is its aria-label and tooltip.
+    // An icon button in the full-board toolbar (not the compact sidebar), right after Reload; its name is its aria-label and tooltip.
     const trigger = buttons[buttons.findIndex(node => node.props['aria-label'] === reload) + 1]
     assert.equal(trigger.props['aria-label'], label)
     assert.equal(trigger.props.title, label)
@@ -6363,5 +6363,70 @@ test('chat approve: copy exists in both dictionaries and locale files', () => {
   const vi = JSON.parse(readFileSync(new URL('../../locale/vi.json', import.meta.url), 'utf8'))
   for (const key of ['chat.approveMerge', 'chat.approveMergeLabel', 'chat.approveLabel']) {
     for (const dict of [locales.en, locales.vi, en, vi]) assert.equal(typeof dict[key], 'string', key)
+  }
+})
+
+/* ── the chat-pane reserve leaves the Subagent configuration dialog alone ── */
+
+/**
+ * The board-root child rules (`<root compound>><child compound>{…}`) from the
+ * shipped CSS, with a tiny matcher for class, tag and `:not(...)` compounds.
+ */
+function childRules(css) {
+  const rules = []
+  for (const match of css.matchAll(/([^{}]*\.rb-kb-chatopen[^{}>]*)>([^{}\s,]+)\{([^}]*)\}/g)) {
+    rules.push({ parent: match[1].replace(/^.*(@media[^{]*\{)/, '').trim(), child: match[2].trim(), body: match[3], media: /@media[^{]*\{$/.test(css.slice(0, match.index).trimEnd().split('}').at(-1) + '{') })
+  }
+  return rules
+}
+function compoundMatches(compound, element) {
+  const nots = [...compound.matchAll(/:not\(([^)]*)\)/g)].map(m => m[1])
+  const rest = compound.replace(/:not\([^)]*\)/g, '')
+  const simple = (part) => {
+    const classes = [...part.matchAll(/\.([\w-]+)/g)].map(m => m[1])
+    const tag = part.replace(/\.[\w-]+/g, '')
+    return (tag === '' || tag === element.tag) && classes.every(name => element.classes.includes(name))
+  }
+  return simple(rest) && nots.every(part => !simple(part))
+}
+const elementOf = node => ({ tag: String(node.type), classes: String(node.props?.className ?? '').split(/\s+/).filter(Boolean) })
+
+test('chat reserve CSS: the full-board pane rules skip the Subagent configuration dialog', () => {
+  const rules = childRules(CSS).filter(rule => /margin-right|visibility:hidden/.test(rule.body))
+  assert.ok(rules.length >= 2, 'the reserve and the narrow cover rules are found')
+  const root = { tag: 'div', classes: ['rb-kb', 'rb-kb-chatopen'] }
+  const dialog = { tag: 'dialog', classes: ['rb-kb-agents-dialog'] }
+  const board = { tag: 'div', classes: ['rb-kb-board'] }
+  for (const rule of rules) {
+    const parentSelector = rule.parent.split(/[\s{]/).filter(Boolean).at(-1)
+    assert.ok(compoundMatches(parentSelector, root), `${rule.parent} matches the open board`)
+    assert.ok(compoundMatches(rule.child, board), `${rule.child} still reserves for the board`)
+    assert.equal(compoundMatches(rule.child, dialog), false, `${rule.child}{${rule.body}} must not reach the dialog`)
+  }
+})
+
+test('chat reserve: with the chat open, the opened agents dialog gets neither the reserve nor the narrow hiding', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, CHAT_VIEW)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+  try {
+    walk(render()).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+    let tree = render()
+    walk(tree).find(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration').props.onClick()
+    tree = render()
+    assert.match(tree.props.className, /\brb-kb-chatopen\b/)
+    const children = [tree.props.children].flat(Infinity).filter(node => node !== null && typeof node === 'object' && 'type' in node)
+    const dialog = children.find(node => node.type === 'dialog')
+    assert.ok(dialog, 'the dialog is a direct child of the board root')
+    const root = elementOf(tree)
+    const hits = childRules(CSS).filter(rule => /margin-right|visibility:hidden|display:none/.test(rule.body)
+      && compoundMatches(rule.parent.split(/[\s{]/).filter(Boolean).at(-1), root) && compoundMatches(rule.child, elementOf(dialog)))
+    assert.deepEqual(hits.map(rule => `${rule.parent}>${rule.child}{${rule.body}}`), [])
+  } finally {
+    harness.unmount()
+    hooks.clear()
   }
 })
