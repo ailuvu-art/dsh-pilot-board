@@ -243,9 +243,10 @@ export async function readAgent(root, name) {
  * the file as the editor saw it; any other content on disk is a conflict.
  * @param {string} root
  * @param {{ name: string, description: string, body: string, hash: string|null|undefined }} input
+ * @param {(() => Promise<unknown>)} [beforeWrite] after input and conflict validation, before writing
  * @returns {Promise<AgentFile>}
  */
-export async function writeAgent(root, { name, description, body, hash }) {
+export async function writeAgent(root, { name, description, body, hash }, beforeWrite) {
   const invalid = fieldsError({ name, description, body })
   if (invalid !== null) throw fail('invalid-agent', invalid)
   const dir = await projectDir(root, AGENTS_DIR, { create: true })
@@ -257,6 +258,13 @@ export async function writeAgent(root, { name, description, body, hash }) {
     if (current === null) throw fail('agent-not-found', `No agent ${name}; it was removed.`)
     if (current.hash !== hash) {
       throw fail('agent-conflict', `Agent ${name} changed on disk after it was opened; review the current file and save again.`, { agent: current })
+    }
+  }
+  if (beforeWrite !== undefined) {
+    await beforeWrite()
+    const latest = await readEntry(dir, fileName)
+    if (latest?.hash !== current?.hash) {
+      throw fail('agent-conflict', `Agent ${name} changed on disk before saving; review it and try again.`, { agent: latest })
     }
   }
   const text = serializeAgent({ name, description, body, extra: current?.extra ?? [] })
