@@ -20,6 +20,8 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
+import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 
 import { fail } from './errors.mjs'
@@ -234,7 +236,8 @@ export async function worktreeStatus(dir, opts = {}) {
   // A directory inside another tree must not report that tree's status.
   const [real, topReal] = await Promise.all([fs.realpath(dir), fs.realpath(top.stdout.trim()).catch(() => null)])
   if (real !== topReal) return missing
-  const sym = await git(dir, ['symbolic-ref', '--quiet', '--short', 'HEAD'], opts)
+  const sym = await git(dir, ['symbolic-ref', '--quiet', 'HEAD'], opts)
+  const ref = sym.ok ? sym.stdout.trim() : null
   const status = await git(dir, ['status', '--porcelain=v1', '--untracked-files=no'], opts)
   const dirty = status.ok ? status.stdout.split('\n').map(line => line.slice(3).trim()).filter(Boolean) : ['(git status failed)']
   /** @type {'merge'|'rebase'|'cherry-pick'|null} */
@@ -247,7 +250,32 @@ export async function worktreeStatus(dir, opts = {}) {
       break
     }
   }
-  return { exists: true, branch: sym.ok && sym.stdout.trim() !== '' ? sym.stdout.trim() : null, dirty, operation }
+  return { exists: true, branch: ref?.startsWith('refs/heads/') ? ref.slice(11) : null, dirty, operation }
+}
+
+/** A missing path is harmless; an occupied path must be the exact registered checkout. */
+export async function integrationWorktree(root, dir, commonDir, branch, opts = {}) {
+  if (!(await fs.lstat(dir).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error }))) return null
+  const actual = await resolveProject(dir, opts)
+  const real = await fs.realpath(dir)
+  if (actual?.commonDir !== commonDir || actual?.toplevel !== real || real === root) return false
+  const list = await git(root, ['worktree', 'list', '--porcelain', '-z'], opts)
+  if (!list.ok) throw new Error(`git worktree list failed: ${firstLine(list.stderr)}`)
+  for (const entry of list.stdout.split('\0\0')) {
+    const fields = entry.split('\0')
+    if (!fields[0]?.startsWith('worktree ') || !fields.includes(`branch refs/heads/${branch}`)) continue
+    if (await canonicalPath(fields[0].slice(9)) === real) return real
+  }
+  return false
+}
+
+export async function checkoutMatches(dir, commonDir, branch, tip, opts = {}) {
+  const actual = await resolveProject(dir, opts)
+  if (actual?.commonDir !== commonDir || actual?.toplevel !== dir) return false
+  const ref = await git(dir, ['symbolic-ref', '--quiet', 'HEAD'], opts)
+  if (!ref.ok || ref.stdout.trim() !== `refs/heads/${branch}`) return false
+  const head = await git(dir, ['rev-parse', '--verify', 'HEAD'], opts)
+  return head.ok && head.stdout.trim() === tip
 }
 
 /** Full sha of a local branch, or null. */
@@ -295,7 +323,11 @@ function busyMessage(dir, status) {
 
 /** Abort a stopped operation of this kind, if its marker exists. */
 async function abortOwn(dir, kind, opts) {
-  if ((await worktreeStatus(dir, opts)).operation === kind) await git(dir, [kind, '--abort'], opts)
+  if ((await worktreeStatus(dir, opts)).operation !== kind) return
+  const result = await git(dir, [kind, '--abort'], opts)
+  if (!result.ok || (await worktreeStatus(dir, opts)).operation === kind) {
+    throw new Error(`git ${kind} --abort failed in ${dir}: ${firstLine(result.stderr) || 'operation still in progress'}; inspect the checkout before retrying.`)
+  }
 }
 
 /**
@@ -310,10 +342,14 @@ async function runOwnOperation(dir, args, kind, opts) {
     const res = await git(dir, args, opts)
     outcome = { res, conflicts: res.ok ? [] : await unmergedPaths(dir, opts) }
   } catch (err) {
-    await abortOwn(dir, kind, opts).catch(() => {})
+    await abortOwn(dir, kind, opts).catch(abort => { throw new Error(`${err.message}; ${abort.message}`) })
     throw err
   }
-  if (!outcome.res.ok) await abortOwn(dir, kind, opts)
+  if (!outcome.res.ok) {
+    await abortOwn(dir, kind, opts).catch(abort => {
+      throw new Error([firstLine(outcome.res.stderr), ...outcome.conflicts, abort.message].filter(Boolean).join('\n'))
+    })
+  }
   return outcome
 }
 
@@ -328,36 +364,163 @@ export async function rebaseOnto(worktree, baseBranch, opts = {}) {
   const o = slow(opts)
   const busy = busyMessage(worktree, await worktreeStatus(worktree, o))
   if (busy !== null) return { ok: false, changed: false, conflicts: [], message: busy }
-  const before = (await git(worktree, ['rev-parse', 'HEAD'], o)).stdout.trim()
-  const { res, conflicts } = await runOwnOperation(worktree, ['rebase', `refs/heads/${baseBranch}`], 'rebase', o)
+  if (opts.taskTip && !(await checkoutMatches(worktree, opts.commonDir, opts.taskBranch, opts.taskTip, o))) {
+    throw new Error('The task checkout or commit changed before rebase.')
+  }
+  const before = opts.taskTip ?? (await git(worktree, ['rev-parse', 'HEAD'], o)).stdout.trim()
+  const { res, conflicts } = await runOwnOperation(worktree, ['rebase', opts.baseTip ?? `refs/heads/${baseBranch}`], 'rebase', o)
   if (!res.ok) {
     return { ok: false, changed: false, conflicts, message: firstLine(res.stderr) || firstLine(res.stdout) }
   }
   const after = (await git(worktree, ['rev-parse', 'HEAD'], o)).stdout.trim()
-  return { ok: true, changed: before !== after, conflicts: [] }
+  return { ok: true, changed: before !== after, tip: after, conflicts: [] }
 }
 
-/**
- * `merge --no-ff` in the main working tree. A stop is aborted. Refused, without
- * running git merge, while another operation is in progress or tracked files
- * have uncommitted changes.
- */
+/** Prepare a named ref transaction, holding its locks while synchronizing the checkout. */
+async function prepareMergeRef(dir, base, before, after, branch, task, opts) {
+  const child = execFile('git', [...(opts.gitArgs ?? []), 'update-ref', '-m', 'roadmap-board: merge', '--stdin'], {
+    cwd: dir, timeout: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, env: { ...process.env, ...GIT_ENV },
+  })
+  const exited = new Promise(resolve => {
+    child.on('error', () => {})
+    child.on('close', resolve)
+  })
+  child.stdin.on('error', () => {})
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  async function expect(line) {
+    if ((await lines.next()).value !== line) throw new Error('The named base ref changed or Git refused the ref transaction.')
+  }
+  try {
+    child.stdin.write(`start\noption no-deref\nupdate refs/heads/${base} ${after} ${before}\noption no-deref\nverify refs/heads/${branch} ${task}\nprepare\n`)
+    await expect('start: ok')
+    await expect('prepare: ok')
+    return {
+      async commit() {
+        child.stdin.end('commit\n')
+        await expect('commit: ok')
+      },
+      async close() {
+        child.stdin.end()
+        await exited
+      },
+    }
+  } catch (error) {
+    child.stdin.end()
+    await exited
+    throw error
+  }
+}
+
+/** Compute a no-ff merge in a detached worktree and publish only to the pinned base ref. */
 export async function mergeNoFf(root, branch, message, opts = {}) {
   assertDirectory(root, 'root')
   const name = assertBranchName(branch)
   const o = slow(opts)
+  const refusal = message => ({ ok: false, commit: null, conflicts: [], message })
   const status = await worktreeStatus(root, o)
   const busy = busyMessage(root, status)
-  if (busy !== null) return { ok: false, commit: null, conflicts: [], message: busy }
-  if (status.dirty.length > 0) {
-    return { ok: false, commit: null, conflicts: [], message: `${root} has uncommitted changes: ${status.dirty.join(', ')}` }
+  if (busy !== null) return refusal(busy)
+  if (status.dirty.length > 0) return refusal(`${root} has uncommitted changes: ${status.dirty.join(', ')}`)
+  const commonDir = opts.commonDir ?? (await resolveProject(root, o))?.commonDir
+  const base = assertBranchName(opts.baseBranch ?? status.branch)
+  const before = opts.baseTip ?? await branchHead(root, base, o)
+  const task = opts.taskTip ?? await branchHead(root, name, o)
+  if (!before || !task || !commonDir || !(await checkoutMatches(root, commonDir, base, before, o))) {
+    throw new Error('The base checkout or commit changed before merge.')
   }
-  const { res, conflicts } = await runOwnOperation(root, ['merge', '--no-ff', '--no-edit', '-m', String(message), `refs/heads/${name}`], 'merge', o)
-  if (!res.ok) {
-    return { ok: false, commit: null, conflicts, message: firstLine(res.stderr) || firstLine(res.stdout) }
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'roadmap-merge-'))
+  const detached = path.join(temp, 'checkout')
+  let added = false
+  let published
+  const warnings = []
+  try {
+    const add = await git(root, ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', detached, before], o)
+    if (!add.ok) return refusal(firstLine(add.stderr))
+    added = true
+    const { res, conflicts } = await runOwnOperation(detached, ['merge', '--no-ff', '--no-edit', '-m', String(message), task], 'merge', o)
+    if (!res.ok) return { ...refusal(firstLine(res.stderr) || firstLine(res.stdout)), conflicts }
+    const after = (await git(detached, ['rev-parse', '--verify', 'HEAD'], o)).stdout.trim()
+    if (!/^[0-9a-f]{40,64}$/.test(after)) throw new Error('Could not pin the detached merge commit.')
+    if (before === after) return { ok: true, commit: after, conflicts: [] }
+
+    // Git checkout/switch writes HEAD and the live index through these locks.
+    // Keep both until synchronization has finished; use a scratch copy of the
+    // existing index so read-tree can take its own lock without stepping on ours.
+    const refFormat = await git(root, ['config', '--get', 'extensions.refStorage'], o)
+    if (refFormat.ok && refFormat.stdout.trim() !== 'files') return refusal('Checkout synchronization requires Git files refs.')
+    const index = path.join(commonDir, 'index')
+    const scratch = path.join(temp, 'index')
+    const locks = []
+    let tx
+    try {
+      const headLock = path.join(commonDir, 'HEAD.lock')
+      for (const file of [`${index}.lock`, headLock]) {
+        const handle = await fs.open(file, 'wx')
+        locks.push({ file, handle })
+      }
+      const fresh = await worktreeStatus(root, o)
+      if (fresh.operation || fresh.dirty.length || !(await checkoutMatches(root, commonDir, base, before, o))) {
+        return refusal('The base checkout changed before publishing the merge.')
+      }
+      await fs.copyFile(index, scratch)
+      // Run the named transaction from the detached checkout so Git does not
+      // try to take our live HEAD lock when it records the base branch reflog.
+      tx = await prepareMergeRef(detached, base, before, after, name, task, o)
+      const indexOpts = { ...o, env: { GIT_INDEX_FILE: scratch } }
+      const sync = await git(root, ['read-tree', '-m', '-u', before, after], indexOpts)
+      if (!sync.ok) return refusal(firstLine(sync.stderr) || 'Git refused to update the base checkout.')
+      try {
+        // Complete all fallible index preparation before publishing the ref.
+        await fs.copyFile(scratch, `${index}.lock`)
+        await locks[0].handle.sync()
+        await tx.commit()
+      } catch (error) {
+        // A timeout/disconnect may happen after Git has already committed.
+        if (await branchHead(root, base, o) !== after) {
+          const undone = await git(root, ['read-tree', '-m', '-u', after, before], indexOpts)
+          if (!undone.ok) throw new Error(`${error.message} Checkout rollback failed; inspect the base checkout.`)
+          throw error
+        }
+      }
+      published = { ok: true, commit: after, conflicts: [], warnings, checkoutRepairRequired: false }
+      try {
+        // Release HEAD before the index: Git switch takes the index first.
+        await locks.at(-1).handle.close()
+        await fs.unlink(headLock)
+        locks.pop()
+        await fs.rename(`${index}.lock`, index)
+        await locks.shift().handle.close()
+      } catch (error) {
+        published.checkoutRepairRequired = true
+        warnings.push(`Base index installation failed after publishing the merge: ${error.message}. Inspect the checkout before retrying; task cleanup was skipped.`)
+      }
+      return published
+    } finally {
+      await tx?.close()
+      for (const { file, handle } of locks.reverse()) {
+        try {
+          await handle.close()
+          await fs.unlink(file)
+        } catch (error) {
+          if (!published) throw error
+          published.checkoutRepairRequired = true
+          warnings.push(`Could not release ${file}: ${error.message}`)
+        }
+      }
+    }
+  } finally {
+    try {
+      if (added) {
+        const removed = await git(root, ['worktree', 'remove', '--force', detached], o)
+        if (!removed.ok) throw new Error(firstLine(removed.stderr) || 'Git refused removal')
+      }
+      await fs.rm(temp, { recursive: true, force: true })
+    } catch (error) {
+      const warning = `Could not remove temporary merge checkout ${detached}: ${error.message}`
+      if (!published) throw new Error(warning, { cause: error })
+      warnings.push(warning)
+    }
   }
-  const head = await git(root, ['rev-parse', 'HEAD'], o)
-  return { ok: true, commit: head.stdout.trim(), conflicts: [] }
 }
 
 /** `git worktree remove` without --force: git refuses a dirty or locked tree. */
@@ -368,10 +531,28 @@ export async function removeWorktree(root, dir, opts = {}) {
   return { ok: res.ok, message: res.ok ? '' : firstLine(res.stderr) || 'git worktree remove refused' }
 }
 
+/** Do not bypass Git's checked-out branch safeguard on the CAS path. */
+async function deleteExactBranch(root, branch, opts) {
+  const list = await git(root, ['worktree', 'list', '--porcelain', '-z'], opts)
+  if (!list.ok || list.stdout.split('\0').includes(`branch refs/heads/${branch}`)) {
+    return { ok: false, stderr: 'branch is checked out or registration could not be read' }
+  }
+  if (!(await checkoutMatches(root, opts.commonDir, opts.baseBranch, opts.baseTip, opts)) ||
+      !(await commitInBranch(root, opts.taskTip, opts.baseBranch, opts))) {
+    return { ok: false, stderr: 'base checkout changed or does not contain the task tip' }
+  }
+  const baseBranch = assertBranchName(opts.baseBranch)
+  return git(root, ['update-ref', '--stdin'], { ...opts, input: `verify refs/heads/${baseBranch} ${opts.baseTip}\ndelete refs/heads/${branch} ${opts.taskTip}\n` })
+}
+
 /** `git branch -d`: git refuses an unmerged or checked-out branch. */
 export async function deleteBranch(root, branch, opts = {}) {
   assertDirectory(root, 'root')
-  const res = await git(root, ['branch', '-d', assertBranchName(branch)], opts)
+  const name = assertBranchName(branch)
+  // The caller has proved base ancestry; CAS prevents deleting an updated tip.
+  const res = opts.taskTip
+    ? await deleteExactBranch(root, name, opts)
+    : await git(root, ['branch', '-d', name], opts)
   return { ok: res.ok, message: res.ok ? '' : firstLine(res.stderr) || 'git branch -d refused' }
 }
 
@@ -414,20 +595,25 @@ async function refCommit(cwd, baseBranch, opts) {
  * Run one git command. Never resolves for a killed or timed-out process.
  * @param {string} cwd
  * @param {string[]} args - arguments after `git`; each is one argv entry.
- * @param {GitOptions & { maxBuffer?: number, extraExitCodes?: number[] }} opts - `extraExitCodes`: more exit codes reported as `ok: false` for this call only.
+ * @param {GitOptions & { maxBuffer?: number, extraExitCodes?: number[], input?: string }} opts - `extraExitCodes`: more exit codes reported as `ok: false` for this call only.
  * @returns {Promise<{ ok: boolean, stdout: string, stderr: string }>}
  * @throws {Error} on timeout, or when git could not run or died from a signal.
  */
 async function git(cwd, args, opts) {
   const timeout = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
   try {
-    const { stdout, stderr } = await execFileAsync('git', [...(opts.gitArgs ?? []), ...args], {
+    const result = execFileAsync('git', [...(opts.gitArgs ?? []), ...args], {
       cwd,
       timeout,
       maxBuffer: opts.maxBuffer ?? 1024 * 1024,
       windowsHide: true,
-      env: { ...process.env, ...GIT_ENV },
+      env: { ...process.env, ...GIT_ENV, ...opts.env },
     })
+    if (opts.input !== undefined) {
+      result.child.stdin.on('error', () => {}) // Git reports a failed command through its exit code.
+      result.child.stdin.end(opts.input)
+    }
+    const { stdout, stderr } = await result
     return { ok: true, stdout, stderr }
   } catch (err) {
     if (err?.killed === true || err?.signal != null || err?.code === 'ETIMEDOUT') {

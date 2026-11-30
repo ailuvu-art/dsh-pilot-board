@@ -37,6 +37,7 @@ export const STATUS_BY_CODE = Object.freeze({
   'feedback-unavailable': 503,
   'roadmap-missing': 503,
   'integration-running': 409,
+  'integration-confirmation-required': 409,
   'not-integrable': 409,
   'integration-unavailable': 503,
   'invalid-agent': 400,

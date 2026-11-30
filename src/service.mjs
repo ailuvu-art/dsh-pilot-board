@@ -62,6 +62,7 @@
  *             artifacts: ArtifactSummary[], feedback: RevisionFeedback[] }} RevisionSummary
  */
 
+import { createHash } from 'node:crypto'
 import { randomUUID } from 'node:crypto'
 import { fail, RoadmapError } from './errors.mjs'
 import * as gitModule from './git.mjs'
@@ -256,6 +257,15 @@ function targetOf(state, checkpoint) {
   const branch = ownBranch(claim?.branch)
   if (branch === null) return null
   return { branch, worktree: typeof claim.worktree === 'string' && claim.worktree !== '' ? claim.worktree : null }
+}
+
+/** Bind consent to the displayed action, checkout and project configuration. */
+function integrationToken(record, task, state) {
+  if (!task.target || task.target.branch === record.baseBranch || !['review', 'done'].includes(task.status)) return null
+  const facts = [record.projectId, record.commonDir, record.baseBranch, record.verifyCommand ?? '', record.roadmapPath, task.id,
+    task.status, task.title, task.target.branch, task.target.worktree, state?.claim?.at ?? null,
+    state?.events?.findLast(event => ['claim', 'reopen', 'submit', 'approve'].includes(event.kind))?.seq ?? null]
+  return createHash('sha256').update(JSON.stringify(facts)).digest('hex')
 }
 
 /** The last integrate event of a task, as the card shows it. @param {TaskState|undefined} state */
@@ -460,7 +470,7 @@ export function createRoadmapService({
    */
   function publish(projectId, view) {
     const state = liveOf(projectId)
-    const shown = { ...view, integrating: state.integrating ?? null }
+    const shown = { ...view, viewRevision: (state.view?.viewRevision ?? 0) + 1, integrating: state.integrating ?? null }
     state.view = shown
     for (const fn of [...state.subscribers]) {
       try {
@@ -506,7 +516,10 @@ export function createRoadmapService({
     const view = deriveView(telemetry.parsed, record)
     view.project.baseCommit = telemetry.commit
     const unmerged = new Set(telemetry.unmerged ?? [])
+    const states = fold(record.events, record.checkpoints)
     for (const task of [...view.milestones.flatMap(milestone => milestone.tasks), ...view.removedTasks]) {
+      const token = integrationToken(record, task, states.get(task.id))
+      if (token !== null) task.integrationToken = token
       task.mergeable = task.status === 'done' && task.target !== null && task.target.branch !== record.baseBranch && unmerged.has(task.target.branch)
     }
     if (telemetry.missing) {
@@ -607,8 +620,8 @@ export function createRoadmapService({
       const telemetry = await readRoadmap(record)
       const index = taskIndex(telemetry.parsed)
       const events = Array.isArray(record.events) ? record.events : []
-      // A task removed from ROADMAP.md but still held in the ledger may only be
-      // released (by a human or the system) so its claim never pins a session.
+      // Removed tasks can be released so their claims never pin a session.
+      // A merge can itself remove its task: finish just that verified merge and approval.
       const known = new Set([...events.map((event) => event.taskId), ...(record.checkpoints ?? []).map((entry) => entry.taskId)])
       const ctx = {
         ...ledgerContext(record),
@@ -616,13 +629,19 @@ export function createRoadmapService({
         dependsOf: (taskId) => index.get(taskId)?.depends ?? [],
         sessionExists: typeof sessionExists === 'function' ? sessionExists : undefined,
       }
-      const ctxFor = (command) => command.kind === 'release' && !index.has(command.taskId) && known.has(command.taskId)
+      const ctxFor = (command) => !index.has(command.taskId) && known.has(command.taskId) &&
+        (command.kind === 'release' || (command.kind === 'integrate' && command.outcome === 'merged') ||
+          (command.kind === 'approve' && command.mergedCommit && fold(events, record.checkpoints).get(command.taskId)?.events?.some(
+            event => event.kind === 'integrate' && event.outcome === 'merged' && event.commit === command.mergedCommit)))
         ? { ...ctx, taskExists: () => true }
         : ctx
       const at = now()
       /** @type {LedgerEvent[]} */
       const appended = []
       for (const command of commands) {
+        if (command.kind !== 'integrate' && !(command.kind === 'approve' && command.mergedCommit)) {
+          assertNotIntegrating(projectId, command.taskId)
+        }
         const candidateEvents = [...events, ...appended]
         let context = ctxFor(command)
         const event = applyCommand(candidateEvents, { ...command, at }, context)
@@ -836,6 +855,7 @@ export function createRoadmapService({
    */
   async function feedbackOp(projectId, taskId, text) {
     return serialize(projectId, async () => {
+      assertNotIntegrating(projectId, taskId)
       const record = requireRecord(projectId)
       const telemetry = await readRoadmap(record)
       const index = taskIndex(telemetry.parsed)
@@ -1076,6 +1096,8 @@ export function createRoadmapService({
     async setProjectSettings(projectId, settings = {}) {
       requireRecord(projectId)
       return serialize(projectId, async () => {
+        const merging = liveOf(projectId).integrating
+        if (merging) assertNotIntegrating(projectId, merging.taskId)
         const record = requireRecord(projectId)
         /** @type {ProjectRecord} */
         const next = { ...record, updatedAt: now() }
@@ -1469,12 +1491,20 @@ export function createRoadmapService({
     },
 
     // ── human ops (board) ─────────────────────────────────────────────────
-    async approve({ projectId, taskId, merged }) {
+    async approve({ projectId, taskId, merged, directOnly = false }) {
       const record = requireRecord(projectId)
       const id = String(taskId ?? '')
       // Approval clears the claim, so read the claimant before committing.
       const claimant = fold(record.events ?? [], record.checkpoints).get(id)?.claim?.sessionId ?? null
-      const view = await commit(projectId, [{ kind: 'approve', taskId: id, actor: 'human' }])
+      const view = await commit(projectId, [{ kind: 'approve', taskId: id, actor: 'human', mergedCommit: merged?.commit }], latest => {
+        if (merged !== undefined) return
+        assertNotIntegrating(projectId, id)
+        if (directOnly) {
+          const state = fold(latest.events, latest.checkpoints).get(id)
+          const target = targetOf(state, latest.checkpoints?.find(entry => entry.taskId === id))
+          if (target && target.branch !== latest.baseBranch) throw fail('integration-confirmation-required', 'Open the merge confirmation again before approving this branch.')
+        }
+      })
       // Best effort: the approval is durable either way; a failed delivery is only logged.
       if (claimant !== null && typeof deliverFeedback === 'function') {
         const title = findTask(view, id)?.task?.title ?? id
@@ -1496,21 +1526,43 @@ export function createRoadmapService({
       return publish(projectId, state.view)
     },
 
-    /** The task and project facts an integration needs, read now. */
+    /** Derive integration facts from one ledger and roadmap snapshot. */
     async integrationTarget({ projectId, taskId }) {
       const record = requireRecord(projectId)
-      const view = await refresh(projectId, { force: true })
-      const { task } = findTask(view, String(taskId ?? ''))
-      return { task, project: { commonDir: record.commonDir, baseBranch: record.baseBranch, verifyCommand: record.verifyCommand ?? '' } }
+      const { task } = findTask(viewOf(record, await readRoadmap(record)), String(taskId ?? ''))
+      const state = fold(record.events, record.checkpoints).get(task.id)
+      return { task, verificationPending: state?.verificationPending ?? false, project: { commonDir: record.commonDir, baseBranch: record.baseBranch, verifyCommand: record.verifyCommand ?? '' } }
+    },
+
+    /** Revalidate consent and reserve in the same slot as all board writes. */
+    reserveIntegration({ projectId, taskId, mode, confirmation, unavailable }) {
+      return serialize(projectId, async () => {
+        const target = await this.integrationTarget({ projectId, taskId })
+        const { task, project } = target
+        const wanted = mode === 'approve' ? 'review' : 'done'
+        if (task.status !== wanted) throw fail('invalid-transition', `Task ${task.id} is ${task.status}, not ${wanted}.`)
+        if (task.target === null || task.target.branch === project.baseBranch) {
+          if (mode === 'approve' && confirmation === undefined) return null
+          if (mode === 'approve') throw fail('integration-confirmation-required', 'The task no longer matches the confirmed integration. Reopen the confirmation.')
+          throw fail('not-integrable', `Task ${task.id} has no branch of its own to merge.`)
+        }
+        if (unavailable()) throw fail('integration-unavailable', 'The board is shutting down; merging is not available until it restarts.')
+        if (liveOf(projectId).integrating) throw fail('integration-running', 'Another task of this project is being merged; wait for it to finish.')
+        if (typeof confirmation !== 'string' || confirmation !== task.integrationToken) {
+          throw fail('integration-confirmation-required', 'The confirmation is missing or outdated. Reopen the confirmation and review it again.')
+        }
+        this.setIntegrating(projectId, { taskId: task.id, step: 'preflight' })
+        return target
+      })
     },
 
     /**
      * Record one integration attempt on the task's timeline. The parameter is
      * renamed so it does not shadow the service's `commit` function.
      */
-    recordIntegration({ projectId, taskId, outcome, text, commit: mergeCommit, detail }) {
+    recordIntegration({ projectId, taskId, outcome, text, commit: mergeCommit, detail, verificationPending }) {
       return commit(projectId, [{
-        kind: 'integrate', taskId: String(taskId ?? ''), actor: 'human', outcome, text,
+        kind: 'integrate', taskId: String(taskId ?? ''), actor: 'human', outcome, text, verificationPending,
         ...(mergeCommit === undefined ? {} : { commit: mergeCommit }),
         ...(detail === undefined ? {} : { detail }),
       }])

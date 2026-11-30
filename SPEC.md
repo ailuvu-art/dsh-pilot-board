@@ -324,8 +324,8 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | GET | `/view` | `?projectId=` or `?sessionId=` | `BoardView` |
 | GET | `/stream` | `?projectId=` | SSE of `BoardView` |
 | POST | `/reload` | `{ projectId }` | `BoardView` |
-| POST | `/tasks/:taskId/approve` | `{ projectId, merge? }` | `BoardView`; 202 + `BoardView` when the task has its own branch (§10.6); `merge: false` (boolean) approves without merging |
-| POST | `/tasks/:taskId/merge` | `{ projectId }` | 202 + `BoardView` (§10.6) |
+| POST | `/tasks/:taskId/approve` | `{ projectId, merge?, confirmation? }` | `BoardView`; 202 + `BoardView` for a confirmed own-branch approval (§10.6); `merge: false` (boolean) approves without merging |
+| POST | `/tasks/:taskId/merge` | `{ projectId, confirmation }` | 202 + `BoardView` (§10.6) |
 | PUT | `/projects/:projectId/settings` | `{ baseBranch?, roadmapPath?, verifyCommand? }` | `BoardView` |
 | POST | `/tasks/:taskId/feedback` | `{ projectId, text }` | `BoardView` |
 | POST | `/tasks/:taskId/release` | `{ projectId, reason? }` | `BoardView` |
@@ -347,7 +347,7 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | POST | `/projects/:projectId/revisions/:revisionId/feedback` | `{ text, artifactId? }` | 201 `{ feedback: RevisionFeedback }` (§10.8) |
 | GET | `/projects/:projectId/artifacts/:artifactId` | — | `Artifact` (§10.8) |
 
-Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404), `integration-running` (409, another task of the project is being merged) and `not-integrable` (409, merge of a task without its own branch, or no integrator on the Host). An error may carry extra fields (`feedback-conflict` adds `feedback`).
+Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404), `integration-running` (409, another task of the project is being merged), `integration-confirmation-required` (409, missing or stale snapshot token), and `not-integrable` (409, merge of a task without its own branch, or no integrator on the Host). An error may carry extra fields (`feedback-conflict` adds `feedback`).
 
 ### 10.2 Milestone feedback
 
@@ -412,10 +412,11 @@ Every claimed task (`in_progress`, `blocked`, `review`) carries `activity`: the 
 
 Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`; code: `src/integrate.mjs`.
 
-- **Approve** of a `review` task whose `target` branch is not the base branch answers 202 with the current view and integrates in the background; any other task is approved at once (200). **Merge** (`done` task, own branch) runs the same steps without changing status; otherwise `not-integrable`.
-- One integration per project (`integration-running`); `BoardView.integrating` shows its step.
-- Steps: preflight (main working tree on the base branch, clean, no merge/rebase/cherry-pick in progress; the task worktree, if present, likewise on its branch; else `blocked`, nothing changed) → rebase onto the base branch in the worktree (skipped without one) → the project's `verifyCommand`, only when the rebase changed the branch (`/bin/sh -c` in the worktree, own process group killed after `verifyTimeoutMs`, output capped at 16 MB) → `merge --no-ff` in the main working tree → `git worktree remove` (no `--force`) and `git branch -d`. A stopped rebase or merge is aborted (`conflict`); a failed check keeps the rebase and merges nothing (`check-failed`). A branch already in the base branch skips to cleanup.
-- Each attempt appends one `integrate` event; `merged` then approves the task in approve mode. If that approval fails, the task stays in `review` and a retry, finding the branch gone and the recorded commit in the base branch, only approves.
+- **Approve** of a `review` task with an own branch and **Merge** of a `done` task with an own branch require the `confirmation` copied from that task's `integrationToken`. It binds the displayed task, checkout, base branch and verification command. The dialog keeps the snapshot it opened with. Missing or stale confirmation is rejected before integration Git with `integration-confirmation-required` (409); reopen the confirmation on the latest view. Accepted requests return 202. An approval with no own branch, or an explicit `merge: false`, returns 200 without integrating. Missing integration support cannot silently approve an own-branch task.
+- One integration per project (`integration-running`); `BoardView.integrating` shows its step. An in-memory `viewRevision` orders publications within the Host; a late HTTP answer cannot replace a newer SSE view.
+- Preflight verifies the clean base checkout and the task worktree's registration, common directory and full branch. The run pins the base commit, rebases the task onto it, and pins the resulting task commit. A configured `verifyCommand` runs in the task worktree when rebase changes the tip; the obligation is persisted across interrupted, blocked or failed attempts and checked even when the next rebase is a no-op. Clearing the configured command explicitly disables the check.
+- Before merge the run revalidates the task target, checkout identities and exact tips, then merges the pinned task commit with `--no-ff`. Cleanup revalidates the checkout and proves the exact task tip is in the base; worktree removal never uses force, and branch deletion compares the expected task and base refs before deleting. A stopped Git operation reports `conflict` only if safely aborted. Unexpected errors (including abort failure) are recorded as `blocked`; a cleanup error preserves and annotates an already-proven merge.
+- `merged` then approves in approve mode. If approval fails, the task stays in `review`; a retry finding the branch gone and the recorded commit in the base branch only approves.
 - The board never pushes. The check runs with the Host's environment. A Host restart mid-run can leave a rebase or merge in progress; the next attempt reports it as `blocked`. macOS/Linux only.
 
 ### 10.7 Project agents

@@ -354,7 +354,7 @@ test('POST /tasks/:taskId/:action dispatches approve, feedback, release and reop
   const { service, origin } = await server()
   const approve = await request(origin, 'POST', '/tasks/M1/approve', { projectId: 'proj-a' })
   assert.equal(approve.status, 200)
-  assert.deepEqual(service.lastCall('approve').args, [{ projectId: 'proj-a', taskId: 'M1' }])
+  assert.deepEqual(service.lastCall('approve').args, [{ projectId: 'proj-a', taskId: 'M1', directOnly: true }])
 
   const feedback = await request(origin, 'POST', '/tasks/M1.2/feedback', { projectId: 'proj-a', text: 'Add the index.' })
   assert.equal(feedback.status, 200)

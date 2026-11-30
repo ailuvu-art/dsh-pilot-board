@@ -26,6 +26,7 @@ function ledgerEventSchema(z) {
     outcome: z.enum(['merged', 'conflict', 'check-failed', 'blocked']).optional(),
     commit: z.string().optional(),
     detail: z.string().optional(),
+    verificationPending: z.boolean().optional(),
     at: z.number().int(),
   })
 }
@@ -51,6 +52,7 @@ export function roadmapDomainSpec() {
     lastFeedback: z.string().nullable(),
     lastClaimant: z.string().nullable(),
     updatedAt: z.number().int(),
+    verificationPending: z.boolean().optional(),
   })
   const claimMetadata = z.object({ sessionId: z.string(), worktree: z.string().optional(), branch: z.string().optional() })
   const checkpoint = z.object({
