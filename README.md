@@ -64,7 +64,7 @@ stateDiagram-v2
 | `roadmap_claim(task_id)` | Take a task; returns description, done criteria, earlier feedback |
 | `roadmap_note(task_id, text)` | Progress note on the timeline |
 | `roadmap_submit(task_id, summary)` | Hand in for review |
-| `roadmap_block(task_id, reason)` / `roadmap_unblock(task_id, text?)` | Report a blocker |
+| `roadmap_block(task_id, reason, needs_human_input?)` / `roadmap_unblock(task_id, text?)` | Report a blocker; `needs_human_input: true` marks the card "Needs your input", answered in the task chat and cleared by unblock |
 | `roadmap_submit_revision(type, content)` | Store an immutable `spec` or `plan` revision on the task this session holds in progress; returns its ID and read route, never the content |
 | `roadmap_attach_artifact(revision_id, kind, title, content)` | Attach an immutable `html` mockup or `mermaid` diagram to one exact revision of the task this session holds in progress; returns its ID and read route, never the content |
 

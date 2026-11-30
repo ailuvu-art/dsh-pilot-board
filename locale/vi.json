@@ -392,5 +392,8 @@
   "chat.error.failed": "Không mở được trò chuyện của nhiệm vụ ({code}).",
   "chat.error.crashed": "Trò chuyện của nhiệm vụ đã dừng. Phiên có thể đã kết thúc.",
   "chat.openInDsh": "Mở trong DSH",
-  "chat.openFailed": "Không mở được phiên trong DSH ({code})."
+  "chat.openFailed": "Không mở được phiên trong DSH ({code}).",
+  "input.badge": "Cần bạn phản hồi",
+  "input.open": "{id} cần bạn phản hồi: mở trò chuyện của nhiệm vụ",
+  "input.noChat": "chưa có trò chuyện — mở nhiệm vụ"
 }

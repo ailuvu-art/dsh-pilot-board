@@ -148,7 +148,7 @@ All tools resolve the project from the calling session's working directory. They
 | `roadmap_claim` | `task_id` | Task title, description, done criteria, and any earlier feedback on this task |
 | `roadmap_note` | `task_id`, `text` | Confirmation |
 | `roadmap_submit` | `task_id`, `summary` | Confirmation; tells the agent to wait for review |
-| `roadmap_block` | `task_id`, `reason` | Confirmation |
+| `roadmap_block` | `task_id`, `reason`, optional `needs_human_input` (boolean) | Confirmation |
 | `roadmap_unblock` | `task_id`, `text?` | Confirmation |
 | `roadmap_submit_revision` | `type` (`spec`\|`plan`), `content` | New revision ID, type, task, author, content length and its read route; never the content |
 | `roadmap_attach_artifact` | `revision_id`, `kind` (`html`\|`mermaid`), `title`, `content` | New artifact ID, the revision it is on, kind, title, length and its read route; never the content (§10.8) |
@@ -298,6 +298,8 @@ interface TaskView {
   status: 'todo' | 'in_progress' | 'blocked' | 'review' | 'done'
   claim: { sessionId; worktree; branch; at } | null
   lastSummary: string | null
+  blockerReason: string | null     // the current block's reason, only while blocked
+  needsHumanInput: boolean         // only while blocked by a block marked needs_human_input; never inferred from text
   timeline: LedgerEvent[]          // newest last, bounded
   target: { branch; worktree: string | null } | null   // the (last) claim's branch; null when none or detached
   integration: { outcome; text; at; commit?; detail? } | null   // the last integrate event

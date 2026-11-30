@@ -392,5 +392,8 @@
   "chat.error.failed": "The task chat could not be opened ({code}).",
   "chat.error.crashed": "The task chat stopped. Its session may have ended.",
   "chat.openInDsh": "Open in DSH",
-  "chat.openFailed": "Could not open the session in DSH ({code})."
+  "chat.openFailed": "Could not open the session in DSH ({code}).",
+  "input.badge": "Needs your input",
+  "input.open": "{id} needs your input: open its chat",
+  "input.noChat": "no chat yet — open the task"
 }

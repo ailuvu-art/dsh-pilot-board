@@ -4574,3 +4574,190 @@ test('chat pane: a throwing Open in DSH shows a localized code, never the raw er
   assert.match(text, new RegExp(t('chat.openFailed', { code: 'open-failed' }).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.ok(warnings.some(args => args.some(arg => arg instanceof Error && /0xbeef/.test(arg.message))))
 })
+
+/* ── chat-first human input (spec 2026-11-30-embedded-task-chat, increment 2) ── */
+
+const inputTask = (ids, extra = {}) => chatTask(ids, { status: 'blocked', blockerReason: 'Postgres or SQLite?', needsHumanInput: true, ...extra })
+const blockedCardOf = (task) => ({ ...cardOf(task), flags: { questions: 0, revisions: 0, blocked: true, waiting: [] } })
+const inputBadges = (tree) => walk(tree).filter(node => node.props?.['data-kanban-input'] !== undefined)
+
+test('human input: copy exists in every dictionary, Vietnamese included', () => {
+  assert.equal(locales.en['input.badge'], 'Needs your input')
+  assert.equal(locales.vi['input.badge'], 'Cần bạn phản hồi')
+  for (const key of ['input.badge', 'input.open', 'input.noChat']) {
+    assert.equal(typeof locales.en[key], 'string', key)
+    assert.equal(typeof locales.vi[key], 'string', key)
+  }
+})
+
+test('human input: a marked card shows a text badge that opens that task’s chat', () => {
+  const t = translate(locales.en)
+  const chats = []
+  const opened = []
+  const tree = hooks.kanbanCard({ card: blockedCardOf(inputTask(['sess-new', 'sess-old'])), t, onOpen: id => opened.push(id), onChat: id => chats.push(id) })
+  const [badge] = inputBadges(tree)
+  assert.ok(badge, 'the badge renders')
+  assert.equal(badge.type, 'button')
+  assert.equal(badge.props['data-kanban-input'], 'M2.1')
+  assert.match(textOf(badge), /Needs your input/, 'text, not colour only')
+  assert.match(badge.props['aria-label'], /M2\.1/)
+  assert.match(badge.props.className, /\brb-btn\b/, 'shares the visible focus ring of board buttons')
+  let stopped = 0
+  badge.props.onClick({ stopPropagation: () => { stopped += 1 } })
+  assert.deepEqual(chats, ['M2.1'], 'opens the chat (default session) of this task')
+  assert.deepEqual(opened, [], 'does not also open the drawer')
+  assert.equal(stopped, 1)
+})
+
+test('human input: the Vietnamese badge reads “Cần bạn phản hồi”', () => {
+  const tree = hooks.kanbanCard({ card: blockedCardOf(inputTask(['s'])), t: translate(locales.vi), onOpen() {}, onChat() {} })
+  assert.match(textOf(inputBadges(tree)[0]), /Cần bạn phản hồi/)
+})
+
+test('human input: a plain technical blocker has no badge; neither does a stale marker on a non-blocked task', () => {
+  const t = translate(locales.en)
+  for (const task of [
+    chatTask(['s'], { status: 'blocked', blockerReason: 'Needs your input: CI is down' }),
+    chatTask(['s'], { status: 'blocked', needsHumanInput: false }),
+    chatTask(['s'], { status: 'in_progress', needsHumanInput: true }),
+  ]) {
+    const tree = hooks.kanbanCard({ card: blockedCardOf(task), t, onOpen() {}, onChat() {} })
+    assert.equal(inputBadges(tree).length, 0, JSON.stringify(task))
+    assert.doesNotMatch(textOf(tree), /Needs your input$|Needs your input[^:]/)
+  }
+})
+
+test('human input: without a linked chat the badge still shows, explains there is no chat, and never opens one', () => {
+  const t = translate(locales.en)
+  const chats = []
+  const opened = []
+  const tree = hooks.kanbanCard({ card: blockedCardOf(inputTask([], { chatSessionIds: [] })), t, onOpen: id => opened.push(id), onChat: id => chats.push(id) })
+  const [badge] = inputBadges(tree)
+  assert.ok(badge, 'badge renders without a chat')
+  assert.notEqual(badge.type, 'button', 'not an action that could create a chat')
+  assert.match(textOf(badge), /Needs your input/)
+  assert.match(textOf(badge), new RegExp(t('input.noChat')))
+  // The card itself still opens the drawer (the existing path).
+  tree.props.onClick()
+  assert.deepEqual(opened, ['M2.1'])
+  assert.deepEqual(chats, [])
+})
+
+/** A board model with one human-input task (chat), one without a chat, and a plain blocker. */
+function inputModel() {
+  const view = {
+    ...CHAT_VIEW,
+    milestones: [{
+      id: 'M2', title: 'Second', progress: { done: 0, total: 3 },
+      tasks: [
+        inputTask(['sess-new', 'sess-old']),
+        inputTask([], { id: 'M2.2', title: 'No chat', chatSessionIds: [] }),
+        chatTask(['sess-c'], { id: 'M2.3', title: 'CI', status: 'blocked', blockerReason: 'runner down' }),
+      ],
+    }],
+  }
+  return hooks.kanbanModel(view, {})
+}
+
+test('human input: the attention strip names marked tasks with a badge that opens their chat', () => {
+  const t = translate(locales.en)
+  const chats = []
+  const opened = []
+  const tree = hooks.kanbanAttention({ questions: [], model: inputModel(), onOpen: id => opened.push(id), onChat: id => chats.push(id), t })
+  const badges = inputBadges(tree)
+  assert.deepEqual(badges.map(node => node.props['data-kanban-input']), ['M2.1', 'M2.2'], 'only marked tasks')
+  const [withChat, withoutChat] = badges
+  assert.equal(withChat.type, 'button')
+  assert.match(textOf(withChat), /Needs your input/)
+  assert.match(withChat.props['aria-label'], /M2\.1/)
+  withChat.props.onClick()
+  assert.deepEqual(chats, ['M2.1'])
+  assert.notEqual(withoutChat.type, 'button')
+  assert.match(textOf(withoutChat), new RegExp(t('input.noChat')))
+  // Every attention task, the plain blocker and the chat-less one included, keeps its drawer button.
+  for (const id of ['M2.1', 'M2.2', 'M2.3']) {
+    const button = buttonsOf(tree).find(node => node.props['data-kanban-input'] === undefined && textOf(node) === id)
+    assert.ok(button, `drawer button for ${id}`)
+  }
+  buttonsOf(tree).find(node => textOf(node) === 'M2.2').props.onClick()
+  assert.deepEqual(opened, ['M2.2'])
+})
+
+test('human input: the drawer’s attention row shows the badge; a plain blocker row stays reason-only', () => {
+  const t = translate(locales.en)
+  const chats = []
+  const state = { questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }
+  const marked = inputTask(['sess-new'])
+  const tree = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat: id => chats.push(id) })
+  assert.match(textOf(tree), /Postgres or SQLite\?/)
+  const [badge] = inputBadges(tree)
+  assert.equal(badge?.type, 'button')
+  assert.match(textOf(badge), /Needs your input/)
+  badge.props.onClick()
+  assert.deepEqual(chats, ['M2.1'])
+  const plain = chatTask(['s'], { status: 'blocked', blockerReason: 'runner down' })
+  const plainTree = hooks.attentionContent({ t, index: new Map([[plain.id, plain]]), state, controls: {}, onChat() {} })
+  assert.equal(inputBadges(plainTree).length, 0)
+  assert.equal(buttonsOf(plainTree).length, 0)
+})
+
+test('human input: a legacy pending question beside a marked task is still answered through its own form', () => {
+  const t = translate(locales.en)
+  const marked = inputTask(['sess-new'], { id: 'M1.1' })
+  const submitted = []
+  const state = { questions: [openQuestion], drafts: new Map([[openQuestion.id, 'Use A']]), pending: new Set(), errors: new Map(), loadError: null }
+  const tree = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), state, controls: { submit: (id, mode) => submitted.push([id, mode]) }, onChat() {} })
+  const form = walk(tree).find(node => node.type === 'form')
+  assert.ok(form, 'the legacy reply form remains')
+  form.props.onSubmit({ preventDefault() {} })
+  assert.deepEqual(submitted, [[openQuestion.id, 'reply']])
+  assert.ok(buttonNamed(tree, 'Send reply'))
+})
+
+test('human input on the board: the strip badge opens the chat pane for that task', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, { ...CHAT_VIEW, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: [inputTask(['sess-new', 'sess-old']), CHAT_VIEW.milestones[0].tasks[1]] }] })
+  const { chat } = chatHost(fakeSessions())
+  for (const compact of [false, true]) {
+    const { render, harness } = chatBoardHarness({ store, projects: [], compact, onOpenFull() {}, onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+    try {
+      let tree = render()
+      const strip = walk(tree).find(node => node.type?.name === 'KanbanAttention')
+      assert.equal(typeof strip?.props.onChat, 'function', 'the strip can open chats')
+      const column = walk(tree).find(node => node.type?.name === 'KanbanColumn')
+      assert.equal(typeof column.props.onChat, 'function', 'cards can open chats')
+      strip.props.onChat('M2.1')
+      tree = render()
+      const pane = walk(tree).find(node => node.type === hooks.taskChatPane)
+      assert.equal(pane?.props.task.id, 'M2.1')
+      assert.equal(pane.props.compact, compact)
+    } finally {
+      harness.unmount()
+    }
+  }
+  hooks.clear()
+})
+
+test('human input on the board: the drawer forwards onChat to its attention row', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, { ...CHAT_VIEW, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: [inputTask(['sess-new']), CHAT_VIEW.milestones[0].tasks[1]] }] })
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+  try {
+    let tree = render()
+    walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onOpen('M2.1')
+    tree = render()
+    const drawer = walk(tree).find(node => node.type?.name === 'KanbanDrawer')
+    assert.equal(typeof drawer?.props.onChat, 'function')
+    drawer.props.onChat('M2.1')
+    tree = render()
+    assert.equal(walk(tree).find(node => node.type === hooks.taskChatPane)?.props.task.id, 'M2.1')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})

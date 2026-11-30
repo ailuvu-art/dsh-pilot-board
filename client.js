@@ -448,6 +448,9 @@ window.__ModuleLoader__.load({
         'chat.error.crashed': 'The task chat stopped. Its session may have ended.',
         'chat.openInDsh': 'Open in DSH',
         'chat.openFailed': 'Could not open the session in DSH ({code}).',
+        'input.badge': 'Needs your input',
+        'input.open': '{id} needs your input: open its chat',
+        'input.noChat': 'no chat yet — open the task',
       }
     }
 
@@ -845,6 +848,9 @@ window.__ModuleLoader__.load({
         'chat.error.crashed': 'Trò chuyện của nhiệm vụ đã dừng. Phiên có thể đã kết thúc.',
         'chat.openInDsh': 'Mở trong DSH',
         'chat.openFailed': 'Không mở được phiên trong DSH ({code}).',
+        'input.badge': 'Cần bạn phản hồi',
+        'input.open': '{id} cần bạn phản hồi: mở trò chuyện của nhiệm vụ',
+        'input.noChat': 'chưa có trò chuyện — mở nhiệm vụ',
       }
     }
 
@@ -2678,6 +2684,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-flag-revision{color:var(--dsw-alias-state-warn-primary)}
 .rb-kb-flag-blocked{color:var(--dsw-alias-state-error-primary)}
 .rb-kb-flag-waiting{color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l2)}
+.rb-kb-input{display:inline-flex;align-items:center;gap:4px;color:var(--dsw-alias-state-warn-primary);border-color:currentColor;font-weight:600}
+.rb-kb-input-note{font-weight:400;color:var(--dsw-alias-label-secondary)}
 .rb-kb-glyph{flex:none}
 .rb-kb-drawer{position:absolute;top:0;right:0;bottom:0;z-index:4;box-sizing:border-box;width:min(480px,100%);display:flex;flex-direction:column;background:var(--dsw-alias-bg-base);border-left:1px solid var(--dsw-alias-border-l2);box-shadow:-8px 0 24px var(--dsw-alias-bg-mask-1)}
 .rb-kb-drawerhead{display:flex;align-items:center;gap:8px;min-width:0;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
@@ -3498,7 +3506,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h(AttentionContent, { index, t, state, controls })
     }
 
-    function AttentionContent({ index, t, state, controls }) {
+    function AttentionContent({ index, t, state, controls, onChat }) {
       const blockers = [...index.values()].filter(task => task.status === 'blocked' && !task.removed)
       if (blockers.length === 0 && state.questions.length === 0 && state.loadError === null) return null
       const taskLabel = (id) => {
@@ -3544,6 +3552,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         blockers.map(task => {
           return h('article', { key: task.id, className: 'rb-attention-item' },
             h('h4', { className: 'rb-section-title' }, `${t('attention.blocker')} · ${taskLabel(task.id)}`),
+            inputBadge({ task, onChat, t }),
             paragraph(task.blockerReason || t('attention.noReason')))
         }))
     }
@@ -4580,6 +4589,34 @@ textarea.rb-input{min-height:54px;resize:vertical}
       h('path', { d: 'M5.3 7.5h1.4M11.3 7.5h1.4M17.3 7.5h1.4M11.3 11h1.4M17.3 11h1.4M17.3 14.5h1.4' }))
     }
 
+    /**
+     * "Needs your input" (spec 2026-11-30-embedded-task-chat): only for a task
+     * its owner blocked with the explicit human-input marker, never inferred
+     * from the reason. With a linked chat and `onChat` it is a button opening
+     * that task's chat (default session); without a chat it stays a text badge
+     * that says so, and never creates one. Nothing here clears the marker.
+     */
+    function inputBadge({ task, onChat, t, key }) {
+      if (task?.status !== 'blocked' || task.needsHumanInput !== true) return null
+      const id = String(task.id)
+      const badge = [h(Glyph, { key: 'g', name: 'alert', size: 11 }), h('span', { key: 'l' }, t('input.badge'))]
+      if (chatIdsOf(task).length > 0 && typeof onChat === 'function') {
+        const stop = (event) => event?.stopPropagation?.()
+        return h('button', {
+          key, type: 'button', className: 'rb-btn rb-kb-input', 'data-kanban-input': id,
+          'aria-label': t('input.open', { id }), title: t('input.open', { id }),
+          onClick: (event) => {
+            stop(event)
+            onChat(id)
+          },
+          onKeyDown: stop,
+        }, badge)
+      }
+      const noChat = chatIdsOf(task).length === 0
+      return h('span', { key, className: 'rb-kb-flag rb-kb-input', 'data-kanban-input': id },
+        badge, noChat ? h('span', { key: 'n', className: 'rb-kb-input-note' }, ` · ${t('input.noChat')}`) : null)
+    }
+
     /** One card: milestone colour + id, two-line title, claimant, flags, one primary action. */
     function KanbanCard({ card, selected, busy, startingId, onOpen, onStart, onChat, t }) {
       const { task, column, flags, swatch } = card
@@ -4589,6 +4626,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const moreWaiting = flags.waiting.length - 2
       const stop = (event) => event?.stopPropagation?.()
       const flagNodes = []
+      // Called, not mounted: the badge is plain markup with no state of its own.
+      const input = inputBadge({ task, onChat, t, key: 'input' })
+      if (input !== null) flagNodes.push(input)
       if (flags.questions > 0) {
         const label = t('kanban.flag.questions', { count: flags.questions })
         flagNodes.push(h('span', { key: 'q', className: 'rb-kb-flag rb-kb-flag-question', title: label, role: 'img', 'aria-label': label },
@@ -4698,8 +4738,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
               h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t })))))
     }
 
-    /** "Needs your attention": open questions and blockers, each a button to its task. */
-    function KanbanAttention({ questions, model, onOpen, t }) {
+    /**
+     * "Needs your attention": open questions and blockers, each a button to its
+     * task (drawer); a task waiting for human input also gets its badge, which
+     * opens its chat.
+     */
+    function KanbanAttention({ questions, model, onOpen, onChat, t }) {
       const open = (Array.isArray(questions) ? questions : []).filter(question => questionOpen(question) && model.cards.has(question?.taskId))
       const blockers = [...model.cards.values()].filter(card => card.task.status === 'blocked')
       if (open.length === 0 && blockers.length === 0) return null
@@ -4715,11 +4759,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h('strong', null, t('attention.title')),
         h('span', { className: 'rb-muted' }, parts.join(' · ')),
         h('span', { className: 'rb-row rb-wrap' }, ids.map(id => {
-          const title = String(model.cards.get(id)?.task?.title ?? '')
-          return h('button', {
+          const task = model.cards.get(id)?.task
+          const title = String(task?.title ?? '')
+          const button = h('button', {
             key: id, type: 'button', className: 'rb-btn', title: t('attention.task', { id, title }),
             onClick: () => onOpen(id),
           }, id)
+          const input = inputBadge({ task, onChat, t, key: `input:${id}` })
+          return input === null ? button : h('span', { key: id, className: 'rb-row' }, button, input)
         })))
     }
 
@@ -4729,7 +4776,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * timeline, revisions with compare and decisions, review with Approve /
      * Feedback, Give feedback) and, once asked, the milestone feedback form.
      */
-    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, attention, feedback, notice, actionError, onClose, onFeedbackLinked, sessions = false, t }) {
+    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, attention, feedback, notice, actionError, onClose, onFeedbackLinked, onChat, sessions = false, t }) {
       const closeRef = useRef(null)
       const task = card.task
       useEffect(() => {
@@ -4757,7 +4804,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       h('div', { className: 'rb-kb-drawerbody' },
         h(ErrorLine, { error: actionError, t }),
         notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
-        h(AttentionContent, { index: own, t, state: attentionState, controls: attention.controls }),
+        h(AttentionContent, { index: own, t, state: attentionState, controls: attention.controls, onChat }),
         h(TaskCard, { task, milestoneId: card.milestoneId, index: model.index, now, disabled: busy, handlers, t, expanded: true }),
         feedback === null || milestone === undefined || projectId === null ? null : h(FeedbackInbox, {
           key: `kb-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index: model.index, t,
@@ -5301,7 +5348,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
                 setHidden([])
               },
             }, t('kanban.clearFilters')))),
-        view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, t }))
+        view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, onChat: openChat, t }))
 
       const chatOpen = view !== null && chatTask !== undefined
       const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
@@ -5354,7 +5401,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
           key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, attention, t,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
-          notice, actionError, onClose: close, sessions: capabilities?.start === true,
+          notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
         }),
         chatOpen ? h(TaskChatPane, { key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t }) : null)
