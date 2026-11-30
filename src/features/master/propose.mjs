@@ -24,6 +24,16 @@ export function editRoadmap(text, kind, payload) {
   throw fail('proposal-invalid', `Unknown roadmap proposal kind ${String(kind)}; use ${ROADMAP_KINDS.join(', ')}.`)
 }
 
+/**
+ * The commit subject Confirm writes (spec §4): `roadmap: <add|drop|restore> M<n> — <title or reason>`.
+ * add: the new milestone's id and title; drop: the reason; restore: the title in the base file.
+ */
+export function commitSubject(text, kind, payload) {
+  if (kind === 'milestone-add') return `roadmap: add ${addMilestone(text, payload).milestoneId} — ${String(payload.title).trim()}`
+  if (kind === 'milestone-drop') return `roadmap: drop ${payload.milestoneId} — ${String(payload.reason).trim()}`
+  return `roadmap: restore ${payload.milestoneId} — ${restoreMilestone(text, payload.milestoneId).title}`
+}
+
 /** Why the file's line endings cannot be kept by an edit, or null: mixed CRLF and LF, or a lone CR. */
 export function lineEndingProblem(text) {
   const lone = /\r(?!\n)/.test(text)
@@ -55,7 +65,7 @@ function dropWarnings(view, milestoneId) {
 
 /**
  * @param {{ file: { commit: string, text: string }|null, view: object, kind: string, input: object, now: () => number, edit?: typeof editRoadmap }} args
- * @returns {{ kind, payload, summary, diff, baseCommit, fileHash, afterHash, warnings: string[] }}
+ * @returns {{ kind, payload: object & { commitSubject: string }, summary, diff, baseCommit, fileHash, afterHash, warnings: string[] }}
  */
 export function roadmapProposal({ file, view, kind, input, now, edit = editRoadmap }) {
   if (!ROADMAP_KINDS.includes(kind)) throw fail('proposal-invalid', `Unknown roadmap proposal kind ${String(kind)}; use ${ROADMAP_KINDS.join(', ')}.`)
@@ -72,7 +82,7 @@ export function roadmapProposal({ file, view, kind, input, now, edit = editRoadm
     ? `Add milestone "${String(payload.title).trim()}" with ${payload.tasks.length} task(s)`
     : kind === 'milestone-drop' ? `Drop ${payload.milestoneId}: ${String(payload.reason).trim()}` : `Restore ${payload.milestoneId}`
   return {
-    kind, payload, summary, diff, baseCommit: file.commit, fileHash: sha(file.text), afterHash: sha(after),
+    kind, payload: { ...payload, commitSubject: commitSubject(file.text, kind, payload) }, summary, diff, baseCommit: file.commit, fileHash: sha(file.text), afterHash: sha(after),
     warnings: kind === 'milestone-drop' ? dropWarnings(view, payload.milestoneId) : [],
   }
 }

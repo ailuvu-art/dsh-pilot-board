@@ -63,3 +63,16 @@ export async function commitFileToBase(root, { commonDir, baseBranch, filePath, 
     fs.rmSync(scratch, { recursive: true, force: true })
   }
 }
+
+/**
+ * The parents of one commit, or null when it cannot be read.
+ * @param {string} cwd
+ * @param {string} commit - a full hex sha (never a revision expression or option).
+ * @returns {Promise<string[] | null>}
+ */
+export async function commitParents(cwd, commit, opts = {}) {
+  if (typeof commit !== 'string' || !/^[0-9a-f]{40,64}$/.test(commit)) return null
+  const listed = await run(cwd, ['rev-list', '--parents', '-n', '1', commit], opts)
+  if (!listed.ok || listed.stdout === '') return null
+  return listed.stdout.split(/\s+/).slice(1)
+}

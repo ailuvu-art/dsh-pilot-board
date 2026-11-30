@@ -4,7 +4,7 @@
  * `masterPorts` (agents, activity, sessions, models).
  */
 import * as git from '../../core/git.mjs'
-import { createApplier } from './apply.mjs'
+import { createApplier, readBase } from './apply.mjs'
 import { createProposalStore } from './proposals.mjs'
 import { roadmapProposal } from './propose.mjs'
 import { createSessionManager } from './session.mjs'
@@ -34,7 +34,7 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
       const { projectId, sessionId } = await sessions.gate(caller)
       return port.serialize(projectId, async () => {
         const record = port.record(projectId)
-        const file = await git.readBaseFile(record.commonDir, record.baseBranch, record.roadmapPath, gitOptions)
+        const file = await readBase(record, gitOptions)
         const draft = roadmapProposal({ file, view: await port.readView(projectId), kind: input?.kind, input: input ?? {}, now })
         const created = await proposals.create({ projectId, sessionId, ...draft })
         port.republish(projectId)
@@ -62,7 +62,7 @@ export function extendService(kernel, { masterSessions, masterProposals, masterP
     },
   })
   const gated = fn => async caller => fn((await master.gate(caller)).projectId)
-  const known = fn => (projectId, ...rest) => { requireRecord(projectId); return fn(projectId, ...rest) }
+  const known = fn => async (projectId, ...rest) => { requireRecord(projectId); return fn(projectId, ...rest) }
   return {
     masterInfo: known(master.info),
     masterOpen: known(master.open),

@@ -17,6 +17,7 @@ import { resolveConfig } from '../../src/core/config.mjs'
 import { memoryTable } from '../../src/core/store.mjs'
 import { createRoadmapService } from '../../src/service.mjs'
 import { createTools } from '../../src/tools.mjs'
+import { editRoadmap } from '../../src/features/master/propose.mjs'
 
 const ROADMAP = `# Roadmap: Master roadmap fixture
 
@@ -116,7 +117,7 @@ test('Confirm commits exactly the diff, refreshes the view, and tells the Master
   assert.equal(git(repo, 'rev-parse', 'main'), applied.commit)
   assert.equal(git(repo, 'rev-parse', `${applied.commit}^`), base)
   assert.equal(git(repo, 'diff', '--name-only', base, applied.commit), 'ROADMAP.md')
-  assert.equal(git(repo, 'log', '-1', '--format=%s', 'main'), 'roadmap: Drop M1: Out of scope')
+  assert.equal(git(repo, 'log', '-1', '--format=%s', 'main'), 'roadmap: drop M1 — Out of scope')
   assert.equal(git(repo, 'status', '--porcelain'), '')
   assert.equal((await service.readView(projectId)).milestones[0].dropped.reason, 'Out of scope')
   assert.equal(delivered.at(-1).id, 'm1')
@@ -146,6 +147,7 @@ test('a dirty main tree refuses with base-busy and the proposal stays pending', 
   const restored = await service.masterConfirm(projectId, p3.id)
   assert.equal(restored.status, 'applied')
   assert.equal((await service.readView(projectId)).milestones[0].dropped, null)
+  assert.equal(git(repo, 'log', '-1', '--format=%s', 'main'), 'roadmap: restore M1 — Foundation')
   base = restored.commit
 })
 
@@ -159,6 +161,7 @@ test('add: invalid drafts never create a card; a valid one commits a new milesto
   assert.match(add.diff, /\+## M3: New/)
   const done = await service.masterConfirm(projectId, add.id)
   assert.equal(done.status, 'applied')
+  assert.equal(git(repo, 'log', '-1', '--format=%s', 'main'), 'roadmap: add M3 — New')
   const m3 = (await service.readView(projectId)).milestones.find(m => m.title === 'New')
   assert.deepEqual(m3.tasks.map(t => [t.id, t.depends]), [['M3.1', []], ['M3.2', ['M3.1', 'M2.1']]])
   base = done.commit
@@ -322,5 +325,33 @@ test('mixed line endings or a lone CR refuse the proposal before any card exists
     } finally {
       await s.close()
     }
+  }
+})
+
+// ── recovery and error shape ───────────────────────────────────────────────
+
+test('Confirm after a crash between commit and close closes the proposal as applied with that commit', async () => {
+  const { r, s, id, caller } = await masterOn(ROADMAP)
+  try {
+    const drop = await s.masterProposeRoadmap(caller, { kind: 'milestone-drop', milestoneId: 'M2', reason: 'crash' })
+    const payload = JSON.parse(drop.payload)
+    writeFileSync(path.join(r, 'ROADMAP.md'), editRoadmap(ROADMAP, 'milestone-drop', payload))
+    git(r, 'commit', '-q', '-am', payload.commitSubject)
+    const tip = git(r, 'rev-parse', 'main')
+    assert.equal(git(r, 'rev-parse', `${tip}^`), drop.baseCommit)
+    const applied = await s.masterConfirm(id, drop.id)
+    assert.deepEqual([applied.status, applied.commit], ['applied', tip])
+    assert.equal(git(r, 'rev-parse', 'main'), tip)
+    assert.equal((await s.readView(id)).milestones.find(m => m.id === 'M2').dropped.reason, 'crash')
+  } finally {
+    await s.close()
+  }
+})
+
+test('project-scoped master methods reject (never throw synchronously) for an unknown project', async () => {
+  for (const call of [() => service.masterInfo('nope'), () => service.masterConfirm('nope', 'x'), () => service.masterReject('nope', 'x')]) {
+    const pending = call()
+    assert.ok(pending instanceof Promise)
+    await assert.rejects(pending, { code: 'unknown-project' })
   }
 })

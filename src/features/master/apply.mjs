@@ -3,13 +3,31 @@
  * Both run on the project's write slot. `stale` runs inside that slot and must
  * never call `port.serialize` itself (the chain is not re-entrant).
  */
-import { commitFileToBase } from '../../core/git-commit.mjs'
+import { RoadmapError } from '../../core/errors.mjs'
+import { commitFileToBase, commitParents } from '../../core/git-commit.mjs'
 import { readBaseFile } from '../../core/git.mjs'
 import { fail } from './errors.mjs'
 import { ROADMAP_KINDS, editRoadmap, sha } from './propose.mjs'
 
 const PREFIX = '[Roadmap master]'
 const REPLACED = 'A newer Master conversation replaced the one that drafted this.'
+
+/** ROADMAP.md at the base tip; a git failure (timeout, git missing, bad config) is a coded `base-busy`. */
+export async function readBase(record, gitOptions) {
+  try {
+    return await readBaseFile(record.commonDir, record.baseBranch, record.roadmapPath, gitOptions)
+  } catch (error) {
+    if (error instanceof RoadmapError) throw error
+    throw fail('base-busy', `Cannot read ${record.roadmapPath} from ${record.baseBranch}: ${error?.message ?? String(error)}`)
+  }
+}
+
+/** The tip is this proposal's own commit (committed before a crash closed it): parent is the base, file is the after-text. */
+async function alreadyApplied(record, file, proposal, gitOptions) {
+  if (file === null || sha(file.text) !== proposal.afterHash) return false
+  const parents = await commitParents(record.commonDir, file.commit, gitOptions)
+  return parents?.length === 1 && parents[0] === proposal.baseCommit
+}
 
 /**
  * @param {{ proposals: object, port: object, ports: object, currentMaster: (projectId: string) => string|null, gitOptions: object, appliers?: Record<string, Function> }} deps
@@ -34,23 +52,29 @@ export function createApplier({ proposals, port, ports, currentMaster, gitOption
 
   async function applyRoadmap(projectId, proposal) {
     const record = port.record(projectId)
-    const file = await readBaseFile(record.commonDir, record.baseBranch, record.roadmapPath, gitOptions)
+    const file = await readBase(record, gitOptions)
+    if (file !== null && file.commit !== proposal.baseCommit && await alreadyApplied(record, file, proposal, gitOptions)) {
+      await port.refresh(projectId)
+      return { commit: file.commit, warnings: [] }
+    }
     if (file === null || file.commit !== proposal.baseCommit || sha(file.text) !== proposal.fileHash) {
       return stale(projectId, proposal, 'ROADMAP.md or the base branch changed since this proposal was drafted.')
     }
+    const payload = JSON.parse(proposal.payload)
     let after
     try {
-      after = editRoadmap(file.text, proposal.kind, JSON.parse(proposal.payload))
+      after = editRoadmap(file.text, proposal.kind, payload)
     } catch (error) {
       if (error?.code !== 'proposal-invalid') throw error
       return stale(projectId, proposal, `The change no longer applies: ${error.message}`)
     }
     if (sha(after) !== proposal.afterHash) return stale(projectId, proposal, 'The change no longer renders the same diff.')
+    const message = payload.commitSubject ?? `roadmap: ${proposal.summary}`
     const root = port.rootOf(projectId)
     if (root === null) throw fail('base-busy', 'The project has no main working tree to commit in.')
     const result = await commitFileToBase(root, {
       commonDir: record.commonDir, baseBranch: record.baseBranch, filePath: record.roadmapPath, text: after,
-      expected: proposal.baseCommit, message: `roadmap: ${proposal.summary}`,
+      expected: proposal.baseCommit, message,
     }, gitOptions)
     if (!result.ok && result.code === 'moved') return stale(projectId, proposal, `${result.reason}.`)
     if (!result.ok) throw fail('base-busy', `Cannot commit to ${record.baseBranch}: ${result.reason}. The proposal stays pending; retry Confirm when it is clear.`)

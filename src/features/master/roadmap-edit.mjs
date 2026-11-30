@@ -155,7 +155,7 @@ export function restoreMilestone(text, milestoneId) {
   const kept = lines.filter((l, i) => !(i + 1 > milestone.line && i + 1 < end && DROPPED_MARKER.test(l)))
   const after = kept.join('\n')
   if (milestoneOf(parseRoadmap(after), milestoneId).dropped !== null) throw invalid(`${milestoneId} still reads as dropped after removing its markers.`)
-  return { text: write(after) }
+  return { text: write(after), title: milestone.title }
 }
 
 /** Lines with their terminator, so "x" (no final newline) and "x\n" differ, as they do for git. */

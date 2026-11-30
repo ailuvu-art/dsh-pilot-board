@@ -66,7 +66,9 @@ Confirm and Reject run on the project's write slot, so racing calls apply or clo
 
 **Confirm** re-reads `ROADMAP.md` at the base tip, requires the same commit and file hash, recomputes the edit and requires the same `afterHash`, then commits that one file with git plumbing (a scratch index), moves the base branch by compare-and-swap from `baseCommit`, and fast-forwards the clean main checkout. A dirty main tree, a merge/rebase in progress, or a main checkout on another branch or commit refuses with `base-busy`; nothing is written and the proposal stays `pending`. After a commit the board refreshes and republishes.
 
-**Commit message:** `roadmap: <summary>`, where the summary is `Add milestone "<title>" with <n> task(s)`, `Drop <id>: <reason>` or `Restore <id>`. The commit's parent is `baseCommit`; it changes only `ROADMAP.md` (the configured `roadmapPath`).
+If the base tip is already this exact change — its parent is `baseCommit` and its `ROADMAP.md` hashes to `afterHash` (a crash between the commit and closing the proposal) — Confirm closes the proposal as `applied` with that commit instead of marking it stale. A git failure while reading the base file (timeout, git missing, a broken repository path) is reported as `base-busy` with git's message, in Propose and Confirm alike; the proposal stays `pending`.
+
+**Commit message** (spec §4): `roadmap: <add|drop|restore> M<n> — <title or reason>` with an em dash — `roadmap: add M<new id> — <milestone title>`, `roadmap: drop M<n> — <reason>` or `roadmap: restore M<n> — <milestone title in the base file>`. It is computed when the proposal is drafted and stored as `payload.commitSubject`; Confirm uses exactly that subject. The human-readable `summary` (`Add milestone "<title>" with <n> task(s)`, `Drop <id>: <reason>`, `Restore <id>`) is what the card and the Master messages show. The commit's parent is `baseCommit`; it changes only `ROADMAP.md` (the configured `roadmapPath`).
 
 **Results to the Master session** (delivered as a message; a failed delivery does not fail the action):
 
