@@ -138,7 +138,7 @@ export function createAgentService({ rootOf }) → {
   update(projectId, name, { description, body, hash }) → AgentView ; remove(projectId, name, { hash }) → { removed }
 }   // rootOf = RoadmapService.projectRoot (main working tree, null for bare); mutations serialised per project
 ```
-- Shapes and codes: SPEC §10.6. `git.mainWorktreeRoot(commonDir)` → string|null.
+- Shapes and codes: SPEC §10.7. `git.mainWorktreeRoot(commonDir)` → string|null.
 
 ## src/service.mjs, tools.mjs, api.mjs, lifecycle.mjs, client.js
 Built after build step S1 against the contracts above (see later briefs).
