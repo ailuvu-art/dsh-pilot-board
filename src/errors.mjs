@@ -29,6 +29,7 @@ export const STATUS_BY_CODE = Object.freeze({
   'start-unavailable': 503,
   'unknown-session': 404,
   'start-failed': 500,
+  'no-working-tree': 409,
   'unknown-milestone': 404,
   'invalid-feedback': 400,
   'unknown-feedback': 404,

@@ -129,6 +129,7 @@ flowchart LR
 ```
 
 - **Collect.** Every milestone row, including a milestone at 100%, has a **Feedback inbox** button with its pending count. Inside the inbox, choose **Add feedback**. A `done` task card offers **Give feedback**, which pre-fills that task as the source. Only non-blank text is required. The category (bug, addition, or change) is optional.
+- **Open a session with it.** When the Host can start sessions, the capture form has **Open an agent session with this feedback**, on by default. **Send and open session** saves the item and opens a new agent session in the project's main working tree in one step; the board switches to it. The session claims no task. Its first prompt names the feedback ID, recaps the milestone (goal, tasks and their status), and carries the feedback text, category and source task, asking the agent to reproduce and report before any change. The item stays pending and lists its sessions (they survive a reload); **Open a session** on a pending item opens another one, and is the retry when a session could not open (the item is saved either way).
 - **Triage.** The inbox opens on **Pending**. **History** lists linked and closed items. For a pending item, you can:
   - **Link to task**: pick any task in the roadmap, for example when the work is already tracked.
   - **Close**: enter a reason. The reason is required.

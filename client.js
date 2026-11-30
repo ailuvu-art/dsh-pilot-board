@@ -225,6 +225,14 @@ window.__ModuleLoader__.load({
         'feedback.targetGone': 'Linked to {id}, which is no longer in the roadmap.',
         'feedback.targetUnknown': 'Linked to {id} — status unknown while the roadmap cannot be read.',
         'feedback.unsent': 'Unsent text (copy to keep)',
+        'feedback.openSession': 'Open an agent session with this feedback',
+        'feedback.saveAndOpen': 'Send and open session',
+        'feedback.sessionOpen': 'Open a session',
+        'feedback.sessionChip': 'Session {session}',
+        'feedback.sessionOpened': 'Opened session {session} with this feedback.',
+        'feedback.sessionKickoffFailed': 'Opened session {session}, but its first prompt was not delivered ({code}).',
+        'feedback.sessionFailed': 'Feedback saved; the session did not open.',
+        'error.no-working-tree': 'This project has no main working tree to open a session in.',
         'error.feedback-unavailable': 'Feedback storage could not be reached; try again.',
         'error.roadmap-missing': 'The roadmap on the base branch cannot be read right now; try again.',
         'agents.title': 'Project agents',
@@ -598,6 +606,14 @@ window.__ModuleLoader__.load({
         'feedback.targetGone': 'Đã liên kết với {id}, nhưng nhiệm vụ này không còn trong lộ trình.',
         'feedback.targetUnknown': 'Đã liên kết với {id} — chưa rõ trạng thái vì hiện không đọc được lộ trình.',
         'feedback.unsent': 'Nội dung chưa gửi (sao chép để giữ lại)',
+        'feedback.openSession': 'Mở một phiên agent với phản hồi này',
+        'feedback.saveAndOpen': 'Gửi và mở phiên',
+        'feedback.sessionOpen': 'Mở phiên',
+        'feedback.sessionChip': 'Phiên {session}',
+        'feedback.sessionOpened': 'Đã mở phiên {session} với phản hồi này.',
+        'feedback.sessionKickoffFailed': 'Đã mở phiên {session}, nhưng chưa gửi được lời nhắc đầu tiên ({code}).',
+        'feedback.sessionFailed': 'Đã lưu phản hồi; phiên chưa mở được.',
+        'error.no-working-tree': 'Dự án này không có cây làm việc chính để mở phiên.',
         'error.feedback-unavailable': 'Không kết nối được kho lưu phản hồi; hãy thử lại.',
         'error.roadmap-missing': 'Hiện không đọc được lộ trình trên nhánh gốc; hãy thử lại.',
         'agents.title': 'Tác tử của dự án',
@@ -1702,12 +1718,15 @@ window.__ModuleLoader__.load({
      * dropped. `onLinked` runs whenever an item became linked (manual link,
      * Check publication, cancel-turned-link, or a listing that reconciled a
      * draft) so the board can force a reload; `onChanged` after every
-     * mutation, so the counts refresh.
+     * mutation, so the counts refresh. While `sessions()` is true, sending
+     * feedback also opens an agent session (unless the capture form's
+     * `openSession` is false) and a pending item offers Open a session;
+     * `onSession(sessionId)` runs for every session the Host opened (M6.4).
      * @param {string} projectId @param {string} milestoneId
      * @param {(state: ReturnType<typeof emptyInbox>) => void} onChange
-     * @param {{ onLinked?: () => void, onChanged?: () => void }} [callbacks]
+     * @param {{ onLinked?: () => void, onChanged?: () => void, sessions?: () => boolean, onSession?: (sessionId: string) => void }} [callbacks]
      */
-    function createFeedbackInbox(projectId, milestoneId, onChange, { onLinked, onChanged } = {}) {
+    function createFeedbackInbox(projectId, milestoneId, onChange, { onLinked, onChanged, sessions = () => false, onSession } = {}) {
       const state = emptyInbox()
       const memoryKey = draftKey(projectId, milestoneId)
       const saved = FEEDBACK_DRAFTS.get(memoryKey)
@@ -1772,6 +1791,32 @@ window.__ModuleLoader__.load({
         }
       }
       const find = id => state.items.find(item => item.id === id)
+      const sessionsOn = () => {
+        try {
+          return sessions() === true
+        } catch {
+          return false
+        }
+      }
+      /**
+       * The `session` part of an answer: a notice on the item for an opened
+       * session, or its error with Open a session as the retry.
+       */
+      const adoptSession = (itemId, session) => {
+        if (typeof itemId !== 'string' || session === null || typeof session !== 'object') return
+        if (typeof session.sessionId === 'string' && session.sessionId !== '') {
+          state.errors.delete(itemId)
+          state.notices.set(`session:${itemId}`, session.kickoff?.ok === false
+            ? { key: 'sessionKickoffFailed', session: session.sessionId, code: String(session.kickoff.code ?? 'error') }
+            : { key: 'sessionOpened', session: session.sessionId })
+          call(() => onSession?.(session.sessionId))
+        } else if (session.error !== null && typeof session.error === 'object') {
+          const error = session.error
+          state.errors.set(itemId, new BoardError(String(error.code ?? 'start-failed'), String(error.message ?? ''), typeof error.status === 'number' ? error.status : undefined))
+          state.notices.set(`session:${itemId}`, { key: 'sessionFailed' })
+          lastAction.set(itemId, { action: 'session', id: itemId })
+        }
+      }
       /** Swap in the latest record; report a fresh link. */
       const adopt = (record) => {
         if (record === null || typeof record !== 'object' || typeof record.id !== 'string') return false
@@ -1876,10 +1921,12 @@ window.__ModuleLoader__.load({
           const body = { text: capture.text }
           if (FEEDBACK_CATEGORIES.includes(capture.category)) body.category = capture.category
           if (nonBlank(capture.sourceTaskId)) body.sourceTaskId = capture.sourceTaskId
+          if (sessionsOn() && capture.openSession !== false) body.openSession = true
           return { key: 'capture', path: listPath, body }
         }
         const item = find(id)
         if (item === undefined || item.status !== 'pending') return null
+        if (action === 'session') return sessionsOn() ? { key: id, path: itemPath(id, 'session'), body: {} } : null
         const version = item.version
         if (action === 'link' || action === 'close' || action === 'convert') {
           if (isConverting(item)) return null
@@ -1903,7 +1950,7 @@ window.__ModuleLoader__.load({
        * POST one action. Success adopts the answer and clears that form; a
        * failure keeps every draft, and a 409 adopts the latest record the Host
        * returned so the item shows its real state.
-       * @param {'add'|'link'|'close'|'convert'|'regenerate'|'cancel'|'reconcile'} action
+       * @param {'add'|'link'|'close'|'convert'|'regenerate'|'cancel'|'reconcile'|'session'} action
        * @param {string | null} [id]
        */
       async function submit(action, id = null) {
@@ -1918,6 +1965,7 @@ window.__ModuleLoader__.load({
         state.busy = key
         state.errors.delete(key)
         state.notices.delete(key)
+        if (action === 'session') state.notices.delete(`session:${id}`)
         publish()
         let linked = false
         let changed = false
@@ -1926,6 +1974,7 @@ window.__ModuleLoader__.load({
           // A closed inbox still reports what happened: the board reloads and recounts.
           linked = adopt(result?.feedback) || result?.state === 'linked'
           changed = true
+          if (result?.session !== undefined) adoptSession(result?.feedback?.id ?? id, result.session)
           if (action === 'add') {
             state.drafts.delete('capture')
             forget('capture', undefined, sent)
@@ -1936,7 +1985,7 @@ window.__ModuleLoader__.load({
             forget(`${action}:${id}`, id, sent)
           }
           if (action === 'reconcile') state.notices.set(key, 'checked')
-          lastAction.delete(key)
+          if (lastAction.get(key)?.action === action) lastAction.delete(key)
         } catch (error) {
           state.errors.set(key, failure(error))
           const latest = error?.details?.feedback
@@ -3481,13 +3530,18 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h('span', { className: `rb-badge rb-st-${tone}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`feedback.status.${known}`))
     }
 
-    /** The capture form: text (required), optional category, optional done source task. */
-    function CaptureForm({ milestone, state, controls, captureRef, t }) {
+    /**
+     * The capture form: text (required), optional category, optional done
+     * source task, and (while sessions can open) Open an agent session, on by
+     * default, so one Send both saves the item and opens its session.
+     */
+    function CaptureForm({ milestone, state, controls, captureRef, sessions = false, t }) {
       const values = state.drafts.get('capture')
       const busy = state.busy === 'capture'
       const locked = state.busy !== null
       const done = (Array.isArray(milestone.tasks) ? milestone.tasks : []).filter(task => task?.status === 'done')
       const source = typeof values.sourceTaskId === 'string' ? values.sourceTaskId : ''
+      const opening = sessions && values.openSession !== false
       return h('form', {
         className: 'rb-feedback-form', 'aria-label': t('feedback.add'),
         onSubmit: (event) => {
@@ -3515,12 +3569,20 @@ textarea.rb-input{min-height:54px;resize:vertical}
           placeholder: t('feedback.textPlaceholder'), 'aria-label': t('feedback.textLabel'),
           onChange: (event) => controls?.draft('capture', { text: String(event.target.value ?? '') }),
         })),
+      sessions
+        ? h('label', { className: 'rb-row rb-feedback-check' },
+            h('input', {
+              type: 'checkbox', name: 'openSession', checked: opening, disabled: busy,
+              onChange: (event) => controls?.draft('capture', { openSession: event.target.checked === true }),
+            }),
+            h('span', null, t('feedback.openSession')))
+        : null,
       h(FeedbackError, { error: state.errors.get('capture') ?? null, t, onRetry: () => { void controls?.retry('capture') } }),
       h('div', { className: 'rb-row' },
         h('span', { className: 'rb-grow' }),
         h('button', { type: 'button', className: 'rb-btn', disabled: busy, onClick: () => controls?.cancelCapture() }, t('feedback.cancelForm')),
         h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: locked || !nonBlank(values.text) },
-          busy ? t('feedback.saving') : t('feedback.save'))))
+          busy ? t('feedback.saving') : (opening ? t('feedback.saveAndOpen') : t('feedback.save')))))
     }
 
     /** Link / close / create-follow-up form of one pending item. */
@@ -3662,8 +3724,23 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return [close?.reason, convert?.title, convert?.criteria].filter(nonBlank).join('\n')
     }
 
+    /** The sessions opened from an item (M6.4), newest last; each opens its session when the board can. */
+    function FeedbackSessions({ item, openSession, t }) {
+      const list = (Array.isArray(item.sessions) ? item.sessions : []).filter(entry => nonBlank(entry?.sessionId))
+      if (list.length === 0) return null
+      return h('div', { className: 'rb-row rb-wrap rb-feedback-sessions' }, list.map((entry, at) => {
+        const label = t('feedback.sessionChip', { session: shortSession(entry.sessionId) })
+        return typeof openSession === 'function'
+          ? h('button', {
+              key: `${entry.sessionId}:${at}`, type: 'button', className: 'rb-chip rb-mono', title: entry.sessionId,
+              'data-feedback-session': entry.sessionId, onClick: () => { void openWithRetry(openSession, entry.sessionId) },
+            }, label)
+          : h('span', { key: `${entry.sessionId}:${at}`, className: 'rb-chip rb-mono', title: entry.sessionId, 'data-feedback-session': entry.sessionId }, label)
+      }))
+    }
+
     /** One feedback item card. */
-    function FeedbackItem({ item, milestones, index, baseBranch, roadmapPath, state, controls, t }) {
+    function FeedbackItem({ item, milestones, index, baseBranch, roadmapPath, state, controls, sessions = false, openSession, t }) {
       const locked = state.busy !== null
       const form = state.forms.get(item.id)
       const converting = isConverting(item)
@@ -3677,7 +3754,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('span', { className: 'rb-grow' }),
           h('span', { className: 'rb-caption' }, t('feedback.created', { time: relativeTime(item.createdAt, Date.now(), t) }))),
         h('p', { key: 'text', className: 'rb-feedback-text' }, String(item.text ?? '')),
+        h(FeedbackSessions, { key: 'sessions', item, openSession, t }),
       ]
+      const sessionNotice = state.notices.get(`session:${item.id}`)
+      if (sessionNotice !== undefined && sessionNotice !== null && typeof sessionNotice === 'object') {
+        parts.push(h('p', { key: 'session-notice', className: `rb-notice${sessionNotice.key === 'sessionOpened' ? ' rb-notice-ok' : ''}`, role: 'status' },
+          t(`feedback.${sessionNotice.key}`, { session: shortSession(String(sessionNotice.session ?? '')), code: String(sessionNotice.code ?? '') })))
+      }
       if (item.status === 'closed') {
         parts.push(h('p', { key: 'reason', className: 'rb-feedback-text' },
           h('span', { className: 'rb-caption' }, `${t('feedback.reason')} `), String(item.resolution?.reason ?? '')))
@@ -3689,7 +3772,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
           parts.push(h('div', { key: 'actions', className: 'rb-row rb-wrap' },
             h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: () => controls?.openForm(item.id, 'convert') }, t('feedback.convert')),
             h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => controls?.openForm(item.id, 'link') }, t('feedback.link')),
-            h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => controls?.openForm(item.id, 'close') }, t('feedback.close'))))
+            h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => controls?.openForm(item.id, 'close') }, t('feedback.close')),
+            sessions
+              ? h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => { void controls?.submit('session', item.id) } },
+                  state.busy === item.id ? t('feedback.working') : t('feedback.sessionOpen'))
+              : null))
         } else {
           parts.push(h(ItemForm, { key: 'form', item, kind: form, milestones, index, state, controls, t }))
         }
@@ -3708,7 +3795,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * error and kept text stay in view), History for linked and closed items.
      * Every user or Host string is a text child; nothing is parsed as HTML.
      */
-    function FeedbackInboxContent({ milestone, milestones, index, baseBranch, roadmapPath, state, controls, captureRef, t }) {
+    function FeedbackInboxContent({ milestone, milestones, index, baseBranch, roadmapPath, state, controls, captureRef, sessions = false, openSession, t }) {
       const items = Array.isArray(state.items) ? state.items : []
       const pending = items.filter(item => item.status === 'pending')
       const history = items.filter(item => item.status !== 'pending')
@@ -3727,13 +3814,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
             type: 'button', className: 'rb-btn', disabled: state.busy !== null, onClick: () => controls?.openCapture(null),
           }, t('feedback.add'))),
         h('p', { className: 'rb-caption rb-feedback-text' }, t('feedback.hint')),
-        state.drafts.has('capture') ? h(CaptureForm, { milestone, state, controls, captureRef, t }) : null,
+        state.drafts.has('capture') ? h(CaptureForm, { milestone, state, controls, captureRef, sessions, t }) : null,
         state.loadError === null ? null : h(FeedbackError, { error: state.loadError, t, onRetry: () => { void controls?.refresh() } }),
         !state.loaded && state.loadError === null ? h('p', { className: 'rb-caption', role: 'status' }, t('feedback.loading')) : null,
         state.loaded && shown.length === 0
           ? h('p', { className: 'rb-notice' }, state.filter === 'history' ? t('feedback.emptyHistory') : t('feedback.emptyPending'))
           : null,
-        shown.map(item => h(FeedbackItem, { key: item.id, item, milestones, index, baseBranch, roadmapPath, state, controls, t })))
+        shown.map(item => h(FeedbackItem, { key: item.id, item, milestones, index, baseBranch, roadmapPath, state, controls, sessions, openSession, t })))
     }
 
     /** Focus a field and scroll it into view without jumping the whole sidebar. */
@@ -3747,15 +3834,21 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** The mounted inbox of one milestone: owns its controller, like AttentionSection. */
-    function FeedbackInbox({ projectId, milestone, milestones, index, baseBranch, roadmapPath, capture: open, onLinked, onChanged, t }) {
+    function FeedbackInbox({ projectId, milestone, milestones, index, baseBranch, roadmapPath, capture: open, onLinked, onChanged, sessions = false, openSession, t }) {
       const [state, setState] = useState(emptyInbox)
       const control = useRef(null)
-      const callbacks = useRef({ onLinked, onChanged })
-      callbacks.current = { onLinked, onChanged }
+      const callbacks = useRef({ onLinked, onChanged, sessions, openSession })
+      callbacks.current = { onLinked, onChanged, sessions, openSession }
       useEffect(() => {
         const inbox = createFeedbackInbox(projectId, milestone.id, setState, {
           onLinked: () => callbacks.current.onLinked?.(),
           onChanged: () => callbacks.current.onChanged?.(),
+          sessions: () => callbacks.current.sessions === true,
+          // A session the Host opened from this inbox: show it (the client may not list it yet).
+          onSession: (sessionId) => {
+            const opener = callbacks.current.openSession
+            if (typeof opener === 'function') void openWithRetry(opener, sessionId)
+          },
         })
         control.current = inbox
         void inbox.refresh()
@@ -3778,7 +3871,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         wantFocus.current = false
         focusField(captureRef.current)
       })
-      return h(FeedbackInboxContent, { milestone, milestones, index, baseBranch, roadmapPath, state, controls: control.current, captureRef, t })
+      return h(FeedbackInboxContent, { milestone, milestones, index, baseBranch, roadmapPath, state, controls: control.current, captureRef, sessions, openSession, t })
     }
 
     function RemovedTasks({ tasks, now, disabled, handlers, t }) {
@@ -4198,6 +4291,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
                   key: `inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index, t,
                   baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath,
                   capture: inboxes[milestone.id], onLinked: forceReload, onChanged: refreshCounts,
+                  sessions: capabilities?.start === true, openSession: handlers.openSession,
                 }),
               }))),
           h(RemovedTasks, { key: 'removed', tasks: view.removedTasks, now, disabled: busy, handlers, t }),
@@ -4581,7 +4675,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * timeline, revisions with compare and decisions, review with Approve /
      * Feedback, Give feedback) and, once asked, the milestone feedback form.
      */
-    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, attention, feedback, notice, actionError, onClose, onFeedbackLinked, t }) {
+    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, attention, feedback, notice, actionError, onClose, onFeedbackLinked, sessions = false, t }) {
       const closeRef = useRef(null)
       const task = card.task
       useEffect(() => {
@@ -4615,6 +4709,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           key: `kb-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index: model.index, t,
           baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath,
           capture: { nonce: feedback.nonce, sourceTaskId: feedback.taskId }, onLinked: onFeedbackLinked, onChanged: () => {},
+          sessions: sessions === true, openSession: handlers?.openSession,
         })))
     }
 
@@ -4887,7 +4982,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         selected === undefined ? null : h(KanbanDrawer, {
           key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, attention, t,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
-          notice, actionError, onClose: close,
+          notice, actionError, onClose: close, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
         }))
     }

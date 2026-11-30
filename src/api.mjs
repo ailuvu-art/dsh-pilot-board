@@ -68,12 +68,13 @@ const releaseChannel = (channels, projectId, channel) => {
  *   starter?: { start: (input: { projectId: string, taskId: string, mode: string, sessionId?: string }) => Promise<object> } | null,
  *   startAvailable?: () => boolean,
  *   feedback?: ReturnType<typeof import('./feedback.mjs').createFeedbackService> | null,
+ *   feedbackSessions?: ReturnType<typeof import('./feedback-session.mjs').createFeedbackSessions> | null,
  *   agents?: ReturnType<typeof import('./agent-service.mjs').createAgentService> | null,
  *   integrator?: ReturnType<typeof import('./integrate.mjs').createIntegrator> | null,
  * }} options
  * @returns {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>) & { close: () => void }}
  */
-export function createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback, integrator, agents } = {}) {
+export function createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback, feedbackSessions, integrator, agents } = {}) {
   if (service === undefined || service === null) throw new TypeError('createApiHandler needs a service')
   /** @type {Map<string, { listeners: Set<(view: object) => void>, unsubscribe?: () => void }>} */
   const channels = new Map()
@@ -97,6 +98,24 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
   }
 
   const badRequest = message => new RoadmapError('bad-request', message, 400)
+
+  /**
+   * Open an agent session for one feedback item (M6.4). The answer is
+   * `{ feedback?, session: { sessionId, kickoff } | { error: { code, message } } }`;
+   * `strict` throws the failure instead (the retry route), so its status is the HTTP status.
+   * @param {string} projectId @param {string} id @param {{ strict?: boolean }} [options]
+   */
+  const openFeedbackSession = async (projectId, id, { strict = false } = {}) => {
+    try {
+      if (feedbackSessions === undefined || feedbackSessions === null) throw fail('start-unavailable', 'Opening a session is not available on this Host.')
+      const { sessionId, kickoff, feedback: record } = await feedbackSessions.open(projectId, id)
+      return { feedback: record, session: { sessionId, kickoff } }
+    } catch (error) {
+      if (strict) throw error
+      const known = error instanceof RoadmapError
+      return { session: { error: { code: known ? error.code : 'start-failed', message: String(error?.message ?? error), status: known ? error.status : 500 } } }
+    }
+  }
 
   /**
    * Read a JSON request body: JSON content type (parameters such as charset
@@ -321,7 +340,7 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, { counts: await feedback.counts(projectId) })
     }
     const milestoneFeedback = /^\/projects\/([^/]+)\/milestones\/([^/]+)\/feedback$/.exec(rest)
-    const resolveFeedback = /^\/projects\/([^/]+)\/feedback\/([^/]+)\/(resolve|conversion|reconcile)$/.exec(rest)
+    const resolveFeedback = /^\/projects\/([^/]+)\/feedback\/([^/]+)\/(resolve|conversion|reconcile|session)$/.exec(rest)
     if (milestoneFeedback !== null || resolveFeedback !== null) {
       const allow = milestoneFeedback !== null ? 'GET, POST' : 'POST'
       if (!allow.split(', ').includes(method)) return methodNotAllowed(allow)
@@ -334,10 +353,19 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       }
       const body = await readBody(req)
       if (milestoneFeedback !== null) {
-        const { text, sourceTaskId, category } = body
-        return sendJson(res, 201, { feedback: await feedback.add(projectId, { milestoneId: itemId, text, sourceTaskId, category }, BOARD_ACTOR) })
+        const { text, sourceTaskId, category, openSession } = body
+        if (openSession !== undefined && openSession !== null && typeof openSession !== 'boolean') throw fail('invalid-feedback', 'openSession must be a boolean.')
+        const created = await feedback.add(projectId, { milestoneId: itemId, text, sourceTaskId, category }, BOARD_ACTOR)
+        if (openSession !== true) return sendJson(res, 201, { feedback: created })
+        // Saved first: a session that cannot open is reported beside the kept item (M6.4).
+        const opened = await openFeedbackSession(projectId, created.id)
+        return sendJson(res, 201, { feedback: opened.feedback ?? created, session: opened.session })
       }
       const action = resolveFeedback[3]
+      if (action === 'session') {
+        const opened = await openFeedbackSession(projectId, itemId, { strict: true })
+        return sendJson(res, 200, opened)
+      }
       if (action === 'conversion') {
         const { version, destinationMilestoneId, title, criteria, regenerate, cancel } = body
         if (cancel !== undefined && cancel !== null) {

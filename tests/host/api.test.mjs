@@ -19,6 +19,7 @@ import { createAgentService } from '../../src/agent-service.mjs'
 import { BASE_PATH, MAX_BODY_BYTES, createApiHandler } from '../../src/api.mjs'
 import { RoadmapError, fail } from '../../src/errors.mjs'
 import { createFeedbackService } from '../../src/feedback.mjs'
+import { createFeedbackSessions } from '../../src/feedback-session.mjs'
 import { feedbackTable, memoryTable } from '../../src/store.mjs'
 
 const view = (projectId, revision = 0) => ({
@@ -122,9 +123,9 @@ function fakeService() {
 }
 
 /** Start a real server for one handler; returns helpers and closes it after the test. */
-async function startServer({ rejection, cwdOfSession = () => '/work/proj-a', starter, startAvailable, feedback, integrator, agents } = {}) {
+async function startServer({ rejection, cwdOfSession = () => '/work/proj-a', starter, startAvailable, feedback, feedbackSessions, integrator, agents } = {}) {
   const service = fakeService()
-  const handler = createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback, integrator, agents })
+  const handler = createApiHandler({ service, rejection, cwdOfSession, starter, startAvailable, feedback, feedbackSessions, integrator, agents })
   /** Live sockets, so a hung SSE response cannot keep a test file open. */
   const sockets = new Set()
   const server = http.createServer(handler)
@@ -1219,4 +1220,86 @@ test('agent links: a conflict is 409 link-conflict with the links', async (t) =>
   assert.deepEqual([refused.status, refused.body.code, refused.body.links[0].state], [409, 'link-conflict', 'conflict'])
   const wrong = await request(origin, 'DELETE', '/projects/proj-a/agent-links')
   assert.equal(wrong.status, 405)
+})
+
+/** M6.4: a sessions port double that records what the Host would open and send. */
+function sessionsDouble({ available = true, createError = null, deliverResult = { ok: true } } = {}) {
+  const port = { created: [], delivered: [] }
+  Object.assign(port, {
+    available: () => available,
+    async create(root) {
+      if (createError !== null) throw createError
+      port.created.push(root)
+      return `sess-${port.created.length}`
+    },
+    async deliver(id, message) {
+      port.delivered.push({ id, message })
+      return deliverResult
+    },
+  })
+  return port
+}
+
+test('feedback: POST with openSession saves the item, opens one session in the main tree and records it (M6.4)', async () => {
+  const { feedback, board } = feedbackFixture()
+  board.milestones[0].description = 'Ship the inbox.'
+  const sessions = sessionsDouble()
+  const feedbackSessions = createFeedbackSessions({ feedback, readView: async () => board, rootOf: () => '/work/proj-a', sessions })
+  const { origin, service } = await server({ feedback, feedbackSessions })
+  const sent = await request(origin, 'POST', FEEDBACK_PATH, { text: 'Counts are off.', sourceTaskId: 'M1.1', category: 'bug', openSession: true })
+  assert.equal(sent.status, 201)
+  assert.equal(sent.body.feedback.id, 'fb-1')
+  assert.equal(sent.body.feedback.status, 'pending')
+  assert.equal(sent.body.feedback.version, 1, 'opening a session is not a triage step')
+  assert.deepEqual(sent.body.feedback.sessions, [{ sessionId: 'sess-1', at: 1_800_000_000_000 }])
+  assert.deepEqual(sent.body.session, { sessionId: 'sess-1', kickoff: { ok: true } })
+  assert.deepEqual(sessions.created, ['/work/proj-a'])
+  const prompt = sessions.delivered[0].message
+  assert.equal(sessions.delivered[0].id, 'sess-1')
+  for (const part of ['fb-1', 'M1: One', 'Counts are off.', '(bug)', 'Source task: M1.1 "Done task" — done', 'Ship the inbox.', 'Tasks (1/1 done):', '- M1.1 Done task — done']) {
+    assert.ok(prompt.includes(part), `the first prompt includes ${part}`)
+  }
+  assert.deepEqual(service.calls, [], 'no task is claimed')
+  const listed = await request(origin, 'GET', FEEDBACK_PATH)
+  assert.deepEqual(listed.body.feedback[0].sessions, [{ sessionId: 'sess-1', at: 1_800_000_000_000 }], 'the session survives a reload')
+
+  const plain = await request(origin, 'POST', FEEDBACK_PATH, { text: 'No session.' })
+  assert.equal(plain.body.session, undefined)
+  assert.equal(sessions.created.length, 1, 'without openSession nothing opens')
+  assert.equal((await request(origin, 'POST', FEEDBACK_PATH, { text: 'x', openSession: 'yes' })).status, 400)
+})
+
+test('feedback: a session that cannot open keeps the saved item and reports why; /session retries (M6.4)', async () => {
+  const { feedback, board } = feedbackFixture()
+  const sessions = sessionsDouble({ available: false })
+  const feedbackSessions = createFeedbackSessions({ feedback, readView: async () => board, rootOf: () => '/work/proj-a', sessions })
+  const { origin } = await server({ feedback, feedbackSessions })
+  const sent = await request(origin, 'POST', FEEDBACK_PATH, { text: 'Later.', openSession: true })
+  assert.equal(sent.status, 201)
+  assert.equal(sent.body.feedback.id, 'fb-1')
+  assert.equal(sent.body.session.error.code, 'start-unavailable')
+  assert.equal(sent.body.session.error.status, 503)
+  const unavailable = await request(origin, 'POST', '/projects/proj-a/feedback/fb-1/session', {})
+  assert.equal(unavailable.status, 503)
+
+  const ready = sessionsDouble({ deliverResult: { ok: false, code: 'session-archived' } })
+  const projectView = async (projectId) => {
+    if (projectId !== 'proj-a') throw fail('unknown-project', `Unknown project ${projectId}.`)
+    return board
+  }
+  const retrySessions = createFeedbackSessions({ feedback, readView: projectView, rootOf: () => '/work/proj-a', sessions: ready })
+  const second = await server({ feedback, feedbackSessions: retrySessions })
+  const retried = await request(second.origin, 'POST', '/projects/proj-a/feedback/fb-1/session', {})
+  assert.equal(retried.status, 200)
+  assert.deepEqual(retried.body.session, { sessionId: 'sess-1', kickoff: { ok: false, code: 'session-archived' } })
+  assert.equal(retried.body.feedback.sessions.length, 1)
+  assert.equal((await request(second.origin, 'POST', '/projects/proj-a/feedback/fb-9/session', {})).status, 404)
+  assert.equal((await request(second.origin, 'POST', '/projects/nope/feedback/fb-1/session', {})).body.code, 'unknown-project')
+  await request(second.origin, 'POST', '/projects/proj-a/feedback/fb-1/resolve', { version: 1, reason: 'done' })
+  const closed = await request(second.origin, 'POST', '/projects/proj-a/feedback/fb-1/session', {})
+  assert.equal(closed.status, 409, 'only a pending item opens a session')
+  const noHost = await server({ feedback })
+  const missing = await request(noHost.origin, 'POST', FEEDBACK_PATH, { text: 'x', openSession: true })
+  assert.equal(missing.status, 201)
+  assert.equal(missing.body.session.error.code, 'start-unavailable')
 })
