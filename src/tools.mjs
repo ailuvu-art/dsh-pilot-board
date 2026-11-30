@@ -15,7 +15,7 @@
  *             presentCall: (args: any) => string, execute: (args: any, exec: any) => Promise<string> }} ToolDefinition
  */
 
-import { BASE_PATH } from './api.mjs'
+import { BASE_PATH } from './core/http.mjs'
 import { RoadmapError } from './core/errors.mjs'
 
 /** Longest description excerpt shown in a tool result. */

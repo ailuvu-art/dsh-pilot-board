@@ -1,0 +1,77 @@
+/**
+ * Core board routes (SPEC §10): projects, the view and its live stream,
+ * reload, project settings, and the human task actions the kernel owns
+ * (feedback, release, reopen). Feature routes live in `src/features/<name>/routes.mjs`.
+ */
+
+import { RoadmapError } from './errors.mjs'
+import { badRequest, optionalString, requiredQuery, requiredString } from './http.mjs'
+
+/**
+ * @param {ReturnType<import('./http.mjs').createRouter>} router
+ * @param {import('../api.mjs').ApiDeps & { streams: ReturnType<import('./sse.mjs').createStreamHub> }} deps
+ */
+export function routes(router, { service, cwdOfSession, streams }) {
+  router.get('/projects', ({ send }) => send(200, { projects: service.listProjects() ?? [] }))
+
+  router.get('/view', async ({ url, send }) => {
+    const projectId = url.searchParams.get('projectId')
+    const sessionId = url.searchParams.get('sessionId')
+    if (projectId !== null && projectId !== '') return send(200, await service.refresh(projectId))
+    if (sessionId !== null && sessionId !== '') {
+      const cwd = await cwdOfSession?.(sessionId)
+      if (typeof cwd !== 'string' || cwd === '') {
+        throw new RoadmapError('unknown-session', `No working directory for session ${sessionId}.`, 404)
+      }
+      const resolved = await service.projectForCwd(cwd)
+      return send(200, await service.refresh(resolved))
+    }
+    throw badRequest('Query parameter "projectId" or "sessionId" is required.')
+  })
+
+  router.get('/stream', ({ url, req, res }) => {
+    const projectId = requiredQuery(url, 'projectId')
+    const opened = streams.open(req, res, projectId)
+    if (opened.error !== undefined) throw opened.error
+  })
+
+  router.post('/reload', async ({ body, send }) => {
+    send(200, await service.refresh(requiredString(await body(), 'projectId'), { force: true }))
+  })
+
+  // A settings write needs a project id: the bare collection path only allows PUT on a project.
+  router.put('/projects/settings', ({ methodNotAllowed }) => methodNotAllowed('PUT'))
+  router.put('/projects/:projectId/settings', async ({ params, body, send }) => {
+    const input = await body()
+    const patch = {
+      baseBranch: optionalString(input, 'baseBranch'),
+      roadmapPath: optionalString(input, 'roadmapPath'),
+      verifyCommand: optionalString(input, 'verifyCommand'),
+    }
+    if (patch.baseBranch === undefined && patch.roadmapPath === undefined && patch.verifyCommand === undefined) {
+      throw badRequest('Provide "baseBranch", "roadmapPath" or "verifyCommand".')
+    }
+    for (const field of ['baseBranch', 'roadmapPath']) {
+      if (patch[field] !== undefined && patch[field].trim() === '') throw badRequest(`"${field}" must not be empty.`)
+    }
+    send(200, await service.setProjectSettings(params.projectId, patch))
+  })
+
+  router.post('/tasks/:taskId/feedback', async ({ params, body, send }) => {
+    const input = await body()
+    const projectId = requiredString(input, 'projectId')
+    send(200, await service.feedback({ projectId, taskId: params.taskId, text: requiredString(input, 'text') }))
+  })
+
+  router.post('/tasks/:taskId/release', async ({ params, body, send }) => {
+    const input = await body()
+    const projectId = requiredString(input, 'projectId')
+    send(200, await service.release({ projectId, taskId: params.taskId, text: optionalString(input, 'reason') }))
+  })
+
+  router.post('/tasks/:taskId/reopen', async ({ params, body, send }) => {
+    const input = await body()
+    const projectId = requiredString(input, 'projectId')
+    send(200, await service.reopen({ projectId, taskId: params.taskId }))
+  })
+}
