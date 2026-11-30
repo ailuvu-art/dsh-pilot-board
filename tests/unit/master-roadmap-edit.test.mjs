@@ -53,3 +53,59 @@ test('lineDiff shows one hunk with context; validateEdit reports only new errors
   assert.match(diff, /\n\+<!-- roadmap-dropped: 2026-12-01 \| x -->\n/)
   assert.deepEqual(validateEdit(BASE, BASE + '\n### M3.1: Dup\n'), ['duplicate-id: Duplicate task id M3.1.'])
 })
+
+test('add rejects fenced descriptions and goals', () => {
+  for (const fence of ['```', '   ~~~js', '````']) {
+    assert.throws(() => addMilestone(BASE, { title: 'X', tasks: [{ title: 'a', description: `text\n${fence}\nmore`, doneWhen: 'b' }] }), { code: 'proposal-invalid' })
+    assert.throws(() => addMilestone(BASE, { title: 'X', goal: fence, tasks: [{ title: 'a', doneWhen: 'b' }] }), { code: 'proposal-invalid' })
+  }
+})
+
+test('add rejects a dependency cycle inside the draft via the round-trip check', () => {
+  const draft = { title: 'X', tasks: [{ title: 'a', doneWhen: 'b', depends: ['+2'] }, { title: 'c', doneWhen: 'd', depends: ['+1'] }] }
+  assert.throws(() => addMilestone(BASE, draft), (err) => err.code === 'proposal-invalid' && /dependency-cycle/.test(err.message))
+})
+
+test('add rejects titles ending in a closing # sequence and more than 30 tasks', () => {
+  assert.throws(() => addMilestone(BASE, { title: 'C #', tasks: [{ title: 'a', doneWhen: 'b' }] }), { code: 'proposal-invalid' })
+  assert.throws(() => addMilestone(BASE, { title: 'X', tasks: [{ title: 'C #', doneWhen: 'b' }] }), { code: 'proposal-invalid' })
+  const many = Array.from({ length: 31 }, (_, i) => ({ title: `t${i}`, doneWhen: 'w' }))
+  assert.throws(() => addMilestone(BASE, { title: 'X', tasks: many }), { code: 'proposal-invalid' })
+  assert.equal(addMilestone(BASE, { title: 'X', tasks: many.slice(0, 30) }).taskIds.length, 30)
+})
+
+test('add renders duplicate depends once, in first-occurrence order', () => {
+  const draft = { title: 'X', tasks: [{ title: 'a', doneWhen: 'b' }, { title: 'c', doneWhen: 'd', depends: ['M3.1', '+1', 'M3.1', '+1'] }] }
+  assert.ok(addMilestone(BASE, draft).text.endsWith('- Depends: M3.1, M4.1\n'))
+})
+
+test('drop rejects impossible dates', () => {
+  for (const date of ['2026-02-30', '2026-13-01', '2026-00-10', '2026-1-01', undefined]) {
+    assert.throws(() => dropMilestone(BASE, 'M3', { date, reason: 'x' }), { code: 'proposal-invalid' })
+  }
+  assert.doesNotThrow(() => dropMilestone(BASE, 'M3', { date: '2028-02-29', reason: 'x' }))
+})
+
+test('lineDiff returns empty for no change and git-exact headers', () => {
+  assert.equal(lineDiff(BASE, BASE), '')
+  assert.equal(lineDiff(BASE, BASE.replace(/\n/g, '\r\n')), '')
+  const after = dropMilestone(BASE, 'M3', { date: '2026-12-01', reason: 'x' }).text
+  // Verified against `git diff --no-index` (hunk body byte-identical).
+  assert.equal(lineDiff(BASE, after), '--- a/ROADMAP.md\n+++ b/ROADMAP.md\n@@ -7,6 +7,7 @@\n - Depends: —\n \n ## M3: Third\n+<!-- roadmap-dropped: 2026-12-01 | x -->\n \n ### M3.1: Three\n - Done when: c\n')
+  const added = addMilestone(BASE, { title: 'Master', tasks: [{ title: 'S', doneWhen: 'w' }] }).text
+  assert.match(lineDiff(BASE, added), /\n@@ -11,3 \+11,9 @@\n/)
+  assert.match(lineDiff('a\nb', 'a\nc'), /\n@@ -1,2 \+1,2 @@\n a\n-b\n\\ No newline at end of file\n\+c\n\\ No newline at end of file\n$/)
+})
+
+test('CRLF and BOM input keep their line endings through drop, restore and add', () => {
+  const crlf = `\uFEFF${BASE.replace(/\n/g, '\r\n')}`
+  const dropped = dropMilestone(crlf, 'M3', { date: '2026-12-01', reason: 'x' }).text
+  assert.ok(dropped.startsWith('\uFEFF'))
+  assert.equal(dropped.replace(/\r\n/g, '').includes('\n'), false)
+  assert.equal(dropped, crlf.replace('## M3: Third\r\n', '## M3: Third\r\n<!-- roadmap-dropped: 2026-12-01 | x -->\r\n'))
+  assert.equal(restoreMilestone(dropped, 'M3').text, crlf)
+  const added = addMilestone(crlf, { title: 'X', tasks: [{ title: 'a', doneWhen: 'b' }] }).text
+  assert.ok(added.startsWith(crlf))
+  assert.equal(added.replace(/\r\n/g, '').includes('\n'), false)
+  assert.equal(dropMilestone(BASE, 'M3', { date: '2026-12-01', reason: 'x' }).text.includes('\r'), false)
+})
