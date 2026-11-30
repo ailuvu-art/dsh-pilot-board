@@ -111,6 +111,29 @@ export function roadmapDomainSpec() {
     taskId: z.string(),
     entries: z.array(decisionEntry).min(1),
   })
+  // M4.1: immutable artifacts and append-only feedback, each naming one exact
+  // revision, keyed by their own UUID. New tables: existing rows are unchanged.
+  const artifact = z.object({
+    id: z.string().uuid(),
+    projectId: z.string(),
+    taskId: z.string(),
+    revisionId: z.string().uuid(),
+    kind: z.enum(['html', 'mermaid']),
+    title: z.string().refine(title => title.trim() !== ''),
+    content: z.string().refine(content => content.trim() !== ''),
+    author: z.string(),
+    at: z.number().int(),
+  })
+  const revisionFeedback = z.object({
+    id: z.string().uuid(),
+    projectId: z.string(),
+    taskId: z.string(),
+    revisionId: z.string().uuid(),
+    artifactId: z.string().uuid().nullable(),
+    text: z.string().refine(text => text.trim() !== ''),
+    actor: z.string(),
+    at: z.number().int(),
+  })
   return storageDomain.defineDomain({
     name: DOMAIN_SPEC.name,
     version: DOMAIN_SPEC.version,
@@ -119,6 +142,8 @@ export function roadmapDomainSpec() {
       projects: storageDomain.domainTable(projectRecord),
       revisions: storageDomain.domainTable(revision),
       decisions: storageDomain.domainTable(decision),
+      artifacts: storageDomain.domainTable(artifact),
+      revision_feedback: storageDomain.domainTable(revisionFeedback),
     },
   })
 }

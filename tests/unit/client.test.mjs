@@ -2129,6 +2129,142 @@ test('only the pending decision button reads Saving…', () => {
   assert.ok(buttonNamed(tree, 'Saving…'))
 })
 
+/* ── M4.1: artifacts and feedback on one revision ────────────────────────── */
+
+const ART1 = '44444444-4444-4444-8444-444444444444'
+const FB1 = '55555555-5555-4555-8555-555555555555'
+const artifactSummary = (id, revisionId, patch = {}) => ({
+  id, projectId: 'p', taskId: 'M1.1', revisionId, kind: 'html', title: 'Login mockup', author: 'session-agent-123456789', at: 1_700_000_000_100, length: 20, ...patch,
+})
+const feedbackEntry = (id, revisionId, patch = {}) => ({
+  id, projectId: 'p', taskId: 'M1.1', revisionId, artifactId: null, text: 'Needs an error state.', actor: 'human', at: 1_700_000_000_200, ...patch,
+})
+
+test('the revision controller loads artifact sources and sends feedback to the exact revision', async () => {
+  const oldFetch = globalThis.fetch
+  const calls = []
+  let list = [
+    { ...summary(SPEC1, 'spec', 1), artifacts: [artifactSummary(ART1, SPEC1)], feedback: [] },
+    { ...summary(PLAN1, 'spec', 2), artifacts: [], feedback: [] },
+  ]
+  globalThis.fetch = async (url, init) => {
+    calls.push([url, init.method, init.body])
+    if (url.endsWith('/feedback')) {
+      const body = JSON.parse(init.body)
+      const revisionId = url.split('/').at(-2)
+      const entry = feedbackEntry(FB1, revisionId, { text: body.text, artifactId: body.artifactId ?? null })
+      list = list.map(row => row.id === revisionId ? { ...row, feedback: [...row.feedback, entry] } : row)
+      return jsonResponse({ feedback: entry })
+    }
+    if (url.includes('/artifacts/')) return jsonResponse({ id: url.split('/').at(-1), content: '<p>raw</p>' })
+    return jsonResponse({ revisions: list })
+  }
+  try {
+    let state
+    const controls = hooks.revisions('p', value => { state = value })
+    await controls.refresh()
+    await controls.loadArtifact(ART1)
+    await controls.loadArtifact(ART1)
+    assert.equal(state.artifacts.get(ART1).content, '<p>raw</p>')
+    // Blank feedback sends nothing.
+    controls.draftFeedback(SPEC1, '  ')
+    await controls.sendFeedback(SPEC1)
+    controls.draftFeedback(SPEC1, 'Move the button.')
+    controls.targetFeedback(SPEC1, ART1)
+    await controls.sendFeedback(SPEC1)
+    assert.equal(state.feedbackDrafts.has(SPEC1), false, 'a saved draft clears')
+    assert.equal(state.feedbackSent.get(SPEC1), true)
+    const base = '/api/roadmap-board/projects/p'
+    assert.deepEqual(calls, [
+      [`${base}/revisions`, 'GET', undefined],
+      [`${base}/artifacts/${ART1}`, 'GET', undefined],
+      [`${base}/revisions/${SPEC1}/feedback`, 'POST', `{"text":"Move the button.","artifactId":"${ART1}"}`],
+      [`${base}/revisions`, 'GET', undefined],
+    ])
+    assert.deepEqual(state.list.map(row => [row.id, row.feedback.map(entry => [entry.revisionId, entry.artifactId, entry.text])]), [
+      [SPEC1, [[SPEC1, ART1, 'Move the button.']]],
+      [PLAN1, []],
+    ], 'feedback is on v1 only')
+    controls.dispose()
+  } finally { globalThis.fetch = oldFetch }
+})
+
+test('a refused feedback keeps the draft and shows the error', async () => {
+  const oldFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    if (init.method === 'POST') {
+      return { ok: false, status: 404, statusText: 'Not Found', json: async () => ({ code: 'unknown-artifact', message: 'Artifact not found on this revision.' }) }
+    }
+    return jsonResponse({ revisions: [{ ...summary(PLAN1, 'spec', 2), artifacts: [], feedback: [] }] })
+  }
+  try {
+    let state
+    const controls = hooks.revisions('p', value => { state = value })
+    await controls.refresh()
+    controls.draftFeedback(PLAN1, 'About the mockup')
+    controls.targetFeedback(PLAN1, ART1)
+    await controls.sendFeedback(PLAN1)
+    assert.equal(state.feedbackErrors.get(PLAN1).code, 'unknown-artifact')
+    assert.equal(state.feedbackDrafts.get(PLAN1), 'About the mockup')
+    assert.equal(state.pendingFeedback, null)
+    const t = translate(locales.en)
+    const tree = hooks.revisionAttachments({ row: state.list[0], label: 'Spec v2', state, controls, t })
+    assert.match(textOf(tree), /That artifact is not on this revision\./)
+    controls.dispose()
+  } finally { globalThis.fetch = oldFetch }
+})
+
+test('an open revision shows its own artifacts and feedback; the next revision shows none', () => {
+  for (const locale of ['en', 'vi']) {
+    const t = translate(locales[locale])
+    const v1 = {
+      ...summary(SPEC1, 'spec', 1),
+      artifacts: [artifactSummary(ART1, SPEC1)],
+      feedback: [feedbackEntry(FB1, SPEC1, { artifactId: ART1, text: 'Move the button.' }), feedbackEntry('66666666-6666-4666-8666-666666666666', SPEC1, { at: 1_700_000_000_300 })],
+    }
+    const v2 = { ...summary(PLAN1, 'spec', 2), artifacts: [], feedback: [] }
+    const state = revisionState({ list: [v1, v2], artifacts: new Map([[ART1, { content: '<b>raw</b>' }]]) })
+    const open1 = deep(hooks.revisionRow({ row: v1, expanded: true, onToggle() {}, state, controls: {}, t }))
+    const text1 = textOf(open1)
+    assert.ok(text1.includes(ART1), 'the full artifact ID is shown')
+    assert.match(text1, locale === 'en' ? /HTML mockup/ : /Mockup HTML/)
+    assert.match(text1, /Login mockup/)
+    assert.ok(text1.indexOf('Needs an error state.') < text1.indexOf('Move the button.'), 'newest feedback first')
+    assert.match(text1, locale === 'en' ? /On Login mockup/ : /Về Login mockup/)
+    assert.ok(walk(open1).some(node => node.props?.['data-feedback-id'] === FB1))
+    const select = walk(open1).find(node => node.type === 'select')
+    assert.deepEqual(walk(select).filter(node => node.type === 'option').map(node => node.props.value), ['', ART1])
+    const closed1 = hooks.revisionRow({ row: v1, expanded: false, onToggle() {}, state, controls: {}, t })
+    assert.match(textOf(closed1), locale === 'en' ? /Artifacts: 1.*Feedback: 2/s : /Bản thiết kế: 1.*Góp ý: 2/s)
+
+    const open2 = deep(hooks.revisionRow({ row: v2, expanded: true, onToggle() {}, state, controls: {}, t }))
+    const text2 = textOf(open2)
+    assert.equal(text2.includes(ART1), false, 'v1 artifact is not on v2')
+    assert.equal(text2.includes('Move the button.'), false, 'v1 feedback is not on v2')
+    assert.match(text2, locale === 'en' ? /No artifacts on this revision\..*No feedback on this revision yet\./s : /chưa có bản thiết kế.*Chưa có góp ý/s)
+    assert.equal(walk(open2).some(node => node.type === 'select'), false, 'no artifact to point at')
+    const closed2 = hooks.revisionRow({ row: v2, expanded: false, onToggle() {}, state, controls: {}, t })
+    assert.equal(/Artifacts:|Bản thiết kế:/.test(textOf(closed2)), false)
+  }
+})
+
+test('an artifact source opens as plain text, and Send waits for nonblank feedback', () => {
+  const t = translate(locales.en)
+  const artifact = artifactSummary(ART1, SPEC1)
+  const opened = deep(hooks.artifactItem({ artifact, open: true, onToggle() {}, state: revisionState({ artifacts: new Map([[ART1, { content: '<b>raw</b>' }]]) }), t }))
+  assert.ok(walk(opened).some(node => node.type === 'pre' && textOf(node) === '<b>raw</b>'), 'source is plain text')
+  assert.ok(buttonsOf(opened).some(node => node.props['aria-label'] === 'Hide source of Login mockup'))
+  const loading = hooks.artifactItem({ artifact, open: true, onToggle() {}, state: revisionState(), t })
+  assert.match(textOf(deep(loading)), /Loading…/)
+  const row = { ...summary(SPEC1, 'spec', 1), artifacts: [artifact], feedback: [] }
+  const blank = hooks.revisionAttachments({ row, label: 'Spec v1', state: revisionState({ list: [row] }), controls: {}, t })
+  assert.equal(buttonNamed(blank, 'Send feedback on Spec v1').props.disabled, true)
+  const ready = hooks.revisionAttachments({ row, label: 'Spec v1', state: revisionState({ list: [row], feedbackDrafts: new Map([[SPEC1, 'ok']]) }), controls: {}, t })
+  assert.equal(buttonNamed(ready, 'Send feedback on Spec v1').props.disabled, false)
+  const busy = hooks.revisionAttachments({ row, label: 'Spec v1', state: revisionState({ list: [row], feedbackDrafts: new Map([[SPEC1, 'ok']]), pendingFeedback: SPEC1 }), controls: {}, t })
+  assert.ok(buttonNamed(busy, 'Sending…').props.disabled)
+})
+
 /* ── milestone feedback inbox (M6.3) ─────────────────────────────────────── */
 
 /** A 100% milestone M1 (M1.1 done, M1.2 done) and an open M2. */

@@ -356,6 +356,31 @@ window.__ModuleLoader__.load({
         'revision.diff.add': 'added',
         'revision.diff.del': 'removed',
         'revision.diff.same': 'unchanged',
+        'artifact.section': 'Artifacts',
+        'artifact.none': 'No artifacts on this revision.',
+        'artifact.listLabel': 'Artifacts on {label}',
+        'artifact.kind.html': 'HTML mockup',
+        'artifact.kind.mermaid': 'Mermaid diagram',
+        'artifact.id': 'Artifact ID',
+        'artifact.showSource': 'Show source of {title}',
+        'artifact.hideSource': 'Hide source of {title}',
+        'artifact.showShort': 'Show source',
+        'artifact.hideShort': 'Hide source',
+        'artifact.count': 'Artifacts: {count}',
+        'revisionFeedback.section': 'Feedback',
+        'revisionFeedback.none': 'No feedback on this revision yet.',
+        'revisionFeedback.listLabel': 'Feedback on {label}',
+        'revisionFeedback.count': 'Feedback: {count}',
+        'revisionFeedback.about': 'On {title}',
+        'revisionFeedback.target': 'About',
+        'revisionFeedback.targetRevision': 'This revision ({label})',
+        'revisionFeedback.label': 'Feedback on {label}',
+        'revisionFeedback.placeholder': 'Feedback stays on this revision',
+        'revisionFeedback.send': 'Send feedback on {label}',
+        'revisionFeedback.sending': 'Sending…',
+        'revisionFeedback.sent': 'Feedback saved on {label}.',
+        'error.unknown-artifact': 'That artifact is not on this revision.',
+        'error.invalid-artifact-id': 'That artifact ID is not valid.',
         'error.stale-decision': 'The decision changed since you loaded it. The latest one is shown; decide again if needed.',
         'error.decision-reason-required': 'Requesting changes needs a reason.',
         'error.invalid-decision': 'The decision was not accepted; check the reason.',
@@ -705,6 +730,31 @@ window.__ModuleLoader__.load({
         'revision.diff.add': 'thêm',
         'revision.diff.del': 'bỏ',
         'revision.diff.same': 'không đổi',
+        'artifact.section': 'Bản thiết kế',
+        'artifact.none': 'Bản sửa đổi này chưa có bản thiết kế.',
+        'artifact.listLabel': 'Bản thiết kế của {label}',
+        'artifact.kind.html': 'Mockup HTML',
+        'artifact.kind.mermaid': 'Sơ đồ Mermaid',
+        'artifact.id': 'Mã bản thiết kế',
+        'artifact.showSource': 'Xem mã nguồn của {title}',
+        'artifact.hideSource': 'Ẩn mã nguồn của {title}',
+        'artifact.showShort': 'Xem mã nguồn',
+        'artifact.hideShort': 'Ẩn mã nguồn',
+        'artifact.count': 'Bản thiết kế: {count}',
+        'revisionFeedback.section': 'Góp ý',
+        'revisionFeedback.none': 'Chưa có góp ý cho bản sửa đổi này.',
+        'revisionFeedback.listLabel': 'Góp ý cho {label}',
+        'revisionFeedback.count': 'Góp ý: {count}',
+        'revisionFeedback.about': 'Về {title}',
+        'revisionFeedback.target': 'Về',
+        'revisionFeedback.targetRevision': 'Bản sửa đổi này ({label})',
+        'revisionFeedback.label': 'Góp ý cho {label}',
+        'revisionFeedback.placeholder': 'Góp ý được giữ trên bản sửa đổi này',
+        'revisionFeedback.send': 'Gửi góp ý cho {label}',
+        'revisionFeedback.sending': 'Đang gửi…',
+        'revisionFeedback.sent': 'Đã lưu góp ý cho {label}.',
+        'error.unknown-artifact': 'Bản thiết kế này không thuộc bản sửa đổi này.',
+        'error.invalid-artifact-id': 'Mã bản thiết kế không hợp lệ.',
         'error.stale-decision': 'Quyết định đã thay đổi kể từ khi bạn tải. Quyết định mới nhất đang được hiển thị; hãy quyết định lại nếu cần.',
         'error.decision-reason-required': 'Yêu cầu sửa cần có lý do.',
         'error.invalid-decision': 'Quyết định không được chấp nhận; hãy kiểm tra lý do.',
@@ -1951,6 +2001,8 @@ window.__ModuleLoader__.load({
 
     const emptyRevisions = (projectId = null) => ({
       projectId, list: [], loaded: false, pendingDecision: null, loadError: null, contents: new Map(), drafts: new Map(), pending: null, errors: new Map(), decided: new Map(),
+      // M4.1: artifact sources by artifact ID; feedback drafts, targets, errors and confirmations by revision ID.
+      artifacts: new Map(), feedbackDrafts: new Map(), feedbackTargets: new Map(), pendingFeedback: null, feedbackErrors: new Map(), feedbackSent: new Map(),
     })
 
     /**
@@ -1958,12 +2010,16 @@ window.__ModuleLoader__.load({
      * (GET /projects/:id/revisions), each revision's content on demand, the
      * reason drafts, and one decision at a time. A decision carries the
      * decision version its row showed, so a stale row is refused (409) and the
-     * list is re-read instead of overwriting a newer decision.
+     * list is re-read instead of overwriting a newer decision. Artifacts and
+     * feedback (M4.1) belong to the revision row that lists them.
      */
     function createRevisions(projectId, onChange, timeoutMs = 10_000) {
       const state = emptyRevisions(projectId)
       const base = `/projects/${encodeURIComponent(projectId)}/revisions`
+      const artifactBase = `/projects/${encodeURIComponent(projectId)}/artifacts`
       const loading = new Map()
+      const artifactLoads = new Map()
+      let feedbackMutation = null
       let active = true
       let listing = null
       // A refresh asked for while a read is in flight: that read may predate the change.
@@ -1973,6 +2029,8 @@ window.__ModuleLoader__.load({
         if (active) {
           onChange({
             ...state, contents: new Map(state.contents), drafts: new Map(state.drafts), errors: new Map(state.errors), decided: new Map(state.decided),
+            artifacts: new Map(state.artifacts), feedbackDrafts: new Map(state.feedbackDrafts), feedbackTargets: new Map(state.feedbackTargets),
+            feedbackErrors: new Map(state.feedbackErrors), feedbackSent: new Map(state.feedbackSent),
           })
         }
       }
@@ -1984,7 +2042,7 @@ window.__ModuleLoader__.load({
       }
 
       function refresh() {
-        if (!active || state.pending !== null) return Promise.resolve()
+        if (!active || state.pending !== null || state.pendingFeedback !== null) return Promise.resolve()
         if (listing !== null) {
           dirty = true
           return listing.done
@@ -2077,12 +2135,92 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return { refresh, load, draft, decide, dispose: () => {
+      /** Read one artifact's source once (M4.1); a failure can be retried by asking again. */
+      function loadArtifact(id) {
+        if (!active) return Promise.resolve()
+        const known = state.artifacts.get(id)
+        if (typeof known?.content === 'string') return Promise.resolve()
+        if (artifactLoads.has(id)) return artifactLoads.get(id).done
+        const read = boundedAttentionRequest(`${artifactBase}/${encodeURIComponent(id)}`, timeoutMs)
+        artifactLoads.set(id, read)
+        state.artifacts.set(id, { loading: true })
+        publish()
+        read.done = read.result.then((row) => {
+          if (!active) return
+          if (row?.id !== id || typeof row.content !== 'string') throw new BoardError('request', 'Invalid artifact.')
+          state.artifacts.set(id, { content: row.content })
+        }).catch((error) => {
+          if (active) state.artifacts.set(id, { error })
+        }).finally(() => {
+          artifactLoads.delete(id)
+          publish()
+        })
+        return read.done
+      }
+
+      function draftFeedback(id, text) {
+        if (!active || state.pendingFeedback === id) return
+        state.feedbackDrafts.set(id, String(text))
+        state.feedbackSent.delete(id)
+        publish()
+      }
+
+      /** Point the feedback draft of a revision at one of its artifacts, or ('') at the revision itself. */
+      function targetFeedback(id, artifactId) {
+        if (!active || state.pendingFeedback === id) return
+        if (artifactId === '' || artifactId === null || artifactId === undefined) state.feedbackTargets.delete(id)
+        else state.feedbackTargets.set(id, String(artifactId))
+        publish()
+      }
+
+      /** Save the feedback draft on exactly this revision (M4.1). */
+      async function sendFeedback(id) {
+        if (!active || state.pendingFeedback !== null) return
+        const row = state.list.find(item => item.id === id)
+        if (row === undefined) return
+        const text = state.feedbackDrafts.get(id) ?? ''
+        if (text.trim() === '') return
+        // The target is picked from this row's own artifacts; the Host refuses any other.
+        const artifactId = state.feedbackTargets.get(id) ?? ''
+        stopListing()
+        state.pendingFeedback = id
+        state.feedbackErrors.delete(id)
+        state.feedbackSent.delete(id)
+        publish()
+        try {
+          feedbackMutation = boundedAttentionRequest(`${base}/${encodeURIComponent(id)}/feedback`, timeoutMs, {
+            method: 'POST',
+            body: artifactId === '' ? { text } : { text, artifactId },
+          })
+          const result = await feedbackMutation.result
+          if (!active) return
+          const entry = result?.feedback
+          if (entry?.revisionId !== id || typeof entry.id !== 'string') throw new BoardError('request', 'Invalid feedback.')
+          state.list = state.list.map(item => item.id === id
+            ? { ...item, feedback: [...(Array.isArray(item.feedback) ? item.feedback : []).filter(other => other?.id !== entry.id), entry] }
+            : item)
+          state.feedbackSent.set(id, true)
+          if (state.feedbackDrafts.get(id) === text) state.feedbackDrafts.delete(id)
+        } catch (error) {
+          if (active) state.feedbackErrors.set(id, error)
+        } finally {
+          feedbackMutation = null
+          state.pendingFeedback = null
+          publish()
+          // Also after an error: a lost answer may have saved.
+          await refresh()
+        }
+      }
+
+      return { refresh, load, draft, decide, loadArtifact, draftFeedback, targetFeedback, sendFeedback, dispose: () => {
         active = false
         stopListing()
         mutation?.cancel()
+        feedbackMutation?.cancel()
         for (const read of loading.values()) read.cancel()
         loading.clear()
+        for (const read of artifactLoads.values()) read.cancel()
+        artifactLoads.clear()
       } }
     }
 
@@ -2701,9 +2839,105 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h('pre', { className: 'rb-pre rb-revision-body' }, entry.content)
     }
 
+    /** `HTML mockup` / `Mermaid diagram`; an unknown kind shows as stored. */
+    const artifactKind = (kind, t) => (kind === 'html' || kind === 'mermaid' ? t(`artifact.kind.${kind}`) : String(kind ?? ''))
+
+    /** M4.1: the artifacts and feedback a summary row lists (never another revision's). */
+    const artifactsOf = row => (Array.isArray(row?.artifacts) ? row.artifacts.filter(item => typeof item?.id === 'string') : [])
+    const feedbackOf = row => (Array.isArray(row?.feedback) ? row.feedback.filter(item => typeof item?.id === 'string') : [])
+
+    /** One artifact of a revision: kind, title, full ID, author and time; opened, its source as plain text. */
+    function ArtifactItemView({ artifact, open, onToggle, state, t }) {
+      const title = typeof artifact.title === 'string' ? artifact.title : ''
+      const author = typeof artifact.author === 'string' ? artifact.author : ''
+      const at = Number.isFinite(artifact.at) ? artifact.at : null
+      const entry = state.artifacts?.get(artifact.id)
+      return h('li', { className: 'rb-revision rb-artifact', 'data-artifact-id': artifact.id },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('span', { className: 'rb-chip' }, artifactKind(artifact.kind, t)),
+          h('span', { className: 'rb-task-title' }, title),
+          h('span', { className: 'rb-grow' }),
+          h('button', {
+            type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open,
+            'aria-label': open ? t('artifact.hideSource', { title }) : t('artifact.showSource', { title }),
+            onClick: onToggle,
+          }, open ? t('artifact.hideShort') : t('artifact.showShort'))),
+        h('div', { className: 'rb-task-meta' },
+          h('span', { className: 'rb-mono', title: t('artifact.id') }, artifact.id),
+          author === '' ? null : h('span', { className: 'rb-mono rb-caption', title: author }, t('revision.author', { author: shortSession(author) })),
+          at === null ? null : h('span', { className: 'rb-caption', title: new Date(at).toISOString?.() ?? '' }, clockTime(at))),
+        open ? h(RevisionBody, { entry, t }) : null)
+    }
+
+    function ArtifactItem({ artifact, state, controls, t }) {
+      const [open, setOpen] = useState(false)
+      return h(ArtifactItemView, {
+        artifact, open, state, t,
+        onToggle: () => {
+          if (!open) void controls?.loadArtifact?.(artifact.id)
+          setOpen(value => !value)
+        },
+      })
+    }
+
+    /**
+     * M4.1: a revision's artifacts and its feedback (newest first), with the
+     * feedback form. Everything here belongs to this revision only.
+     */
+    function RevisionAttachments({ row, label, state, controls, t }) {
+      const artifacts = artifactsOf(row)
+      const feedback = [...feedbackOf(row)].reverse()
+      const titleOf = id => {
+        const artifact = artifacts.find(item => item.id === id)
+        return artifact === undefined ? String(id).slice(0, 8) : artifact.title
+      }
+      const pending = state.pendingFeedback === row.id
+      const locked = state.pendingFeedback !== null
+      const draft = state.feedbackDrafts?.get(row.id) ?? ''
+      const target = state.feedbackTargets?.get(row.id) ?? ''
+      return h('div', { className: 'rb-revision-open' },
+        h('h5', { className: 'rb-section-title' }, t('artifact.section')),
+        artifacts.length === 0
+          ? h('p', { className: 'rb-caption' }, t('artifact.none'))
+          : h('ul', { className: 'rb-revision-list', 'aria-label': t('artifact.listLabel', { label }) },
+              artifacts.map(artifact => h(ArtifactItem, { key: artifact.id, artifact, state, controls, t }))),
+        h('h5', { className: 'rb-section-title' }, t('revisionFeedback.section')),
+        feedback.length === 0
+          ? h('p', { className: 'rb-caption' }, t('revisionFeedback.none'))
+          : h('ul', { className: 'rb-timeline', 'aria-label': t('revisionFeedback.listLabel', { label }) }, feedback.map(entry => h('li', {
+              key: entry.id, className: 'rb-timeline-row', 'data-feedback-id': entry.id,
+            },
+              h('span', { className: 'rb-mono rb-caption', title: Number.isFinite(entry.at) ? new Date(entry.at).toISOString() : '' }, clockTime(entry.at)),
+              h('span', null, entry.actor === 'human' ? t('actor.human') : String(entry.actor ?? '')),
+              h('span', { className: 'rb-caption' }, typeof entry.artifactId === 'string' ? t('revisionFeedback.about', { title: titleOf(entry.artifactId) }) : ''),
+              h('span', { className: 'rb-timeline-text' }, String(entry.text ?? ''))))),
+        h('form', { className: 'rb-attention-form', onSubmit: (event) => {
+          event?.preventDefault?.()
+          void controls?.sendFeedback?.(row.id)
+        } },
+          artifacts.length === 0 ? null : h('label', { className: 'rb-label' }, t('revisionFeedback.target'),
+            h('select', {
+              className: 'rb-select', value: target, disabled: pending,
+              onChange: (event) => controls?.targetFeedback?.(row.id, String(event.target.value ?? '')),
+            },
+              h('option', { value: '' }, t('revisionFeedback.targetRevision', { label })),
+              artifacts.map(artifact => h('option', { key: artifact.id, value: artifact.id }, `${artifactKind(artifact.kind, t)} · ${artifact.title}`)))),
+          h('textarea', {
+            className: 'rb-input', rows: 2, value: draft, disabled: pending, placeholder: t('revisionFeedback.placeholder'),
+            'aria-label': t('revisionFeedback.label', { label }),
+            onChange: (event) => controls?.draftFeedback?.(row.id, String(event.target.value ?? '')),
+          }),
+          h('div', { className: 'rb-row rb-wrap' },
+            h('button', { type: 'submit', className: 'rb-btn', disabled: locked || draft.trim() === '' },
+              pending ? t('revisionFeedback.sending') : t('revisionFeedback.send', { label })))),
+        h('p', { className: 'rb-caption', role: 'status' }, state.feedbackSent?.get(row.id) === true ? t('revisionFeedback.sent', { label }) : ''),
+        h(ErrorLine, { error: state.feedbackErrors?.get(row.id) ?? null, t }))
+    }
+
     /**
      * One revision: label, decision, full ID, author and time; opened, its
-     * content, decision history (newest first) and the decision form.
+     * content, artifacts and feedback (M4.1), decision history (newest first)
+     * and the decision form.
      */
     function RevisionRowView({ row, expanded, onToggle, state, controls, t }) {
       const pending = state.pending === row.id
@@ -2716,6 +2950,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const decided = state.decided.get(row.id)
       const author = typeof row.author === 'string' ? row.author : ''
       const at = Number.isFinite(row.at) ? row.at : null
+      const artifactCount = artifactsOf(row).length
+      const feedbackCount = feedbackOf(row).length
       return h('li', { className: 'rb-revision', 'data-revision-id': row.id },
         h('div', { className: 'rb-row rb-wrap' },
           h('span', { className: 'rb-task-title' }, label),
@@ -2729,9 +2965,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h('div', { className: 'rb-task-meta' },
           h('span', { className: 'rb-mono', title: t('revision.id') }, row.id),
           author === '' ? null : h('span', { className: 'rb-mono rb-caption', title: author }, t('revision.author', { author: shortSession(author) })),
-          at === null ? null : h('span', { className: 'rb-caption', title: new Date(at).toISOString?.() ?? '' }, clockTime(at))),
+          at === null ? null : h('span', { className: 'rb-caption', title: new Date(at).toISOString?.() ?? '' }, clockTime(at)),
+          artifactCount === 0 ? null : h('span', { className: 'rb-chip' }, t('artifact.count', { count: artifactCount })),
+          feedbackCount === 0 ? null : h('span', { className: 'rb-chip' }, t('revisionFeedback.count', { count: feedbackCount }))),
         expanded ? h('div', { className: 'rb-revision-open' },
           h(RevisionBody, { entry: state.contents.get(row.id), t }),
+          h(RevisionAttachments, { row, label, state, controls, t }),
           h('h5', { className: 'rb-section-title' }, t('revision.history')),
           history.length === 0
             ? h('p', { className: 'rb-caption' }, t('revision.noDecision'))
@@ -5208,6 +5447,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         revisionGroups: (list, taskId) => revisionGroups(list, taskId),
         revisionSection: RevisionSectionView,
         revisionRow: RevisionRowView,
+        revisionAttachments: RevisionAttachments,
+        artifactItem: ArtifactItemView,
         compareView: CompareView,
         taskCard: TaskCard,
         lineDiff: (before, after) => lineDiff(before, after),

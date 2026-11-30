@@ -66,12 +66,15 @@ stateDiagram-v2
 | `roadmap_submit(task_id, summary)` | Hand in for review |
 | `roadmap_block(task_id, reason)` / `roadmap_unblock(task_id, text?)` | Report a blocker |
 | `roadmap_submit_revision(type, content)` | Store an immutable `spec` or `plan` revision on the task this session holds in progress; returns its ID and read route, never the content |
+| `roadmap_attach_artifact(revision_id, kind, title, content)` | Attach an immutable `html` mockup or `mermaid` diagram to one exact revision of the task this session holds in progress; returns its ID and read route, never the content |
 
 Revisions are append-only: each submission gets a new UUID, and nothing updates or deletes an earlier one. The author is the submitting session, never a tool argument. Read one by ID with `GET /api/roadmap-board/projects/<projectId>/revisions/<revisionId>` (400 for a malformed or non-lowercase ID, 404 for an unknown ID or another project's revision, 405 for any other method).
 
 A human records a decision on one exact revision with `POST /api/roadmap-board/projects/<projectId>/revisions/<revisionId>/decision` and `{ "decision": "approve" | "request-changes", "reason"?: string, "expectedVersion": number }`; `GET` on the same path returns the current decision and its history. A decision applies only to the revision it names, so approving v1 never approves v2. Requesting changes needs a nonblank reason. `expectedVersion` is the decision version your view showed (0 when undecided); if the decision changed since, the request fails with `409 stale-decision` and nothing is written. See SPEC §10.3.
 
 On the board, a task card with revisions has a revisions section: open a revision to read it with its full ID and decision history, approve it or request changes with a reason, and **Compare** two revisions of the same type as a line diff. `GET /api/roadmap-board/projects/<projectId>/revisions[?taskId=]` lists the summaries (version, author, time, current decision; no content). See SPEC §10.4.
+
+Artifacts and feedback belong to one exact revision. An agent attaches an artifact with `roadmap_attach_artifact`; a human leaves feedback on an opened revision (optionally about one of its artifacts), stored with `POST /api/roadmap-board/projects/<projectId>/revisions/<revisionId>/feedback` and `{ "text": string, "artifactId"?: string }`. Publishing v2 leaves v1's artifacts and feedback on v1; v2 starts with none. Read an artifact's source with `GET /api/roadmap-board/projects/<projectId>/artifacts/<artifactId>`. See SPEC §10.8.
 
 The project is resolved from the session's working directory, so start each agent session inside a worktree of the repository.
 
