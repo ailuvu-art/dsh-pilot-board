@@ -13,7 +13,7 @@
  * @typedef {'pending'|'linked'|'closed'} FeedbackStatus
  * @typedef {'bug'|'addition'|'change'} FeedbackCategory
  * @typedef {{ actor: string, at: number, targetTaskId?: string, reason?: string }} FeedbackResolution
- * @typedef {import('./feedback-roadmap.mjs').Conversion} Conversion
+ * @typedef {import('./roadmap.mjs').Conversion} Conversion
  * @typedef {{ id: string, projectId: string, milestoneId: string, sourceTaskId: string|null, text: string,
  *             category: FeedbackCategory|null, actor: string, createdAt: number, version: number,
  *             status: FeedbackStatus, resolution: FeedbackResolution|null, conversion?: Conversion|null,
@@ -21,14 +21,14 @@
  * @typedef {{ list: (projectId: string) => Promise<FeedbackRecord[]>,
  *             get: (projectId: string, id: string) => Promise<FeedbackRecord|undefined>,
  *             put: (row: FeedbackRecord) => Promise<void> }} FeedbackTable
- * @typedef {import('./service.mjs').BoardView & { feedbackMarkers?: import('./parser.mjs').FeedbackMarker[] }} BoardView
+ * @typedef {import('../../core/service.mjs').BoardView & { feedbackMarkers?: import('../../core/parser.mjs').FeedbackMarker[] }} BoardView
  * @typedef {{ state: 'awaiting-publication'|'published' } | { state: 'conflict', conflict: { kind: string, message: string } }
  *         | { state: 'error', error: { code: string, message: string } }} Publication
  */
 
 import { randomUUID } from 'node:crypto'
-import { fail } from './errors.mjs'
-import { checkPublication, nextTaskId, normalizeDraft, renderTaskMarkdown, verifyTaskMarkdown } from './feedback-roadmap.mjs'
+import { fail } from '../../core/errors.mjs'
+import { checkPublication, nextTaskId, normalizeDraft, renderTaskMarkdown, verifyTaskMarkdown } from './roadmap.mjs'
 
 /** The single source of the category and status vocabularies (the storage schema derives from these). */
 export const FEEDBACK_CATEGORIES = Object.freeze(['bug', 'addition', 'change'])
@@ -40,7 +40,7 @@ const absent = value => value === undefined || value === null
 const converting = row => row.status === 'pending' && !absent(row.conversion)
 const roadmapMissing = view => view.errors?.find(error => error.code === 'roadmap-missing')
 
-/** @param {FeedbackRecord} row @returns {import('./feedback-roadmap.mjs').ConversionPreview} */
+/** @param {FeedbackRecord} row @returns {import('./roadmap.mjs').ConversionPreview} */
 function previewOf(row) {
   const { taskId, baseCommit, destinationMilestoneId, title, criteria } = row.conversion
   return { taskId, baseCommit, markdown: renderTaskMarkdown({ taskId, title, criteria, feedbackId: row.id }), destinationMilestoneId }

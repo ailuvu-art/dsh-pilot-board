@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import * as git from '../../src/git.mjs'
+import * as git from '../../src/core/git.mjs'
 
 const OPTS = { timeoutMs: 20_000 }
 

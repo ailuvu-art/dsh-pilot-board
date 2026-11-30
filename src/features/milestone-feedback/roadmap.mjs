@@ -18,11 +18,11 @@
  * @typedef {{ kind: ConflictKind, message: string, marker?: string, likelySame?: boolean }} PublicationConflict
  * @typedef {{ state: 'published' } | { state: 'awaiting-publication' }
  *         | { state: 'conflict', conflict: PublicationConflict }} PublicationCheck
- * @typedef {import('./parser.mjs').FeedbackMarker} FeedbackMarker
+ * @typedef {import('../../core/parser.mjs').FeedbackMarker} FeedbackMarker
  */
 
-import { fail } from './errors.mjs'
-import { parseRoadmap } from './parser.mjs'
+import { fail } from '../../core/errors.mjs'
+import { parseRoadmap } from '../../core/parser.mjs'
 
 /** Text that could open, close or forge a marker; rejected in title and criteria. */
 const MARKER_LIKE = /<!--|-->|roadmap-feedback:/i

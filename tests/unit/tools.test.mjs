@@ -10,9 +10,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { resolveConfig } from '../../src/config.mjs'
-import { createRoadmapService } from '../../src/service.mjs'
-import { memoryTable, newProjectRecord } from '../../src/store.mjs'
+import { resolveConfig } from '../../src/core/config.mjs'
+import { createRoadmapService } from '../../src/core/service.mjs'
+import { memoryTable, newProjectRecord } from '../../src/core/store.mjs'
 import { clampText, createTools, renderError } from '../../src/tools.mjs'
 
 const ROADMAP = `# Roadmap: Demo project

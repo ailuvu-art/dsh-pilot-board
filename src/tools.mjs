@@ -8,15 +8,15 @@
  * *why* a call failed and try something else, which a thrown error in a tool
  * result does not guarantee.
  *
- * @typedef {import('./service.mjs').BoardView} BoardView
- * @typedef {import('./service.mjs').TaskView} TaskView
- * @typedef {import('./service.mjs').RoadmapService} RoadmapService
+ * @typedef {import('./core/service.mjs').BoardView} BoardView
+ * @typedef {import('./core/service.mjs').TaskView} TaskView
+ * @typedef {import('./core/service.mjs').RoadmapService} RoadmapService
  * @typedef {{ name: string, description: string, parameters: object, output: object,
  *             presentCall: (args: any) => string, execute: (args: any, exec: any) => Promise<string> }} ToolDefinition
  */
 
 import { BASE_PATH } from './api.mjs'
-import { RoadmapError } from './errors.mjs'
+import { RoadmapError } from './core/errors.mjs'
 
 /** Longest description excerpt shown in a tool result. */
 const DESCRIPTION_LIMIT = 1200
@@ -210,7 +210,7 @@ export function renderWrite(kind, task) {
  * A stored revision as bounded text: its identity and where to read it, never
  * the content itself (SPEC §6: plain text, no raw JSON; a long body would only
  * echo back what the agent just sent).
- * @param {import('./service.mjs').StoredRevision} revision
+ * @param {import('./core/service.mjs').StoredRevision} revision
  * @returns {string}
  */
 export function renderRevision(revision) {
@@ -225,7 +225,7 @@ export function renderRevision(revision) {
 /**
  * A stored artifact as bounded text: its identity, the revision it is on, and
  * where to read it; never the content itself (M4.1).
- * @param {import('./service.mjs').Artifact} artifact
+ * @param {import('./core/service.mjs').Artifact} artifact
  * @returns {string}
  */
 export function renderArtifact(artifact) {
@@ -259,7 +259,7 @@ export function renderError(error) {
  * Create the tool definitions.
  * @param {object} options
  * @param {RoadmapService} options.service
- * @param {ReturnType<import('./config.mjs').resolveConfig>} options.config
+ * @param {ReturnType<import('./core/config.mjs').resolveConfig>} options.config
  * @param {(exec: any, strict?: boolean) => string|undefined} options.cwdOf
  * @returns {ToolDefinition[]}
  */

@@ -1,6 +1,6 @@
 /** Durable question exchanges. The caller must hold the project write lock for mutations. */
 import { randomUUID } from 'node:crypto'
-import { RoadmapError } from './errors.mjs'
+import { RoadmapError } from '../../core/errors.mjs'
 
 export const REPLY_STATES = /** @type {const} */ (['in_progress', 'failed', 'uncertain', 'delivered'])
 

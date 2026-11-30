@@ -14,12 +14,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
 
-import { resolveConfig } from '../../src/config.mjs'
-import { RoadmapError } from '../../src/errors.mjs'
-import { createFeedbackService } from '../../src/feedback.mjs'
-import { parseRoadmap } from '../../src/parser.mjs'
-import { createRoadmapService } from '../../src/service.mjs'
-import { feedbackTable, memoryTable } from '../../src/store.mjs'
+import { resolveConfig } from '../../src/core/config.mjs'
+import { RoadmapError } from '../../src/core/errors.mjs'
+import { createFeedbackService } from '../../src/features/milestone-feedback/service.mjs'
+import { parseRoadmap } from '../../src/core/parser.mjs'
+import { createRoadmapService } from '../../src/core/service.mjs'
+import { feedbackTable, memoryTable } from '../../src/core/store.mjs'
 
 const ROADMAP = `# Roadmap: Feedback fixture
 

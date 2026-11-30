@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { apply, installHost, resolveConfig } from '../../index.mjs'
-import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC } from '../../src/store.mjs'
+import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC } from '../../src/core/store.mjs'
 
 function repo() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-boot-'))

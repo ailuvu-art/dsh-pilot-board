@@ -47,7 +47,7 @@ export function createFeedbackDelivery(ctx, log) {
   }
 }
 
-/** @returns {import('./questions.mjs').QuestionDelivery} */
+/** @returns {import('../features/questions/model.mjs').QuestionDelivery} */
 export function createQuestionDelivery(ctx, isDisposed = () => false) {
   const get = name => ctx.get?.(name)
   const archived = id => [...(get('workspaceRegistry')?.archivedSessionIds ?? [])].includes(id)

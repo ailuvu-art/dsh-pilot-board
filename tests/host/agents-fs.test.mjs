@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, test } from 'node:test'
 
-import { AGENT_LINKS, applyLinks, planLinks, BODY_MAX_BYTES, GENERATED_HEADER, syncCodexAgents, FILE_MAX_BYTES, hashOf, listAgents, readAgent, removeAgent, writeAgent } from '../../src/agents.mjs'
-import { RoadmapError } from '../../src/errors.mjs'
+import { AGENT_LINKS, applyLinks, planLinks, BODY_MAX_BYTES, GENERATED_HEADER, syncCodexAgents, FILE_MAX_BYTES, hashOf, listAgents, readAgent, removeAgent, writeAgent } from '../../src/features/agents/directory.mjs'
+import { RoadmapError } from '../../src/core/errors.mjs'
 
 const roots = []
 afterEach(async () => {

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { RoadmapError } from '../../src/errors.mjs'
-import { createStarter, kickoffMessage } from '../../src/start.mjs'
+import { RoadmapError } from '../../src/core/errors.mjs'
+import { createStarter, kickoffMessage } from '../../src/features/start/service.mjs'
 
 const TASK = { id: 'M1.1', title: 'Start a task', description: 'Two controls.', doneWhen: 'both work', status: 'todo', depends: [], claim: null }
 const RECORD = { commonDir: '/repos/demo/.git', repoName: 'demo', baseBranch: 'main' }

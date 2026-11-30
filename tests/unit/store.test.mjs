@@ -1,7 +1,7 @@
 import test from 'node:test'
-import { RoadmapError } from '../../src/errors.mjs'
+import { RoadmapError } from '../../src/core/errors.mjs'
 import assert from 'node:assert/strict'
-import { agentTables, lazyAgentTables, archiveKey, feedbackKey, feedbackTable, memoryTable, newProjectRecord, fromDomain, DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC } from '../../src/store.mjs'
+import { agentTables, lazyAgentTables, archiveKey, feedbackKey, feedbackTable, memoryTable, newProjectRecord, fromDomain, DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC } from '../../src/core/store.mjs'
 
 test('memory table round-trips records', async () => {
   const t = memoryTable()

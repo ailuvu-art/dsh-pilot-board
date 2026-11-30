@@ -16,7 +16,7 @@ const files = [
 const OLD = /phase|(?<!ex)plan|kế hoạch|\bpha\b/i
 // The filesystem's approved planLinks identifier computes a read-only preview.
 const LINK_PREVIEW_IDENTIFIER = /\bplanLinks\b/g
-const LINK_PREVIEW_FILES = new Set(['src/agents.mjs', 'src/agent-service.mjs'])
+const LINK_PREVIEW_FILES = new Set(['src/features/agents/directory.mjs', 'src/features/agents/service.mjs'])
 
 // `plan` is also an approved immutable revision type, not the old task name.
 // The board's revision copy (M3.3) names that type: any `revision.*` copy key line.
@@ -28,9 +28,9 @@ const REVISION_TERMS = new Map([
     // DSH's native `conversation.content` factory prop (embedded task chat), not board copy.
     "const props = { variant: 'embedded', phase: mode, hero }",
   ])],
-  ['src/store.mjs', new Set(['*   Table `revisions` holds immutable spec/plan rows keyed by UUID.'])],
+  ['src/core/store.mjs', new Set(['*   Table `revisions` holds immutable spec/plan rows keyed by UUID.'])],
   ['src/domain.mjs', new Set(["type: z.enum(['spec', 'plan']),"])],
-  ['src/service.mjs', new Set([
+  ['src/core/service.mjs', new Set([
     "* @typedef {{ id: string, projectId: string, taskId: string, type: 'spec'|'plan', author: string, content: string }} Revision",
     "if ((type !== 'spec' && type !== 'plan') || typeof content !== 'string' || content.trim() === '') {",
     "const REVISION_TYPES = Object.freeze(['spec', 'plan'])",

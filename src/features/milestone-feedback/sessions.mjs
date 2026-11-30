@@ -7,7 +7,7 @@
  * with the feedback text and its source task. Pure orchestration over
  * injected ports; the Host builds the real ones. Never deletes.
  */
-import { fail } from './errors.mjs'
+import { fail } from '../../core/errors.mjs'
 
 /** Bounds that keep the first prompt readable; the feedback text gets the most room. */
 const TEXT_LIMIT = 4000

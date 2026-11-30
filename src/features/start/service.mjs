@@ -3,7 +3,7 @@
  * Pure orchestration over injected ports; the Host builds the real ones.
  * Order: check → (worktree → session → cd) → claim → kickoff. Never deletes.
  */
-import { RoadmapError } from './errors.mjs'
+import { RoadmapError } from '../../core/errors.mjs'
 
 /** Per-item bound for review feedback, matching EXCERPT_LIMIT in tools.mjs. */
 const FEEDBACK_LIMIT = 400

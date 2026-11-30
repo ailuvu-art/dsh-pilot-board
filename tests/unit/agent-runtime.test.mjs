@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { createModelsPort, normalizeCatalog } from '../../src/agent-runtime.mjs'
+import { createModelsPort, normalizeCatalog } from '../../src/features/agents/models-port.mjs'
 
 const RAW = {
   default: { provider: 'omni', model: 'codex' },

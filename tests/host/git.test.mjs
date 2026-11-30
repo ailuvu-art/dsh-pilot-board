@@ -14,7 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, describe, test } from 'node:test'
 
-import { addWorktree, baseHead, currentBranch, readBaseFile, resolveProject, worktreeTarget } from '../../src/git.mjs'
+import { addWorktree, baseHead, currentBranch, readBaseFile, resolveProject, worktreeTarget } from '../../src/core/git.mjs'
 
 const ROADMAP = '# Roadmap: Fixture\n\n## M1: Foundation\n### M1.1: CI setup\n- Depends: —\n'
 const OPTIONS = { timeoutMs: 10_000 }
@@ -233,7 +233,7 @@ describe('src/git.mjs', { concurrency: 1 }, () => {
 
     test('git that cannot be started throws an unexpected-failure error', async () => {
       // Run in a child: a broken PATH must not leak into sibling tests.
-      const moduleUrl = new URL('../../src/git.mjs', import.meta.url).href
+      const moduleUrl = new URL('../../src/core/git.mjs', import.meta.url).href
       const script = `
         const { baseHead } = await import(${JSON.stringify(moduleUrl)})
         try {

@@ -311,7 +311,7 @@ export function fromDomain(domain, archives, feedbackDomain, agentsDomain) {
 
 /** Upsert an exchange without mutating or dropping fields from the current record.
  * @param {import('./service.mjs').ProjectRecord} record
- * @param {import('./questions.mjs').Question} question
+ * @param {import('../features/questions/model.mjs').Question} question
  */
 export function withQuestion(record, question) {
   const questions = [...(record.questions ?? [])]

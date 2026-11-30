@@ -6,11 +6,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import * as gitModule from '../../src/git.mjs'
-import { resolveConfig } from '../../src/config.mjs'
-import { createIntegrator, runCheck } from '../../src/integrate.mjs'
-import { createRoadmapService } from '../../src/service.mjs'
-import { memoryTable } from '../../src/store.mjs'
+import * as gitModule from '../../src/core/git.mjs'
+import { resolveConfig } from '../../src/core/config.mjs'
+import { createIntegrator, runCheck } from '../../src/features/integration/service.mjs'
+import { createRoadmapService } from '../../src/core/service.mjs'
+import { memoryTable } from '../../src/core/store.mjs'
 
 const ROADMAP = '# Roadmap: Demo\n\n## M1: Foundation\n\n### M1.1: CI setup\n- Depends: —\n\n### M1.2: Schema\n- Depends: —\n'
 

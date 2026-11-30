@@ -31,8 +31,8 @@
  * @typedef {{ projectId: string, commonDir: string, repoName: string, baseBranch: string, roadmapPath: string,
  *             events: LedgerEvent[], updatedAt: number, sequenceFloor?: number,
  *             checkpoints?: import('./ledger.mjs').Checkpoint[], questions?: Question[], verifyCommand?: string }} ProjectRecord
- * @typedef {import('./questions.mjs').Question} Question
- * @typedef {import('./questions.mjs').QuestionDelivery} QuestionDelivery
+ * @typedef {import('../features/questions/model.mjs').Question} Question
+ * @typedef {import('../features/questions/model.mjs').QuestionDelivery} QuestionDelivery
  * @typedef {{ projectId: string }} BoardCaller
  * @typedef {{ put: (key: string, value: LedgerEvent) => Promise<void>,
  *             readTask: (projectId: string, taskId: string, through: number) => Promise<LedgerEvent[]> }} ArchiveTable
@@ -69,7 +69,7 @@ import { fail, RoadmapError } from './errors.mjs'
 import * as gitModule from './git.mjs'
 import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
 import { parseRoadmap, taskIndex } from './parser.mjs'
-import { acknowledgeReply, checkReply, newQuestion, updateReply } from './questions.mjs'
+import { acknowledgeReply, checkReply, newQuestion, updateReply } from '../features/questions/model.mjs'
 import { newProjectRecord, withQuestion } from './store.mjs'
 
 /** SPEC §9: payload version, bumped only on a breaking shape change. */

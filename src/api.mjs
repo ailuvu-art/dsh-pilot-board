@@ -8,7 +8,7 @@
  * open tab and ended by `close()` when the plugin unloads.
  */
 
-import { RoadmapError, fail } from './errors.mjs'
+import { RoadmapError, fail } from './core/errors.mjs'
 
 export const BASE_PATH = '/api/roadmap-board'
 /** Keep-alive interval inside an open SSE response. */
@@ -62,15 +62,15 @@ const releaseChannel = (channels, projectId, channel) => {
 /**
  * Mount the routes.
  * @param {{
- *   service: import('./service.mjs').RoadmapService,
+ *   service: import('./core/service.mjs').RoadmapService,
  *   rejection?: (req: import('node:http').IncomingMessage) => 401 | 403 | undefined,
  *   cwdOfSession?: (sessionId: string) => string | undefined | Promise<string | undefined>,
  *   starter?: { start: (input: { projectId: string, taskId: string, mode: string, sessionId?: string }) => Promise<object> } | null,
  *   startAvailable?: () => boolean,
- *   feedback?: ReturnType<typeof import('./feedback.mjs').createFeedbackService> | null,
- *   feedbackSessions?: ReturnType<typeof import('./feedback-session.mjs').createFeedbackSessions> | null,
- *   agents?: ReturnType<typeof import('./agent-service.mjs').createAgentService> | null,
- *   integrator?: ReturnType<typeof import('./integrate.mjs').createIntegrator> | null,
+ *   feedback?: ReturnType<typeof import('./features/milestone-feedback/service.mjs').createFeedbackService> | null,
+ *   feedbackSessions?: ReturnType<typeof import('./features/milestone-feedback/sessions.mjs').createFeedbackSessions> | null,
+ *   agents?: ReturnType<typeof import('./features/agents/service.mjs').createAgentService> | null,
+ *   integrator?: ReturnType<typeof import('./features/integration/service.mjs').createIntegrator> | null,
  * }} options
  * @returns {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>) & { close: () => void }}
  */

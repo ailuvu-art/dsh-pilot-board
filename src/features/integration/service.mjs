@@ -7,9 +7,9 @@
  */
 import { spawn } from 'node:child_process'
 
-import { fail } from './errors.mjs'
-import * as gitModule from './git.mjs'
-import { DETAIL_MAX } from './ledger.mjs'
+import { fail } from '../../core/errors.mjs'
+import * as gitModule from '../../core/git.mjs'
+import { DETAIL_MAX } from '../../core/ledger.mjs'
 
 /** Most output a check may print before it is stopped. */
 const CHECK_OUTPUT_MAX = 16 * 1024 * 1024

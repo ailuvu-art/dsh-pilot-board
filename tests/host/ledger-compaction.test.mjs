@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import test from 'node:test'
-import { resolveConfig } from '../../src/config.mjs'
+import { resolveConfig } from '../../src/core/config.mjs'
 import { roadmapDomainSpec, roadmapArchiveDomainSpec } from '../../src/domain.mjs'
-import { createRoadmapService } from '../../src/service.mjs'
-import { archiveKey, fromDomain, DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC } from '../../src/store.mjs'
+import { createRoadmapService } from '../../src/core/service.mjs'
+import { archiveKey, fromDomain, DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC } from '../../src/core/store.mjs'
 
 const require = createRequire(import.meta.url)
 const total = 10_000

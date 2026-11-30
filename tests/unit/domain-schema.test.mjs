@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ledgerEventSchema, projectRecordSchema, agentMappingSchema, agentDelegationSchema } from '../../src/domain.mjs'
-import { fold } from '../../src/ledger.mjs'
+import { fold } from '../../src/core/ledger.mjs'
 
 /**
  * zod is an optional peer and is usually not installed in this checkout.

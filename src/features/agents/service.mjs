@@ -4,13 +4,13 @@
  * (`rootOf`); model mappings live in the agents storage domain (`mappings`).
  * Mutations of one project run on one promise chain.
  *
- * @typedef {import('./agents.mjs').AgentFile} AgentFile
- * @typedef {import('./agent-runtime.mjs').Route} Route
- * @typedef {import('./agent-runtime.mjs').Catalog} Catalog
+ * @typedef {import('./directory.mjs').AgentFile} AgentFile
+ * @typedef {import('./models-port.mjs').Route} Route
+ * @typedef {import('./models-port.mjs').Catalog} Catalog
  * @typedef {{ kind: 'default' } | ({ kind: 'route' } & Route)} Selection
  */
-import * as files from './agents.mjs'
-import { fail } from './errors.mjs'
+import * as files from './directory.mjs'
+import { fail } from '../../core/errors.mjs'
 
 const text = value => (typeof value === 'string' ? value : '')
 const nonBlank = value => typeof value === 'string' && value.trim() !== ''
@@ -41,8 +41,8 @@ function parseSelection(value) {
 /**
  * @param {object} options
  * @param {(projectId: string) => string|null|Promise<string|null>} options.rootOf main working tree; throws unknown-project
- * @param {ReturnType<typeof import('./store.mjs').agentTables> | null} [options.mappings]
- * @param {import('./agent-runtime.mjs').ModelsPort | null} [options.models]
+ * @param {ReturnType<typeof import('../../core/store.mjs').agentTables> | null} [options.mappings]
+ * @param {import('./models-port.mjs').ModelsPort | null} [options.models]
  * @param {() => number} [options.now]
  */
 export function createAgentService({ rootOf, mappings = null, models = null, now = Date.now }) {

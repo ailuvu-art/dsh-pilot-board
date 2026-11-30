@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { feedbackKickoff, createFeedbackSessions } from '../../src/feedback-session.mjs'
+import { feedbackKickoff, createFeedbackSessions } from '../../src/features/milestone-feedback/sessions.mjs'
 
 const milestone = {
   id: 'M6', title: 'Milestone feedback inbox', description: 'Capture feedback after acceptance.\nKeep tasks untouched.',

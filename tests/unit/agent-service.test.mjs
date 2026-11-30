@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, test } from 'node:test'
 
-import { createAgentService } from '../../src/agent-service.mjs'
-import { RoadmapError, fail } from '../../src/errors.mjs'
-import { agentTables, memoryTable } from '../../src/store.mjs'
+import { createAgentService } from '../../src/features/agents/service.mjs'
+import { RoadmapError, fail } from '../../src/core/errors.mjs'
+import { agentTables, memoryTable } from '../../src/core/store.mjs'
 
 const roots = []
 afterEach(async () => {

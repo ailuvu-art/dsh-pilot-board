@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { STATES, fold, applyCommand, capEvents, activeClaimOf } from '../../src/ledger.mjs'
-import { RoadmapError } from '../../src/errors.mjs'
+import { STATES, fold, applyCommand, capEvents, activeClaimOf } from '../../src/core/ledger.mjs'
+import { RoadmapError } from '../../src/core/errors.mjs'
 
 // --- helpers ---------------------------------------------------------------
 
