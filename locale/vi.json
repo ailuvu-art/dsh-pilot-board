@@ -377,5 +377,19 @@
   "agents.links.state.missing": "sẽ được tạo",
   "agents.links.state.linked": "đã liên kết",
   "agents.links.state.conflict": "xung đột: {detail}",
-  "error.link-conflict": "Đường dẫn liên kết đã bị chiếm; không thay đổi gì."
+  "error.link-conflict": "Đường dẫn liên kết đã bị chiếm; không thay đổi gì.",
+  "chat.action": "Trò chuyện",
+  "chat.open": "Mở trò chuyện của {id}",
+  "chat.pane": "Trò chuyện của {id}: {title}",
+  "chat.close": "Đóng trò chuyện",
+  "chat.back": "Quay lại bảng",
+  "chat.session": "Cuộc trò chuyện",
+  "chat.sessionLatest": "Mới nhất · {id}",
+  "chat.sessionEarlier": "Trước đó · {id}",
+  "chat.loading": "Đang mở trò chuyện của nhiệm vụ…",
+  "chat.none": "Nhiệm vụ này chưa có trò chuyện liên kết.",
+  "chat.error.unavailable": "Trò chuyện không khả dụng trong cửa sổ DSH này.",
+  "chat.error.failed": "Không mở được trò chuyện của nhiệm vụ ({code}).",
+  "chat.openInDsh": "Mở trong DSH",
+  "chat.openFailed": "Không mở được phiên trong DSH ({code})."
 }

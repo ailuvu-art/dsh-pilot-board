@@ -433,6 +433,20 @@ window.__ModuleLoader__.load({
         'kanban.close': 'Close task details',
         'kanban.attentionQuestions': '{count} open questions',
         'kanban.attentionBlockers': '{count} blocked',
+        'chat.action': 'Chat',
+        'chat.open': 'Open chat for {id}',
+        'chat.pane': 'Chat for {id}: {title}',
+        'chat.close': 'Close chat',
+        'chat.back': 'Back to board',
+        'chat.session': 'Conversation',
+        'chat.sessionLatest': 'Latest · {id}',
+        'chat.sessionEarlier': 'Earlier · {id}',
+        'chat.loading': 'Opening the task chat…',
+        'chat.none': 'This task has no linked chat yet.',
+        'chat.error.unavailable': 'Chat is not available in this DSH window.',
+        'chat.error.failed': 'The task chat could not be opened ({code}).',
+        'chat.openInDsh': 'Open in DSH',
+        'chat.openFailed': 'Could not open the session in DSH ({code}).',
       }
     }
 
@@ -815,6 +829,20 @@ window.__ModuleLoader__.load({
         'kanban.close': 'Đóng chi tiết nhiệm vụ',
         'kanban.attentionQuestions': '{count} câu hỏi chưa trả lời',
         'kanban.attentionBlockers': '{count} bị chặn',
+        'chat.action': 'Trò chuyện',
+        'chat.open': 'Mở trò chuyện của {id}',
+        'chat.pane': 'Trò chuyện của {id}: {title}',
+        'chat.close': 'Đóng trò chuyện',
+        'chat.back': 'Quay lại bảng',
+        'chat.session': 'Cuộc trò chuyện',
+        'chat.sessionLatest': 'Mới nhất · {id}',
+        'chat.sessionEarlier': 'Trước đó · {id}',
+        'chat.loading': 'Đang mở trò chuyện của nhiệm vụ…',
+        'chat.none': 'Nhiệm vụ này chưa có trò chuyện liên kết.',
+        'chat.error.unavailable': 'Trò chuyện không khả dụng trong cửa sổ DSH này.',
+        'chat.error.failed': 'Không mở được trò chuyện của nhiệm vụ ({code}).',
+        'chat.openInDsh': 'Mở trong DSH',
+        'chat.openFailed': 'Không mở được phiên trong DSH ({code}).',
       }
     }
 
@@ -2670,6 +2698,17 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-sidebar .rb-kb-compact{position:static}
 .rb-kb-compact .rb-kb-expand{writing-mode:horizontal-tb;padding:6px 10px}
 .rb-kb-compact:focus-visible,.rb-kb-compact .rb-kb-col:focus,.rb-kb-compact button:focus-visible,.rb-kb-sidebar-tools button:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:-2px}
+.rb-kb-chatopen:not(.rb-kb-compact)>:not(.rb-kb-chat){margin-right:min(440px,48%)}
+.rb-kb-chat{position:absolute;top:0;right:0;bottom:0;z-index:4;box-sizing:border-box;width:min(440px,48%);display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--dsw-alias-bg-base);border-left:1px solid var(--dsw-alias-border-l2)}
+.rb-kb-chathead{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.rb-kb-chattitle{flex:1 1 120px;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-kb-chatbody{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.rb-kb-chatstate{padding:12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.rb-kb-chat .rb-btn:focus-visible,.rb-kb-chat .rb-select:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
+.rb-kb-compact.rb-kb-chatopen{flex:1 1 auto;min-height:0;overflow:hidden}
+.rb-kb-compact.rb-kb-chatopen>:not(.rb-kb-chat){display:none}
+.rb-kb-compact .rb-kb-chat{position:relative;top:auto;right:auto;bottom:auto;width:100%;flex:1 1 auto;min-height:360px;border-left:0}
+@media (max-width:900px){.rb-kb-chatopen:not(.rb-kb-compact)>:not(.rb-kb-chat){margin-right:0;visibility:hidden}.rb-kb-chatopen:not(.rb-kb-compact) .rb-kb-chat{width:100%;border-left:0}}
 @media (prefers-reduced-motion:reduce){.rb-kb *{transition:none!important;animation:none!important}}
 `
     let ownsStyle = false
@@ -4303,7 +4342,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
     /** The sidebar starts on its Session's project. Keep the older project-wide
      * tools accessible without replacing the default Kanban view. */
-    function CompactRoadmap({ sessionId, openSession, onOpenFull, t }) {
+    function CompactRoadmap({ sessionId, openSession, onOpenFull, chat, t }) {
       const sessionStore = typeof sessionId === 'string' && sessionId !== '' ? storeFor(sessionId) : null
       const [picked, setPicked] = useState(null)
       const [tools, setTools] = useState(false)
@@ -4329,7 +4368,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }, t(tools ? 'kanban.backToBoard' : 'kanban.projectTools'))),
         tools ? h(RoadmapBoard, { sessionId, openSession, t, initialProjectId: picked, onProjectChange: setPicked })
           : h(KanbanBoard, { key: store?.key, store, projects, onSelectProject: setPicked,
-              sessionStore, sessionId, openSession, onOpenFull, compact: true, t }))
+              sessionStore, sessionId, openSession, onOpenFull, compact: true, chat, t }))
     }
 
     /* ── Shared main and compact Kanban board ─────────────────────────────── */
@@ -4538,7 +4577,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** One card: milestone colour + id, two-line title, claimant, flags, one primary action. */
-    function KanbanCard({ card, selected, busy, startingId, onOpen, onStart, t }) {
+    function KanbanCard({ card, selected, busy, startingId, onOpen, onStart, onChat, t }) {
       const { task, column, flags, swatch } = card
       const title = String(task.title ?? '')
       const claimant = typeof task.claim?.sessionId === 'string' && task.claim.sessionId !== '' ? task.claim.sessionId : null
@@ -4586,6 +4625,17 @@ textarea.rb-input{min-height:54px;resize:vertical}
           onKeyDown: stop,
         }, t('kanban.review'))
       }
+      // Chat only for a task with a linked session: no session means no chat, never a new one.
+      const chatIds = Array.isArray(task.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
+      const chat = chatIds.length === 0 || typeof onChat !== 'function' ? null : h('button', {
+        type: 'button', className: 'rb-btn', 'data-kanban-chat': task.id,
+        'aria-label': t('chat.open', { id: task.id }), title: t('chat.open', { id: task.id }),
+        onClick: (event) => {
+          stop(event)
+          onChat(task.id)
+        },
+        onKeyDown: stop,
+      }, h(Glyph, { name: 'msg', size: 11 }), t('chat.action'))
       return h('article', {
         className: `rb-kb-card ${swatch}${column === 'done' ? ' rb-kb-card-done' : ''}`,
         tabIndex: 0,
@@ -4608,11 +4658,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
         column === 'done' ? h('span', { className: 'rb-kb-donemark', title: t('status.done') }, h(Glyph, { name: 'check', size: 14 })) : null),
       h('div', { className: 'rb-kb-cardtitle', title }, title),
       flagNodes.length === 0 ? null : h('div', { className: 'rb-kb-flags' }, flagNodes),
-      action === null ? null : h('div', { className: 'rb-row' }, action))
+      action === null && chat === null ? null : h('div', { className: 'rb-row' }, action, chat))
     }
 
     /** One column: tone + glyph + name + count, a hint, and its cards; Done can collapse to a rail. */
-    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, compact, t }) {
+    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, onChat, compact, t }) {
       const name = t(`kanban.column.${id}`)
       const label = t('kanban.columnLabel', { name, count: cards.length })
       if (collapsed) {
@@ -4641,7 +4691,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         cards.length === 0
           ? h('p', { className: 'rb-kb-empty' }, t('kanban.empty'))
           : h('ul', { className: 'rb-kb-list' }, cards.map(card => h('li', { key: card.task.id },
-              h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, t })))))
+              h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t })))))
     }
 
     /** "Needs your attention": open questions and blockers, each a button to its task. */
@@ -4713,6 +4763,204 @@ textarea.rb-input{min-height:54px;resize:vertical}
         })))
     }
 
+    /* ── embedded task chat (spec 2026-11-30-embedded-task-chat) ──────────── */
+
+    /** Reference-source label for `ctx.sessions.retain` (a free-form consumer id). */
+    const CHAT_SOURCE = 'roadmap-task-chat'
+    /** Session-scoped child slots: one per board entry (a slot has exactly one declarer). */
+    const CHAT_SLOT_MAIN = 'roadmap.task.conversation'
+    const CHAT_SLOT_SIDEBAR = 'roadmap.task.conversation.sidebar'
+    const IDLE_CHAT = Object.freeze({ sessionId: null, status: 'idle', reference: null, code: null, message: '' })
+
+    /** A task's linked chat sessions: index 0 is the default, then earlier ones. */
+    function chatIdsOf(task) {
+      return Array.isArray(task?.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
+    }
+
+    /**
+     * One pane's retained target Session. `open(id)` releases any previous
+     * reference (cancelling its waiter) and retains `id`; a `ready` that
+     * settles after another `open`/`close` is discarded. Releasing only drops
+     * this page's reference: it never stops the agent. The service is
+     * resolved per open, so a shell without `sessions` gets an explicit
+     * `unavailable` error instead of a broken activation.
+     * @param {() => any} getSessions the `ctx.sessions` face, or undefined
+     * @param {(state: object) => void} onChange
+     */
+    function createChatTarget(getSessions, onChange) {
+      let state = IDLE_CHAT
+      let held = null
+      let generation = 0
+      const set = (next, notify = true) => {
+        state = next
+        if (notify) onChange?.(state)
+      }
+      const drop = () => {
+        if (held === null) return
+        const { reference, abort } = held
+        held = null
+        try { abort?.abort() } catch { /* the waiter is gone either way */ }
+        try { reference.release() } catch { /* already released or disposed */ }
+      }
+      const failed = (sessionId, error, code) => set({
+        sessionId, status: 'error', reference: null,
+        code: code ?? (typeof error?.code === 'string' && error.code !== '' ? error.code : 'open-failed'),
+        message: String(error?.message ?? ''),
+      })
+      function open(sessionId) {
+        drop()
+        const mine = ++generation
+        if (typeof sessionId !== 'string' || sessionId === '') {
+          set(IDLE_CHAT)
+          return
+        }
+        let sessions
+        try {
+          sessions = getSessions()
+        } catch {
+          sessions = undefined
+        }
+        if (typeof sessions?.retain !== 'function') {
+          failed(sessionId, null, 'unavailable')
+          return
+        }
+        const abort = typeof AbortController === 'function' ? new AbortController() : null
+        let reference
+        try {
+          reference = sessions.retain(sessionId, abort === null ? { source: CHAT_SOURCE } : { source: CHAT_SOURCE, signal: abort.signal })
+        } catch (error) {
+          failed(sessionId, error)
+          return
+        }
+        held = { reference, abort }
+        set({ sessionId, status: 'loading', reference, code: null, message: '' })
+        Promise.resolve(reference?.ready).then(() => {
+          if (mine !== generation) return
+          set({ ...state, status: 'ready' })
+        }, (error) => {
+          if (mine !== generation) return
+          drop()
+          failed(sessionId, error)
+        })
+      }
+      return {
+        get state() { return state },
+        open,
+        retry: () => open(state.sessionId),
+        /** Release the reference; `quiet` skips the notification (an unmounting pane). */
+        close({ quiet = false } = {}) {
+          generation += 1
+          drop()
+          set(IDLE_CHAT, !quiet)
+        },
+      }
+    }
+
+    /** The fixed Chat view an embedded conversation renders (no view switcher). */
+    function FixedChatView(props) {
+      return props.renderSlot('conversation.session', { view: 'chat' })
+    }
+
+    /**
+     * Child-slot body under the explicit SessionProvider: the native embedded
+     * conversation, its shell state and hero derived from the embedded
+     * Session as DSH ui-subagent's ConversationSlotPanel does.
+     */
+    function TaskConversation({ sessionId, useSession, useConversation, useSessions, renderFactorySlot }) {
+      const session = useSession(value => value)
+      const conversation = useConversation(value => value)
+      const active = (conversation?.activeTargets?.size ?? 0) > 0
+        || (session?.blank !== true && session?.awaitingFirstTurn !== true)
+        || session?.running === true
+      const shell = active ? 'active' : session?.promptAttempted === true ? 'engaging' : 'blank'
+      const summaryBlank = useSessions(state => state?.byId?.[sessionId]?.blank)
+      const settling = shell === 'blank' && session?.openState === 'loading' && summaryBlank !== true
+      const hero = shell === 'blank' && (session?.openState === 'open' || summaryBlank === true)
+      const mode = settling ? 'settling' : hero ? 'hero' : 'active'
+      // DSH's `conversation.content` factory names this prop; it is not board terminology.
+      const props = { variant: 'embedded', phase: mode, hero }
+      return renderFactorySlot('conversation.content', props, { slots: { views: FixedChatView } })
+    }
+
+    /**
+     * The task chat pane: header (id, title, live status, session selector,
+     * close or Back) and the native conversation of the selected linked
+     * Session, keyed by that session. Errors never fall back to the
+     * surrounding Session: without a seat, a service or an open reference,
+     * the pane says so and offers Retry and Open in DSH.
+     */
+    function TaskChatPane({ task, chat, openSession, compact = false, onClose, t }) {
+      const ids = chatIdsOf(task)
+      const [picked, setPicked] = useState(null)
+      const selected = picked !== null && ids.includes(picked) ? picked : (ids[0] ?? null)
+      const [state, setState] = useState(IDLE_CHAT)
+      const [attempt, setAttempt] = useState(0)
+      const [openError, setOpenError] = useState(null)
+      const target = useRef(null)
+      const firstControl = useRef(null)
+      const seat = typeof chat?.SessionProvider === 'function' && typeof chat?.renderSlot === 'function' && typeof chat?.slot === 'string'
+      if (target.current === null) target.current = createChatTarget(() => chat?.getSessions?.(), setState)
+      useEffect(() => () => target.current?.close({ quiet: true }), [])
+      useEffect(() => {
+        firstControl.current?.focus?.({ preventScroll: true })
+      }, [])
+      useEffect(() => {
+        if (!seat || selected === null) target.current.close()
+        else target.current.open(selected)
+      }, [selected, attempt, seat])
+      const title = String(task?.title ?? '')
+      const id = String(task?.id ?? '')
+      const live = seat && state.reference !== null && state.sessionId === selected && (state.status === 'loading' || state.status === 'ready')
+      const failure = !seat ? { code: 'unavailable', message: '' } : state.status === 'error' && state.sessionId === selected ? state : null
+      let body
+      if (selected === null) {
+        body = h('div', { className: 'rb-kb-chatstate' }, h('p', { className: 'rb-notice', role: 'status' }, t('chat.none')))
+      } else if (live) {
+        body = h('div', { key: `chat:${selected}`, className: 'rb-kb-chatbody', 'data-chat-session': selected },
+          h(chat.SessionProvider, { session: state.reference }, chat.renderSlot(chat.slot, {})))
+      } else if (failure !== null) {
+        body = h('div', { className: 'rb-kb-chatstate' },
+          h('p', { className: 'rb-notice rb-notice-error', role: 'alert', title: failure.message ?? '' },
+            failure.code === 'unavailable' ? t('chat.error.unavailable') : t('chat.error.failed', { code: failure.code })),
+          h('div', { className: 'rb-row rb-wrap' },
+            h('button', { type: 'button', className: 'rb-btn', onClick: () => setAttempt(value => value + 1) }, t('retry')),
+            typeof openSession !== 'function' ? null : h('button', {
+              type: 'button', className: 'rb-btn',
+              onClick: async () => {
+                setOpenError(null)
+                try {
+                  const result = await openSession(selected)
+                  if (result?.ok === false) setOpenError(String(result.code ?? 'open-failed'))
+                } catch (error) {
+                  setOpenError(String(error?.message ?? 'open-failed'))
+                }
+              },
+            }, t('chat.openInDsh'))),
+          openError === null ? null : h('p', { className: 'rb-notice rb-notice-error', role: 'alert' }, t('chat.openFailed', { code: openError })))
+      } else {
+        body = h('div', { className: 'rb-kb-chatstate' }, h('p', { className: 'rb-notice', role: 'status' }, t('chat.loading')))
+      }
+      return h('section', {
+        className: 'rb-kb-chat', role: 'region', 'aria-label': t('chat.pane', { id, title }), 'data-kanban-chat-pane': id,
+      },
+      h('header', { className: 'rb-kb-chathead' },
+        compact ? h('button', { type: 'button', className: 'rb-btn', ref: firstControl, onClick: onClose },
+          h('span', { style: { display: 'inline-flex', transform: 'scaleX(-1)' } }, h(Glyph, { name: 'chevron', size: 12 })), t('chat.back')) : null,
+        h('span', { className: 'rb-kb-tag' }, id),
+        h('span', { className: 'rb-kb-chattitle', title }, title),
+        h(StatusBadge, { status: task?.status, t }),
+        ids.length > 1 ? h('select', {
+          className: 'rb-select', value: selected ?? '', 'aria-label': t('chat.session'), title: t('chat.session'),
+          onChange: (event) => setPicked(String(event?.target?.value ?? '')),
+        }, ids.map((sessionId, position) => h('option', { key: sessionId, value: sessionId, title: sessionId },
+          t(position === 0 ? 'chat.sessionLatest' : 'chat.sessionEarlier', { id: shortSession(sessionId) })))) : null,
+        compact ? null : h('button', {
+          type: 'button', className: 'rb-btn rb-btn-icon', ref: firstControl,
+          'aria-label': t('chat.close'), title: t('chat.close'), onClick: onClose,
+        }, h(Glyph, { name: 'x', size: 14 }))),
+      body)
+    }
+
     /** Header: project picker, title, base, live status, progress by column, Reload. */
     function KanbanHeader({ state, projects, model, busy, onSelectProject, onReload, t }) {
       const view = state.view
@@ -4764,7 +5012,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t,
-      compact = false, onOpenFull, sessionStore, sessionId, focusOnMount = false }) {
+      compact = false, onOpenFull, sessionStore, sessionId, focusOnMount = false, chat }) {
       const state = useBoard(store)
       const projectId = state.projectId
       const view = state.view
@@ -4789,6 +5037,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const searchRef = useRef(null)
       const returnFocus = useRef(null)
       const keys = useRef({ selected: null, close: () => {} })
+      // The task whose chat pane is open; the drawer selection, filters and scroll survive it.
+      const [chatId, setChatId] = useState(null)
+      const chatReturn = useRef(null)
 
       useEffect(() => () => {
         startRun.current.cancelled = true
@@ -4814,13 +5065,53 @@ textarea.rb-input{min-height:54px;resize:vertical}
         setSelectedId(null)
         setFeedback(null)
       }, [])
+      /** Open a task's chat, remembering what Back/close restores: scroll positions and the opener. */
+      const openChat = useCallback((id) => {
+        const active = globalThis.document?.activeElement
+        const scrolls = []
+        const remember = (element) => {
+          if (element === null || typeof element !== 'object' || scrolls.some(entry => entry.element === element)) return
+          scrolls.push({ element, top: Number(element.scrollTop) || 0, left: Number(element.scrollLeft) || 0 })
+        }
+        remember(scrollerRef.current)
+        for (let element = rootRef.current, depth = 0; element !== null && element !== undefined && depth < 8; element = element.parentElement, depth += 1) {
+          remember(element)
+        }
+        chatReturn.current = { id, opener: active !== null && typeof active === 'object' ? active : null, scrolls }
+        setChatId(id)
+      }, [])
+      const closeChat = useCallback(() => setChatId(null), [])
       useEffect(() => {
-        keys.current = { selected: selectedId, close }
+        keys.current = chatId !== null ? { selected: chatId, close: closeChat } : { selected: selectedId, close }
       })
+      // A closed chat restores the board's scroll, then focus on its Chat button (else the opener, else the board).
+      useEffect(() => {
+        if (chatId !== null || chatReturn.current === null) return
+        const { id, opener, scrolls } = chatReturn.current
+        chatReturn.current = null
+        for (const { element, top, left } of scrolls) {
+          try {
+            element.scrollTop = top
+            element.scrollLeft = left
+          } catch {
+            // Scroll is a convenience.
+          }
+        }
+        try {
+          const root = rootRef.current
+          const button = [...(root?.querySelectorAll?.('[data-kanban-chat]') ?? [])].find(element => element.getAttribute?.('data-kanban-chat') === id)
+          const target = button ?? (opener?.isConnected === true && opener !== globalThis.document?.body ? opener : root)
+          target?.focus?.({ preventScroll: true })
+        } catch {
+          // Focus is a convenience.
+        }
+      }, [chatId])
 
       // A compact tab may stay mounted while hidden. Its shortcuts are local;
       // the full board's document listener also leaves compact events alone.
       const onBoardKey = (event) => {
+        // The embedded conversation owns its own keys (Escape, '/').
+        if (event?.target?.closest?.('.rb-kb-chat')) return
         const action = kanbanKeyAction(event, { selected: keys.current.selected })
         if (action === null) return
         event.preventDefault?.()
@@ -4870,6 +5161,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         if (selectionGone) close()
       }, [selectionGone])
+      const chatTask = chatId === null ? undefined : model.index.get(chatId)
+      const chatGone = chatId !== null && view !== null && chatTask === undefined
+      useEffect(() => {
+        if (chatGone) closeChat()
+      }, [chatGone])
       // The picker follows the projects the Host knows.
       useEffect(() => {
         if (view !== null) onRefreshProjects?.()
@@ -4933,7 +5229,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
             }, t('kanban.clearFilters')))),
         view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, t }))
 
-      const rootProps = { className: compact ? 'rb-kb rb-kb-compact' : 'rb-kb', ref: rootRef, tabIndex: -1,
+      const chatOpen = view !== null && chatTask !== undefined
+      const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
         'data-roadmap-kanban': '', onKeyDown: compact ? onBoardKey : undefined }
       if (view === null) {
         return h('div', rootProps, header, h(ErrorLine, { error: actionError, t }),
@@ -4978,13 +5275,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
               onToggle: id === 'done' ? () => setDoneOpen(value => !value) : undefined,
               onOpen: open,
               onStart: typeof handlers.start === 'function' ? handlers.start : undefined,
+              onChat: openChat,
             }))),
-        selected === undefined ? null : h(KanbanDrawer, {
+        selected === undefined || chatOpen ? null : h(KanbanDrawer, {
           key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, attention, t,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
           notice, actionError, onClose: close, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
-        }))
+        }),
+        chatOpen ? h(TaskChatPane, { key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t }) : null)
     }
 
     /**
@@ -4992,7 +5291,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * GET /projects, the last pick is remembered per browser, and each project
      * renders on its own project-keyed store.
      */
-    function KanbanPanel({ openSession, t, requestedProject = null, onManualProject }) {
+    function KanbanPanel({ openSession, t, requestedProject = null, onManualProject, chat }) {
       const [projects, setProjects] = useState(null)
       const [loadError, setLoadError] = useState(null)
       const [projectId, setProjectId] = useState(() => requestedProject ?? rememberedProject())
@@ -5033,7 +5332,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }
       const store = storeForProject(active)
       return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t,
-        focusOnMount: requestedProject !== null })
+        focusOnMount: requestedProject !== null, chat })
     }
 
     /* ── project agents (spec 2026-11-28-agent-directory §3) ─────────────── */
@@ -5404,18 +5703,31 @@ textarea.rb-input{min-height:54px;resize:vertical}
         panelRequest = { ...panelRequest, projectId }
         for (const notify of panelListeners) notify()
       }
-      function MainBoard() {
+      function MainBoard({ chat }) {
         const { projectId, serial } = useSyncExternalStore(subscribePanel, getPanelRequest, getPanelRequest)
-        return h(KanbanPanel, { key: serial, requestedProject: projectId, onManualProject: recordManualProject, openSession, t })
+        return h(KanbanPanel, { key: serial, requestedProject: projectId, onManualProject: recordManualProject, openSession, chat, t })
       }
+
+      // Embedded task chat. `sessions` is NOT in `face.inject`: this Cordis has
+      // no optional inject, so a required one would hold the whole board in a
+      // shell without it. It is resolved per open through `ctx.get`, and a
+      // missing one is an explicit error in the pane, never a throw here.
+      const getSessions = () => (typeof ctx.get === 'function' ? ctx.get('sessions') : undefined)
+      /** The renderer's seat for one entry: its SessionProvider and child-slot renderSlot. */
+      const chatSeat = (props, slot) => ({
+        SessionProvider: props?.SessionProvider, renderSlot: props?.renderSlot, slot, getSessions,
+      })
 
       ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
         name: 'sidebar.right.pane.tab', key: TAB_ID, locale: NS,
+        // The renderer injects SessionProvider + renderSlot for a session-scoped child.
+        children: { [CHAT_SLOT_SIDEBAR]: { kind: 'single', scope: 'session' } },
       }, (props) => h(CompactRoadmap, {
         key: props?.sessionId, sessionId: props?.sessionId,
-        openSession, onOpenFull: openFullBoard,
+        openSession, onOpenFull: openFullBoard, chat: chatSeat(props, CHAT_SLOT_SIDEBAR),
         t,
       })))
+      ctx.slots.inject(CHAT_SLOT_SIDEBAR, () => ctx.slots.register({ name: CHAT_SLOT_SIDEBAR }, TaskConversation))
 
       ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
         name: 'sidebar.right.pane.tab.title', key: TAB_ID, locale: NS,
@@ -5425,7 +5737,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // left-sidebar entry (the same id addresses both, as ui-schedule does).
       ctx.slots.inject('main', () => ctx.slots.register({
         name: 'main', key: PANEL_ID, locale: NS,
-      }, () => h(MainBoard)))
+        children: { [CHAT_SLOT_MAIN]: { kind: 'single', scope: 'session' } },
+      }, (props) => h(MainBoard, { chat: chatSeat(props, CHAT_SLOT_MAIN) })))
+      ctx.slots.inject(CHAT_SLOT_MAIN, () => ctx.slots.register({ name: CHAT_SLOT_MAIN }, TaskConversation))
 
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
         name: 'sidebar.panellist', id: PANEL_ID, order: 40, locale: NS, label: () => t('kanban.panel'),
@@ -5546,6 +5860,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
         artifactItem: ArtifactItemView,
         compareView: CompareView,
         taskCard: TaskCard,
+        /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */
+        chatTarget: (getSessions, onChange) => createChatTarget(getSessions, onChange),
+        taskChatPane: TaskChatPane,
+        taskConversation: TaskConversation,
         lineDiff: (before, after) => lineDiff(before, after),
         /** The board element itself; `initialProjectId` opens it on a picked project. */
         board: (props) => h(RoadmapBoard, props),

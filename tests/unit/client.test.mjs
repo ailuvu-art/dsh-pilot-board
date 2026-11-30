@@ -290,14 +290,17 @@ test('apply registers the tab type, both slots, and the locale', () => {
   assert.equal(locales[0].dicts.vi['tab.title'], 'Lộ trình')
 
   // Slots: the body and the live title, both keyed by the tab id.
-  assert.deepEqual(slots.map(slot => slot.name), ['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'main', 'sidebar.panellist'])
-  for (const slot of slots.slice(0, 3)) {
+  assert.deepEqual(slots.map(slot => slot.name), [
+    'sidebar.right.pane.tab', 'roadmap.task.conversation.sidebar', 'sidebar.right.pane.tab.title',
+    'main', 'roadmap.task.conversation', 'sidebar.panellist',
+  ])
+  for (const slot of slots.filter(slot => ['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'main'].includes(slot.name))) {
     assert.equal(slot.key, 'dsh-roadmap-board')
     assert.equal(slot.locale, 'roadmapBoard')
     assert.equal(typeof slot.component, 'function')
   }
   // M9.1: the Kanban panel's left-sidebar entry addresses the `main` key by the same id.
-  const entry = slots[3]
+  const entry = slots.find(slot => slot.name === 'sidebar.panellist')
   assert.equal(entry.id, 'dsh-roadmap-board')
   assert.equal(entry.locale, 'roadmapBoard')
   assert.equal(entry.label(), 'roadmapBoard:kanban.panel')
@@ -321,7 +324,7 @@ test('apply registers the tab type, both slots, and the locale', () => {
   assert.equal(streams.length, 0, 'no stream before the mount effect runs')
 
   // The title follows the 't' binding the locale gave apply().
-  const title = slots[1].component({ sessionId: 's1' })
+  const title = slots.find(slot => slot.name === 'sidebar.right.pane.tab.title').component({ sessionId: 's1' })
   assert.match(textOf(title), /roadmapBoard:tab.title/)
 
   // Claimant navigation is only called through the lazily resolved service.
@@ -449,7 +452,7 @@ test('the claimant link is resolved lazily and called with the Session id', asyn
 test('without uiWorkspace at apply time the board still registers; a later one is used', async () => {
   let workspace
   const slots = applyWith({ get: (name) => (name === 'uiWorkspace' ? workspace : undefined) })
-  assert.equal(slots.length, 4, 'every slot registers without the optional service')
+  assert.equal(slots.length, 6, 'every slot registers without the optional services')
   // No service yet: the link answers, and the board says why it did not open.
   const early = await claimantCard(slots, 's-late').props.handlers.openSession('sess-claimant-1')
   assert.deepEqual(early, { ok: false, code: 'no-workspace' })
@@ -503,7 +506,7 @@ test('a shell without uiWorkspace or sidebarRightTabs still activates', () => {
     },
   }
   assert.doesNotThrow(() => face.apply(ctx))
-  assert.equal(slots.length, 4)
+  assert.equal(slots.length, 6)
   assert.doesNotThrow(() => slots[0].component({ sessionId: 's-shell' }))
 })
 
@@ -1140,7 +1143,7 @@ test('a locale collision still yields bound translations', () => {
   face.apply(ctx)
   // The collision is swallowed, but the binding is real (not a key echo).
   assert.deepEqual(registered, ['roadmapBoard'], 'bind() is called even after the collision')
-  const title = slots[1].component({ sessionId: 's-locale' })
+  const title = slots.find(slot => slot.name === 'sidebar.right.pane.tab.title').component({ sessionId: 's-locale' })
   assert.match(textOf(title), /bound:tab\.title/)
   face.testHooks().reset('s-locale')
 })
@@ -3691,5 +3694,398 @@ test('Create links shows the Host warning about a hand-written Codex copy', asyn
     assert.match(text, /hand-written files: reviewer\.toml/)
   } finally {
     globalThis.fetch = defaultFetch
+  }
+})
+
+/* ── embedded task chat (spec 2026-11-30-embedded-task-chat) ─────────────── */
+
+/** A scripted `ctx.sessions`: every retain answers a reference whose `ready` the test settles. */
+function fakeSessions({ throwFor = [] } = {}) {
+  const retained = []
+  const released = []
+  const pending = []
+  return {
+    retained,
+    released,
+    retain(target, options) {
+      if (throwFor.includes(target)) throw new Error(`unknown session ${target}`)
+      retained.push({ target, source: options?.source, signal: options?.signal })
+      let settle
+      const ready = new Promise((resolve, reject) => { settle = { resolve, reject } })
+      ready.catch(() => {})
+      const reference = { sessionId: target, binding: {}, ready, release() { released.push(target) } }
+      pending.push({ target, settle, reference })
+      return reference
+    },
+    /** Settle the oldest still-pending retain of `target`. */
+    resolve(target) {
+      const at = pending.findIndex(entry => entry.target === target)
+      assert.notEqual(at, -1, `no pending retain of ${target}`)
+      const [entry] = pending.splice(at, 1)
+      entry.settle.resolve({})
+    },
+    reject(target, error = new Error('open failed')) {
+      const at = pending.findIndex(entry => entry.target === target)
+      assert.notEqual(at, -1, `no pending retain of ${target}`)
+      const [entry] = pending.splice(at, 1)
+      entry.settle.reject(error)
+    },
+  }
+}
+const tick = async (rounds = 5) => {
+  for (let i = 0; i < rounds; i += 1) await new Promise(resolve => setImmediate(resolve))
+}
+
+test('chat: both board entries declare a uniquely named session-scoped child slot and fill it', () => {
+  const slots = applyWith({ layout: { selectPanel() {} } })
+  const main = slots.find(slot => slot.name === 'main')
+  const tab = slots.find(slot => slot.name === 'sidebar.right.pane.tab')
+  assert.deepEqual(main.children, { 'roadmap.task.conversation': { kind: 'single', scope: 'session' } })
+  assert.deepEqual(tab.children, { 'roadmap.task.conversation.sidebar': { kind: 'single', scope: 'session' } })
+  for (const name of ['roadmap.task.conversation', 'roadmap.task.conversation.sidebar']) {
+    const child = slots.find(slot => slot.name === name)
+    assert.ok(child, `${name} has a registered body`)
+    assert.equal(child.component, hooks.taskConversation)
+  }
+})
+
+test('chat: the Client package depends on the session controller; the service stays lazily resolved', () => {
+  const pkg = JSON.parse(read('package.json'))
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-api-session-controller'))
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-conversation'))
+  // Cordis has no optional inject: a required `sessions` would hold the whole board.
+  assert.equal(face.inject.includes('sessions'), false)
+})
+
+test('chat: the target retains the selected session and releases it on switch and close', async () => {
+  const sessions = fakeSessions()
+  const states = []
+  const target = hooks.chatTarget(() => sessions, state => states.push(state))
+  target.open('sess-a')
+  assert.deepEqual(sessions.retained.map(entry => [entry.target, entry.source]), [['sess-a', 'roadmap-task-chat']])
+  assert.equal(target.state.status, 'loading')
+  assert.equal(target.state.reference.sessionId, 'sess-a')
+  target.open('sess-b')
+  assert.deepEqual(sessions.released, ['sess-a'], 'the old reference is released on switch')
+  assert.equal(sessions.retained[0].signal?.aborted, true, 'the old waiter is cancelled')
+  target.close()
+  assert.deepEqual(sessions.released, ['sess-a', 'sess-b'], 'close releases (it never stops the agent)')
+  assert.equal(target.state.status, 'idle')
+  assert.equal(target.state.reference, null)
+  target.close()
+  assert.deepEqual(sessions.released, ['sess-a', 'sess-b'], 'release happens once')
+})
+
+test('chat: a late ready of an earlier selection is discarded', async () => {
+  const sessions = fakeSessions()
+  const target = hooks.chatTarget(() => sessions, () => {})
+  target.open('sess-a')
+  target.open('sess-b')
+  target.open('sess-c')
+  sessions.resolve('sess-a')
+  await tick()
+  assert.equal(target.state.sessionId, 'sess-c')
+  assert.equal(target.state.status, 'loading', 'A settling does not mark C ready')
+  sessions.reject('sess-b')
+  await tick()
+  assert.equal(target.state.status, 'loading', 'nor does a late B failure')
+  assert.equal(target.state.reference.sessionId, 'sess-c')
+  sessions.resolve('sess-c')
+  await tick()
+  assert.equal(target.state.status, 'ready')
+  assert.equal(target.state.reference.sessionId, 'sess-c')
+})
+
+test('chat: unavailable service, a throwing retain and a failed open are explicit errors', async () => {
+  const none = hooks.chatTarget(() => undefined, () => {})
+  none.open('sess-a')
+  assert.deepEqual([none.state.status, none.state.code, none.state.reference], ['error', 'unavailable', null])
+  const throwing = hooks.chatTarget(() => { throw new Error('cannot get property "sessions" without inject') }, () => {})
+  throwing.open('sess-a')
+  assert.equal(throwing.state.code, 'unavailable')
+
+  const sessions = fakeSessions({ throwFor: ['gone'] })
+  const target = hooks.chatTarget(() => sessions, () => {})
+  target.open('gone')
+  assert.deepEqual([target.state.status, target.state.reference], ['error', null])
+  assert.equal(target.state.sessionId, 'gone')
+  target.open('sess-a')
+  sessions.reject('sess-a')
+  await tick()
+  assert.deepEqual([target.state.status, target.state.reference], ['error', null])
+  assert.deepEqual(sessions.released, ['sess-a'], 'a failed open releases its reference')
+  target.retry()
+  assert.equal(sessions.retained.at(-1).target, 'sess-a', 'Retry retains the same selection again')
+  assert.equal(target.state.status, 'loading')
+})
+
+/** A task with linked chat sessions, as the BoardView carries it. */
+const chatTask = (ids, extra = {}) => ({
+  id: 'M2.1', title: 'Wire chat', description: '', doneWhen: null, depends: [], status: 'in_progress',
+  claim: { sessionId: ids[0] ?? 'x', worktree: '/w', branch: 'task/x', at: 1 }, lastSummary: null, timeline: [],
+  chatSessionIds: ids, ...extra,
+})
+const cardOf = (task) => ({ task, column: 'running', flags: { questions: 0, revisions: 0, blocked: false, waiting: [] }, swatch: 'rb-kb-m0', milestoneId: 'M2', milestoneTitle: 'Second' })
+
+test('chat: a card with linked sessions offers Chat, named with its task id; none without', () => {
+  const t = translate(locales.en)
+  const chats = []
+  const opened = []
+  const card = hooks.kanbanCard({ card: cardOf(chatTask(['sess-a'])), t, onOpen: id => opened.push(id), onChat: id => chats.push(id) })
+  const chat = walk(card).find(node => node.type === 'button' && node.props['data-kanban-chat'] === 'M2.1')
+  assert.ok(chat, 'Chat action')
+  assert.match(chat.props['aria-label'], /M2\.1/)
+  let stopped = 0
+  chat.props.onClick({ stopPropagation: () => { stopped += 1 } })
+  assert.deepEqual(chats, ['M2.1'])
+  assert.deepEqual(opened, [], 'Chat does not also open the drawer')
+  assert.equal(stopped, 1)
+  for (const ids of [[], undefined]) {
+    const plain = hooks.kanbanCard({ card: cardOf(chatTask([], { chatSessionIds: ids })), t, onOpen() {}, onChat() { throw new Error('no chat') } })
+    assert.equal(walk(plain).some(node => node.props?.['data-kanban-chat'] !== undefined), false, `no Chat for ${JSON.stringify(ids)}`)
+  }
+})
+
+/** A Session-scoped renderer seat as the slot renderer injects it. */
+function chatHost(sessions, extra = {}) {
+  const rendered = []
+  function SessionProvider(props) { return props.children }
+  return {
+    rendered,
+    chat: {
+      SessionProvider,
+      renderSlot: (name, props) => { rendered.push(name); return { type: 'slot', props: { name, ...props, children: [] } } },
+      slot: 'roadmap.task.conversation',
+      getSessions: () => sessions,
+      ...extra,
+    },
+  }
+}
+
+/** Render a TaskChatPane through the hook harness (effects flushed each time). */
+function paneHarness(props) {
+  const harness = hookHarness()
+  let current = props
+  const render = (next = {}) => {
+    current = { ...current, ...next }
+    const tree = harness.render(() => hooks.taskChatPane(current))
+    harness.flush()
+    return harness.render(() => hooks.taskChatPane(current))
+  }
+  return { render, harness }
+}
+
+test('chat pane: header, default session index 0, explicit SessionProvider target, switch releases', async () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  const { chat, rendered } = chatHost(sessions)
+  const { render, harness } = paneHarness({ task: chatTask(['sess-new', 'sess-old']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  let tree = render()
+  assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-new'], 'index 0 is the default')
+  const text = textOf(tree)
+  assert.match(text, /M2\.1/)
+  assert.match(text, /Wire chat/)
+  assert.match(text, /In progress/)
+  const nodes = walk(tree)
+  const close = nodes.find(node => node.type === 'button' && node.props['aria-label'] === t('chat.close'))
+  assert.ok(close, 'an icon close button with an accessible name')
+  const select = nodes.find(node => node.type === 'select')
+  assert.ok(select, 'two linked sessions: a selector')
+  assert.equal(select.props.value, 'sess-new')
+  assert.deepEqual(walk(select).filter(node => node.type === 'option').map(node => node.props.value), ['sess-new', 'sess-old'])
+  const provider = nodes.find(node => node.type === chat.SessionProvider)
+  assert.ok(provider, 'the transcript renders under the explicit provider')
+  assert.ok('session' in provider.props, 'session is always passed explicitly')
+  assert.equal(provider.props.session.sessionId, 'sess-new')
+  assert.ok(rendered.includes('roadmap.task.conversation'))
+
+  select.props.onChange({ target: { value: 'sess-old' } })
+  tree = render()
+  assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-new', 'sess-old'])
+  assert.deepEqual(sessions.released, ['sess-new'])
+  const switched = walk(tree).find(node => node.type === chat.SessionProvider)
+  assert.equal(switched.props.session.sessionId, 'sess-old', 'never a merged transcript: one session at a time')
+  harness.unmount()
+  assert.deepEqual(sessions.released, ['sess-new', 'sess-old'], 'unmount releases')
+})
+
+test('chat pane: a single linked session shows no selector', () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(fakeSessions())
+  const { render } = paneHarness({ task: chatTask(['only']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  assert.equal(walk(render()).some(node => node.type === 'select'), false)
+})
+
+test('chat pane: unavailable chat offers Retry and Open in DSH and never an un-scoped provider', async () => {
+  const t = translate(locales.en)
+  const { chat, rendered } = chatHost(undefined)
+  const opened = []
+  const { render } = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async (id) => { opened.push(id); return { ok: true } }, onClose() {}, t })
+  const tree = render()
+  const nodes = walk(tree)
+  assert.equal(nodes.some(node => node.type === chat.SessionProvider), false)
+  assert.deepEqual(rendered, [], 'nothing renders into the surrounding session')
+  assert.match(textOf(tree), new RegExp(t('chat.error.unavailable').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  const retry = nodes.find(node => node.type === 'button' && textOf(node) === t('retry'))
+  assert.ok(retry, 'Retry')
+  const open = nodes.find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh'))
+  assert.ok(open, 'Open in DSH')
+  await open.props.onClick()
+  assert.deepEqual(opened, ['sess-a'])
+})
+
+test('chat pane: a failed open shows Retry, which retains the same session again', async () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  const { chat } = chatHost(sessions)
+  const { render } = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  render()
+  sessions.reject('sess-a')
+  await tick()
+  let tree = render()
+  assert.equal(walk(tree).some(node => node.type === chat.SessionProvider), false)
+  walk(tree).find(node => node.type === 'button' && textOf(node) === t('retry')).props.onClick()
+  tree = render()
+  assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-a', 'sess-a'])
+  assert.ok(walk(tree).some(node => node.type === chat.SessionProvider))
+})
+
+test('chat pane: no renderer seat (no SessionProvider) is an error, not the surrounding session', () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  const { chat } = chatHost(sessions, { SessionProvider: undefined, renderSlot: undefined })
+  const { render } = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  const tree = render()
+  assert.deepEqual(sessions.retained, [], 'nothing is retained without a seat to render it')
+  assert.match(textOf(tree), new RegExp(t('chat.error.unavailable').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+})
+
+test('chat pane: compact form offers Back; full form offers Close', () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(fakeSessions())
+  const closes = []
+  const compact = paneHarness({ task: chatTask(['a']), chat, compact: true, openSession: async () => ({ ok: true }), onClose: () => closes.push('back'), t }).render()
+  const back = walk(compact).find(node => node.type === 'button' && textOf(node).includes(t('chat.back')))
+  assert.ok(back)
+  back.props.onClick()
+  assert.deepEqual(closes, ['back'])
+})
+
+test('chat: the conversation body renders the embedded factory with a fixed chat view', () => {
+  const calls = []
+  const element = hooks.taskConversation({
+    sessionId: 'sess-a',
+    useSession: select => select({ blank: false, awaitingFirstTurn: false, running: false, promptAttempted: true, openState: 'open' }),
+    useConversation: select => select({ activeTargets: new Set() }),
+    useSessions: select => select({ byId: { 'sess-a': { blank: false } } }),
+    renderFactorySlot: (name, props, options) => { calls.push({ name, props, options }); return 'factory' },
+  })
+  assert.equal(element, 'factory')
+  assert.equal(calls[0].name, 'conversation.content')
+  assert.deepEqual(calls[0].props, { variant: 'embedded', phase: 'active', hero: false })
+  const views = calls[0].options.slots.views
+  const asked = []
+  views({ renderSlot: (name, props) => { asked.push([name, props]); return null } })
+  assert.deepEqual(asked, [['conversation.session', { view: 'chat' }]])
+  // A blank, opened session shows the native hero.
+  hooks.taskConversation({
+    sessionId: 'b',
+    useSession: select => select({ blank: true, awaitingFirstTurn: true, running: false, promptAttempted: false, openState: 'open' }),
+    useConversation: select => select({ activeTargets: new Set() }),
+    useSessions: select => select({ byId: {} }),
+    renderFactorySlot: (name, props) => { calls.push({ name, props }); return null },
+  })
+  assert.deepEqual(calls[1].props, { variant: 'embedded', phase: 'hero', hero: true })
+})
+
+/** Render one KanbanBoard through the hook harness (children stay elements). */
+function chatBoardHarness(props) {
+  const harness = hookHarness()
+  const render = () => {
+    harness.render(() => hooks.kanbanBoard(props))
+    harness.flush()
+    return harness.render(() => hooks.kanbanBoard(props))
+  }
+  return { render, harness }
+}
+const CHAT_VIEW = {
+  ...CLAIMANT_VIEW,
+  milestones: [{
+    id: 'M2', title: 'Second', progress: { done: 0, total: 2 },
+    tasks: [chatTask(['sess-new', 'sess-old']), { ...chatTask([]), id: 'M2.2', title: 'No chat', claim: null, status: 'todo' }],
+  }],
+}
+
+test('chat on the board: Chat opens a side pane, keeps selection, and Close restores focus and scroll', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, CHAT_VIEW)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+  try {
+  let tree = render()
+  const columns = walk(tree).filter(node => node.type?.name === 'KanbanColumn')
+  assert.ok(columns.every(column => typeof column.props.onChat === 'function'), 'cards get the Chat action')
+  // Select a task (drawer), then scroll and open chat from M2.1's Chat button.
+  columns[0].props.onOpen('M2.2')
+  tree = render()
+  const root = tree
+  const focused = []
+  const chatButton = { focus: () => focused.push('chat-button'), isConnected: true, getAttribute: () => 'M2.1' }
+  const scroller = { scrollLeft: 120, scrollTop: 0 }
+  root.props.ref.current = {
+    scrollTop: 40, scrollLeft: 0, parentElement: null,
+    querySelector: () => null,
+    querySelectorAll: selector => (selector === '[data-kanban-chat]' ? [chatButton] : []),
+    focus: () => focused.push('root'),
+  }
+  walk(tree).find(node => node.props?.className === 'rb-kb-board').props.ref.current = scroller
+  globalThis.document.activeElement = chatButton
+  columns[0].props.onChat('M2.1')
+  tree = render()
+  assert.match(tree.props.className, /rb-kb-chatopen/)
+  const pane = walk(tree).find(node => node.type === hooks.taskChatPane)
+  assert.ok(pane, 'the chat pane renders next to the board')
+  assert.equal(pane.props.task.id, 'M2.1')
+  assert.equal(pane.props.compact, false)
+  assert.equal(walk(tree).some(node => node.type?.name === 'KanbanDrawer'), false, 'the pane takes the drawer’s place while open')
+  // The board moved meanwhile; closing restores it.
+  root.props.ref.current.scrollTop = 0
+  scroller.scrollLeft = 0
+  globalThis.document.activeElement = null
+  pane.props.onClose()
+  tree = render()
+  assert.equal(walk(tree).some(node => node.type === hooks.taskChatPane), false)
+  assert.doesNotMatch(tree.props.className, /rb-kb-chatopen/)
+  const drawer = walk(tree).find(node => node.type?.name === 'KanbanDrawer')
+  assert.equal(drawer?.props.card.task.id, 'M2.2', 'task selection is restored')
+  assert.deepEqual(focused, ['chat-button'], 'focus returns to the Chat button')
+  assert.equal(root.props.ref.current.scrollTop, 40)
+  assert.equal(scroller.scrollLeft, 120)
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('chat on the compact board: the pane replaces the board in its own region', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, CHAT_VIEW)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], compact: true, onOpenFull() {}, t, chat, openSession: async () => ({ ok: true }) })
+  try {
+    let tree = render()
+    walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+    tree = render()
+    assert.match(tree.props.className, /rb-kb-chatopen/)
+    const pane = walk(tree).find(node => node.type === hooks.taskChatPane)
+    assert.equal(pane.props.compact, true)
+  } finally {
+    harness.unmount()
+    hooks.clear()
   }
 })
