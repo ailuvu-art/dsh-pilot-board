@@ -4853,7 +4853,7 @@ test('toolbar Search: the toggle reveals and focuses the input; Escape clears, t
     let search = toolNamed(tree, /^Search tasks$/)
     assert.equal(search.props['aria-expanded'], false)
     assert.equal(search.props['aria-keyshortcuts'], '/')
-    assert.equal(typeof search.props['aria-controls'], 'string')
+    assert.equal(search.props['aria-controls'], undefined, 'collapsed: no dangling id')
     assert.equal(searchInput(tree), undefined, 'collapsed: no input')
     const buttonFocus = []
     search.props.ref.current = { focus: () => buttonFocus.push('search') }
@@ -5035,7 +5035,7 @@ test('toolbar Filter: no matching task shows a no-results line with Clear filter
   }
 })
 
-test('toolbar Reload: busy disables it, sets aria-busy and the reloading name, and spins the glyph', async () => {
+test('toolbar Reload: busy marks it aria-disabled, sets aria-busy and the reloading name, and spins the glyph', async () => {
   const { render, harness } = toolbarBoard()
   try {
     let tree = render()
@@ -5047,7 +5047,7 @@ test('toolbar Reload: busy disables it, sets aria-busy and the reloading name, a
     reload = toolNamed(tree, /^Reload/)
     assert.equal(reload.props['aria-label'], 'Reloading…')
     assert.equal(reload.props.title, 'Reloading…')
-    assert.equal(reload.props.disabled, true)
+    assert.equal(reload.props['aria-disabled'], 'true')
     assert.equal(reload.props['aria-busy'], true)
     assert.match(walk(reload).find(node => /rb-kb-spin/.test(node.props?.className ?? ''))?.props.className ?? '', /rb-kb-spin/)
     for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve))
@@ -5076,6 +5076,317 @@ test('toolbar Open full board: opens the project, and a refusal is reported as b
     tree = render()
     const line = walk(tree).find(node => node.type?.name === 'ErrorLine' && node.props.error !== null)
     assert.equal(line?.props.error.code, 'open-board-failed')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+/* ── toolbar review fixes: drawer reserve, popover focus, chat '/', reload focus ── */
+
+/** A key event whose preventDefault is visible to later listeners, as in the DOM. */
+function keyEvent(key, target = { tagName: 'DIV' }) {
+  const event = {
+    key, target, defaultPrevented: false, propagationStopped: false,
+    preventDefault() { event.defaultPrevented = true },
+    stopPropagation() { event.propagationStopped = true },
+  }
+  return event
+}
+const popoverOf = tree => walk(tree).find(node => node.props?.role === 'dialog')
+const drawerOf = tree => walk(tree).find(node => node.type?.name === 'KanbanDrawer')
+const chipsOf = tree => walk(popoverOf(tree)).filter(node => node.type === 'button' && /rb-kb-chip\b/.test(node.props?.className ?? ''))
+/** Swap in a document whose listeners a test can fire; returns them and a restore. */
+function documentListeners() {
+  const listeners = new Map()
+  globalThis.document.addEventListener = (type, fn) => listeners.set(type, fn)
+  globalThis.document.removeEventListener = (type, fn) => { if (listeners.get(type) === fn) listeners.delete(type) }
+  return {
+    listeners,
+    restore() {
+      delete globalThis.document.addEventListener
+      delete globalThis.document.removeEventListener
+    },
+  }
+}
+/** Open the task drawer for M2.1 on the board. */
+function openDrawer(tree) {
+  walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onOpen('M2.1')
+}
+
+test('toolbar on the full board: an open drawer reserves the header, so Search and Filter stay usable', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    assert.doesNotMatch(tree.props.className, /rb-kb-draweropen/, 'no drawer, no reserve')
+    openDrawer(tree)
+    tree = render()
+    assert.ok(drawerOf(tree), 'the drawer is open')
+    assert.match(tree.props.className, /\brb-kb-draweropen\b/, 'the root says a drawer is open')
+    // The full board's header gives the drawer its width (the drawer is min(480px,100%) wide).
+    const rule = clientSource.match(/\.rb-kb-draweropen:not\(\.rb-kb-compact\)>\.rb-kb-head\{([^}]*)\}/)?.[1] ?? ''
+    assert.match(rule, /padding-right:calc\(16px \+ min\(480px,100%\)\)/)
+    // Search and Filter still work with the drawer open.
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    assert.ok(searchInput(tree), 'Search reveals its field beside the drawer')
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    assert.ok(popoverOf(tree), 'Filter opens its popover beside the drawer')
+    assert.ok(drawerOf(tree), 'the drawer stays open')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+  // The compact board's drawer covers the whole sidebar by design: no reserve there.
+  const compact = toolbarBoard({ compact: true, onOpenFull() {} })
+  try {
+    let tree = compact.render()
+    openDrawer(tree)
+    tree = compact.render()
+    assert.doesNotMatch(tree.props.className, /rb-kb-draweropen/)
+  } finally {
+    compact.harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: Clear filters inside the popover moves focus to its first chip, and Escape still closes it', () => {
+  const doc = documentListeners()
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    tree.props.ref.current = { isConnected: true, querySelector: () => null, querySelectorAll: () => [] }
+    openDrawer(tree)
+    tree = render()
+    const focus = []
+    toolNamed(tree, /^Filters/).props.ref.current = { focus: () => focus.push('filter'), contains: () => false }
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    const firstChip = { focus: () => focus.push('chip') }
+    popoverOf(tree).props.ref.current = { contains: () => false, querySelector: selector => (/rb-kb-chip/.test(selector) ? firstChip : null) }
+    chipsOf(tree)[0].props.onClick()
+    tree = render()
+    const clear = walk(popoverOf(tree)).find(node => node.type === 'button' && textOf(node) === 'Clear filters')
+    assert.ok(clear, 'Clear filters sits in the popover while a filter is active')
+    clear.props.onClick()
+    tree = render()
+    assert.equal(toolNamed(tree, /^Filters/).props['aria-label'], 'Filters', 'filters are cleared')
+    assert.ok(popoverOf(tree), 'the popover stays open')
+    assert.deepEqual(focus, ['chip'], 'focus moves to a chip that stays, not to <body>')
+    // Escape (from the chip, inside the popover) closes the popover, not the drawer.
+    const escape = keyEvent('Escape', { tagName: 'BUTTON' })
+    popoverOf(tree).props.onKeyDown(escape)
+    doc.listeners.get('keydown')?.(escape)
+    tree = render()
+    assert.equal(popoverOf(tree), undefined, 'Escape closes the popover')
+    assert.deepEqual(focus, ['chip', 'filter'], 'and returns focus to Filter')
+    assert.ok(drawerOf(tree), 'the drawer stays open')
+  } finally {
+    harness.unmount()
+    doc.restore()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: focus leaving the popover and its button closes it without moving focus; chip clicks keep it open', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    const focus = []
+    const chipNode = { chip: true }
+    const card = { card: true }
+    toolNamed(tree, /^Filters/).props.ref.current = { focus: () => focus.push('filter'), contains: target => target === 'filter-button' }
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    popoverOf(tree).props.ref.current = { contains: target => target === chipNode, querySelector: () => null }
+    // Tab from Filter into the popover: open.
+    toolNamed(tree, /^Filters/).props.onBlur({ relatedTarget: chipNode })
+    tree = render()
+    assert.ok(popoverOf(tree), 'moving into the popover keeps it open')
+    // A chip click keeps it open (and a click that focuses nothing is not a departure).
+    chipsOf(tree)[0].props.onClick()
+    popoverOf(tree).props.onBlur({ relatedTarget: null })
+    tree = render()
+    assert.ok(popoverOf(tree), 'chip clicks keep it open')
+    popoverOf(tree).props.onBlur({ relatedTarget: 'filter-button' })
+    tree = render()
+    assert.ok(popoverOf(tree), 'Shift+Tab back to Filter keeps it open')
+    // Tab past the last chip onto a card: closed, focus stays on the card.
+    popoverOf(tree).props.onBlur({ relatedTarget: card })
+    tree = render()
+    assert.equal(popoverOf(tree), undefined, 'leaving closes the popover')
+    assert.equal(toolNamed(tree, /^Filters/).props['aria-expanded'], false)
+    assert.deepEqual(focus, [], 'focus is not moved')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: / inside the chat pane does not open the hidden board search', () => {
+  const { render, harness } = toolbarBoard({ compact: true, onOpenFull() {} })
+  try {
+    let tree = render()
+    const inChat = { tagName: 'BUTTON', closest: selector => (selector === '.rb-kb-chat' ? {} : null) }
+    const event = keyEvent('/', inChat)
+    tree.props.onKeyDown(event)
+    tree = render()
+    assert.equal(event.defaultPrevented, false, 'the key is left alone')
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], false)
+    assert.equal(searchInput(tree), undefined)
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: any active filter shows the board status and Clear filters, even when every task matches', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    searchInput(tree).props.onChange({ target: { value: 'M' } })
+    tree = render()
+    assert.equal(toolNamed(tree, /^Filters/).props['aria-label'], 'Filters, 1 active')
+    const status = walk(tree).find(node => node.props?.role === 'status' && /Showing/.test(textOf(node)))
+    assert.equal(textOf(status), 'Showing 2 of 2 tasks', 'the badge never shows without a board-level status')
+    assert.ok(walk(tree).some(node => node.type === 'button' && textOf(node) === 'Clear filters'))
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: aria-controls names the field only while it is rendered', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-controls'], undefined, 'collapsed: no dangling id')
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    const id = toolNamed(tree, /^Search tasks$/).props['aria-controls']
+    assert.equal(typeof id, 'string')
+    assert.ok(walk(tree).some(node => node.props?.id === id))
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: pointer and key events inside the popover never close the open drawer', () => {
+  const doc = documentListeners()
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    tree.props.ref.current = { isConnected: true, querySelector: () => null, querySelectorAll: () => [] }
+    openDrawer(tree)
+    tree = render()
+    toolNamed(tree, /^Filters/).props.ref.current = { focus() {}, contains: () => false }
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    const inside = { inside: true }
+    popoverOf(tree).props.ref.current = { contains: target => target === inside, querySelector: () => null }
+    doc.listeners.get('pointerdown')({ target: inside })
+    chipsOf(tree)[1].props.onClick()
+    tree = render()
+    assert.ok(popoverOf(tree), 'a chip press keeps the popover open')
+    assert.ok(drawerOf(tree), 'and leaves the drawer open')
+    assert.equal(chipsOf(tree)[1].props['aria-pressed'], false, 'the chip toggled')
+    // Escape in the popover: the full board's document listener sees it handled.
+    const escape = keyEvent('Escape', { tagName: 'BUTTON' })
+    popoverOf(tree).props.onKeyDown(escape)
+    doc.listeners.get('keydown')(escape)
+    tree = render()
+    assert.equal(popoverOf(tree), undefined)
+    assert.ok(drawerOf(tree), 'Escape in the popover does not close the drawer')
+    // A second Escape, from the board, closes the drawer as before.
+    doc.listeners.get('keydown')(keyEvent('Escape', { tagName: 'DIV' }))
+    tree = render()
+    assert.equal(drawerOf(tree), undefined, 'the drawer still answers its own Escape')
+  } finally {
+    harness.unmount()
+    doc.restore()
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: Escape in the field with a drawer open clears, then folds to Search; the drawer stays', () => {
+  const doc = documentListeners()
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    tree.props.ref.current = { isConnected: true, querySelector: () => null, querySelectorAll: () => [] }
+    openDrawer(tree)
+    tree = render()
+    const focus = []
+    toolNamed(tree, /^Search tasks$/).props.ref.current = { focus: () => focus.push('search') }
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    searchInput(tree).props.onChange({ target: { value: 'docs' } })
+    tree = render()
+    const input = { tagName: 'INPUT', type: 'search' }
+    for (const expected of ['docs-cleared', 'folded']) {
+      const escape = keyEvent('Escape', input)
+      searchInput(tree).props.onKeyDown(escape)
+      doc.listeners.get('keydown')(escape)
+      tree = render()
+      assert.ok(drawerOf(tree), `${expected}: the drawer stays open`)
+    }
+    assert.equal(searchInput(tree), undefined, 'the empty field folded away')
+    assert.deepEqual(focus, ['search'], 'focus returns to Search, which the drawer no longer covers')
+    assert.match(tree.props.className, /\brb-kb-draweropen\b/)
+  } finally {
+    harness.unmount()
+    doc.restore()
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: / from the full board document listener reveals and focuses the field', () => {
+  const doc = documentListeners()
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    tree.props.ref.current = { isConnected: true, querySelector: () => null, querySelectorAll: () => [] }
+    const event = keyEvent('/', { tagName: 'DIV', closest: () => null })
+    doc.listeners.get('keydown')(event)
+    tree = render()
+    assert.equal(event.defaultPrevented, true)
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], true)
+    const focused = []
+    searchInput(tree).props.ref.current = { focus: () => focused.push('input') }
+    tree = render()
+    assert.deepEqual(focused, ['input'])
+  } finally {
+    harness.unmount()
+    doc.restore()
+    hooks.clear()
+  }
+})
+
+test('toolbar Reload: busy keeps it focusable (aria-disabled) so Reloading… is announced; a busy click does not reload twice', async () => {
+  const before = requests.filter(request => /\/reload$/.test(request.url)).length
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    let reload = toolNamed(tree, /^Reload/)
+    assert.equal(reload.props.disabled, false)
+    reload.props.onClick()
+    tree = render()
+    reload = toolNamed(tree, /^Reload/)
+    assert.equal(reload.props['aria-label'], 'Reloading…')
+    assert.equal(reload.props['aria-busy'], true)
+    assert.equal(reload.props['aria-disabled'], 'true', 'busy is announced as unavailable')
+    assert.equal(reload.props.disabled, false, 'never disabled while it may hold focus')
+    reload.props.onClick()
+    for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve))
+    assert.equal(requests.filter(request => /\/reload$/.test(request.url)).length - before, 1, 'one reload, not two')
+    tree = render()
+    reload = toolNamed(tree, /^Reload/)
+    assert.equal(reload.props['aria-label'], 'Reload')
+    assert.equal(reload.props['aria-disabled'], undefined)
   } finally {
     harness.unmount()
     hooks.clear()

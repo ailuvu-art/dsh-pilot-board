@@ -2633,7 +2633,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-top{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .rb-kb-tools{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto}
 .rb-kb-tool{position:relative;width:32px;min-width:32px;height:32px;padding:0;border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-secondary)}
-.rb-kb-tool:hover:not(:disabled){color:var(--dsw-alias-label-primary)}
+.rb-kb-tool:hover:not(:disabled):not([aria-disabled=true]){color:var(--dsw-alias-label-primary)}
+.rb-kb-tool[aria-disabled=true]{cursor:progress}
 .rb-kb-tool[aria-expanded=true],.rb-kb-tool-active{border-color:var(--dsw-alias-border-selected);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .rb-kb .rb-kb-tool:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:2px}
 .rb-kb-toolglyph{display:inline-flex}
@@ -2707,6 +2708,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-input-note{font-weight:400;color:var(--dsw-alias-label-secondary)}
 .rb-kb-glyph{flex:none}
 .rb-kb-drawer{position:absolute;top:0;right:0;bottom:0;z-index:4;box-sizing:border-box;width:min(480px,100%);display:flex;flex-direction:column;background:var(--dsw-alias-bg-base);border-left:1px solid var(--dsw-alias-border-l2);box-shadow:-8px 0 24px var(--dsw-alias-bg-mask-1)}
+/* The full board's drawer overlays the board, never the header: the toolbar stays usable beside it. */
+.rb-kb-draweropen:not(.rb-kb-compact)>.rb-kb-head{padding-right:calc(16px + min(480px,100%))}
 .rb-kb-drawerhead{display:flex;align-items:center;gap:8px;min-width:0;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .rb-kb-colchip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--rb-tone);color:var(--rb-tone);font-size:11px;font-weight:600;white-space:nowrap}
 .rb-kb-drawerbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
@@ -5303,6 +5306,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         if (event?.target?.closest?.('.rb-kb-chatbody')) return
         let action = kanbanKeyAction(event, { selected: keys.current.selected })
         if (action === null) return
+        // The board sits behind the chat pane: '/' there must not open its hidden search.
+        if (action === 'search' && event?.target?.closest?.('.rb-kb-chat')) return
         // The header has no text to lose: Escape on its selector closes the pane at once.
         if (action === 'blur' && event?.target?.closest?.('.rb-kb-chat')) action = 'close'
         event.preventDefault?.()
@@ -5380,11 +5385,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
         setQuery('')
         setHidden([])
       }
-      const filtered = model.shown !== model.total
-      // Filters that leave nothing: say so (with a way out) instead of five empty columns.
-      const noResults = filtered && model.total > 0 && model.shown === 0
       const searchVisible = searchOpen || query !== ''
       const activeFilters = model.chips.filter(chip => chip.hidden).length + (query.trim() === '' ? 0 : 1)
+      // Any active filter is said on the board, even when every task still matches it.
+      const filtered = activeFilters > 0
+      // Filters that leave nothing: say so (with a way out) instead of five empty columns.
+      const noResults = filtered && model.total > 0 && model.shown === 0
       const filterName = activeFilters === 0 ? t('kanban.filters') : t('kanban.filtersActive', { count: activeFilters })
       const reloadName = busy ? t('reloading') : t('reload')
       const onFilterKey = (event) => {
@@ -5394,24 +5400,39 @@ textarea.rb-input{min-height:54px;resize:vertical}
         closeFilter(true)
       }
       const clearButton = () => h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: clearFilters }, t('kanban.clearFilters'))
+      // The popover's Clear filters unmounts itself: hand focus to a chip that stays, so Escape still closes the popover.
+      const clearInPopover = () => {
+        clearFilters()
+        const chip = popoverRef.current?.querySelector?.('.rb-kb-chip')
+        if (chip !== null && chip !== undefined) chip.focus?.()
+        else filterButtonRef.current?.focus?.()
+      }
+      // Focus that leaves both the popover and its button (Tab onto a card) closes it, and stays where it went.
+      // A null relatedTarget (a click that focuses nothing) is not a departure; outside presses close it anyway.
+      const onFilterBlur = (event) => {
+        const next = event?.relatedTarget
+        if (next === null || next === undefined) return
+        if (popoverRef.current?.contains?.(next) || filterButtonRef.current?.contains?.(next)) return
+        setFilterOpen(false)
+      }
       const tools = h('div', { className: 'rb-kb-tools' },
         view === null ? null : h('button', {
           type: 'button', ref: searchButtonRef, className: `rb-btn rb-kb-tool${searchVisible ? ' rb-kb-tool-active' : ''}`,
           'aria-label': t('kanban.search'), title: t('kanban.search'), 'aria-expanded': searchVisible,
-          'aria-controls': toolIds.search, 'aria-keyshortcuts': '/',
+          'aria-controls': searchVisible ? toolIds.search : undefined, 'aria-keyshortcuts': '/',
           // Never hide an active query: with text the toggle only refocuses the field.
           onClick: () => (searchVisible && query === '' ? setSearchOpen(false) : openSearch()),
         }, h(Glyph, { name: 'search', size: 16 })),
         view === null ? null : h('button', {
           type: 'button', ref: filterButtonRef, className: `rb-btn rb-kb-tool${activeFilters > 0 ? ' rb-kb-tool-active' : ''}`,
           'aria-label': filterName, title: filterName, 'aria-expanded': filterOpen, 'aria-haspopup': 'dialog',
-          'aria-controls': toolIds.filter, onKeyDown: onFilterKey,
+          'aria-controls': toolIds.filter, onKeyDown: onFilterKey, onBlur: onFilterBlur,
           onClick: () => setFilterOpen(value => !value),
         }, h(Glyph, { name: 'filter', size: 16 }),
         activeFilters === 0 ? null : h('span', { className: 'rb-kb-badge', 'aria-hidden': 'true' }, String(activeFilters))),
         view === null || !filterOpen ? null : h('div', {
           id: toolIds.filter, ref: popoverRef, className: 'rb-kb-pop', role: 'dialog', 'aria-label': t('kanban.filters'),
-          onKeyDown: onFilterKey,
+          onKeyDown: onFilterKey, onBlur: onFilterBlur,
         },
         h('div', { className: 'rb-kb-chips', role: 'group', 'aria-label': t('kanban.milestones') },
           model.chips.map(chip => h('button', {
@@ -5423,10 +5444,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('span', { className: 'rb-kb-swatch', 'aria-hidden': 'true' }),
           h('span', null, chip.id),
           h('span', { className: 'rb-caption' }, `${chip.done}/${chip.total}`)))),
-        activeFilters === 0 ? null : clearButton()),
+        activeFilters === 0 ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: clearInPopover }, t('kanban.clearFilters'))),
         h('button', {
-          type: 'button', className: 'rb-btn rb-kb-tool', disabled: busy || projectId === null, 'aria-busy': busy,
-          'aria-label': reloadName, title: reloadName, onClick: reload,
+          // Busy keeps it focusable (aria-disabled, not disabled) so focus is not dropped and Reloading… is announced.
+          type: 'button', className: 'rb-btn rb-kb-tool', disabled: projectId === null, 'aria-busy': busy,
+          'aria-disabled': busy ? 'true' : undefined,
+          'aria-label': reloadName, title: reloadName, onClick: () => { if (!busy) reload() },
         }, h('span', { className: busy ? 'rb-kb-toolglyph rb-kb-spin' : 'rb-kb-toolglyph', 'aria-hidden': 'true' },
           h(Glyph, { name: 'refresh', size: 16 }))),
         compact ? h('button', {
@@ -5485,6 +5508,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }
 
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
+      // The full board reserves its header beside an open drawer (see .rb-kb-draweropen).
+      if (!compact && selected !== undefined && !chatOpen) rootProps.className += ' rb-kb-draweropen'
       return h('div', rootProps,
         header,
         selected !== undefined ? null : h(ErrorLine, { error: actionError, t }),

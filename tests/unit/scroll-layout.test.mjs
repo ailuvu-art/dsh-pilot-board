@@ -154,7 +154,8 @@ const COMPACT_PAGE = `<!doctype html><meta charset="utf-8"><title>compact kanban
 <style>:root{--dsw-alias-border-selected:#6b7fd7}${HOST_CSS}${ROADMAP_CSS}</style>
 <div class="sidebar"><div class="tabBody"><div class="rb-kb-sidebar" data-roadmap-board="">
 <div class="rb-kb rb-kb-compact" tabindex="-1" data-roadmap-kanban="">
-<header class="rb-kb-head"><button type="button" class="rb-btn rb-kb-full">Open full board</button></header>
+<header class="rb-kb-head"><div class="rb-kb-top"><h2 class="rb-kb-title">Demo roadmap</h2><span class="rb-grow"></span>
+<div class="rb-kb-tools">${['Search tasks', 'Filters', 'Reload', 'Open full board'].map(name => `<button type="button" class="rb-btn rb-kb-tool${name === 'Open full board' ? ' rb-kb-full' : ''}" aria-label="${name}" title="${name}"><svg width="16" height="16"></svg></button>`).join('')}</div></div></header>
 <div class="rb-kb-jumps">${COLUMNS.map(id => `<button type="button" class="rb-btn rb-kb-jump rb-kb-c-${id}" data-kanban-jump="${id}"><span>${id}</span><span class="rb-kb-count">2</span></button>`).join('')}</div>
 <div class="rb-kb-board">${COLUMNS.map(id => `<section class="rb-kb-col rb-kb-c-${id}" tabindex="-1" data-kanban-column="${id}"><div class="rb-kb-colhead">${id}</div><div class="rb-kb-card">card</div></section>`).join('')}</div>
 </div></div></div></div>`
@@ -165,6 +166,7 @@ const COMPACT_PROBE = `(async () => {
   const doc = document.scrollingElement
   const style = getComputedStyle(board)
   const chips = [...document.querySelectorAll('[data-kanban-jump]')].map(chip => chip.getBoundingClientRect())
+  const tools = [...document.querySelectorAll('.rb-kb-tool')].map(button => button.getBoundingClientRect())
   jumpToColumn(board, 'review')
   await new Promise(done => setTimeout(done, 400))
   const review = document.querySelector('[data-kanban-column="review"]')
@@ -182,6 +184,9 @@ const COMPACT_PROBE = `(async () => {
     outline,
     chipMinHeight: Math.min(...chips.map(rect => rect.height)),
     chipsInView: chips.every(rect => rect.right <= innerWidth),
+    toolCount: tools.length,
+    toolsInView: tools.every(rect => rect.left >= 0 && rect.right <= innerWidth),
+    toolSize: tools.map(rect => [rect.width, rect.height]),
   })
 })()`
 
@@ -203,4 +208,42 @@ test('compact Kanban at 380 px: local snap scroll, chip jump, no sideways page s
   assert.notEqual(result.outline, 'none', 'the focused column shows a visible outline')
   assert.ok(result.chipMinHeight >= 44, 'column chips are at least 44 px tall')
   assert.equal(result.chipsInView, true, 'chips wrap instead of overflowing')
+  assert.equal(result.toolCount, 4, 'the icon toolbar: Search, Filter, Reload, Open full board')
+  assert.equal(result.toolsInView, true, 'the toolbar fits the sidebar width')
+  assert.deepEqual(result.toolSize, [[32, 32], [32, 32], [32, 32], [32, 32]], 'each tool is a 32 px square')
+})
+
+/** The full board with a task drawer open: the toolbar sits at the end of the header row. */
+const tool = (name) => `<button type="button" class="rb-btn rb-kb-tool" aria-label="${name}"><svg width="16" height="16"></svg></button>`
+const drawerPage = (reserve) => `<!doctype html><meta charset="utf-8"><title>full kanban with drawer</title>
+<style>${HOST_CSS}${ROADMAP_CSS}.frame{height:600px;display:flex}</style>
+<div class="frame"><div class="rb-kb${reserve ? ' rb-kb-draweropen' : ''}" tabindex="-1" data-roadmap-kanban="">
+<header class="rb-kb-head"><div class="rb-kb-top"><h2 class="rb-kb-title">Demo roadmap</h2><span class="rb-grow"></span>
+<div class="rb-kb-tools">${tool('Search tasks')}${tool('Filters')}${tool('Reload')}</div></div></header>
+<div class="rb-kb-board"></div>
+<aside class="rb-kb-drawer" data-kanban-drawer=""><div class="rb-kb-drawerhead">M2.1</div></aside>
+</div></div>`
+
+const DRAWER_PROBE = `(() => {
+  const drawer = document.querySelector('.rb-kb-drawer').getBoundingClientRect()
+  const tools = [...document.querySelectorAll('.rb-kb-tool')]
+  const reachable = tools.map(button => {
+    const rect = button.getBoundingClientRect()
+    return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)?.closest('.rb-kb-tool') === button
+  })
+  return JSON.stringify({ drawerWidth: drawer.width, reachable, clear: tools.every(button => button.getBoundingClientRect().right <= drawer.left) })
+})()`
+
+test('full Kanban with a drawer open: the toolbar stays beside the drawer, not under it', async (t) => {
+  const chrome = findChrome()
+  if (chrome === null) {
+    t.skip('no Chromium build found; set RB_CHROME to run this layout test')
+    return
+  }
+  const covered = await measure(chrome, drawerPage(false), { probe: DRAWER_PROBE, width: 1200, height: 600 })
+  assert.equal(covered.drawerWidth, 480)
+  assert.deepEqual(covered.reachable, [false, false, false], 'without the reserve the drawer covers the toolbar')
+  const reserved = await measure(chrome, drawerPage(true), { probe: DRAWER_PROBE, width: 1200, height: 600 })
+  assert.equal(reserved.clear, true, 'every toolbar button ends left of the drawer')
+  assert.deepEqual(reserved.reachable, [true, true, true], 'Search, Filter and Reload take clicks with the drawer open')
 })
