@@ -4,20 +4,29 @@
  * `masterPorts` (agents, activity, sessions, models).
  */
 import * as git from '../../core/git.mjs'
+import { agentAppliers, agentProposal } from './agent-proposals.mjs'
 import { createApplier, readBase } from './apply.mjs'
+import { fail } from './errors.mjs'
 import { createProposalStore } from './proposals.mjs'
 import { roadmapProposal } from './propose.mjs'
 import { createSessionManager } from './session.mjs'
 import { activityText, agentsText, statusText } from './read.mjs'
+import { createSupervisor } from './supervise.mjs'
 
 export function createMaster({ sessionsTable, proposalsTable, ports, port, now = Date.now, createId, appliers = {} }) {
   const proposals = createProposalStore({ table: proposalsTable, now, ...(createId ? { createId } : {}) })
   const sessions = createSessionManager({ table: sessionsTable, proposals, ports, port, now })
   const gitOptions = { timeoutMs: port.gitTimeoutMs ?? 20_000 }
+  const agentsPort = () => {
+    if (ports.agents === undefined) throw fail('master-unavailable', 'Project agents are not available on this Host yet; retry.')
+    return ports.agents
+  }
   const applier = createApplier({
-    proposals, port, ports, gitOptions, appliers,
+    proposals, port, ports, gitOptions,
+    appliers: { ...agentAppliers({ agents: agentsPort, writeMasterModel: sessions.writeModel, masterModel: sessions.modelOf }), ...appliers },
     currentMaster: projectId => sessionsTable.get(projectId)?.sessionId ?? null,
   })
+  const supervisor = createSupervisor({ port, ports })
   return {
     __ports: ports,
     proposals,
@@ -42,6 +51,20 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
         return created
       })
     },
+    /** Draft an agent file or model-map change as a pending proposal; the agents port is only read until Confirm. */
+    async proposeAgent(caller, input) {
+      const { projectId, sessionId } = await sessions.gate(caller)
+      const agents = agentsPort()
+      return port.serialize(projectId, async () => {
+        const draft = await agentProposal({ agents, projectId, input: input ?? {}, validSelection: sessions.validSelection, masterModel: sessions.modelOf })
+        const created = await proposals.create({ projectId, sessionId, ...draft })
+        port.republish(projectId)
+        return created
+      })
+    },
+    /** Supervision acts at once; the Master rules limit it to explicit human requests. */
+    message: async (caller, input) => supervisor.message(await sessions.gate(caller), input ?? {}),
+    stop: async (caller, input) => supervisor.stop(await sessions.gate(caller), input ?? {}),
     confirm: applier.confirm,
     reject: applier.reject,
   }
@@ -73,6 +96,9 @@ export function extendService(kernel, { masterSessions, masterProposals, masterP
     masterActivityText: gated(master.activityText),
     masterAgentsText: gated(master.agentsText),
     masterProposeRoadmap: master.proposeRoadmap,
+    masterProposeAgent: master.proposeAgent,
+    masterMessage: master.message,
+    masterStop: master.stop,
     masterConfirm: known(master.confirm),
     masterReject: known(master.reject),
   }
