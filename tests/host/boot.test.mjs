@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { apply, installHost, resolveConfig } from '../../index.mjs'
-import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC } from '../../src/store.mjs'
+import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC } from '../../src/store.mjs'
 
 function repo() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-boot-'))
@@ -136,6 +136,7 @@ function fakeFacility(medium) {
         get: (key) => records.get(name).get(key),
         entries: () => records.get(name).entries(),
         put: async (key, value) => { records.get(name).set(key, value) },
+        delete: async (key) => records.get(name).delete(key),
       }),
       close: async () => {},
     }
@@ -438,4 +439,54 @@ test('host boot: agents created from a worktree land in .agent/agents of the mai
   assert.ok(fs.existsSync(path.join(r.main, '.agent/agents/reviewer.md')))
   assert.equal(fs.existsSync(path.join(r.wt, '.agent')), false)
   await f.dispose()
+})
+
+test('host boot: model mappings persist in the lazily opened agents domain', async (t) => {
+  const r = repo()
+  t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
+  const medium = new Map()
+  const specs = {
+    roadmapDomainSpec: () => fakeSpec(`${DOMAIN_SPEC.name}`, ['projects']),
+    roadmapArchiveDomainSpec: () => fakeSpec(`${ARCHIVE_DOMAIN_SPEC.name}`, ['archives']),
+    roadmapFeedbackDomainSpec: () => fakeSpec(`${FEEDBACK_DOMAIN_SPEC.name}`, ['feedback']),
+    roadmapAgentsDomainSpec: () => fakeSpec(`${AGENTS_DOMAIN_SPEC.name}`, ['mappings', 'delegations']),
+  }
+  const catalog = { default: { provider: 'omni', model: 'codex' }, groups: [{ id: 'omni', name: 'Omni', models: [{ id: 'codex', name: 'Codex' }] }], failures: [] }
+  async function start() {
+    const facility = fakeFacility(medium)
+    const f = fakeCtx({ s1: r.main })
+    const get = f.ctx.get
+    const extra = {
+      storageDomain: facility,
+      sessionController: { modelCatalog: async () => catalog },
+      agentDefaultModel: { currentSelection: () => catalog.default },
+      llm: { resolveCallConfig: async () => ({}) },
+    }
+    f.ctx.get = name => (name in extra ? extra[name] : get(name))
+    const host = installHost(f.ctx, resolveConfig(), specs)
+    await host.ready
+    const srv = http.createServer(f.routes[0].handler).listen(0)
+    await new Promise(res => srv.on('listening', res))
+    t.after(() => srv.close())
+    const base = `http://127.0.0.1:${srv.address().port}/api/roadmap-board`
+    const send = async (method, p, body) => {
+      const res = await fetch(`${base}${p}`, body === undefined ? { method } : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      return { status: res.status, body: await res.json() }
+    }
+    return { facility, f, host, send }
+  }
+  const first = await start()
+  const projectId = await first.host.service.projectForCwd(r.main)
+  assert.deepEqual(first.facility.opens, [`${DOMAIN_SPEC.name}`], 'a normal load does not open the agents domain')
+  const agentsPath = `/projects/${encodeURIComponent(projectId)}/agents`
+  await first.send('POST', agentsPath, { name: 'qa', description: 'Checks.', body: 'Check.' })
+  const mapped = await first.send('PUT', `${agentsPath}/qa/model`, { selection: { kind: 'route', provider: 'omni', model: 'codex' } })
+  assert.equal(mapped.status, 200, JSON.stringify(mapped.body))
+  assert.equal(mapped.body.agent.status, 'ready')
+  assert.ok(first.facility.opens.includes(`${AGENTS_DOMAIN_SPEC.name}`))
+  await first.f.dispose()
+  const second = await start()
+  const listed = await second.send('GET', agentsPath)
+  assert.deepEqual(listed.body.agents.map(a => [a.name, a.status, a.model]), [['qa', 'ready', { kind: 'route', provider: 'omni', model: 'codex' }]])
+  await second.f.dispose()
 })

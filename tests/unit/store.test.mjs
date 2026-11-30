@@ -1,7 +1,7 @@
 import test from 'node:test'
 import { RoadmapError } from '../../src/errors.mjs'
 import assert from 'node:assert/strict'
-import { archiveKey, feedbackKey, feedbackTable, memoryTable, newProjectRecord, fromDomain, DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC } from '../../src/store.mjs'
+import { agentTables, lazyAgentTables, archiveKey, feedbackKey, feedbackTable, memoryTable, newProjectRecord, fromDomain, DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC } from '../../src/store.mjs'
 
 test('memory table round-trips records', async () => {
   const t = memoryTable()
@@ -198,4 +198,28 @@ test('feedback storage: after close, calls are feedback-unavailable and never re
   await assert.rejects(h.feedback.put({ id: 'b', projectId: 'p' }), unavailable)
   assert.equal(state.opens, 1, 'no new open after close')
   assert.equal(h.feedback.isOpen(), false)
+})
+
+test('agent tables: mappings per project and agent; delegations by child session', async () => {
+  const tables = agentTables({ mappings: memoryTable(), delegations: memoryTable() })
+  await tables.putMapping({ projectId: 'p1', agent: 'qa', kind: 'default', updatedAt: 1 })
+  await tables.putMapping({ projectId: 'p2', agent: 'qa', kind: 'route', provider: 'omni', model: 'codex', updatedAt: 2 })
+  assert.equal((await tables.getMapping('p1', 'qa')).kind, 'default')
+  assert.equal((await tables.getMapping('p2', 'qa')).model, 'codex')
+  assert.deepEqual((await tables.listMappings('p1')).map(row => row.agent), ['qa'])
+  await tables.deleteMapping('p1', 'qa')
+  assert.equal(await tables.getMapping('p1', 'qa'), undefined)
+  await tables.putDelegation({ projectId: 'p1', taskId: 'M1.1', agent: 'qa', parentSessionId: 's1', childSessionId: 'c1', childName: 'agent-1', provider: 'omni', model: 'codex', at: 3 })
+  assert.deepEqual((await tables.listDelegations()).map(row => row.childSessionId), ['c1'])
+})
+
+test('agent storage opens lazily and reports failures as agents-unavailable', async () => {
+  let opens = 0
+  const kv = { mappings: memoryTable(), delegations: memoryTable() }
+  const lazy = lazyAgentTables({ spec: () => ({}), open: async () => { opens += 1; return { table: name => kv[name], close: async () => {} } } })
+  assert.equal(lazy.isOpen(), false)
+  assert.equal(await lazy.getMapping('p1', 'qa'), undefined)
+  assert.equal(opens, 1)
+  const failing = lazyAgentTables({ spec: () => ({}), open: async () => { throw new Error('disk') } })
+  await assert.rejects(failing.listMappings('p1'), error => error.code === 'agents-unavailable' && error.status === 503)
 })

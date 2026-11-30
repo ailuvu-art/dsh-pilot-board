@@ -3611,10 +3611,100 @@ test('a remove refused with agent-conflict reloads the list, so the next try use
     button(render(), 'Remove').props.onClick()
     button(render(), 'Remove the file').props.onClick()
     for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve))
-    assert.deepEqual(calls, ['POST /api/roadmap-board/projects/p1/agents/reviewer/remove', 'GET /api/roadmap-board/projects/p1/agents'])
+    assert.deepEqual(calls, ['POST /api/roadmap-board/projects/p1/agents/reviewer/remove', 'GET /api/roadmap-board/projects/p1/agents', 'GET /api/roadmap-board/projects/p1/models'])
     const text = textOf(render())
     assert.match(text, /Edited outside\./)
     assert.match(text, /changed/)
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+})
+
+const MODELS = {
+  default: { provider: 'omni', model: 'codex' },
+  choices: [
+    { provider: 'omni', providerName: 'Omni', model: 'codex', modelName: 'Codex', efforts: [] },
+    { provider: 'omni', providerName: 'Omni', model: 'claude', modelName: 'Claude', efforts: [{ id: 'high', name: 'High' }] },
+  ],
+  failures: [],
+}
+
+test('only DSH default and live catalog entries are selectable', () => {
+  const t = translate(locales.en)
+  const hooks = face.testHooks()
+  const options = hooks.modelOptions(MODELS, null, t)
+  assert.deepEqual(options.map(option => option.label), ['Not assigned', 'DSH default (omni/codex)', 'Omni · Codex', 'Omni · Claude · High'])
+  assert.deepEqual(options.filter(option => !option.disabled).map(option => option.label), ['DSH default (omni/codex)', 'Omni · Codex', 'Omni · Claude · High'])
+  const gone = { kind: 'route', provider: 'omni', model: 'retired' }
+  const stale = hooks.modelOptions(MODELS, gone, t).at(-1)
+  assert.equal(stale.label, 'omni/retired (not available)')
+  assert.equal(stale.disabled, true)
+  for (const selection of [null, { kind: 'default' }, { kind: 'route', provider: 'omni', model: 'claude', reasoningEffort: 'high' }, { kind: 'route', provider: 'a/b', model: 'c"d' }]) {
+    assert.deepEqual(hooks.selectionFromValue(hooks.selectionValue(selection)), selection)
+  }
+})
+
+test('the model select shows the current mapping and is disabled without a catalog', () => {
+  const t = translate(locales.en)
+  const agent = { name: 'qa', model: { kind: 'default' }, status: 'ready' }
+  const select = walk(face.testHooks().agentModelSelect({ agent, models: MODELS, busy: false, t, onChange() {} })).find(node => node.type === 'select')
+  assert.equal(select.props.value, 'default')
+  assert.equal(select.props.disabled, false)
+  assert.equal(walk(select).some(node => node.type === 'option' && node.props.value === ''), false)
+  const none = walk(face.testHooks().agentModelSelect({ agent, models: null, busy: false, t, onChange() {} })).find(node => node.type === 'select')
+  assert.equal(none.props.disabled, true)
+})
+
+test('model requests use the documented routes', async () => {
+  requests.length = 0
+  globalThis.fetch = async (url, init = {}) => {
+    requests.push({ url, method: init.method ?? 'GET', body: init.body })
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ models: MODELS, agent: { name: 'qa' } }) }
+  }
+  try {
+    const r = face.testHooks().agentRequests
+    assert.deepEqual(await r.models('p1'), MODELS)
+    await r.setModel('p1', 'qa', { kind: 'default' })
+    assert.deepEqual(requests.map(entry => [entry.method, entry.url, entry.body === undefined ? null : JSON.parse(entry.body)]), [
+      ['GET', '/api/roadmap-board/projects/p1/models', null],
+      ['PUT', '/api/roadmap-board/projects/p1/agents/qa/model', { selection: { kind: 'default' } }],
+    ])
+  } finally {
+    globalThis.fetch = defaultFetch
+  }
+})
+
+test('the agents panel offers model selection only on valid rows and displays the saved mapping', async () => {
+  const t = translate(locales.en)
+  const harness = hookHarness()
+  const calls = []
+  const mapped = { ...AGENT_ROWS[0], model: { kind: 'default' }, status: 'ready' }
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push([init.method ?? 'GET', url, init.body && JSON.parse(init.body)])
+    const data = url.endsWith('/models') ? { models: MODELS }
+      : init.method === 'PUT' ? { agent: mapped } : { agents: [mapped, AGENT_ROWS[1]] }
+    return { ok: true, status: 200, statusText: 'OK', json: async () => data }
+  }
+  try {
+    const props = { projectId: 'p1', t, initial: { open: true, agents: AGENT_ROWS, models: MODELS } }
+    const render = () => harness.render(() => expandTree(face.testHooks().agentsPanel(props)))
+    const selects = () => render().filter(node => node.type === 'select')
+    assert.equal(selects().length, 1)
+    assert.equal(selects()[0].props.value, '')
+    selects()[0].props.onChange({ target: { value: '' } })
+    assert.deepEqual(calls, [])
+    selects()[0].props.onChange({ target: { value: 'default' } })
+    assert.equal(selects()[0].props.disabled, true)
+    assert.equal(textOf(render().find(node => node.props?.role === 'status')), 'Saving model…')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(calls, [
+      ['PUT', '/api/roadmap-board/projects/p1/agents/reviewer/model', { selection: { kind: 'default' } }],
+      ['GET', '/api/roadmap-board/projects/p1/agents', undefined],
+      ['GET', '/api/roadmap-board/projects/p1/models', undefined],
+    ])
+    assert.equal(selects()[0].props.value, 'default')
+    assert.equal(selects()[0].props.disabled, false)
+    assert.equal(textOf(render().find(node => node.props?.role === 'status')), '')
   } finally {
     globalThis.fetch = defaultFetch
   }
@@ -3673,6 +3763,174 @@ test('the link action previews, then a link-conflict shows the conflicting path 
   } finally {
     globalThis.fetch = defaultFetch
   }
+})
+
+for (const staleFailure of [false, true]) {
+  test(`a superseded agent/catalog refresh cannot replace the saved mapping (${staleFailure ? 'failure' : 'success'})`, async () => {
+    const harness = hookHarness()
+    const mapped = { ...AGENT_ROWS[0], model: { kind: 'default' }, status: 'ready' }
+    const older = new Map()
+    const ok = data => ({ ok: true, status: 200, json: async () => data })
+    let saved = false
+    globalThis.fetch = async (url, init) => {
+      if (init?.method === 'PUT') {
+        saved = true
+        return ok({ agent: mapped })
+      }
+      const kind = url.endsWith('/models') ? 'models' : 'agents'
+      if (!saved) return new Promise(resolve => older.set(kind, resolve))
+      return ok(kind === 'models' ? { models: MODELS } : { agents: [mapped] })
+    }
+    try {
+      const props = { projectId: 'p1', t, initial: { open: true, agents: [AGENT_ROWS[0]], models: MODELS } }
+      const render = () => harness.render(() => expandTree(face.testHooks().agentsPanel(props)))
+      const select = () => render().find(node => node.type === 'select')
+      render()
+      harness.flush()
+      assert.equal(textOf(render().find(node => node.props?.role === 'status')), 'Loading model choices…')
+      select().props.onChange({ target: { value: 'default' } })
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(select().props.value, 'default')
+      for (const [kind, resolve] of older) {
+        resolve(staleFailure ? { ok: false, status: 503, json: async () => ({ code: 'models-unavailable', message: 'old failure' }) }
+          : ok(kind === 'models' ? { models: { ...MODELS, choices: [] } } : { agents: [AGENT_ROWS[0]] }))
+      }
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(select().props.value, 'default')
+      assert.equal(select().props.disabled, false)
+      assert.equal(walk(select()).filter(node => node.type === 'option').length, 3)
+      assert.doesNotMatch(textOf(render()), /old failure/)
+    } finally {
+      globalThis.fetch = defaultFetch
+    }
+  })
+}
+
+for (const [locale, reload, label, close] of [
+  ['en', 'Reload', 'Subagent configuration', 'Close'],
+  ['vi', 'Tải lại', 'Cấu hình tác tử phụ', 'Đóng'],
+]) {
+  test(`the Kanban board opens project subagent configuration beside Reload and returns to the board (${locale})`, () => {
+    const harness = hookHarness()
+    const tr = translate(locales[locale])
+    const view = { ...VIEW, project: { ...VIEW.project, projectId: 'p2' } }
+    const store = { snapshot: { projectId: 'p2', view, connected: true, streamError: null, loadError: null } }
+    const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t: tr })))
+    const dialogIn = tree => tree.find(node => node.type === 'dialog')
+    const first = render()
+    const toolbar = first.find(node => node.props?.className === 'rb-kb-top')
+    const buttons = walk(toolbar).filter(node => node.type === 'button')
+    const trigger = buttons[buttons.findIndex(node => textOf(node) === reload) + 1]
+    assert.equal(textOf(trigger), label)
+    assert.equal(trigger.props['aria-haspopup'], 'dialog')
+    assert.equal(dialogIn(first), undefined)
+
+    let focusRestored = false
+    trigger.props.ref.current = { focus: () => { focusRestored = true } }
+    trigger.props.onClick()
+    const opened = render()
+    const dialog = dialogIn(opened)
+    assert.equal(dialog.props['aria-labelledby'], 'rb-kb-agents-title')
+    assert.equal(walk(dialog).find(node => node.props?.id === 'rb-kb-agents-title') !== undefined, true)
+    const panel = walk(dialog).find(node => typeof node.type === 'function' && node.props?.projectId === 'p2')
+    assert.equal(panel?.props.projectId, 'p2')
+    assert.match(textOf(dialog), locale === 'en' ? /Loading agents/ : /Đang tải tác tử/)
+    const closeButton = walk(dialog).find(node => node.type === 'button' && node.props['aria-label'] === close)
+    assert.ok(closeButton)
+    let closed = false
+    let shown = false
+    dialog.props.ref({
+      open: false, showModal: () => { shown = true },
+      close: () => { closed = true; dialog.props.onClose() },
+    })
+    assert.equal(shown, true)
+    closeButton.props.onClick()
+    assert.equal(closed, true)
+    assert.equal(focusRestored, true)
+    assert.equal(dialogIn(render()), undefined)
+  })
+}
+
+test('an open Kanban subagent panel is never rendered for a different project', () => {
+  const harness = hookHarness()
+  const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
+  const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t })))
+  const trigger = render().find(node => node.type === 'button' && textOf(node) === 'Subagent configuration')
+  assert.ok(trigger)
+  trigger.props.onClick()
+  assert.ok(render().find(node => node.type === 'dialog'))
+  store.snapshot = { ...store.snapshot, projectId: 'p2' }
+  assert.equal(render().find(node => node.type === 'dialog'), undefined)
+})
+
+test('keys typed in the Kanban subagent dialog do not reach DSH global shortcuts', () => {
+  const harness = hookHarness()
+  const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
+  const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t })))
+  render().find(node => node.type === 'button' && textOf(node) === 'Subagent configuration').props.onClick()
+  const dialog = render().find(node => node.type === 'dialog')
+  assert.equal(dialog.props.role, 'dialog')
+  assert.equal(dialog.props['aria-modal'], 'true')
+  let stopped = false
+  dialog.props.onKeyDown({ key: 'k', stopPropagation: () => { stopped = true } })
+  assert.equal(stopped, true)
+  const panel = walk(dialog).find(node => typeof node.type === 'function' && node.props?.projectId === 'p1')
+  assert.equal(panel.props.embedded, true)
+})
+
+test('Escape and close keep the Kanban subagent dialog open while an agent form is unsaved', () => {
+  const harness = hookHarness()
+  const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
+  const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t })))
+  render().find(node => node.type === 'button' && textOf(node) === 'Subagent configuration').props.onClick()
+  let dialog = render().find(node => node.type === 'dialog')
+  let closed = false
+  dialog.props.ref({ open: true, showModal() {}, close: () => { closed = true } })
+  const panel = walk(dialog).find(node => typeof node.type === 'function' && node.props?.projectId === 'p1')
+  panel.props.onDraftChange(true)
+
+  let prevented = false
+  dialog.props.onCancel({ preventDefault: () => { prevented = true } })
+  assert.equal(prevented, true)
+  dialog = render().find(node => node.type === 'dialog')
+  assert.match(textOf(dialog), /Save or cancel the open agent form before closing\./)
+  walk(dialog).find(node => node.type === 'button' && node.props['aria-label'] === 'Close').props.onClick()
+  assert.equal(closed, false)
+
+  panel.props.onDraftChange(false)
+  dialog = render().find(node => node.type === 'dialog')
+  assert.doesNotMatch(textOf(dialog), /Save or cancel/)
+  let allowed = true
+  dialog.props.onCancel({ preventDefault: () => { allowed = false } })
+  assert.equal(allowed, true)
+  walk(dialog).find(node => node.type === 'button' && node.props['aria-label'] === 'Close').props.onClick()
+  assert.equal(closed, true)
+})
+
+test('the embedded agents panel is always open and has no collapse toggle', () => {
+  const tree = walk(face.testHooks().agentsPanel({ projectId: 'p1', t, embedded: true, onDraftChange() {}, initial: { agents: [] } }))
+  assert.equal(tree.some(node => node.type === 'button' && node.props['aria-expanded'] !== undefined), false)
+  assert.ok(tree.some(node => node.type === 'button' && textOf(node) === 'New agent'))
+})
+
+test('a forced close of the Kanban subagent dialog reopens it while an agent form is unsaved', () => {
+  const harness = hookHarness()
+  const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
+  const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t })))
+  render().find(node => node.type === 'button' && textOf(node) === 'Subagent configuration').props.onClick()
+  let dialog = render().find(node => node.type === 'dialog')
+  let reopened = 0
+  const element = { open: false, isConnected: true, showModal: () => { reopened += 1; element.open = true }, close() {} }
+  dialog.props.ref(element)
+  assert.equal(reopened, 1)
+  walk(dialog).find(node => typeof node.type === 'function' && node.props?.projectId === 'p1').props.onDraftChange(true)
+  // The browser refused to cancel a second Escape and closed the dialog anyway.
+  element.open = false
+  dialog.props.onClose()
+  assert.equal(reopened, 2)
+  dialog = render().find(node => node.type === 'dialog')
+  assert.ok(dialog)
+  assert.match(textOf(dialog), /Save or cancel the open agent form before closing\./)
 })
 
 test('Create links shows the Host warning about a hand-written Codex copy', async () => {
@@ -3816,4 +4074,12 @@ test('late integration HTTP response cannot overwrite the final SSE view', async
     assert.equal(store.snapshot.view.integrating, null)
     h.reset('s-merge-race')
   })
+})
+
+test('the compact sidebar Kanban does not offer subagent configuration', () => {
+  const harness = hookHarness()
+  const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
+  const tree = expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t, compact: true, onOpenFull() {} })))
+  assert.equal(tree.some(node => node.type === 'button' && textOf(node) === 'Subagent configuration'), false)
+  assert.ok(tree.some(node => node.type === 'button' && textOf(node) === 'Reload'))
 })

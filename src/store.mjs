@@ -1,7 +1,7 @@
 /**
  * Persistence adapter (SPEC §9, P2.2 ledger compaction).
  *
- * Two storage domains:
+ * Storage domains:
  * - `dsh_roadmap_board_v2` (active): table `projects`, key = projectId, value =
  *   ProjectRecord with the retained events and compact checkpoints.
  *   Table `revisions` holds immutable spec/plan rows keyed by UUID.
@@ -14,7 +14,9 @@
  * - `dsh_roadmap_board_feedback_v1`: table `feedback`, key = a deterministic
  *   encoding of `[projectId, feedbackId]`, value = one milestone feedback record.
  *
- * The archive and feedback domains are opened lazily, on the first write or explicit history read:
+ * - `dsh_roadmap_board_agents_v1`: tables `mappings` and `delegations`.
+ *
+ * The archive, feedback and agents domains are opened lazily, on first use:
  * DSH validates and loads every declared table of a domain at `open`, so an
  * eagerly opened archive table would hold every archived event in memory on
  * every normal load.
@@ -34,6 +36,48 @@ export const ARCHIVE_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_arch
 
 /** Milestone feedback domain identity (M6.1); kept apart from the task ledger. */
 export const FEEDBACK_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_feedback_v1', version: 1 })
+
+/** Agent model mappings and the delegation registry (M7.2, M7.3). */
+export const AGENTS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_agents_v1', version: 1 })
+
+/** Physical key of a JSON tuple, valid on every backend (see {@link archiveKey}). */
+const tupleKey = (prefix, tuple) => `${prefix}_${Buffer.from(JSON.stringify(tuple), 'utf8').toString('base64url')}`
+
+/**
+ * The agent service's tables over two key/value tables.
+ * @param {{ mappings: any, delegations: any }} kv
+ */
+export function agentTables({ mappings, delegations }) {
+  return {
+    getMapping: async (projectId, agent) => {
+      const row = mappings.get(tupleKey('am', [projectId, agent]))
+      return row?.projectId === projectId && row.agent === agent ? row : undefined
+    },
+    listMappings: async projectId => Array.from(mappings.entries(), ([, row]) => row).filter(row => row?.projectId === projectId),
+    putMapping: async row => { await mappings.put(tupleKey('am', [row.projectId, row.agent]), row) },
+    deleteMapping: async (projectId, agent) => { await mappings.delete(tupleKey('am', [projectId, agent])) },
+    listDelegations: async () => Array.from(delegations.entries(), ([, row]) => row).filter(row => typeof row?.childSessionId === 'string'),
+    putDelegation: async row => { await delegations.put(tupleKey('dg', [row.projectId, row.childSessionId]), row) },
+  }
+}
+
+/** The agent tables over a lazily opened agents domain. @param {ArchiveOpener} opener */
+export function lazyAgentTables(opener) {
+  const domain = lazyDomain(opener, 'agents-unavailable', 'Agent storage')
+  const tables = handle => agentTables({ mappings: handle.table('mappings'), delegations: handle.table('delegations') })
+  /** @param {string} method */
+  const via = method => (...args) => domain.call(handle => tables(handle)[method](...args))
+  return {
+    getMapping: via('getMapping'),
+    listMappings: via('listMappings'),
+    putMapping: via('putMapping'),
+    deleteMapping: via('deleteMapping'),
+    listDelegations: via('listDelegations'),
+    putDelegation: via('putDelegation'),
+    isOpen: domain.isOpen,
+    close: domain.close,
+  }
+}
 
 /**
  * Physical storage key of one feedback record: `[projectId, id]` encoded like
@@ -73,45 +117,43 @@ export function feedbackTable(kv) {
 const DEAD_HANDLE_CODES = new Set(['closed', 'unknown-state'])
 
 /**
- * A feedback table whose domain opens on first use, so a normal board load
- * never reads it. Every storage failure (open or table call) surfaces as a
- * retryable `feedback-unavailable` (503), never a generic 500. A failed open
- * is not cached; a handle that reports `closed` or `unknown-state` is closed
- * and dropped, so the next call reopens the domain. After `close()` every call
- * is `feedback-unavailable` and the domain is never reopened.
- * @param {ArchiveOpener} opener
+ * A storage domain opened on first use. Every storage failure (open or call)
+ * surfaces as a retryable `code` (503), never a generic 500. A failed open is
+ * not cached; a handle that reports `closed` or `unknown-state` is closed and
+ * dropped, so the next call reopens the domain. After `close()` every call
+ * fails with `code` and the domain is never reopened.
+ * @param {ArchiveOpener} opener @param {string} code @param {string} what e.g. "Feedback storage"
  */
-export function lazyFeedbackTable(opener) {
-  /** @type {Promise<ReturnType<typeof feedbackTable>> | null} */
+export function lazyDomain(opener, code, what) {
+  /** @type {Promise<any> | null} */
   let pending = null
   let opened = null
-  /** Set by close(): the table never reopens the domain afterwards. */
   let disposed = false
   const ensure = () => {
-    if (disposed) return Promise.reject(new Error('feedback storage is closed'))
+    if (disposed) return Promise.reject(new Error(`${what.toLowerCase()} is closed`))
     pending ??= Promise.resolve()
       .then(() => opener.open(opener.spec()))
       .then((handle) => {
         opened = handle
-        return feedbackTable(handle.table('feedback'))
+        return handle
       }, (error) => {
         pending = null
         throw error
       })
     return pending
   }
-  const unavailable = error => fail('feedback-unavailable', `Feedback storage is unavailable; retry. (${String(error?.code ?? error?.message ?? error)})`)
-  /** @template T @param {(rows: ReturnType<typeof feedbackTable>) => Promise<T>} fn @returns {Promise<T>} */
+  const unavailable = error => fail(code, `${what} is unavailable; retry. (${String(error?.code ?? error?.message ?? error)})`)
+  /** @template T @param {(handle: any) => Promise<T>} fn @returns {Promise<T>} */
   async function call(fn) {
-    let rows
+    let handle
     const current = ensure()
     try {
-      rows = await current
+      handle = await current
     } catch (error) {
       throw unavailable(error)
     }
     try {
-      return await fn(rows)
+      return await fn(handle)
     } catch (error) {
       if (DEAD_HANDLE_CODES.has(error?.code) && pending === current && opened !== null) {
         const dead = opened
@@ -123,9 +165,7 @@ export function lazyFeedbackTable(opener) {
     }
   }
   return {
-    list: projectId => call(rows => rows.list(projectId)),
-    get: (projectId, id) => call(rows => rows.get(projectId, id)),
-    put: row => call(rows => rows.put(row)),
+    call,
     isOpen: () => opened !== null,
     close: async () => {
       disposed = true
@@ -135,6 +175,19 @@ export function lazyFeedbackTable(opener) {
       pending = null
       await handle?.close?.()
     },
+  }
+}
+
+/** The feedback table over a lazily opened feedback domain (M6.1). @param {ArchiveOpener} opener */
+export function lazyFeedbackTable(opener) {
+  const domain = lazyDomain(opener, 'feedback-unavailable', 'Feedback storage')
+  const rows = handle => feedbackTable(handle.table('feedback'))
+  return {
+    list: projectId => domain.call(handle => rows(handle).list(projectId)),
+    get: (projectId, id) => domain.call(handle => rows(handle).get(projectId, id)),
+    put: row => domain.call(handle => rows(handle).put(row)),
+    isOpen: domain.isOpen,
+    close: domain.close,
   }
 }
 
@@ -192,19 +245,20 @@ export function archiveTable(domain) {
 
 /**
  * @typedef {object} ArchiveOpener
- * @property {() => any} spec archive domain spec factory (lazy: needs the DSH packages)
- * @property {(spec: any) => Promise<any>} open opens the archive domain
+ * @property {() => any} spec domain spec factory (lazy: needs the DSH packages)
+ * @property {(spec: any) => Promise<any>} open opens the domain
  */
 
 /**
  * @param {{ table: (name: string) => any, close?: () => Promise<void> }} domain opened active domain
- * @returns the active table plus the lazy archive binding; `close` closes both domains
  * @param {ArchiveOpener} [archives] how to open the archive domain; omit for none
  * @param {ArchiveOpener} [feedbackDomain] how to open the feedback domain; omit for none
+ * @param {ArchiveOpener} [agentsDomain] how to open the agents domain; omit for none
  */
-export function fromDomain(domain, archives, feedbackDomain) {
+export function fromDomain(domain, archives, feedbackDomain, agentsDomain) {
   const active = domain.table('projects')
   const feedback = feedbackDomain === undefined ? undefined : lazyFeedbackTable(feedbackDomain)
+  const agents = agentsDomain === undefined ? undefined : lazyAgentTables(agentsDomain)
   /** @type {Promise<any> | null} */
   let pending = null
   let opened = null
@@ -244,7 +298,9 @@ export function fromDomain(domain, archives, feedbackDomain) {
       isOpen: () => archive !== null,
     },
     feedback,
+    agents,
     close: async () => {
+      await agents?.close()
       await feedback?.close()
       await pending?.catch(() => {})
       await opened?.close?.()

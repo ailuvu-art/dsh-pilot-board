@@ -20,7 +20,7 @@ import { BASE_PATH, MAX_BODY_BYTES, createApiHandler } from '../../src/api.mjs'
 import { RoadmapError, fail } from '../../src/errors.mjs'
 import { createFeedbackService } from '../../src/feedback.mjs'
 import { createFeedbackSessions } from '../../src/feedback-session.mjs'
-import { feedbackTable, memoryTable } from '../../src/store.mjs'
+import { agentTables, feedbackTable, memoryTable } from '../../src/store.mjs'
 
 const view = (projectId, revision = 0) => ({
   v: 1,
@@ -1200,6 +1200,22 @@ test('agents: errors and methods', async (t) => {
   const none = await server({})
   const unavailable = await request(none.origin, 'GET', AGENTS_PATH)
   assert.deepEqual([unavailable.status, unavailable.body.code], [503, 'agents-unavailable'])
+})
+
+test('models: catalog and model mapping through HTTP', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'rb-api-models-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const catalog = { default: { provider: 'omni', model: 'codex' }, choices: [{ provider: 'omni', providerName: 'Omni', model: 'codex', modelName: 'Codex', efforts: [] }], failures: [] }
+  const models = { available: () => true, catalog: async () => catalog, defaultSelection: () => catalog.default, check: async () => null }
+  const mappings = agentTables({ mappings: memoryTable(), delegations: memoryTable() })
+  const agents = createAgentService({ rootOf: () => root, mappings, models })
+  const { origin } = await server({ agents })
+  assert.deepEqual((await request(origin, 'GET', '/projects/proj-a/models')).body, { models: catalog })
+  await request(origin, 'POST', AGENTS_PATH, { name: 'qa', description: 'Checks.', body: 'Check.' })
+  const mapped = await request(origin, 'PUT', `${AGENTS_PATH}/qa/model`, { selection: { kind: 'route', provider: 'omni', model: 'codex' } })
+  assert.deepEqual([mapped.status, mapped.body.agent.status], [200, 'ready'])
+  const refused = await request(origin, 'PUT', `${AGENTS_PATH}/qa/model`, { selection: { kind: 'route', provider: 'omni', model: 'gone' } })
+  assert.deepEqual([refused.status, refused.body.code], [409, 'model-unavailable'])
 })
 
 test('agent links: preview and apply through HTTP', async (t) => {

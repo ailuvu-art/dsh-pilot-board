@@ -62,10 +62,10 @@ export function installHost(ctx, config, domainSpecs) {
     await store?.close?.()
   }, 'roadmap-board: service')
   host.ready = (async () => {
-    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createActivityTracker, withActivity }, { createIntegrator }, { createAgentService }, { createFeedbackSessions }] = await Promise.all([
+    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createActivityTracker, withActivity }, { createIntegrator }, { createAgentService }, { createFeedbackSessions }, { createModelsPort }] = await Promise.all([
       import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/lifecycle.mjs'),
       import('./src/start.mjs'), import('./src/git.mjs'), import('./src/feedback.mjs'), import('./src/activity.mjs'),
-      import('./src/integrate.mjs'), import('./src/agent-service.mjs'), import('./src/feedback-session.mjs'),
+      import('./src/integrate.mjs'), import('./src/agent-service.mjs'), import('./src/feedback-session.mjs'), import('./src/agent-runtime.mjs'),
     ])
     store = await openTable(ctx, domainSpecs)
     if (host.disposed) return
@@ -95,8 +95,12 @@ export function installHost(ctx, config, domainSpecs) {
       knowsProject: projectId => service.listProjects().some(project => project.projectId === projectId),
     })
     host.feedback = feedback
-    // Project agents in `.agent/agents` of the main working tree (M7.1).
-    const agents = createAgentService({ rootOf: projectId => service.projectRoot(projectId) })
+    // Main-tree agents with board-owned mappings to live DSH models.
+    const agents = createAgentService({
+      rootOf: projectId => service.projectRoot(projectId),
+      mappings: store.agents ?? null,
+      models: createModelsPort(ctx),
+    })
     host.agents = agents
     const tracker = lifecycle.createTurnTracker()
     // In memory only: rebuilt from sessionQuery on the first view after a restart.
@@ -196,15 +200,24 @@ export async function cwdOfSession(ctx, sessionId) {
  * Memory only when no storage facility is mounted (tests). A facility that fails
  * (already-open, invalid-record) fails activation instead of silently starting
  * an empty, volatile ledger. Only the *active* domain opens here: the archive
- * domain opens lazily on the first compaction and the feedback domain on the
- * first feedback request, so a normal load reads neither.
+ * domain opens lazily on the first compaction or history read; the feedback
+ * and agents domains open on first use.
  */
 async function openTable(ctx, domainSpecs) {
-  const { memoryTable, fromDomain, feedbackTable } = await import('./src/store.mjs')
+  const { memoryTable, fromDomain, feedbackTable, agentTables } = await import('./src/store.mjs')
   const facility = ctx.get('storageDomain')
   if (facility === undefined) {
     const table = memoryTable()
-    return { table, archives: memoryTable(), feedback: feedbackTable(memoryTable()), revisions: memoryTable(), decisions: memoryTable(), artifacts: memoryTable(), revisionFeedback: memoryTable() }
+    return {
+      table,
+      archives: memoryTable(),
+      feedback: feedbackTable(memoryTable()),
+      revisions: memoryTable(),
+      decisions: memoryTable(),
+      artifacts: memoryTable(),
+      revisionFeedback: memoryTable(),
+      agents: agentTables({ mappings: memoryTable(), delegations: memoryTable() }),
+    }
   }
   const specs = { ...await import('./src/domain.mjs'), ...domainSpecs }
   const open = spec => facility.open(spec)
@@ -213,6 +226,9 @@ async function openTable(ctx, domainSpecs) {
     open,
   }, {
     spec: specs.roadmapFeedbackDomainSpec,
+    open,
+  }, {
+    spec: specs.roadmapAgentsDomainSpec,
     open,
   })
 }

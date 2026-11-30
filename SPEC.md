@@ -213,7 +213,7 @@ The follow-up is a user message in the session log, so it is reconstructable fro
 
 ## 9. Data model
 
-Storage domains `dsh_roadmap_board_v2` (active ledger), `dsh_roadmap_board_archive_v2` (archived events) and `dsh_roadmap_board_feedback_v1` (milestone feedback, §10.2), version 1. They start fresh at the Milestone/Task rename: the old `dsh_roadmap_board` and `dsh_roadmap_board_archive` domains are left untouched and never read, and rolling back to a pre-rename release reopens them as they were at the rename without the work recorded in v2.
+Storage domains `dsh_roadmap_board_v2` (active ledger), `dsh_roadmap_board_archive_v2` (archived events), `dsh_roadmap_board_feedback_v1` (milestone feedback, §10.2), and `dsh_roadmap_board_agents_v1` (project agents, §10.7), version 1. The agents domain has tables `mappings` (by project and agent name) and `delegations` (reserved for delegation records). They start fresh at the Milestone/Task rename: the old `dsh_roadmap_board` and `dsh_roadmap_board_archive` domains are left untouched and never read, and rolling back to a pre-rename release reopens them as they were at the rename without the work recorded in v2.
 
 ```ts
 interface ProjectRecord {          // table: projects, key = projectId
@@ -343,6 +343,8 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | GET | `/projects/:projectId/revisions/:revisionId` | — | `Revision` (§6) |
 | GET | `/projects/:projectId/revisions/:revisionId/decision` | — | `DecisionView` (§10.3) |
 | POST | `/projects/:projectId/revisions/:revisionId/decision` | `{ decision: 'approve' \| 'request-changes', reason?, expectedVersion }` | `DecisionView` (§10.3) |
+| GET | `/projects/:projectId/models` | — | `{ models }` (§10.7) |
+| PUT | `/projects/:projectId/agents/:name/model` | `{ selection }` | `{ agent: AgentView }` (§10.7) |
 | GET | `/projects/:projectId/revisions/:revisionId/feedback` | — | `{ feedback: RevisionFeedback[] }` (§10.8) |
 | POST | `/projects/:projectId/revisions/:revisionId/feedback` | `{ text, artifactId? }` | 201 `{ feedback: RevisionFeedback }` (§10.8) |
 | GET | `/projects/:projectId/artifacts/:artifactId` | — | `Artifact` (§10.8) |
@@ -421,13 +423,16 @@ Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`; cod
 
 ### 10.7 Project agents
 
-M7.1 (docs/superpowers/specs/2026-11-28-agent-directory-design.md §2–§3). Files live in `.agent/agents/<name>.md` of the project's main working tree; every directory on the way must be a real directory (never a link). `AgentView` = `{ name, description, body, hash, error, model: null, status: 'not-assigned'|'invalid' }`; `hash` is the sha256 of the file text (`null` for an entry that is not a regular file or is larger than 64 KB: the board cannot edit or remove it), `error` is why the file is invalid or `null`.
+M7.1 (docs/superpowers/specs/2026-11-28-agent-directory-design.md §2–§3). Files live in `.agent/agents/<name>.md` of the project's main working tree; every directory on the way must be a real directory (never a link). `AgentView` = `{ name, description, body, hash, error, model: Selection | null, status: 'not-assigned'|'invalid'|'ready'|'model-unavailable', route?, reason? }`; `hash` is the sha256 of the file text (`null` for an entry that is not a regular file or is larger than 64 KB: the board cannot edit or remove it), `error` is why the file is invalid or `null`.
 
 - `GET /projects/:projectId/agents` → `{ agents: AgentView[] }`, sorted by name; `[]` without the directory. Invalid files are listed with `error` and `status: 'invalid'`.
 - `POST /projects/:projectId/agents` `{ name, description, body }` → 201 `{ agent }`. Creates the file; an existing name is `agent-conflict`.
 - `PUT /projects/:projectId/agents/:name` `{ description, body, hash }` → `{ agent }`. `hash` is the file the editor saw; frontmatter lines other than `name`/`description` are kept.
 - `POST /projects/:projectId/agents/:name/remove` `{ hash }` → `{ removed: name }`. Deletes the file only when `hash` matches.
 - Codes: `invalid-agent` (400, bad name, description, body or missing hash), `agent-not-found` (404), `agent-invalid` (422, `.agent` or `.agent/agents` is not a real directory), `agent-conflict` (409, body adds `agent`: the file as it is now), `agents-unavailable` (503), `unknown-project` (404), `not-a-project` (400, bare repository). Other methods → 405.
+- `GET /projects/:projectId/models` → `{ models: { default, choices, failures } }`, using the live DSH catalog. `default` is the configured route or `null`; choices include provider/model IDs and display names and their advertised reasoning efforts.
+- `PUT /projects/:projectId/agents/:name/model` `{ selection }` → `{ agent: AgentView }`. `Selection` is `{ kind: 'default' }` (follow DSH default) or `{ kind: 'route', provider, model, reasoningEffort? }`. `selection: null` clears the mapping via the API. The board dropdown offers only live catalog entries and DSH default; unassigned and retired routes are disabled displays, not selectable choices.
+- Model codes: `invalid-model` (400, invalid selection), `model-unavailable` (409, explicit route cannot run), `models-unavailable` (503, catalog cannot be read). A stored mapping that no longer resolves remains visible with `status: 'model-unavailable'` and a `reason`. No fallback model is used.
 - Writes are atomic (temporary file + rename) and serialised per project. The board never commits.
 
 **M7.4 CLI links:** `LinkState` = `{ path, target, state: 'missing'|'linked'|'conflict', detail? }`.

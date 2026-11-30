@@ -446,6 +446,12 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, service.getRevision({ projectId: pathParam(revision[1]), revisionId: pathParam(revision[2]) }))
     }
 
+    const modelsRoute = /^\/projects\/([^/]+)\/models$/.exec(rest)
+    if (modelsRoute !== null) {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      if (agents === undefined || agents === null) throw fail('agents-unavailable', 'Project agents are not available on this Host.')
+      return sendJson(res, 200, { models: await agents.models(pathParam(modelsRoute[1])) })
+    }
     const linksRoute = /^\/projects\/([^/]+)\/agent-links$/.exec(rest)
     if (linksRoute !== null) {
       if (method !== 'GET' && method !== 'POST') return methodNotAllowed('GET, POST')
@@ -456,10 +462,10 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, await agents.applyLinks(projectId))
     }
 
-    const agentsRoute = /^\/projects\/([^/]+)\/agents(?:\/([^/]+)(?:\/(remove))?)?$/.exec(rest)
+    const agentsRoute = /^\/projects\/([^/]+)\/agents(?:\/([^/]+)(?:\/(remove|model))?)?$/.exec(rest)
     if (agentsRoute !== null) {
       const [, rawProject, rawName, action] = agentsRoute
-      const allow = rawName === undefined ? 'GET, POST' : action === undefined ? 'PUT' : 'POST'
+      const allow = rawName === undefined ? 'GET, POST' : action === 'remove' ? 'POST' : 'PUT'
       if (!allow.split(', ').includes(method)) return methodNotAllowed(allow)
       if (agents === undefined || agents === null) throw fail('agents-unavailable', 'Project agents are not available on this Host.')
       const projectId = pathParam(rawProject)
@@ -469,6 +475,7 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       }
       const name = pathParam(rawName)
       if (action === undefined) return sendJson(res, 200, { agent: await agents.update(projectId, name, await readBody(req)) })
+      if (action === 'model') return sendJson(res, 200, { agent: await agents.setModel(projectId, name, await readBody(req)) })
       return sendJson(res, 200, await agents.remove(projectId, name, await readBody(req)))
     }
     if (rest === '/capabilities') {

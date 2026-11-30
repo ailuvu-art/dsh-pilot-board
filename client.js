@@ -65,6 +65,9 @@ window.__ModuleLoader__.load({
         'retry': 'Try again',
         'reload': 'Reload',
         'reloading': 'Reloading…',
+        'kanban.subagents': 'Subagent configuration',
+        'kanban.subagentsClose': 'Close',
+        'kanban.subagentsUnsaved': 'Save or cancel the open agent form before closing.',
         'refresh': 'Refresh project list',
         'connection.live': 'Live',
         'connection.reconnecting': 'Reconnecting…',
@@ -247,6 +250,17 @@ window.__ModuleLoader__.load({
         'agents.removeCancel': 'Keep',
         'agents.invalid': 'Invalid file: {reason}',
         'agents.reason': 'Reason: {reason}',
+        'agents.model.label': 'Model for {name}',
+        'agents.model.loading': 'Loading model choices…',
+        'agents.model.saving': 'Saving model…',
+        'agents.model.none': 'Not assigned',
+        'agents.model.default': 'DSH default ({model})',
+        'agents.model.defaultMissing': 'DSH default (none set)',
+        'agents.model.unlisted': '{model} (not available)',
+        'error.invalid-model': 'The model choice is not valid.',
+        'error.model-unavailable': 'That model is not available now; pick another.',
+        'error.model-not-assigned': 'The agent has no model yet.',
+        'error.models-unavailable': 'The DSH model list is not available.',
         'agents.status.ready': 'ready',
         'agents.status.not-assigned': 'no model — cannot be delegated to',
         'agents.status.model-unavailable': 'model unavailable',
@@ -476,6 +490,9 @@ window.__ModuleLoader__.load({
         'retry': 'Thử lại',
         'reload': 'Tải lại',
         'reloading': 'Đang tải lại…',
+        'kanban.subagents': 'Cấu hình tác tử phụ',
+        'kanban.subagentsClose': 'Đóng',
+        'kanban.subagentsUnsaved': 'Hãy lưu hoặc hủy biểu mẫu tác tử đang mở trước khi đóng.',
         'refresh': 'Làm mới danh sách dự án',
         'connection.live': 'Trực tiếp',
         'connection.reconnecting': 'Đang kết nối lại…',
@@ -658,6 +675,17 @@ window.__ModuleLoader__.load({
         'agents.removeCancel': 'Giữ lại',
         'agents.invalid': 'File không hợp lệ: {reason}',
         'agents.reason': 'Lý do: {reason}',
+        'agents.model.label': 'Model cho {name}',
+        'agents.model.loading': 'Đang tải danh sách model…',
+        'agents.model.saving': 'Đang lưu model…',
+        'agents.model.none': 'Chưa gán',
+        'agents.model.default': 'Mặc định của DSH ({model})',
+        'agents.model.defaultMissing': 'Mặc định của DSH (chưa đặt)',
+        'agents.model.unlisted': '{model} (không khả dụng)',
+        'error.invalid-model': 'Lựa chọn model không hợp lệ.',
+        'error.model-unavailable': 'Model này hiện không khả dụng; hãy chọn model khác.',
+        'error.model-not-assigned': 'Tác tử chưa được gán model.',
+        'error.models-unavailable': 'Không đọc được danh sách model của DSH.',
         'agents.status.ready': 'sẵn sàng',
         'agents.status.not-assigned': 'chưa gán model — chưa nhận việc được',
         'agents.status.model-unavailable': 'model không khả dụng',
@@ -2601,6 +2629,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-agent-form{display:flex;flex-direction:column;gap:6px}
 .rb-agent-status{font-size:11px;color:var(--dsw-alias-label-secondary)}
 .rb-agent-status-ready{color:var(--dsw-alias-state-success-primary)}
+.rb-agent-model-field{align-self:flex-start;max-width:100%}
 .rb-agent-status-not-assigned,.rb-agent-status-model-unavailable{color:var(--dsw-alias-state-warn-primary)}
 .rb-agent-status-invalid,.rb-agent-link-conflict{color:var(--dsw-alias-state-error-primary)}
 .rb-agent-link-linked{color:var(--dsw-alias-state-success-primary)}
@@ -2724,6 +2753,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-drawer{position:absolute;top:0;right:0;bottom:0;z-index:4;box-sizing:border-box;width:min(480px,100%);display:flex;flex-direction:column;background:var(--dsw-alias-bg-base);border-left:1px solid var(--dsw-alias-border-l2);box-shadow:-8px 0 24px var(--dsw-alias-bg-mask-1)}
 .rb-kb-drawerhead{display:flex;align-items:center;gap:8px;min-width:0;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .rb-kb-colchip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--rb-tone);color:var(--rb-tone);font-size:11px;font-weight:600;white-space:nowrap}
+.rb-kb-agents-dialog{box-sizing:border-box;width:min(840px,calc(100% - 32px));max-height:calc(100% - 32px);padding:0;overflow:hidden;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}
+.rb-kb-agents-dialog[open]{display:flex;flex-direction:column}
+.rb-kb-agents-dialog::backdrop{background:var(--dsw-alias-bg-mask-1)}
 .rb-kb-drawerbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .rb-kb-sidebar{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:clip}
 .rb-kb-sidebar-tools{flex:none;display:flex;justify-content:flex-end;padding:4px 10px}
@@ -4878,8 +4910,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         })))
     }
 
-    /** Header: project picker, title, base, live status, progress by column, Reload. */
-    function KanbanHeader({ state, projects, model, busy, onSelectProject, onReload, t }) {
+    /** Header: project picker, title, live progress, and project actions. */
+    function KanbanHeader({ state, projects, model, busy, onSelectProject, onReload, onOpenAgents, agentsButtonRef, t }) {
       const view = state.view
       const projectId = state.projectId
       const known = projectId === null || projects.some(project => project.projectId === projectId) ? projects
@@ -4912,7 +4944,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
             : null))),
         view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total: model.total, percent })),
         h('button', { type: 'button', className: 'rb-btn', disabled: busy || projectId === null, onClick: onReload },
-          busy ? t('reloading') : t('reload')))
+          busy ? t('reloading') : t('reload')),
+        typeof onOpenAgents !== 'function' ? null : h('button', {
+          type: 'button', className: 'rb-btn', ref: agentsButtonRef, disabled: projectId === null,
+          'aria-haspopup': 'dialog', onClick: onOpenAgents,
+        }, t('kanban.subagents')))
     }
 
     /**
@@ -4954,6 +4990,36 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const searchRef = useRef(null)
       const returnFocus = useRef(null)
       const keys = useRef({ selected: null, close: () => {} })
+      const [agentsProjectId, setAgentsProjectId] = useState(null)
+      const agentsButtonRef = useRef(null)
+      const agentsDialogRef = useRef(null)
+      const bindAgentsDialog = useCallback((dialog) => {
+        agentsDialogRef.current = dialog
+        if (dialog !== null && !dialog.open) dialog.showModal()
+      }, [])
+      const agentsOpen = projectId !== null && agentsProjectId === projectId
+      const agentsDirty = useRef(false)
+      const [agentsBlocked, setAgentsBlocked] = useState(false)
+      const onAgentsDraft = useCallback((dirty) => {
+        agentsDirty.current = dirty
+        if (!dirty) setAgentsBlocked(false)
+      }, [])
+      useEffect(() => {
+        if (agentsOpen || agentsProjectId === null) return
+        // The project changed under the modal: React removed it without a close event.
+        setAgentsProjectId(null)
+        agentsDirty.current = false
+        setAgentsBlocked(false)
+        agentsButtonRef.current?.focus?.()
+      }, [projectId, agentsOpen, agentsProjectId])
+      /** Close unless an agent form is open; then say why and keep it. */
+      const closeAgents = () => {
+        if (agentsDirty.current) {
+          setAgentsBlocked(true)
+          return
+        }
+        agentsDialogRef.current?.close()
+      }
 
       useEffect(() => () => {
         startRun.current.cancelled = true
@@ -4999,6 +5065,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         const onKey = (event) => {
           const root = rootRef.current
           if (root == null || root.isConnected === false || event.target?.closest?.('.rb-kb-sidebar')) return
+          if (agentsDialogRef.current?.open) return
           onBoardKey(event)
         }
         doc.addEventListener('keydown', onKey)
@@ -5054,8 +5121,47 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const reload = () => {
         perform(() => reloadProject(store, projectId)).catch(() => {})
       }
+      // Native modal handles focus containment and Escape, even when a task drawer is open.
+      // DSH's global shortcut dispatcher listens on window and does not treat a native
+      // <dialog> as modal, so keys typed here must not bubble past it.
+      const agentsDialog = !agentsOpen ? null : h('dialog', {
+        key: `agents:${projectId}`, ref: bindAgentsDialog, className: 'rb-kb-agents-dialog',
+        role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rb-kb-agents-title',
+        onKeyDown: (event) => event.stopPropagation?.(),
+        onCancel: (event) => {
+          if (!agentsDirty.current) return
+          event.preventDefault?.()
+          setAgentsBlocked(true)
+        },
+        onClose: () => {
+          // A browser may refuse to cancel a repeated Escape; reopen rather than drop the form.
+          const dialog = agentsDialogRef.current
+          if (agentsDirty.current && dialog !== null && dialog !== undefined && dialog.isConnected !== false) {
+            if (!dialog.open) dialog.showModal()
+            setAgentsBlocked(true)
+            return
+          }
+          setAgentsProjectId(null)
+          agentsDirty.current = false
+          setAgentsBlocked(false)
+          agentsButtonRef.current?.focus?.()
+        },
+      },
+      h('div', { className: 'rb-kb-drawerhead' },
+        h('h2', { id: 'rb-kb-agents-title', className: 'rb-section-title' }, t('kanban.subagents')),
+        h('span', { className: 'rb-grow' }),
+        h('button', {
+          type: 'button', className: 'rb-btn rb-btn-icon', 'aria-label': t('kanban.subagentsClose'), title: t('kanban.subagentsClose'),
+          onClick: closeAgents,
+        }, h(Glyph, { name: 'x', size: 14 }))),
+      h('div', { className: 'rb-kb-drawerbody' },
+        agentsBlocked ? h('p', { className: 'rb-notice', role: 'alert' }, t('kanban.subagentsUnsaved')) : null,
+        h(AgentsPanel, { projectId, t, embedded: true, onDraftChange: onAgentsDraft })))
       const header = h('header', { className: 'rb-kb-head' },
-        h(KanbanHeader, { state, projects, model, busy, onSelectProject, onReload: reload, t }),
+        h(KanbanHeader, {
+          state, projects, model, busy, onSelectProject, onReload: reload, t, agentsButtonRef,
+          onOpenAgents: compact ? undefined : () => setAgentsProjectId(projectId),
+        }),
         compact ? h('button', {
           type: 'button', className: 'rb-btn rb-kb-full', disabled: projectId === null,
           onClick: () => {
@@ -5101,7 +5207,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const rootProps = { className: compact ? 'rb-kb rb-kb-compact' : 'rb-kb', ref: rootRef, tabIndex: -1,
         'data-roadmap-kanban': '', onKeyDown: compact ? onBoardKey : undefined }
       if (view === null) {
-        return h('div', rootProps, header, h(ErrorLine, { error: actionError, t }),
+        return h('div', rootProps, header, agentsDialog, h(ErrorLine, { error: actionError, t }),
           h('div', { className: 'rb-kb-status' },
             state.loadError !== null
               ? h('div', { className: 'rb-card' },
@@ -5119,7 +5225,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
       return h('div', rootProps,
-        header,
+        header, agentsDialog,
         selected !== undefined ? null : h(ErrorLine, { error: actionError, t }),
         selected !== undefined || notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok rb-kb-notice', role: 'status' }, notice),
         state.streamError === null ? null : h('p', { className: 'rb-notice rb-kb-notice', role: 'status' },
@@ -5224,6 +5330,70 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return request(agentsPath(projectId, `/${encodeURIComponent(name)}/remove`), { method: 'POST', body: { hash } })
     }
 
+    /** GET /projects/:id/models: the live DSH catalog. */
+    async function loadModels(projectId) {
+      const payload = await request(`/projects/${encodeURIComponent(projectId)}/models`)
+      return payload?.models ?? null
+    }
+
+    /** PUT /projects/:id/agents/:name/model. */
+    async function setAgentModel(projectId, name, selection) {
+      const payload = await request(agentsPath(projectId, `/${encodeURIComponent(name)}/model`), { method: 'PUT', body: { selection } })
+      return payload?.agent ?? null
+    }
+
+    const routeLabel = route => `${route.provider}/${route.model}${route.reasoningEffort === undefined ? '' : ` · ${route.reasoningEffort}`}`
+
+    /** A selection as a <select> value: '' (none), 'default', or a JSON route. */
+    function selectionValue(selection) {
+      if (selection === null || selection === undefined) return ''
+      if (selection.kind === 'default') return 'default'
+      return `route:${JSON.stringify([selection.provider, selection.model, selection.reasoningEffort ?? null])}`
+    }
+
+    /** The inverse of {@link selectionValue}. */
+    function selectionFromValue(value) {
+      if (value === '') return null
+      if (value === 'default') return { kind: 'default' }
+      const [provider, model, effort] = JSON.parse(value.slice('route:'.length))
+      return { kind: 'route', provider, model, ...(effort === null ? {} : { reasoningEffort: effort }) }
+    }
+
+    /** Dropdown options; a current route missing from the catalog stays visible as "not available". */
+    function modelOptions(models, current, t) {
+      const fallback = models?.default ?? null
+      const options = [
+        { value: 'default', label: fallback === null ? t('agents.model.defaultMissing') : t('agents.model.default', { model: routeLabel(fallback) }) },
+      ]
+      if (current == null) options.unshift({ value: '', label: t('agents.model.none'), disabled: true })
+      for (const choice of Array.isArray(models?.choices) ? models.choices : []) {
+        const efforts = Array.isArray(choice.efforts) && choice.efforts.length > 0 ? choice.efforts : [null]
+        for (const effort of efforts) {
+          const selection = { kind: 'route', provider: choice.provider, model: choice.model, ...(effort === null ? {} : { reasoningEffort: effort.id }) }
+          options.push({ value: selectionValue(selection), label: `${choice.providerName} · ${choice.modelName}${effort === null ? '' : ` · ${effort.name}`}` })
+        }
+      }
+      const value = selectionValue(current)
+      if (value !== '' && value !== 'default' && !options.some(option => option.value === value)) {
+        options.push({ value, label: t('agents.model.unlisted', { model: routeLabel(current) }), disabled: true })
+      }
+      return options
+    }
+
+    /** The model of one agent. */
+    function AgentModelSelect({ agent, models, busy, t, onChange }) {
+      const options = modelOptions(models, agent.model, t)
+      const disabled = busy === true || models == null
+      return h('label', { className: 'rb-label rb-agent-model-field' }, t('agents.model.label', { name: String(agent.name) }),
+        h('select', {
+          className: 'rb-select', value: selectionValue(agent.model), disabled,
+          onChange: (event) => {
+            const value = String(event.target.value ?? '')
+            if (!disabled && options.some(option => option.value === value && !option.disabled)) onChange(selectionFromValue(value))
+          },
+        }, options.map(option => h('option', { key: option.value, value: option.value, disabled: option.disabled }, option.label))))
+    }
+
     /** GET /projects/:id/agent-links: what the link action would do. */
     async function loadLinks(projectId) {
       const payload = await request(`/projects/${encodeURIComponent(projectId)}/agent-links`)
@@ -5323,7 +5493,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: busy === true }, t('agents.form.save'))))
     }
 
-    /** One agent: name, status, purpose (or why the file is invalid), actions; `modelControl` comes with Task 7. */
+    /** One agent: name, status, purpose (or why the file is invalid), actions and model control. */
     function AgentDirRow({ agent, t, busy, confirming, onEdit, onAskRemove, onCancelRemove, onRemove, modelControl = null }) {
       const status = AGENT_STATUSES.includes(agent.status) ? agent.status : 'invalid'
       const locked = busy === true || agent.hash === null
@@ -5350,33 +5520,59 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
     /**
      * The project-level agents section. Collapsed by default; opening it loads
-     * the agents. `initial` seeds state (tests and snapshots).
-     * @param {{ projectId: string|null, t: Function, initial?: { open?: boolean, agents?: any[], draft?: any } }} props
+     * the agents and live models. `initial` seeds state (tests and snapshots).
+     * @param {{ projectId: string|null, t: Function, initial?: { open?: boolean, agents?: any[], models?: any, draft?: any } }} props
      */
-    function AgentsPanel({ projectId, t, initial }) {
-      const [open, setOpen] = useState(() => initial?.open === true)
+    function AgentsPanel({ projectId, t, initial, embedded = false, onDraftChange }) {
+      const [open, setOpen] = useState(() => embedded || initial?.open === true)
       const [agents, setAgents] = useState(() => initial?.agents ?? null)
+      const [models, setModels] = useState(() => initial?.models ?? null)
+      const [modelsLoading, setModelsLoading] = useState(false)
+      const [modelSaving, setModelSaving] = useState(false)
+      const [modelsError, setModelsError] = useState(null)
       const [draft, setDraft] = useState(() => initial?.draft ?? null)
       const [confirming, setConfirming] = useState(null)
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState(null)
 
+      const refreshGeneration = useRef(0)
+      // The modal host must not discard an unsaved form (main board, Escape or ✕).
+      useEffect(() => {
+        if (typeof onDraftChange === 'function') onDraftChange(draft !== null)
+      }, [draft, onDraftChange])
+
       const refresh = useCallback(() => {
         if (typeof projectId !== 'string' || projectId === '') return Promise.resolve()
-        return loadAgents(projectId).then(setAgents, (failure) => {
-          setError(failure)
-          setAgents(previous => previous ?? [])
-        })
+        const generation = ++refreshGeneration.current
+        const latest = handler => value => {
+          if (refreshGeneration.current === generation) handler(value)
+        }
+        setModelsLoading(true)
+        setModelsError(null)
+        return Promise.all([
+          loadAgents(projectId).then(latest(setAgents), latest(failure => {
+            setError(failure)
+            setAgents(previous => previous ?? [])
+          })),
+          loadModels(projectId).then(latest(catalog => {
+            setModels(catalog)
+            setModelsLoading(false)
+          }), latest(failure => {
+            setModelsLoading(false)
+            setModels(null)
+            setModelsError(failure)
+          })),
+        ])
       }, [projectId])
       useEffect(() => {
         if (open) void refresh()
       }, [open, refresh])
 
       /** One request at a time; a stale save reloads the form with the file as it is now (spec §3). */
-      const run = (work) => {
+      const run = (work, after) => {
         setBusy(true)
         setError(null)
-        return Promise.resolve().then(work).then(
+        return Promise.resolve().then(work).then(after).then(
           (value) => {
             setBusy(false)
             return value
@@ -5406,6 +5602,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
         return refresh()
       }).catch(() => {})
 
+      const changeModel = (agent, selection) => {
+        setModelSaving(true)
+        return run(() => setAgentModel(projectId, agent.name, selection), refresh).catch(failure => {
+          // The route may have retired after the catalog loaded. Keep the error and refresh.
+          if (failure?.code === 'model-unavailable') return refresh()
+        }).finally(() => setModelSaving(false))
+      }
+
       const list = Array.isArray(agents) ? agents : []
       const rows = list.map(agent => h(AgentDirRow, {
         key: agent.name, agent, t, busy, confirming: confirming === agent.name,
@@ -5413,16 +5617,22 @@ textarea.rb-input{min-height:54px;resize:vertical}
         onAskRemove: () => setConfirming(agent.name),
         onCancelRemove: () => setConfirming(null),
         onRemove: () => remove(agent),
+        modelControl: agent.error == null
+          ? h(AgentModelSelect, { agent, models, busy: busy || modelSaving, t, onChange: selection => changeModel(agent, selection) })
+          : null,
       }))
       return h('section', { className: 'rb-card rb-agents', 'aria-label': t('agents.title') },
         h('div', { className: 'rb-row' },
-          h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: () => setOpen(value => !value) },
+          embedded ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: () => setOpen(value => !value) },
             h('h3', { className: 'rb-section-title' }, t('agents.title'))),
           agents === null ? null : h('span', { className: 'rb-caption' }, t('agents.count', { count: list.length })),
           h('span', { className: 'rb-grow' }),
           open ? h('button', { type: 'button', className: 'rb-btn', disabled: busy || draft !== null, onClick: () => setDraft({ ...NEW_DRAFT }) }, t('agents.new')) : null),
         open ? h('p', { className: 'rb-caption' }, t('agents.hint')) : null,
+        h('div', { className: 'rb-caption', role: 'status', 'aria-atomic': 'true' },
+          !open ? '' : modelSaving ? t('agents.model.saving') : modelsLoading ? t('agents.model.loading') : ''),
         open ? h(AgentError, { error, t }) : null,
+        open ? h(AgentError, { error: modelsError, t }) : null,
         open && draft !== null
           ? h(AgentForm, { key: draft.hash ?? 'new', draft, busy, t, onCancel: () => { setDraft(null); setError(null) }, onSave: save })
           : null,
@@ -5672,11 +5882,17 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /** Pieces the unit test drives through `face.testHooks`; `apply` stays the only entry the module system acts on. */
     function testHooks() {
       return {
-        /** The project agents section; `initial` seeds open/agents/draft. */
+        /** The project agents section; `initial` seeds open/agents/models/draft. */
         agentLinks: (props) => AgentLinks(props),
         agentsPanel: (props) => AgentsPanel(props),
         agentForm: (props) => AgentForm(props),
+        agentModelSelect: AgentModelSelect,
+        modelOptions,
+        selectionValue,
+        selectionFromValue,
         agentRequests: {
+          models: loadModels,
+          setModel: setAgentModel,
           list: (projectId) => loadAgents(projectId),
           save: (projectId, draft) => saveAgent(projectId, draft),
           remove: (projectId, name, hash) => removeAgentRequest(projectId, name, hash),
