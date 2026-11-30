@@ -560,7 +560,7 @@
         ownTaskId: null,
         startingId,
         openFeedback,
-        revisions: projectId !== null && view?.project?.projectId === projectId && revisions?.state?.projectId === projectId ? { state: revisions.state, controls: revisions.controls } : undefined,
+        revisions: revisionsHandle(projectId, view, revisions),
         qaReports: qaHandle(projectId, view, qaReports), // M5.1: client/650-qa-reports.js
       }
       if (capabilities?.start !== true) return { handlers, begin: null }

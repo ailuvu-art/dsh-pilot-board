@@ -11,7 +11,12 @@ function chain() {
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { createQaReports } from '../../src/features/qa-reports/service.mjs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { createQaReports, resolveCommit } from '../../src/features/qa-reports/service.mjs'
 import { sniffImage, verdictOf } from '../../src/features/qa-reports/model.mjs'
 import { memoryBlobTable, memoryTable } from '../../src/core/store.mjs'
 
@@ -152,4 +157,51 @@ test('a claim released while evidence was read files nothing', async () => {
   })
   await assert.rejects(qa.report({ sessionId: 'owner', cwd: '/repo' }, input()), { code: 'not-claim-holder' })
   assert.equal([...reports.entries()].length, 0)
+})
+
+test('resolveCommit finds commits by object name only: a branch or tag named like the sha never wins', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-resolve-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', ['-c', 'user.email=t@example.test', '-c', 'user.name=T', ...args], { cwd: dir, encoding: 'utf8' }).trim()
+  git('init', '-qb', 'main')
+  writeFileSync(join(dir, 'a'), '1')
+  git('add', 'a')
+  git('commit', '-qm', 'A')
+  const a = git('rev-parse', 'HEAD')
+  writeFileSync(join(dir, 'a'), '2')
+  git('commit', '-qam', 'B')
+  git('branch', a.slice(0, 7)) // points at B, named like A's short sha
+  git('tag', 'deadbee')
+  const gitDir = join(dir, '.git')
+  assert.equal(await resolveCommit(gitDir, a.slice(0, 7)), a)
+  assert.equal(await resolveCommit(gitDir, a), a)
+  assert.equal(await resolveCommit(gitDir, 'deadbee'), null, 'a tag name is not a commit sha')
+  assert.equal(await resolveCommit(gitDir, '0000000'), null)
+  const tree = git('rev-parse', 'HEAD^{tree}')
+  assert.equal(await resolveCommit(gitDir, tree), null, 'a tree is not a commit')
+})
+
+test('close waits for a report being filed and refuses new ones', async () => {
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const reports = memoryTable()
+  const qa = createQaReports({
+    reports, evidence: memoryTable(), blobs: memoryBlobTable(), config: { gitTimeoutMs: 1000 },
+    git: { resolveCommit: async () => { await gate; return SHA_A } },
+    port: {
+      serialize: chain(), projectForCwd: async () => 'p1', projectGitDir: () => '/repo/.git', republish() {},
+      readView: async () => ({ milestones: [{ tasks: [{ id: 'M1.1', status: 'in_progress', claim: { sessionId: 'owner', branch: null } }] }] }),
+    },
+  })
+  const filing = qa.report({ sessionId: 'owner', cwd: '/repo' }, input())
+  await new Promise(resolve => setImmediate(resolve))
+  let closedDone = false
+  const closing = qa.close().then(() => { closedDone = true })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(closedDone, false, 'close waits for the report in flight')
+  release()
+  await assert.rejects(filing, { code: 'unavailable' }, 'a report that reaches its write after close is refused, nothing half-written')
+  await closing
+  assert.equal([...reports.entries()].length, 0)
+  await assert.rejects(qa.report({ sessionId: 'owner', cwd: '/repo' }, input()), { code: 'unavailable' })
 })

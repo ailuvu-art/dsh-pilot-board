@@ -230,6 +230,12 @@
       } }
     }
 
+    /** The card handler for a project's revisions, or undefined while the list belongs to another project. */
+    function revisionsHandle(projectId, view, revisions) {
+      return projectId !== null && view?.project?.projectId === projectId && revisions?.state?.projectId === projectId
+        ? { state: revisions.state, controls: revisions.controls } : undefined
+    }
+
     /** One task's revisions, grouped by type in board order (the list arrives sorted by version). */
     function revisionGroups(list, taskId) {
       const rows = (Array.isArray(list) ? list : []).filter(row => row?.taskId === taskId && REVISION_TYPES.includes(row.type))

@@ -46,23 +46,32 @@ const execFileAsync = promisify(execFile)
 
 /**
  * The full sha of a commit named by a hex sha or an unambiguous hex prefix
- * (at least 7 characters), or null when the repository has no such commit.
- * Only hex is accepted, so the input can never be a ref, an option or a
- * revision expression; argv only, no shell.
+ * (at least 7 characters), or null when the repository has no such commit or
+ * the prefix names more than one. The prefix is looked up as an object name
+ * only (`rev-parse --disambiguate`), so a branch or tag that happens to be
+ * named like it can never be picked instead. Hex only, argv only, no shell.
  * @param {string} gitDir @param {string} commit @param {{ timeoutMs?: number }} [opts]
  */
 export async function resolveCommit(gitDir, commit, { timeoutMs = 5000 } = {}) {
   if (typeof commit !== 'string' || !/^[0-9a-f]{7,64}$/.test(commit)) throw new TypeError('commit must be a hex sha of 7 to 64 characters')
-  try {
-    const { stdout } = await execFileAsync('git', ['--git-dir', gitDir, 'rev-parse', '--verify', '--quiet', `${commit}^{commit}`], {
-      timeout: timeoutMs, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
-    })
-    const full = stdout.trim()
-    return /^[0-9a-f]{40,64}$/.test(full) ? full : null
-  } catch (error) {
-    if (error?.code === 1 || error?.code === 128) return null
-    throw error
+  const run = async (...args) => {
+    try {
+      const { stdout } = await execFileAsync('git', ['--git-dir', gitDir, ...args], {
+        timeout: timeoutMs, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
+      })
+      return stdout
+    } catch (error) {
+      if (error?.code === 1 || error?.code === 128) return null
+      throw error
+    }
   }
+  // Every object whose name starts with the prefix; keep the commits.
+  const names = (await run('rev-parse', `--disambiguate=${commit}`) ?? '').split('\n').map(line => line.trim()).filter(line => /^[0-9a-f]{40,64}$/.test(line))
+  const commits = []
+  for (const name of names) {
+    if ((await run('cat-file', '-t', name))?.trim() === 'commit') commits.push(name)
+  }
+  return commits.length === 1 ? commits[0] : null
 }
 
 /**
@@ -89,6 +98,10 @@ export function createQaReports({
   const gitOptions = { timeoutMs: config?.gitTimeoutMs ?? 5000 }
   /** IDs reserved by writes in flight. */
   const pendingIds = new Set()
+  /** Reports being filed; `close()` waits for them so an unload never cuts one in half. */
+  const inFlight = new Set()
+  let closed = false
+  const closing = () => new RoadmapError('unavailable', 'The roadmap host is closing; file the report again after it restarts.', 503)
   /** Writes run on the project's write slot (kernel.serialize), so `at` keeps submission order. */
   const serialize = service.serialize
 
@@ -249,7 +262,7 @@ export function createQaReports({
     return id
   }
 
-  return {
+  const api = {
     /**
      * File a QA report on the caller's task (M5.1). Everything is validated and
      * read before anything is written; evidence rows go first, so a report is
@@ -272,7 +285,7 @@ export function createQaReports({
         throw fail('not-claim-holder', 'Filing a QA report needs an in-progress task claim held by this session or by the session that delegated to it.')
       }
       const full = await git.resolveCommit(service.projectGitDir(projectId), commit, gitOptions)
-      if (full === null) throw fail('unknown-commit', `Commit ${commit} is not in this repository. Commit the tested state and report its sha.`, 400)
+      if (full === null) throw fail('unknown-commit', `Commit ${commit} is not in this repository. Commit the tested state and report its sha.`)
 
       // Read every evidence item before writing anything.
       let total = 0
@@ -289,6 +302,7 @@ export function createQaReports({
       }
 
       return serialize(projectId, async () => {
+        if (closed) throw closing()
         requireStorage()
         // The claim may have changed while files were read: check it again, in order.
         const holder = taskOfLineage(await service.readView(projectId), lineage)
@@ -395,6 +409,25 @@ export function createQaReports({
       }
     },
   }
+
+  const file = api.report
+  /** File a report unless closing; tracked so `close()` can wait for it. */
+  api.report = async (caller, input) => {
+    if (closed) throw closing()
+    const filing = file(caller, input)
+    inFlight.add(filing)
+    try {
+      return await filing
+    } finally {
+      inFlight.delete(filing)
+    }
+  }
+  /** Refuse new reports and wait for the ones being filed. */
+  api.close = async () => {
+    closed = true
+    await Promise.allSettled([...inFlight])
+  }
+  return api
 }
 
 /**
@@ -420,6 +453,7 @@ export function extendService(kernel, { qaReports, qaEvidence, qaBlobs, sessionP
     },
   })
   return {
+    close: qa.close,
     reportQa: qa.report,
     listQaReports: qa.list,
     getQaReport: qa.get,
