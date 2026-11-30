@@ -496,6 +496,9 @@ window.__ModuleLoader__.load({
         'chat.error.crashed': 'The task chat stopped. Its session may have ended.',
         'chat.openInDsh': 'Open in DSH',
         'chat.openFailed': 'Could not open the session in DSH ({code}).',
+        'chat.approveMerge': 'Approve & Merge',
+        'chat.approveMergeLabel': 'Approve & Merge {id}',
+        'chat.approveLabel': 'Approve {id}',
         'input.badge': 'Needs your input',
         'input.open': '{id} needs your input: open its chat',
         'input.noChat': 'no chat yet — open the task',
@@ -945,6 +948,9 @@ window.__ModuleLoader__.load({
         'chat.error.crashed': 'Trò chuyện của nhiệm vụ đã dừng. Phiên có thể đã kết thúc.',
         'chat.openInDsh': 'Mở trong DSH',
         'chat.openFailed': 'Không mở được phiên trong DSH ({code}).',
+        'chat.approveMerge': 'Duyệt & Merge',
+        'chat.approveMergeLabel': 'Duyệt & Merge {id}',
+        'chat.approveLabel': 'Duyệt {id}',
         'input.badge': 'Cần bạn phản hồi',
         'input.open': '{id} cần bạn phản hồi: mở trò chuyện của nhiệm vụ',
         'input.noChat': 'chưa có trò chuyện — mở nhiệm vụ',
@@ -2837,6 +2843,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-chat{position:absolute;top:0;right:0;bottom:0;z-index:4;box-sizing:border-box;width:min(440px,48%);display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--dsw-alias-bg-base);border-left:1px solid var(--dsw-alias-border-l2)}
 .rb-kb-chathead{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .rb-kb-chattitle{flex:1 1 120px;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-kb-chatapprove,.rb-kb-chatintegrate{flex:none;max-height:40%;overflow:auto;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);display:flex;flex-direction:column;gap:6px}
+.rb-kb-chatintegrate:empty{display:none}
 .rb-kb-chatbody{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .rb-kb-chatstate{padding:12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .rb-kb-chat .rb-btn:focus-visible,.rb-kb-chat .rb-select:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
@@ -5231,7 +5239,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * surrounding Session: without a seat, a service or an open reference,
      * the pane says so and offers Retry and Open in DSH.
      */
-    function TaskChatPane({ task, chat, openSession, compact = false, onClose, t }) {
+    function TaskChatPane({ task, chat, openSession, compact = false, onClose, t, project = null, integrating = null, onApprove, disabled = false }) {
       const ids = chatIdsOf(task)
       const [picked, setPicked] = useState(null)
       const selected = picked !== null && ids.includes(picked) ? picked : (ids[0] ?? null)
@@ -5260,6 +5268,49 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         if (state.status === 'error') target.current.releaseFailed()
       }, [state])
+      // Approve (& Merge): the drawer's authorized flow, from the header. Pane state only;
+      // nothing here touches the retained conversation.
+      const [confirming, setConfirming] = useState(null)
+      const [approving, setApproving] = useState(false)
+      const [approveError, setApproveError] = useState(null)
+      const [approveNotice, setApproveNotice] = useState(null)
+      const approveRef = useRef(null)
+      const refocusApprove = useRef(false)
+      const reviewable = task?.status === 'review' && typeof onApprove === 'function'
+      const ownBranch = typeof task?.target?.branch === 'string' && task.target.branch !== '' && task.target.branch !== project?.baseBranch
+      const running = integrating !== null && integrating !== undefined
+      const approveLocked = disabled === true || approving || running
+      const showConfirm = confirming !== null && reviewable
+      // A confirmation does not outlive the review it was opened for.
+      useEffect(() => {
+        if (confirming !== null && !reviewable) setConfirming(null)
+      }, [reviewable, confirming])
+      useEffect(() => {
+        if (!refocusApprove.current || showConfirm) return
+        refocusApprove.current = false
+        approveRef.current?.focus?.({ preventScroll: true })
+      })
+      const approve = (body) => {
+        refocusApprove.current = true
+        setConfirming(null)
+        setApproveError(null)
+        setApproveNotice(null)
+        setApproving(true)
+        let request
+        try {
+          request = Promise.resolve(onApprove(task.id, body))
+        } catch (error) {
+          request = Promise.reject(error)
+        }
+        request.then(
+          (view) => setApproveNotice(view?.integrating?.taskId === task.id || ownBranch ? null : t('review.approved')),
+          (error) => setApproveError(error ?? new Error('approve failed')),
+        ).finally(() => setApproving(false))
+      }
+      const cancelConfirm = () => {
+        refocusApprove.current = true
+        setConfirming(null)
+      }
       const title = String(task?.title ?? '')
       const id = String(task?.id ?? '')
       const live = seat && state.reference !== null && state.sessionId === selected && (state.status === 'loading' || state.status === 'ready')
@@ -5312,10 +5363,42 @@ textarea.rb-input{min-height:54px;resize:vertical}
           onChange: (event) => setPicked(String(event?.target?.value ?? '')),
         }, ids.map((sessionId, position) => h('option', { key: sessionId, value: sessionId, title: sessionId },
           t(position === 0 ? 'chat.sessionLatest' : 'chat.sessionEarlier', { id: shortSession(sessionId) })))) : null,
+        !reviewable || showConfirm ? null : h('button', {
+          type: 'button', className: 'rb-btn rb-btn-primary', ref: approveRef, 'data-chat-approve': id,
+          'aria-label': t(ownBranch ? 'chat.approveMergeLabel' : 'chat.approveLabel', { id }),
+          // Busy stays focusable (aria-disabled) so focus and the Approving… label survive.
+          disabled: false, 'aria-disabled': approveLocked ? 'true' : undefined, 'aria-busy': approving ? true : undefined,
+          onClick: () => {
+            if (approveLocked) return
+            if (ownBranch) setConfirming({ task, project })
+            else approve({})
+          },
+        }, approving ? t('review.approving') : t(ownBranch ? 'chat.approveMerge' : 'review.approve')),
         compact ? null : h('button', {
           type: 'button', className: 'rb-btn rb-btn-icon', ref: firstControl,
           'aria-label': t('chat.close'), title: t('chat.close'), onClick: onClose,
         }, h(Glyph, { name: 'x', size: 14 }))),
+      // Fixed slots: the conversation below keeps its position and key whatever shows here.
+      !showConfirm ? null : h('div', {
+        className: 'rb-kb-chatapprove',
+        // Escape cancels the confirmation only; the board's pane Escape never sees it.
+        onKeyDown: (event) => {
+          if (event?.key !== 'Escape' || event.isComposing === true) return
+          event.preventDefault?.()
+          event.stopPropagation?.()
+          cancelConfirm()
+        },
+      }, h(IntegrationConfirmation, {
+        ...confirming, mode: 'approve', busy: approveLocked, t,
+        onConfirm: () => {
+          if (!approveLocked) approve({ confirmation: confirming.task.integrationToken })
+        },
+        onCancel: cancelConfirm,
+      })),
+      task === null || task === undefined ? null : h('div', { className: 'rb-kb-chatintegrate' },
+        h(IntegrationStatus, { task, integrating: integrating ?? null, t }),
+        h(ErrorLine, { error: approveError, t }),
+        approveNotice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, approveNotice)),
       body)
     }
 
@@ -5847,7 +5930,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
           notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
         }),
-        chatOpen ? h(TaskChatPane, { key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t }) : null)
+        chatOpen ? h(TaskChatPane, {
+          key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
+          project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,
+        }) : null)
     }
 
     /**

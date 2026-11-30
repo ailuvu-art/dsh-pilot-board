@@ -6120,3 +6120,248 @@ test('the compact sidebar Kanban does not offer subagent configuration', () => {
   assert.equal(tree.some(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration'), false)
   assert.ok(tree.some(node => node.type === 'button' && node.props?.['aria-label'] === 'Reload'))
 })
+
+/* ── chat pane: Approve & Merge (spec: embedded task chat, Interaction) ── */
+
+const REVIEW_CHAT = (extra = {}) => chatTask(['sess-a'], {
+  status: 'review', target: { branch: 'task/x', worktree: '/w/x' }, integrationToken: 'tok-1', integration: null, ...extra,
+})
+const CHAT_PROJECT = { projectId: 'p1', repoName: 'repo', baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abc', verifyCommand: 'npm test' }
+/** A mounted pane with a ready conversation and an approve spy. */
+async function approvePane(extra = {}) {
+  const t = extra.t ?? translate(locales.en)
+  const sessions = fakeSessions()
+  const Provider = ({ session, children }) => ({ type: 'x-provider', props: { session, children } })
+  const { chat } = chatHost(sessions, { SessionProvider: Provider })
+  const approvals = []
+  let answer = async () => ({ integrating: { taskId: 'M2.1', step: 'preflight' } })
+  const closes = []
+  const props = {
+    task: REVIEW_CHAT(), chat, openSession: async () => ({ ok: true }), onClose: () => closes.push('close'), t,
+    project: CHAT_PROJECT, integrating: null,
+    onApprove: (id, body) => { approvals.push([id, body]); return answer() },
+    ...extra,
+  }
+  const pane = mountedPane(props)
+  pane.update()
+  sessions.resolve('sess-a')
+  await tick()
+  pane.update()
+  return { pane, props, sessions, chat, approvals, closes, t, answerWith: (fn) => { answer = fn } }
+}
+const approveButtonOf = tree => walk(tree).find(node => node.type === 'button' && node.props?.['data-chat-approve'] !== undefined)
+const confirmOf = tree => walk(tree).find(node => node.props?.role === 'group' && node.props?.className?.includes('rb-integrate-confirm'))
+const conversationOf = tree => walk(tree).filter(node => node.type === 'x-provider')
+const providersOf = tree => conversationOf(tree).map(node => node.props.session)
+
+test('chat approve: only a review task offers it; Approve & Merge with its own branch, Approve without; named with the task id', async () => {
+  const { pane, props } = await approvePane()
+  let button = approveButtonOf(pane.committed)
+  assert.ok(button, 'a review task offers approval in the pane header')
+  assert.equal(textOf(button), 'Approve & Merge')
+  assert.match(button.props['aria-label'], /M2\.1/)
+  assert.ok(walk(pane.committed).find(node => node.type === 'header')?.props && walk(walk(pane.committed).find(node => node.type === 'header')).includes(button), 'it sits in the header')
+  props.task = REVIEW_CHAT({ target: { branch: 'main', worktree: null } })
+  button = approveButtonOf(pane.update())
+  assert.equal(textOf(button), 'Approve', 'a task on the base branch has nothing to merge')
+  assert.equal(button.props['aria-label'], 'Approve M2.1')
+  props.task = REVIEW_CHAT({ target: { branch: '', worktree: null } })
+  assert.equal(textOf(approveButtonOf(pane.update())), 'Approve')
+  for (const status of ['in_progress', 'todo', 'blocked', 'done']) {
+    props.task = REVIEW_CHAT({ status })
+    assert.equal(approveButtonOf(pane.update()), undefined, `no approval for ${status}`)
+  }
+  const vi = await approvePane({ t: translate(locales.vi) })
+  assert.equal(textOf(approveButtonOf(vi.pane.committed)), 'Duyệt & Merge')
+})
+
+test('chat approve: the confirmation opens in the pane before the conversation; Cancel sends nothing and restores focus', async () => {
+  const { pane, approvals, chat } = await approvePane()
+  const button = approveButtonOf(pane.committed)
+  const focus = []
+  button.props.ref.current = { focus: () => focus.push('approve') }
+  button.props.onClick()
+  let tree = pane.update()
+  const confirm = confirmOf(tree)
+  assert.ok(confirm, 'a labelled group')
+  assert.equal(confirm.props['aria-label'], 'Approve merges the branch')
+  assert.match(textOf(confirm), /Rebase task\/x onto main/)
+  assert.match(textOf(confirm), /npm test/)
+  assert.match(textOf(confirm), /Remove worktree \/w\/x\./)
+  const order = walk(tree).filter(node => node === confirm || node.props?.className === 'rb-kb-chatbody' || node.type === 'header')
+  assert.deepEqual(order.map(node => node.type === 'header' ? 'header' : node === confirm ? 'confirm' : 'body'), ['header', 'confirm', 'body'])
+  assert.equal(approveButtonOf(tree), undefined, 'the confirmation replaces the button while open')
+  assert.equal(conversationOf(tree, chat).length > 0, true, 'the conversation stays on screen')
+  buttonIn(tree, 'Cancel').props.onClick()
+  tree = pane.update()
+  assert.equal(confirmOf(tree), undefined)
+  assert.deepEqual(approvals, [])
+  assert.deepEqual(focus, ['approve'], 'focus returns to Approve & Merge')
+})
+
+test('chat approve: Escape inside the confirmation cancels it, not the pane, and the board leaves it alone', async () => {
+  const { pane, approvals, closes } = await approvePane()
+  const focus = []
+  approveButtonOf(pane.committed).props.ref.current = { focus: () => focus.push('approve') }
+  approveButtonOf(pane.committed).props.onClick()
+  let tree = pane.update()
+  const holder = walk(tree).find(node => typeof node.props?.onKeyDown === 'function' && walk(node).includes(confirmOf(tree)))
+  assert.ok(holder, 'the confirmation handles its own keys')
+  const event = keyEvent('Escape', keyTarget('BUTTON', ['.rb-kb-chat']))
+  holder.props.onKeyDown(event)
+  assert.equal(event.defaultPrevented, true, 'later listeners (the board) see it handled')
+  assert.equal(event.propagationStopped, true)
+  assert.equal(hooks.kanbanKeyAction(event, { selected: 'M2.1' }), null, 'the board does not close the pane for it')
+  tree = pane.update()
+  assert.equal(confirmOf(tree), undefined)
+  assert.deepEqual(closes, [])
+  assert.deepEqual(approvals, [])
+  assert.deepEqual(focus, ['approve'])
+  // Other keys are left to the browser.
+  approveButtonOf(tree).props.onClick()
+  tree = pane.update()
+  const other = keyEvent('Tab', keyTarget('BUTTON', ['.rb-kb-chat']))
+  walk(tree).find(node => typeof node.props?.onKeyDown === 'function' && walk(node).includes(confirmOf(tree))).props.onKeyDown(other)
+  assert.equal(other.defaultPrevented, false)
+  assert.ok(confirmOf(pane.update()))
+})
+
+test('chat approve: Confirm sends the shown token through the approve handler once; no double submit while in flight', async () => {
+  const { pane, approvals, answerWith } = await approvePane()
+  let settle
+  answerWith(() => new Promise(resolve => { settle = resolve }))
+  const focus = []
+  approveButtonOf(pane.committed).props.ref.current = { focus: () => focus.push('approve') }
+  approveButtonOf(pane.committed).props.onClick()
+  let tree = pane.update()
+  buttonIn(tree, 'Approve and merge').props.onClick()
+  tree = pane.update()
+  assert.deepEqual(approvals, [['M2.1', { confirmation: 'tok-1' }]])
+  assert.equal(confirmOf(tree), undefined)
+  const busy = approveButtonOf(tree)
+  assert.equal(busy.props['aria-disabled'], 'true', 'in flight: unavailable but still focusable')
+  assert.equal(busy.props.disabled, false)
+  assert.equal(textOf(busy), 'Approving…')
+  assert.deepEqual(focus, ['approve'], 'focus lands back on the button, not <body>')
+  busy.props.onClick()
+  tree = pane.update()
+  assert.equal(confirmOf(tree), undefined, 'a click while in flight does nothing')
+  assert.equal(approvals.length, 1)
+  settle({ integrating: { taskId: 'M2.1', step: 'preflight' } })
+  await tick()
+  tree = pane.update()
+  assert.equal(approveButtonOf(tree).props['aria-disabled'], undefined)
+})
+
+test('chat approve: a task without its own branch approves at once, as the drawer does', async () => {
+  const { pane, approvals, answerWith } = await approvePane({ task: REVIEW_CHAT({ target: { branch: 'main', worktree: null } }) })
+  answerWith(async () => ({}))
+  approveButtonOf(pane.committed).props.onClick()
+  const tree = pane.update()
+  assert.equal(confirmOf(tree), undefined)
+  assert.deepEqual(approvals, [['M2.1', {}]])
+})
+
+test('chat approve: unavailable while any integration runs; the running step and outcomes show in the pane', async () => {
+  const { pane, props, approvals } = await approvePane()
+  props.integrating = { taskId: 'M9.9', step: 'rebase' }
+  let tree = pane.update()
+  let button = approveButtonOf(tree)
+  assert.equal(button.props['aria-disabled'], 'true', 'another task is merging')
+  button.props.onClick()
+  tree = pane.update()
+  assert.equal(confirmOf(tree), undefined)
+  assert.deepEqual(approvals, [])
+  props.integrating = { taskId: 'M2.1', step: 'rebase' }
+  tree = pane.update()
+  const running = walk(tree).find(node => node.props?.role === 'status' && /Merging: rebasing…/.test(textOf(node)))
+  assert.ok(running, 'the running step is announced in the pane')
+  props.integrating = null
+  props.task = REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'Rebasing stopped.', detail: 'conflict: a.txt', at: 1 } })
+  tree = pane.update()
+  const alert = walk(tree).find(node => node.props?.role === 'alert' && /Conflict — not merged/.test(textOf(node)))
+  assert.ok(alert, 'the outcome is an alert in the pane')
+  assert.match(textOf(alert), /conflict: a\.txt/)
+  assert.equal(approveButtonOf(tree).props['aria-disabled'], undefined, 'still in review: it can be tried again')
+  props.task = REVIEW_CHAT({ status: 'done', integration: { outcome: 'merged', text: 'Merged.', commit: 'abcdef1234', at: 2 } })
+  tree = pane.update()
+  assert.ok(walk(tree).find(node => node.props?.role === 'status' && /Merged as abcdef1/.test(textOf(node))))
+  assert.equal(approveButtonOf(tree), undefined, 'done: no approval')
+})
+
+test('chat approve: a failed request is reported in the pane and the conversation stays mounted throughout', async () => {
+  const { pane, props, sessions, chat, answerWith } = await approvePane()
+  const before = providersOf(pane.committed, chat)
+  assert.equal(before.length, 1)
+  const reference = before[0]
+  answerWith(async () => { throw Object.assign(new Error('stale consent'), { code: 'integration-consent' }) })
+  approveButtonOf(pane.committed).props.onClick()
+  buttonIn(pane.update(), 'Approve and merge').props.onClick()
+  await tick()
+  let tree = pane.update()
+  const error = walk(tree).find(node => node.props?.role === 'alert' && node.props?.className?.includes('rb-notice-error'))
+  assert.ok(error, 'the failure is shown in the pane')
+  assert.deepEqual(providersOf(tree, chat), [reference], 'the same retained reference')
+  props.integrating = { taskId: 'M2.1', step: 'check' }
+  pane.update()
+  props.integrating = null
+  props.task = REVIEW_CHAT({ integration: { outcome: 'check-failed', text: 'Check failed.', detail: 'exit 1', at: 3 } })
+  tree = pane.update()
+  assert.deepEqual(providersOf(tree, chat), [reference])
+  props.task = REVIEW_CHAT({ status: 'in_progress' })
+  tree = pane.update()
+  assert.equal(approveButtonOf(tree), undefined, 'feedback sent elsewhere: the button disappears live')
+  assert.deepEqual(providersOf(tree, chat), [reference])
+  assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-a'], 'never a new retain')
+  assert.deepEqual(sessions.released, [])
+})
+
+test('chat approve: a confirmation open when the task leaves review closes with it', async () => {
+  const { pane, props } = await approvePane()
+  approveButtonOf(pane.committed).props.onClick()
+  assert.ok(confirmOf(pane.update()))
+  props.task = REVIEW_CHAT({ status: 'done' })
+  const tree = pane.update()
+  assert.equal(confirmOf(tree), undefined)
+  assert.equal(approveButtonOf(tree), undefined)
+  props.task = REVIEW_CHAT()
+  assert.equal(confirmOf(pane.update()), undefined, 'it does not pop back')
+})
+
+test('chat approve: the pane offers no feedback box or revision UI', async () => {
+  const { pane } = await approvePane()
+  approveButtonOf(pane.committed).props.onClick()
+  const tree = pane.update()
+  assert.equal(walk(tree).some(node => node.type === 'textarea'), false)
+  assert.doesNotMatch(textOf(tree), /Send feedback|Revisions?/)
+})
+
+test('chat approve on the board: the pane gets the drawer’s approve handler, project and integration', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  const view = { ...CHAT_VIEW, integrating: { taskId: 'M9.9', step: 'merge' }, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: [REVIEW_CHAT(), CHAT_VIEW.milestones[0].tasks[1]] }] }
+  hooks.seedView(store, view)
+  const { chat } = chatHost(fakeSessions())
+  for (const compact of [false, true]) {
+    const { render, harness } = chatBoardHarness({ store, projects: [], compact, onOpenFull() {}, t, chat, openSession: async () => ({ ok: true }) })
+    try {
+      walk(render()).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+      const pane = walk(render()).find(node => node.type === hooks.taskChatPane)
+      assert.equal(typeof pane.props.onApprove, 'function')
+      assert.deepEqual(pane.props.project, view.project)
+      assert.deepEqual(pane.props.integrating, view.integrating)
+    } finally {
+      harness.unmount()
+    }
+  }
+  hooks.clear()
+})
+
+test('chat approve: copy exists in both dictionaries and locale files', () => {
+  const en = JSON.parse(readFileSync(new URL('../../locale/en.json', import.meta.url), 'utf8'))
+  const vi = JSON.parse(readFileSync(new URL('../../locale/vi.json', import.meta.url), 'utf8'))
+  for (const key of ['chat.approveMerge', 'chat.approveMergeLabel', 'chat.approveLabel']) {
+    for (const dict of [locales.en, locales.vi, en, vi]) assert.equal(typeof dict[key], 'string', key)
+  }
+})
