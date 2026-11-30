@@ -80,6 +80,8 @@ export function installHost(ctx, config, domainSpecs) {
       // M5.1 QA reports: tables, and the session a live sub-agent was delegated from.
       qaReports: store.qaReports,
       qaEvidence: store.qaEvidence,
+      masterSessions: store.masterSessions,
+      masterProposals: store.masterProposals,
       qaBlobs: store.qaBlobs,
       sessionParent: (id) => {
         const header = ctx.get('sessions')?.get?.(id)?.header
@@ -226,6 +228,8 @@ async function openTable(ctx, domainSpecs) {
       revisionFeedback: memoryTable(),
       qaReports: memoryTable(),
       qaEvidence: memoryTable(),
+      masterSessions: memoryTable(),
+      masterProposals: memoryTable(),
       qaBlobs: memoryBlobTable(),
       agents: agentTables({ mappings: memoryTable(), delegations: memoryTable() }),
     }

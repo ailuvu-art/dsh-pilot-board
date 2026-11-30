@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC, QA_BLOB_DOMAIN_SPEC } from './core/store.mjs'
 import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './features/milestone-feedback/service.mjs'
 import { REPLY_STATES } from './features/questions/model.mjs'
+import { masterProposalSchema, masterSessionSchema } from './features/master/schema.mjs'
 import { qaBlobSchema, qaEvidenceSchema, qaReportSchema } from './features/qa-reports/schema.mjs'
 
 const require = createRequire(import.meta.url)
@@ -166,6 +167,9 @@ export function roadmapDomainSpec() {
       // M5.1: immutable QA reports and evidence metadata (new tables; existing rows unchanged).
       qa_reports: storageDomain.domainTable(qaReportSchema(z)),
       qa_evidence: storageDomain.domainTable(qaEvidenceSchema(z)),
+      // M10: Master sessions and proposals (new tables; existing rows unchanged).
+      master_sessions: storageDomain.domainTable(masterSessionSchema(z)),
+      master_proposals: storageDomain.domainTable(masterProposalSchema(z)),
     },
   })
 }

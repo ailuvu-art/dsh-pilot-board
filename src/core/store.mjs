@@ -364,6 +364,8 @@ export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlo
     revisionFeedback: domain.table('revision_feedback'),
     qaReports: domain.table('qa_reports'),
     qaEvidence: domain.table('qa_evidence'),
+    masterSessions: domain.table('master_sessions'),
+    masterProposals: domain.table('master_proposals'),
     qaBlobs,
     archives: {
       /** @param {string} key @param {any} value */
