@@ -19,7 +19,7 @@ Roadmap: milestone **M10** (§8). Every task follows AGENTS.md: code → code re
 | Who applies a change | The board, after the human clicks Confirm on a proposal card. Roadmap changes are committed to the base branch with the M8 safety checks. Chat text never applies a change. |
 | Out of scope | Event alerts and digests; starting tasks; a session picker; editing tasks inside an existing milestone. |
 
-This is a deliberate exception to M6.2's "the plugin never writes the repository": like Approve & Merge (M8), a confirmed proposal is the human's approval for exactly the commit its card shows.
+Like Approve & Merge (M8), a confirmed proposal is the human's approval for exactly the commit its card shows.
 
 ## 2. Architecture
 
@@ -99,7 +99,7 @@ sequenceDiagram
 ```
 
 - The milestone stays in place, so the diff is one line and task ids and ledger history stay stable.
-- Its tasks have status `dropped`; a claim is refused with `milestone-dropped`; it is excluded from progress percentages.
+- Its `todo` tasks have status `dropped`; claimed, in-review and done tasks keep their status so running work is never broken. A claim of a dropped task is refused with `milestone-dropped`. The milestone is excluded from overall progress and from the Kanban columns and chips.
 - Tasks elsewhere that depend on a dropped task show a warning.
 - The board shows dropped milestones collapsed in a "Dropped" group with date and reason.
 - A drop proposal for a milestone with claimed or in-review tasks carries a warning listing the tasks and sessions. Claims are not released; the human decides.
@@ -115,7 +115,8 @@ sequenceDiagram
 - First open creates the session: working directory = project root, model = `master` role, and a system prompt with the master's rules (answer from board data; propose, never apply; message or stop a session only when asked).
 - The session id is stored per project. If it is archived, deleted or unreachable, the pane shows an error with **Retry** and **Start new**; it never creates a session silently.
 - **New conversation** creates a new session and makes it the project's Master session. Pending proposals of the old session become `stale`.
-- `master` is a built-in, non-removable row in the M7.2 mapping UI. A change applies to the next new session; the header then shows "applies after New conversation".
+- `master` is a built-in, non-removable row in the M7.2 mapping UI. Its selection is stored by the master feature (not in `.agent/`, since there is no agent file) and validated against the live catalog like any mapping. A change applies to the next new session; the header then shows "applies after New conversation".
+- The rules are delivered as the session's first message (DSH creates sessions without a custom system prompt); the tool gate, not the prompt, is the guard.
 
 ## 6. Errors
 
