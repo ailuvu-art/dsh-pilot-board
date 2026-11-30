@@ -99,7 +99,7 @@ sequenceDiagram
 ```
 
 - The milestone stays in place, so the diff is one line and task ids and ledger history stay stable.
-- Its `todo` tasks have status `dropped`; claimed, in-review and done tasks keep their status so running work is never broken. A claim of a dropped task is refused with `milestone-dropped`. The milestone is excluded from overall progress and from the Kanban columns and chips.
+- Its `todo` tasks have status `dropped`; claimed, in-review and done tasks keep their status so running work is never broken. A claim of a dropped task is refused with `milestone-dropped`. The milestone is excluded from overall progress and has no Kanban chip; its `dropped` tasks have no card, while its claimed, in-review and done tasks keep their cards (and the session keeps its claim) until they finish.
 - Tasks elsewhere that depend on a dropped task show a warning.
 - The board shows dropped milestones collapsed in a "Dropped" group with date and reason.
 - A drop proposal for a milestone with claimed or in-review tasks carries a warning listing the tasks and sessions. Claims are not released; the human decides.
