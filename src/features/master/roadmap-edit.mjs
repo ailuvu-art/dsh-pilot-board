@@ -8,8 +8,9 @@
  * changes only the intended lines.
  */
 import { parseRoadmap, taskIndex } from '../../core/parser.mjs'
+import { fail } from './errors.mjs'
 
-const invalid = (message) => Object.assign(new Error(message), { code: 'proposal-invalid' })
+const invalid = message => fail('proposal-invalid', message)
 const MARKER_LIKE = /<!--|-->/
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const FENCE = /^ {0,3}(`{3,}|~{3,})/

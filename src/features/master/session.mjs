@@ -67,7 +67,7 @@ export function createSessionManager({ table, proposals, ports, port, now }) {
   async function validSelection(projectId, selection) {
     if (selection?.kind === 'default') return DEFAULT
     if (selection?.kind !== 'route' || typeof selection.provider !== 'string' || typeof selection.model !== 'string') {
-      throw fail('master-model-unavailable', 'A model selection is { kind: "default" } or { kind: "route", provider, model, reasoningEffort? }.')
+      throw fail('invalid-master-model', 'A model selection is { kind: "default" } or { kind: "route", provider, model, reasoningEffort? }.')
     }
     if (ports.agents === undefined) throw fail('master-unavailable', 'The model catalog is not available on this Host yet; retry.')
     const catalog = await ports.agents.models?.(projectId)

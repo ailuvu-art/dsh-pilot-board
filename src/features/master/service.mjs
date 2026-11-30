@@ -19,7 +19,7 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
     newConversation: sessions.newConversation,
     setModel: sessions.setModel,
     gate: sessions.gate,
-    statusText: async projectId => statusText(await port.readView(projectId)),
+    statusText: async projectId => statusText(await port.readView(projectId), (await ports.questionsOf?.(projectId)) ?? []),
     activityText: async projectId => activityText(await port.readView(projectId), id => ports.activityOf?.(id) ?? null),
     agentsText: async projectId => agentsText(await (ports.agents?.list?.(projectId) ?? [])),
   }

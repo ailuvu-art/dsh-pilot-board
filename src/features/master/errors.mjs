@@ -11,5 +11,6 @@ export const fail = defineErrors({
   'master-unavailable': 503,
   'master-session-unavailable': 409,
   'master-model-unavailable': 409,
+  'invalid-master-model': 400,
 })
 export const errors = fail.codes

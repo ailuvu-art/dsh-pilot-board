@@ -98,6 +98,7 @@ export function installHost(ctx, config, domainSpecs) {
       logger: { info: m => ctx.logger?.info?.(m), warn: log },
     })
     host.service = service
+    masterPorts.questionsOf = projectId => service.listQuestions({ projectId })
     // Approve merges the task branch and cleans up (M8.1).
     const integrator = createIntegrator({ service, config, logger: { warn: log } })
     host.integrator = integrator

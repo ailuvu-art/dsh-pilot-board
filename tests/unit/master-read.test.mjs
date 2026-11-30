@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { memoryTable } from '../../src/core/store.mjs'
 import { createMaster } from '../../src/features/master/service.mjs'
-import { supervisable } from '../../src/features/master/read.mjs'
+import { activityText, statusText, supervisable } from '../../src/features/master/read.mjs'
 
 const VIEW = {
   milestones: [
@@ -72,4 +72,50 @@ test('empty inputs read as plain sentences', async () => {
 
 test('supervisable collects every session of the claimed task trees', () => {
   assert.deepEqual([...supervisable(VIEW, id => (id === 'w1' ? ACTIVITY : null))].sort(), ['c1', 'w1'])
+})
+
+test('board status lists questions waiting for the human, one line each, clipped', async () => {
+  const long = 'x'.repeat(500)
+  const questions = [
+    { id: 'aaaaaaaa-1111-2222-3333-444444444444', taskId: 'M1.2', sessionId: 'w1', text: 'Which\nAPI?', at: 1, reply: null },
+    { id: 'bbbbbbbb-1111-2222-3333-444444444444', taskId: 'M1.2', sessionId: 'w1', text: long, at: 2, reply: { text: 'r', messageId: 'm', status: 'failed', reason: 'x' } },
+    { id: 'cccccccc-1111-2222-3333-444444444444', taskId: 'M1.2', sessionId: 'w1', text: 'Answered', at: 3, reply: { text: 'r', messageId: 'm', status: 'delivered', reason: null } },
+  ]
+  const master = createMaster({
+    sessionsTable: memoryTable(), proposalsTable: memoryTable(),
+    ports: { questionsOf: async id => (id === 'p1' ? questions : []) }, port: { readView: async () => VIEW },
+  })
+  const text = await master.statusText('p1')
+  assert.match(text, /\nWaiting for you:\n {2}M1\.2 question aaaaaaaa: Which API\?\n {2}M1\.2 question bbbbbbbb: x{199}…/)
+  assert.doesNotMatch(text, /Answered|cccccccc/)
+  assert.doesNotMatch(text, /x{200}/)
+})
+
+test('board status lists blocked tasks needing input under Waiting for you without questions', () => {
+  assert.match(statusText(VIEW), /Waiting for you:\n {2}M1\.2 blocked, needs your input: waiting/)
+})
+
+test('a dropped milestone still lists its running and finished tasks with their status', () => {
+  const view = {
+    milestones: [{
+      id: 'M3', title: 'Cut', dropped: { date: '2026-12-01', reason: 'later' }, progress: { done: 1, total: 3 },
+      tasks: [
+        { id: 'M3.1', title: 'Gone', status: 'dropped', claim: null },
+        { id: 'M3.2', title: 'Running', status: 'in_progress', claim: { sessionId: 'w9' } },
+        { id: 'M3.3', title: 'Shipped', status: 'done', claim: null },
+      ],
+    }],
+  }
+  const text = statusText(view)
+  assert.match(text, /Dropped: M3 Cut — 2026-12-01: later\n {2}M3\.2 Running — in_progress, session w9\n {2}M3\.3 Shipped — done/)
+  assert.doesNotMatch(text, /M3\.1/)
+})
+
+test('activity shows provider, preset and effort, and an unknown model as model?', () => {
+  const view = { milestones: [{ id: 'M1', tasks: [{ id: 'M1.1', status: 'in_progress', claim: { sessionId: 'w1' } }] }] }
+  const tree = {
+    sessionId: 'w1', name: 'main', provider: 'deepseek', model: 'chat', effort: 'high', preset: 'coder', state: 'working',
+    children: [{ sessionId: 'c1', name: 'helper', state: 'idle', children: [] }],
+  }
+  assert.equal(activityText(view, () => tree), 'M1.1 w1 main preset coder deepseek/chat/high working\n  c1 helper model? idle')
 })

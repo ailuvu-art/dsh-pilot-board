@@ -64,6 +64,9 @@ test('the master model is pinned on new sessions only and pending until New conv
   assert.deepEqual(f.selected, [{ id: 's2', route: { provider: 'p', model: 'big' } }])
   assert.equal((await f.master.info('p1')).modelPending, false)
   await assert.rejects(f.master.setModel('p1', { kind: 'route', provider: 'p', model: 'nope' }), { code: 'master-model-unavailable' })
+  for (const bad of [undefined, null, 'default', {}, { kind: 'route', provider: 'p' }, { kind: 'route', provider: 1, model: 'big' }, { kind: 'other' }]) {
+    await assert.rejects(f.master.setModel('p1', bad), { code: 'invalid-master-model', status: 400 }, JSON.stringify(bad))
+  }
 })
 
 test('the gate admits only the registered Master session of the caller project', async () => {
