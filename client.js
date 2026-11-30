@@ -401,6 +401,40 @@ window.__ModuleLoader__.load({
         "milestones.progress": "{done} of {total} done",
         "milestones.tasks": "{count} tasks",
         "milestones.noTasks": "No tasks in this milestone.",
+        "qa.sectionShow": "QA reports ({count})",
+        "qa.sectionHide": "Hide QA reports ({count})",
+        "qa.listLabel": "QA reports, newest first",
+        "qa.verdict.pass": "Passed",
+        "qa.verdict.fail": "Failed",
+        "qa.verdict.incomplete": "Incomplete",
+        "qa.result.pass": "Pass",
+        "qa.result.fail": "Fail",
+        "qa.result.not-checked": "Not checked",
+        "qa.latest": "Latest",
+        "qa.supersededBy": "Superseded by {commit}",
+        "qa.supersededByBuild": "Superseded by {commit} ({build})",
+        "qa.commit": "Commit {commit}",
+        "qa.build": "Build {build}",
+        "qa.branch": "Branch {branch}",
+        "qa.reportId": "QA report ID",
+        "qa.author": "by {author}",
+        "qa.resultsLabel": "Results on commit {commit}",
+        "qa.kind.text": "Text",
+        "qa.kind.image": "Image",
+        "qa.evidenceOpen": "Open evidence: {title}",
+        "qa.evidenceClose": "Close evidence: {title}",
+        "qa.evidenceFrom": "Evidence from report {id} · commit {commit}",
+        "qa.evidenceFromBuild": "Evidence from report {id} · commit {commit} · build {build}",
+        "qa.evidenceSuperseded": "Superseded — this is not the latest report. The latest is on {commit}.",
+        "qa.evidenceCurrent": "From the latest report.",
+        "qa.evidenceLoading": "Loading evidence…",
+        "qa.imageAlt": "{title} (capture from commit {commit})",
+        "error.unknown-evidence": "That evidence was not found.",
+        "error.invalid-evidence-id": "That evidence ID is not valid.",
+        "error.invalid-qa-report": "The QA report is not valid.",
+        "error.unknown-commit": "That commit is not in this repository.",
+        "error.invalid-qa-report-id": "That QA report ID is not valid.",
+        "error.unknown-qa-report": "That QA report was not found.",
         "removed.title": "Removed tasks",
         "removed.hint": "Tasks the ledger still tracks but ROADMAP.md no longer lists.",
         "removed.release": "Release task {id}",
@@ -856,6 +890,40 @@ window.__ModuleLoader__.load({
         "milestones.progress": "{done}/{total} đã xong",
         "milestones.tasks": "{count} nhiệm vụ",
         "milestones.noTasks": "Cột mốc này chưa có nhiệm vụ nào.",
+        "qa.sectionShow": "Báo cáo QA ({count})",
+        "qa.sectionHide": "Ẩn báo cáo QA ({count})",
+        "qa.listLabel": "Báo cáo QA, mới nhất trước",
+        "qa.verdict.pass": "Đạt",
+        "qa.verdict.fail": "Không đạt",
+        "qa.verdict.incomplete": "Chưa đầy đủ",
+        "qa.result.pass": "Đạt",
+        "qa.result.fail": "Không đạt",
+        "qa.result.not-checked": "Chưa kiểm tra",
+        "qa.latest": "Mới nhất",
+        "qa.supersededBy": "Đã được thay bằng {commit}",
+        "qa.supersededByBuild": "Đã được thay bằng {commit} ({build})",
+        "qa.commit": "Commit {commit}",
+        "qa.build": "Bản build {build}",
+        "qa.branch": "Nhánh {branch}",
+        "qa.reportId": "Mã báo cáo QA",
+        "qa.author": "bởi {author}",
+        "qa.resultsLabel": "Kết quả trên commit {commit}",
+        "qa.kind.text": "Văn bản",
+        "qa.kind.image": "Hình ảnh",
+        "qa.evidenceOpen": "Mở bằng chứng: {title}",
+        "qa.evidenceClose": "Đóng bằng chứng: {title}",
+        "qa.evidenceFrom": "Bằng chứng từ báo cáo {id} · commit {commit}",
+        "qa.evidenceFromBuild": "Bằng chứng từ báo cáo {id} · commit {commit} · bản build {build}",
+        "qa.evidenceSuperseded": "Đã bị thay thế — đây không phải báo cáo mới nhất. Báo cáo mới nhất là trên {commit}.",
+        "qa.evidenceCurrent": "Thuộc báo cáo mới nhất.",
+        "qa.evidenceLoading": "Đang tải bằng chứng…",
+        "qa.imageAlt": "{title} (ảnh chụp từ commit {commit})",
+        "error.unknown-evidence": "Không tìm thấy bằng chứng này.",
+        "error.invalid-evidence-id": "Mã bằng chứng không hợp lệ.",
+        "error.invalid-qa-report": "Báo cáo QA không hợp lệ.",
+        "error.unknown-commit": "Commit này không có trong kho mã.",
+        "error.invalid-qa-report-id": "Mã báo cáo QA không hợp lệ.",
+        "error.unknown-qa-report": "Không tìm thấy báo cáo QA này.",
         "removed.title": "Nhiệm vụ đã gỡ",
         "removed.hint": "Các nhiệm vụ mà sổ vẫn theo dõi nhưng ROADMAP.md không còn liệt kê.",
         "removed.release": "Thu hồi nhiệm vụ {id}",
@@ -2736,6 +2804,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-revision-open .rb-btn{align-self:flex-start}
 .rb-revision-body{max-height:320px;padding:6px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
 .rb-compare{display:flex;flex-direction:column;gap:6px}
+.rb-qa-results{margin:6px 0 0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:6px}
+.rb-qa-result{display:flex;flex-direction:column;gap:4px}
+.rb-qa-criterion{white-space:pre-wrap;overflow-wrap:anywhere}
+.rb-qa-evidence-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.rb-qa-evidence{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.rb-qa-image{display:block;max-width:100%;height:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base)}
+.rb-qa-stale{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
+.rb-qa-superseded{color:var(--dsw-alias-state-warn-primary)}
+.rb-qa-old{opacity:.92}
 .rb-diff{list-style:none;margin:0;padding:4px 0;max-height:360px;overflow:auto;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
 .rb-diff-line{display:grid;grid-template-columns:16px 1fr;padding:0 6px;white-space:pre-wrap}
 .rb-diff-mark{user-select:none;color:var(--dsw-alias-label-tertiary)}
@@ -3628,9 +3705,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       const revisions = handlers?.revisions
       const groups = revisions === undefined ? [] : revisionGroups(revisions.state.list, task.id)
-      if (groups.length > 0) {
-        children.push(h(RevisionSection, { key: 'revisions', groups, state: revisions.state, controls: revisions.controls, t }))
-      }
+      if (groups.length > 0) children.push(h(RevisionSection, { key: 'revisions', groups, state: revisions.state, controls: revisions.controls, t }))
+      children.push(...qaCardChildren(handlers, task, t)) // M5.1: client/650-qa-reports.js
 
       if (task.status === 'review') {
         children.push(h(ReviewBox, {
@@ -4329,7 +4405,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      */
     function taskHandlers({
       store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-      startingId, setStartingId, startRun, revisions, openFeedback,
+      startingId, setStartingId, startRun, revisions, qaReports, openFeedback,
     }) {
       const canOpen = typeof openSession === 'function'
       const handlers = {
@@ -4350,8 +4426,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         ownTaskId: null,
         startingId,
         openFeedback,
-        revisions: projectId !== null && view?.project?.projectId === projectId && revisions?.state?.projectId === projectId
-          ? { state: revisions.state, controls: revisions.controls } : undefined,
+        revisions: projectId !== null && view?.project?.projectId === projectId && revisions?.state?.projectId === projectId ? { state: revisions.state, controls: revisions.controls } : undefined,
+        qaReports: qaHandle(projectId, view, qaReports), // M5.1: client/650-qa-reports.js
       }
       if (capabilities?.start !== true) return { handlers, begin: null }
       /** Start (new session) or Claim here (this session); errors render from actionError. */
@@ -4418,7 +4494,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       // M3.3: the project's revisions, re-read on every BoardView
       // (the Host republishes after a submission or a decision).
-      const revisions = useRevisions(projectId, state.view)
+      const revisions = useRevisions(projectId, state.view), qaReports = useQaReports(projectId, state.view)
 
       // Whether this Host can start sessions: asked once per mount, cached per page load.
       useCapabilities(setCapabilities)
@@ -4476,7 +4552,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const milestones = usableMilestones(view)
       const { handlers, begin } = taskHandlers({
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-        startingId, setStartingId, startRun, revisions,
+        startingId, setStartingId, startRun, revisions, qaReports,
         openFeedback: (milestoneId, taskId) => updateInboxes(current => ({
           ...current, [milestoneId]: { nonce: ++captureRequests, sourceTaskId: taskId ?? null },
         })),
@@ -5508,7 +5584,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const view = state.view
       const viewProject = view !== null && view?.project?.projectId === projectId ? projectId : null
       const attention = useAttention(viewProject, view)
-      const revisions = useRevisions(viewProject, view)
+      const revisions = useRevisions(viewProject, view), qaReports = useQaReports(viewProject, view)
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState(null)
       const [actionError, setActionError] = useState(null)
@@ -5752,7 +5828,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }, [projectId, view?.updatedAt])
       const { handlers, begin } = taskHandlers({
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-        startingId, setStartingId, startRun, revisions,
+        startingId, setStartingId, startRun, revisions, qaReports,
         openFeedback: (milestoneId, taskId) => setFeedback({ milestoneId, taskId: taskId ?? null, nonce: ++captureRequests }),
       })
       if (compact && begin !== null) {
@@ -6370,6 +6446,238 @@ textarea.rb-input{min-height:54px;resize:vertical}
         open ? h(AgentLinks, { key: `links:${projectId}`, projectId, t }) : null)
     }
 
+    /* ── QA reports (M5.1) ────────────────────────────────────────────────── */
+
+    const emptyQaReports = (projectId = null) => ({ projectId, list: [], loaded: false, loadError: null, evidence: new Map() })
+
+    /**
+     * One project's QA reports on the board: the summaries (GET
+     * /projects/:id/qa-reports, newest first per task) re-read on every
+     * BoardView, and each evidence item's content on demand. Reports and
+     * evidence are immutable, so a loaded item is kept.
+     */
+    function createQaReportStore(projectId, onChange, timeoutMs = 10_000) {
+      const state = emptyQaReports(projectId)
+      const base = `/projects/${encodeURIComponent(projectId)}`
+      const loads = new Map()
+      let active = true
+      let listing = null
+      let dirty = false
+      const publish = () => {
+        if (active) onChange({ ...state, evidence: new Map(state.evidence) })
+      }
+
+      function refresh() {
+        if (!active) return Promise.resolve()
+        if (listing !== null) {
+          dirty = true
+          return listing.done
+        }
+        dirty = false
+        const read = boundedAttentionRequest(`${base}/qa-reports`, timeoutMs)
+        listing = read
+        read.done = read.result.then((payload) => {
+          if (listing !== read) return
+          if (!Array.isArray(payload?.reports)) throw new BoardError('request', 'Invalid QA report list.')
+          state.list = payload.reports
+          state.loaded = true
+          state.loadError = null
+          publish()
+        }).catch((error) => {
+          if (listing !== read) return
+          state.loadError = error
+          publish()
+        }).finally(() => {
+          if (listing !== read) return
+          listing = null
+          if (dirty) return refresh()
+        })
+        return read.done
+      }
+
+      /** Read one evidence item once; a failure can be retried by asking again. */
+      function loadEvidence(id) {
+        if (!active) return Promise.resolve()
+        const known = state.evidence.get(id)
+        if (typeof known?.content === 'string') return Promise.resolve()
+        if (loads.has(id)) return loads.get(id).done
+        const read = boundedAttentionRequest(`${base}/qa-evidence/${encodeURIComponent(id)}`, timeoutMs)
+        loads.set(id, read)
+        state.evidence.set(id, { loading: true })
+        publish()
+        read.done = read.result.then((row) => {
+          if (!active) return
+          if (row?.id !== id || typeof row.content !== 'string' || typeof row.report?.id !== 'string') throw new BoardError('request', 'Invalid evidence.')
+          state.evidence.set(id, row)
+        }).catch((error) => {
+          if (active) state.evidence.set(id, { error })
+        }).finally(() => {
+          loads.delete(id)
+          publish()
+        })
+        return read.done
+      }
+
+      return { refresh, loadEvidence, dispose: () => {
+        active = false
+        listing?.cancel()
+        listing = null
+        for (const read of loads.values()) read.cancel()
+        loads.clear()
+      } }
+    }
+
+    /** One task's reports, newest first (the list arrives that way per task). */
+    const qaReportsOf = (list, taskId) => (Array.isArray(list) ? list : []).filter(row => row?.taskId === taskId && typeof row.id === 'string' && Array.isArray(row.results))
+
+    /** The first 7 characters of a commit, for labels (the full sha is in the title). */
+    const shortSha = commit => String(commit ?? '').slice(0, 7)
+    const QA_TONES = { pass: 'done', fail: 'blocked', 'not-checked': 'todo', incomplete: 'review' }
+
+    /** Pass / Fail / Not checked for a result, or Passed / Failed / Incomplete for a report. */
+    function QaBadge({ kind, value, t }) {
+      const known = Object.hasOwn(QA_TONES, value) && (kind === 'result' ? value !== 'incomplete' : value !== 'not-checked') ? value : null
+      if (known === null) return h('span', { className: 'rb-chip' }, String(value ?? ''))
+      return h('span', { className: `rb-badge rb-st-${QA_TONES[known]}`, 'data-qa': `${kind}-${known}` },
+        h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`qa.${kind}.${known}`))
+    }
+
+    /** Latest, or Superseded by <sha> (<build>). */
+    function QaStanding({ report, t }) {
+      if (report.latest === true) return h('span', { className: 'rb-chip rb-chip-done', 'data-qa': 'latest' }, t('qa.latest'))
+      const next = report.supersededBy
+      const commit = shortSha(next?.commit)
+      return h('span', { className: 'rb-chip rb-qa-superseded', 'data-qa': 'superseded', title: next?.commit ?? '' },
+        typeof next?.build === 'string' && next.build !== '' ? t('qa.supersededByBuild', { commit, build: next.build }) : t('qa.supersededBy', { commit }))
+    }
+
+    /**
+     * An opened evidence item: which report, commit and build it comes from,
+     * whether that report is still the latest (read from the current list, so
+     * a newer report marks it superseded at once), then the content — text as
+     * plain text, an image only as a PNG/JPEG/GIF/WebP data URL.
+     */
+    function QaEvidenceBody({ entry, item, reports, t }) {
+      if (entry === undefined || entry.loading === true) return h('p', { className: 'rb-caption', role: 'status' }, t('qa.evidenceLoading'))
+      if (entry.error !== undefined) return h(ErrorLine, { error: entry.error, t })
+      const from = entry.report
+      const standing = reports.find(row => row.id === from.id) ?? from
+      // Current only if both the list and the evidence's own answer say so: either may be the newer read.
+      const latest = standing.latest === true && from.latest === true
+      // The newest report known to either read; never this report's own commit.
+      const newest = reports.find(row => row.taskId === from.taskId && row.latest === true && row.id !== from.id)
+      const latestCommit = latest ? from.commit : (newest?.commit ?? from.supersededBy?.commit ?? standing.supersededBy?.commit)
+      const header = typeof from.build === 'string' && from.build !== ''
+        ? t('qa.evidenceFromBuild', { id: from.id, commit: from.commit, build: from.build })
+        : t('qa.evidenceFrom', { id: from.id, commit: from.commit })
+      const image = entry.kind === 'image' && /^image\/(png|jpeg|gif|webp)$/.test(String(entry.mediaType ?? ''))
+      return h('div', { className: 'rb-qa-evidence', 'data-evidence-id': entry.id },
+        h('p', { className: 'rb-caption rb-mono' }, header),
+        latest
+          ? h('p', { className: 'rb-caption', 'data-qa': 'evidence-current' }, t('qa.evidenceCurrent'))
+          : h('p', { className: 'rb-notice rb-qa-stale', role: 'note', 'data-qa': 'evidence-superseded' }, t('qa.evidenceSuperseded', { commit: shortSha(latestCommit) })),
+        image
+          ? h('img', { className: 'rb-qa-image', src: `data:${entry.mediaType};base64,${entry.content}`, alt: t('qa.imageAlt', { title: item.title, commit: shortSha(from.commit) }) })
+          : h('pre', { className: 'rb-pre rb-revision-body' }, entry.kind === 'image' ? '' : entry.content))
+    }
+
+    function QaEvidenceItemView({ item, open, onToggle, state, reports, t }) {
+      const title = typeof item.title === 'string' ? item.title : ''
+      return h('li', { className: 'rb-qa-evidence-item', 'data-evidence-id': item.id },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('span', { className: 'rb-chip' }, item.kind === 'image' ? t('qa.kind.image') : t('qa.kind.text')),
+          h('button', {
+            type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: onToggle,
+          }, open ? t('qa.evidenceClose', { title }) : t('qa.evidenceOpen', { title }))),
+        open ? h(QaEvidenceBody, { entry: state.evidence?.get(item.id), item, reports, t }) : null)
+    }
+
+    function QaEvidenceItem({ item, state, controls, reports, t }) {
+      const [open, setOpen] = useState(false)
+      return h(QaEvidenceItemView, {
+        item, open, state, reports, t,
+        onToggle: () => {
+          if (!open) void controls?.loadEvidence?.(item.id)
+          setOpen(value => !value)
+        },
+      })
+    }
+
+    /** One report: verdict, standing, commit/build/branch, author, time, summary and its results. */
+    function QaReportView({ report, state, controls, reports, t }) {
+      const at = Number.isFinite(report.at) ? report.at : null
+      const author = typeof report.author === 'string' ? report.author : ''
+      return h('li', { className: `rb-revision rb-qa-report${report.latest === true ? '' : ' rb-qa-old'}`, 'data-qa-report-id': report.id, 'data-commit': report.commit },
+        h('div', { className: 'rb-row rb-wrap' },
+          h(QaBadge, { kind: 'verdict', value: report.verdict, t }),
+          h(QaStanding, { report, t }),
+          h('span', { className: 'rb-chip', title: report.commit }, t('qa.commit', { commit: shortSha(report.commit) })),
+          typeof report.build === 'string' && report.build !== '' ? h('span', { className: 'rb-chip' }, t('qa.build', { build: report.build })) : null),
+        h('div', { className: 'rb-task-meta' },
+          h('span', { className: 'rb-mono', title: t('qa.reportId') }, report.id),
+          h('span', { className: 'rb-mono rb-caption' }, report.commit),
+          typeof report.branch === 'string' && report.branch !== '' ? h('span', { className: 'rb-caption' }, t('qa.branch', { branch: report.branch })) : null,
+          author === '' ? null : h('span', { className: 'rb-mono rb-caption', title: author }, t('qa.author', { author: shortSession(author) })),
+          at === null ? null : h('span', { className: 'rb-caption', title: new Date(at).toISOString?.() ?? '' }, clockTime(at))),
+        typeof report.summary === 'string' && report.summary !== '' ? h('p', { className: 'rb-feedback-text' }, report.summary) : null,
+        h('ol', { className: 'rb-qa-results', 'aria-label': t('qa.resultsLabel', { commit: shortSha(report.commit) }) },
+          report.results.map((row, index) => h('li', { key: `r-${index}`, className: 'rb-qa-result', 'data-result': row.result },
+            h('div', { className: 'rb-row rb-wrap' },
+              h(QaBadge, { kind: 'result', value: row.result, t }),
+              h('span', { className: 'rb-qa-criterion' }, String(row.criterion ?? ''))),
+            typeof row.note === 'string' && row.note !== '' ? h('p', { className: 'rb-caption rb-feedback-text' }, row.note) : null,
+            h('ul', { className: 'rb-qa-evidence-list' }, (Array.isArray(row.evidence) ? row.evidence : []).filter(item => typeof item?.id === 'string')
+              .map(item => h(QaEvidenceItem, { key: item.id, item, state, controls, reports, t })))))))
+    }
+
+    /** A task's QA reports, newest first: collapsed to a count until opened. */
+    function QaSectionView({ reports, open, onToggle, state, controls, t }) {
+      const count = reports.length
+      return h('div', { className: 'rb-revisions rb-qa' },
+        h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: onToggle },
+          open ? t('qa.sectionHide', { count }) : t('qa.sectionShow', { count })),
+        open ? h('ul', { className: 'rb-revision-list', 'aria-label': t('qa.listLabel') },
+          reports.map(report => h(QaReportView, { key: report.id, report, state, controls, reports: state.list ?? reports, t }))) : null,
+        open ? h(ErrorLine, { error: state.loadError, t }) : null)
+    }
+
+    function QaSection({ reports, state, controls, t }) {
+      const [open, setOpen] = useState(false)
+      return h(QaSectionView, { reports, open, state, controls, t, onToggle: () => setOpen(value => !value) })
+    }
+
+    /** One project's QA reports while mounted, re-read on every BoardView (M5.1). */
+    function useQaReports(projectId, view) {
+      const [state, setState] = useState(emptyQaReports)
+      const control = useRef(null)
+      useEffect(() => {
+        if (typeof projectId !== 'string' || projectId === '') return undefined
+        const active = createQaReportStore(projectId, setState)
+        control.current = active
+        setState(emptyQaReports(projectId))
+        return () => {
+          active.dispose()
+          if (control.current === active) control.current = null
+        }
+      }, [projectId])
+      useEffect(() => {
+        void control.current?.refresh()
+      }, [projectId, view])
+      return { state, controls: control.current }
+    }
+
+    /** The card handler for a project's QA reports, or undefined while the list belongs to another project. */
+    function qaHandle(projectId, view, qaReports) {
+      return projectId !== null && view?.project?.projectId === projectId && qaReports?.state?.projectId === projectId
+        ? { state: qaReports.state, controls: qaReports.controls } : undefined
+    }
+
+    /** The QA section a task card shows: nothing until the task has a report. */
+    function qaCardChildren(handlers, task, t) {
+      const qa = handlers?.qaReports
+      const reports = qa === undefined ? [] : qaReportsOf(qa.state.list, task.id)
+      return reports.length === 0 ? [] : [h(QaSection, { key: 'qa', reports, state: qa.state, controls: qa.controls, t })]
+    }
     /* ── registration ─────────────────────────────────────────────────────── */
 
     /**
@@ -6667,6 +6975,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
         revisionRow: RevisionRowView,
         revisionAttachments: RevisionAttachments,
         artifactItem: ArtifactItemView,
+        /** M5.1 QA reports: the controller, the task filter and the views. */
+        qaReportStore: createQaReportStore,
+        emptyQaReports: (projectId) => emptyQaReports(projectId),
+        qaReportsOf: (list, taskId) => qaReportsOf(list, taskId),
+        qaSection: QaSectionView,
+        qaReport: QaReportView,
+        qaEvidenceItem: QaEvidenceItemView,
         compareView: CompareView,
         taskCard: TaskCard,
         /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */

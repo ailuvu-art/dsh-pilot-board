@@ -107,6 +107,13 @@
         revisionRow: RevisionRowView,
         revisionAttachments: RevisionAttachments,
         artifactItem: ArtifactItemView,
+        /** M5.1 QA reports: the controller, the task filter and the views. */
+        qaReportStore: createQaReportStore,
+        emptyQaReports: (projectId) => emptyQaReports(projectId),
+        qaReportsOf: (list, taskId) => qaReportsOf(list, taskId),
+        qaSection: QaSectionView,
+        qaReport: QaReportView,
+        qaEvidenceItem: QaEvidenceItemView,
         compareView: CompareView,
         taskCard: TaskCard,
         /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */
