@@ -14,7 +14,7 @@
  * @typedef {import('./ledger.mjs').LedgerEvent} LedgerEvent
  * @typedef {import('./ledger.mjs').TaskState} TaskState
  * @typedef {import('./ledger.mjs').Claim} Claim
- * @typedef {'todo'|'in_progress'|'blocked'|'review'|'done'} Status
+ * @typedef {'todo'|'in_progress'|'blocked'|'review'|'done'|'dropped'} Status
  * @typedef {{ id: string, title: string, description: string, doneWhen: string|null, depends: string[],
  *             status: Status, claim: Claim|null, chatSessionIds: string[], lastSummary: string|null,
  *             blockerReason: string|null, needsHumanInput: boolean, timeline: LedgerEvent[],
@@ -22,7 +22,7 @@
  *             integration: { outcome: string|null, text: string, at: number, commit?: string, detail?: string }|null,
  *             mergeable: boolean }} TaskView
  * @typedef {{ id: string, title: string, description: string, progress: { done: number, total: number },
- *             tasks: TaskView[] }} MilestoneView
+ *             dropped: { date: string, reason: string }|null, tasks: TaskView[] }} MilestoneView
  * @typedef {{ code: string, message: string, line?: number }} ViewError
  * @typedef {{ projectId: string, repoName: string, baseBranch: string, roadmapPath: string,
  *             baseCommit: string|null, verifyCommand: string }} ProjectView
@@ -64,7 +64,9 @@
  */
 
 import { createHash } from 'node:crypto'
+import { dropView } from './dropped.mjs'
 import { fail, RoadmapError } from './errors.mjs'
+import { markedFeedback, undeliverableMarker } from './feedback-text.mjs'
 import * as gitModule from './git.mjs'
 import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
 import { parseRoadmap, taskIndex } from './parser.mjs'
@@ -88,33 +90,6 @@ const tableChains = new WeakMap()
  * agent until the human approves it or sends feedback.
  */
 const ACTIVE = new Set(['in_progress', 'blocked', 'review'])
-
-/**
- * Text of the `system` release recorded right after a `feedback` that could
- * not be delivered (SPEC §7 step 3). It names the failure so the board shows
- * why the task returned to `todo`, and quotes the feedback so the text is
- * still in the timeline even if the ledger cap later trims the feedback event.
- * @param {string} text the undeliverable feedback
- * @param {string} code delivery failure code
- */
-function undeliverableMarker(text, code) {
-  return `feedback undeliverable: ${code} (feedback text kept: ${JSON.stringify(text)})`
-}
-
-/**
- * The feedback text carried by an undeliverable marker.
- * @param {string} marker @returns {string|null}
- */
-function markedFeedback(marker) {
-  const match = /^feedback undeliverable: [^(]*\(feedback text kept: ([\s\S]*)\)$/.exec(String(marker ?? ''))
-  if (match === null) return null
-  try {
-    const text = JSON.parse(match[1])
-    return typeof text === 'string' ? text : null
-  } catch {
-    return null
-  }
-}
 
 /**
  * Text of the SPEC §7 follow-up message delivered to a claimant session.
@@ -281,12 +256,13 @@ function deriveView(parsed, record) {
 
   /** @type {MilestoneView[]} */
   const milestones = parsed.milestones.map((milestone) => {
-    const tasks = milestone.tasks.map(taskView)
+    const { dropped, tasks } = dropView(milestone.dropped, milestone.tasks.map(taskView))
     return {
       id: milestone.id,
       title: milestone.title,
       description: milestone.description,
       progress: { done: tasks.filter((task) => task.status === 'done').length, total: tasks.length },
+      dropped,
       tasks,
     }
   })
@@ -810,6 +786,7 @@ export function createRoadmapService({
    */
   function assertClaimable(view, taskId, sessionId) {
     const target = findTask(view, taskId)
+    if (target.task.status === 'dropped') throw fail('milestone-dropped', `task ${taskId} is in dropped milestone ${target.milestone?.id ?? ''}; restore the milestone first`)
     if (target.task.status !== 'todo' || target.task.claim !== null) {
       throw fail('already-claimed', `task ${taskId} is already claimed${target.task.claim ? ` by session ${target.task.claim.sessionId}` : ''} (${target.task.status})`)
     }

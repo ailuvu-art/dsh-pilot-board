@@ -161,7 +161,7 @@ test('every locale fragment exists in en and vi with the same keys', () => {
  */
 const LINE_LIMIT = 600
 const LEGACY_CAPS = new Map([
-  ['src/core/service.mjs', 1366],
+  ['src/core/service.mjs', 1343],
   ['client/630-task-chat.js', 971],
   ['client/600-components.js', 898],
   ['client/610-milestone-feedback-ui.js', 832],
