@@ -955,6 +955,15 @@ test('a block marked as needing human input is exposed on the TaskView only whil
   assert.equal(resumed.task.status, 'in_progress')
 })
 
+test('a marked block from a session that does not hold the claim is rejected and leaves no badge', async () => {
+  const { service, projectId } = setup()
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  await rejectsWith(() => service.block({ ...B(), taskId: 'M1.1', text: 'Which option?', needsHumanInput: true }), 'not-claim-holder')
+  const view = task(service.view(projectId), 'M1.1')
+  assert.equal(view.status, 'in_progress')
+  assert.equal(view.needsHumanInput, false)
+})
+
 test('a human-input block is cleared when the task is released', async () => {
   const { service, projectId } = setup()
   const op = { ...A(), taskId: 'M1.1' }

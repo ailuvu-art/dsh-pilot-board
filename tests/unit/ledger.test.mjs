@@ -873,6 +873,15 @@ describe('block with needsHumanInput', () => {
     assert.equal('needsHumanInput' in stateOf(events), false)
   })
 
+  test('a marked block from a session that does not hold the claim is rejected and marks nothing', () => {
+    const events = inProgress()
+    throwsCode(() => applyCommand(events, block({ sessionId: 'agent-2', needsHumanInput: true }), ctx()), 'not-claim-holder')
+    // A hand-written non-holder event is kept in the timeline but changes nothing.
+    const smuggled = [...events, { seq: 99, taskId: 'M1.1', kind: 'block', actor: 'agent', sessionId: 'agent-2', text: 'x', needsHumanInput: true, at: 99 }]
+    assert.equal(statusOf(smuggled), 'in_progress')
+    assert.equal('needsHumanInput' in stateOf(smuggled), false)
+  })
+
   test('an old hand-written ledger without the field folds exactly as before', () => {
     const old = [
       { seq: 1, taskId: 'M1.1', kind: 'claim', actor: 'agent', sessionId: 'agent-1', at: 1 },
