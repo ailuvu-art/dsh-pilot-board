@@ -2,33 +2,20 @@
  * Agent file and model-map proposals (spec 2026-12-01-master-agent §4). Drafting
  * only reads the agents port; Confirm applies through it (create, update, remove,
  * setModel), so the agents service's hash checks decide whether the file changed.
- * Field rules mirror the agents feature (src/features/agents/directory.mjs), which
- * a feature may not import: an invalid draft is `proposal-invalid` with no card.
+ * Field rules are the agents feature's (src/core/agent-fields.mjs): an invalid
+ * draft is `proposal-invalid` with no card.
  */
+import { fieldsError, normalizeBody } from '../../core/agent-fields.mjs'
 import { fail } from './errors.mjs'
 import { lineDiff } from './roadmap-edit.mjs'
 
 export const AGENT_KINDS = Object.freeze(['agent-upsert', 'agent-remove', 'model-map'])
-const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const CONTROL = /[\u0000-\u001f\u007f]/
 const STALE_FILE = 'The agent file changed since this proposal was drafted.'
 
-const normalizeBody = text => String(text ?? '').replace(/^(?:[ \t]*\r?\n)+/, '').replace(/\s+$/, '')
-
-/** Why the fields cannot be saved, or null; the agents service's rules. */
-export function agentFieldsError({ name, description, body }) {
-  if (typeof name !== 'string' || name === '') return 'name is required'
-  if (name.length > 64) return 'name is longer than 64 characters'
-  if (!NAME.test(name)) return 'name may contain only a-z, 0-9 and single "-", not at either end'
-  if (typeof description !== 'string' || description.trim() === '') return 'description (the purpose) is required'
-  if (description.length > 1024) return 'description is longer than 1024 characters'
-  if (CONTROL.test(description)) return 'description must be one line without control characters'
-  if (!description.isWellFormed()) return 'description is not valid Unicode'
-  if (typeof body !== 'string' || body.trim() === '') return 'instructions (body) are required'
-  if (Buffer.byteLength(body, 'utf8') > 16 * 1024) return 'instructions are longer than 16384 bytes'
-  if (!body.isWellFormed()) return 'instructions are not valid Unicode'
-  if (body.includes('\u0000')) return 'instructions must not contain NUL characters'
-  return null
+/** Why the fields cannot be saved, or null; the agents service's rules, naming the tool's `body` field. */
+export function agentFieldsError(fields) {
+  const error = fieldsError(fields)
+  return error === null ? null : error.replace(/^instructions\b/, 'instructions (body)')
 }
 
 /** The file as the agents service writes it (frontmatter extras of the current file are not shown). */
@@ -54,7 +41,7 @@ export async function agentProposal({ agents, projectId, input, validSelection, 
   const find = name => list.find(a => a.name === name) ?? null
 
   if (kind === 'agent-upsert') {
-    const next = { name: input.name, description: typeof input.description === 'string' ? input.description.trim() : input.description, body: typeof input.body === 'string' ? normalizeBody(input.body) : input.body }
+    const next = { name: typeof input.name === 'string' ? input.name.trim() : input.name, description: typeof input.description === 'string' ? input.description.trim() : input.description, body: typeof input.body === 'string' ? normalizeBody(input.body) : input.body }
     const invalid = agentFieldsError(next)
     if (invalid !== null) throw fail('proposal-invalid', `Agent ${String(input.name)}: ${invalid}.`)
     const current = find(next.name)
@@ -109,11 +96,15 @@ export async function agentProposal({ agents, projectId, input, validSelection, 
  */
 export function agentAppliers({ agents, writeMasterModel, masterModel }) {
   const STALE_CODES = new Set(['agent-conflict', 'agent-not-found', 'agent-invalid'])
+  // The agents service no longer accepts the draft (its validation rules or
+  // input shape); the card must not stay pending, so it is stale with that reason.
+  const REJECTED_CODES = new Set(['invalid-agent', 'invalid-model'])
   async function guarded(fn, stale, reason = () => STALE_FILE) {
     let answer
     try {
       answer = await fn()
     } catch (error) {
+      if (REJECTED_CODES.has(error?.code)) return stale(`The agents service rejected the change: ${error.message}`)
       if (STALE_CODES.has(error?.code) || error?.code === 'model-unavailable' || error?.code === 'master-model-unavailable') return stale(reason(error))
       throw error
     }

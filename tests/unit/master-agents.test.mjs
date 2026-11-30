@@ -214,3 +214,22 @@ test('model-map is stale when the model left the catalog before Confirm', async 
   await assert.rejects(f.master.confirm('p1', map.id), { code: 'proposal-stale', message: /unavailable/ })
   assert.equal((await f.master.info('p1')).model.kind, 'default')
 })
+
+test('Confirm is stale, not stuck pending, when the agents service rejects the draft as invalid-agent', async () => {
+  const f = await opened()
+  const p = await f.master.proposeAgent(caller, { kind: 'agent-upsert', name: 'reviewer', description: 'R2', body: 'New.' })
+  f.master.__ports.agents.update = async () => { throw Object.assign(new Error('description is longer than 512 characters'), { code: 'invalid-agent' }) }
+  await assert.rejects(f.master.confirm('p1', p.id), { code: 'proposal-stale', message: /rejected the change: description is longer than 512 characters/ })
+  assert.equal(f.master.proposals.get('p1', p.id).status, 'stale')
+  assert.equal(f.files.get('reviewer').description, 'R')
+  assert.match(f.delivered.at(-1).text, /is stale: The agents service rejected the change/)
+})
+
+test('the proposed agent name is trimmed like the agents service does on create', async () => {
+  const f = await opened()
+  const p = await f.master.proposeAgent(caller, { kind: 'agent-upsert', name: '  qa ', description: 'QA', body: 'Verify.' })
+  assert.equal(JSON.parse(p.payload).name, 'qa')
+  assert.equal(p.summary, 'Create agent qa')
+  await f.master.confirm('p1', p.id)
+  assert.ok(f.files.has('qa'))
+})

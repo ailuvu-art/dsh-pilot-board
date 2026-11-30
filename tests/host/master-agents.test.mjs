@@ -136,6 +136,9 @@ test('create, model map and remove apply through the agents service on Confirm',
     const qa = (await f.agents.list(f.projectId)).find(a => a.name === 'qa')
     assert.deepEqual([qa.model, qa.status], [{ kind: 'route', provider: 'p', model: 'big', reasoningEffort: 'high' }, 'ready'])
     assert.match(await f.call('master_propose_model_map', { agent: 'qa', selection: { kind: 'route', provider: 'p', model: 'nope' } }), /^Error proposal-invalid:/)
+    for (const selection of [{ kind: 'route', provider: 'p' }, { kind: 'route', model: 'big' }, { kind: 'route', provider: ' ', model: 'big' }]) {
+      assert.match(await f.call('master_propose_model_map', { agent: 'qa', selection }), /^Error proposal-invalid: selection kind "route" needs "provider" and "model" \(plus optional "reasoning_effort"\)/)
+    }
 
     const clearText = await f.call('master_propose_model_map', { agent: 'qa', selection: { kind: 'none' } })
     assert.match(clearText, /^-p\/big \(high\)\n\+not assigned$/m)

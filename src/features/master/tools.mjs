@@ -1,4 +1,6 @@
 /** master_* tools: read tools, roadmap and agent proposal tools, and supervise tools. */
+import { fail } from './errors.mjs'
+
 const read = (name, description, method, label) => ({ name, description, method, label })
 const READS = [
   read('master_board_status', 'Master only. Milestones with progress, tasks with status and claimant, questions waiting for the human, blocked tasks and dropped milestones, from the live board.', 'masterStatusText', 'Read board status'),
@@ -39,10 +41,14 @@ const selectionSchema = {
   description: 'kind "default": the DSH default model; kind "route": provider + model (+ optional reasoning_effort) from the live catalog; kind "none": clear an agent mapping (for master, the DSH default).',
   properties: { kind: { type: 'string', enum: ['default', 'route', 'none'] }, provider: str, model: str, reasoning_effort: str },
 }
-const selectionOf = s => (s === null || typeof s !== 'object' ? s
-  : s.kind === 'none' ? null
-    : s.kind === 'route' ? { kind: 'route', provider: s.provider, model: s.model, ...(s.reasoning_effort === undefined ? {} : { reasoningEffort: s.reasoning_effort }) }
-      : { kind: s.kind })
+const blank = v => typeof v !== 'string' || v.trim() === ''
+function selectionOf(s) {
+  if (s === null || typeof s !== 'object') return s
+  if (s.kind === 'none') return null
+  if (s.kind !== 'route') return { kind: s.kind }
+  if (blank(s.provider) || blank(s.model)) throw fail('proposal-invalid', 'selection kind "route" needs "provider" and "model" (plus optional "reasoning_effort") from the live catalog.')
+  return { kind: 'route', provider: s.provider, model: s.model, ...(s.reasoning_effort === undefined ? {} : { reasoningEffort: s.reasoning_effort }) }
+}
 const AGENT_PROPOSALS = [
   {
     name: 'master_propose_agent_upsert', label: a => `Propose agent ${String(a?.name ?? '')}`,
