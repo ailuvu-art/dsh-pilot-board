@@ -420,6 +420,9 @@ window.__ModuleLoader__.load({
         'kanban.chipLabel': '{id} {title}, {done} of {total} done',
         'kanban.filtered': 'Showing {shown} of {total} tasks',
         'kanban.clearFilters': 'Clear filters',
+        'kanban.filters': 'Filters',
+        'kanban.filtersActive': 'Filters, {count} active',
+        'kanban.noResults': 'No tasks match these filters.',
         'kanban.progress': '{done}/{total} done · {percent}%',
         'kanban.segments': 'Tasks by column: {summary}',
         'kanban.cardLabel': '{id}: {title} ({column})',
@@ -822,6 +825,9 @@ window.__ModuleLoader__.load({
         'kanban.chipLabel': '{id} {title}, đã xong {done}/{total}',
         'kanban.filtered': 'Đang hiện {shown}/{total} nhiệm vụ',
         'kanban.clearFilters': 'Xóa bộ lọc',
+        'kanban.filters': 'Bộ lọc',
+        'kanban.filtersActive': 'Bộ lọc, {count} đang bật',
+        'kanban.noResults': 'Không có nhiệm vụ nào khớp bộ lọc.',
         'kanban.progress': '{done}/{total} đã xong · {percent}%',
         'kanban.segments': 'Nhiệm vụ theo cột: {summary}',
         'kanban.cardLabel': '{id}: {title} ({column})',
@@ -2624,7 +2630,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-diff-add .rb-diff-mark,.rb-diff-del .rb-diff-mark{color:inherit}
 .rb-kb{position:relative;box-sizing:border-box;display:flex;flex-direction:column;flex:1 1 auto;height:100%;min-height:0;min-width:0;overflow:hidden;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);overflow-wrap:anywhere}
 .rb-kb-head{display:flex;flex-direction:column;gap:8px;padding:12px 16px;padding-top:calc(12px + var(--dsh-frame-top-clearance, 0px));border-bottom:1px solid var(--dsw-alias-border-l1)}
-.rb-kb-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.rb-kb-top{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.rb-kb-tools{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto}
+.rb-kb-tool{position:relative;width:32px;min-width:32px;height:32px;padding:0;border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-secondary)}
+.rb-kb-tool:hover:not(:disabled){color:var(--dsw-alias-label-primary)}
+.rb-kb-tool[aria-expanded=true],.rb-kb-tool-active{border-color:var(--dsw-alias-border-selected);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.rb-kb .rb-kb-tool:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:2px}
+.rb-kb-toolglyph{display:inline-flex}
+.rb-kb-badge{position:absolute;top:-6px;right:-6px;box-sizing:border-box;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-on-color);font-size:10px;font-weight:700;line-height:16px;text-align:center}
+.rb-kb-pop{position:absolute;top:calc(100% + 6px);right:0;z-index:6;box-sizing:border-box;width:min(360px,100%);max-height:min(320px,60vh);overflow:auto;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px;border-radius:var(--dsw-radius-md);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-overlay);box-shadow:0 8px 24px var(--dsw-alias-bg-mask-1)}
+.rb-kb-noresults{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .rb-kb-project{max-width:240px}
 .rb-kb-title{margin:0;font-size:15px;font-weight:600;line-height:1.3;min-width:0;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rb-kb-ellipsis{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2700,7 +2715,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-compact{width:100%;height:auto;overflow:clip auto;overscroll-behavior-x:contain}
 .rb-kb-compact .rb-kb-head{padding:8px 10px}
 .rb-kb-sidebar .rb-btn,.rb-kb-compact .rb-select,.rb-kb-compact .rb-kb-search,.rb-kb-compact .rb-kb-chip,.rb-kb-compact .rb-kb-expand{min-height:32px}
-.rb-kb-compact .rb-kb-full{align-self:flex-start}
 .rb-kb-jumps{display:flex;flex:none;flex-wrap:wrap;gap:4px;padding:4px 10px}
 .rb-kb-compact .rb-kb-jump{min-height:44px;display:inline-flex;align-items:center;gap:4px}
 .rb-kb-jump svg{color:var(--rb-tone)}
@@ -2723,6 +2737,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-compact.rb-kb-chatopen>:not(.rb-kb-chat){display:none}
 .rb-kb-compact .rb-kb-chat{position:relative;top:auto;right:auto;bottom:auto;width:100%;flex:1 1 auto;min-height:360px;border-left:0}
 @media (max-width:900px){.rb-kb-chatopen:not(.rb-kb-compact)>:not(.rb-kb-chat){margin-right:0;visibility:hidden}.rb-kb-chatopen:not(.rb-kb-compact) .rb-kb-chat{width:100%;border-left:0}}
+@keyframes rb-kb-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:no-preference){.rb-kb-spin{animation:rb-kb-spin 1s linear infinite}}
 @media (prefers-reduced-motion:reduce){.rb-kb *{transition:none!important;animation:none!important}}
 `
     let ownsStyle = false
@@ -4571,6 +4587,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
       search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M21 21l-4.3-4.3'],
       chevron: ['M9 6l6 6-6 6'],
       alert: ['M12 3l10 18H2z', 'M12 10v5', 'M12 18h.01'],
+      // Toolbar: a funnel (Filter), two chasing arrows (Reload, unlike `run`'s one), outward corners (Open full board).
+      filter: ['M3 4h18l-7 8.5V19l-4 2v-8.5z'],
+      refresh: ['M20.5 9A8.5 8.5 0 0 0 5.6 6.1L3 8.5', 'M3 3.5v5h5', 'M3.5 15a8.5 8.5 0 0 0 14.9 2.9L21 15.5', 'M21 20.5v-5h-5'],
+      expand: ['M14 3h7v7', 'M21 3l-7 7', 'M10 21H3v-7', 'M3 21l7-7'],
     }
     const COLUMN_GLYPH = { locked: 'lock', ready: 'play', running: 'run', review: 'eye', done: 'check' }
 
@@ -5078,8 +5098,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       body)
     }
 
-    /** Header: project picker, title, base, live status, progress by column, Reload. */
-    function KanbanHeader({ state, projects, model, busy, onSelectProject, onReload, t }) {
+    /** Header: project picker, title, base, live status, progress by column, then the toolbar (children). */
+    function KanbanHeader({ state, projects, model, onSelectProject, t, children }) {
       const view = state.view
       const projectId = state.projectId
       const known = projectId === null || projects.some(project => project.projectId === projectId) ? projects
@@ -5111,9 +5131,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
             ? h('span', { key: id, className: `rb-kb-c-${id}`, style: { flex: `${model.totals[id]} 1 0` } })
             : null))),
         view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total: model.total, percent })),
-        h('button', { type: 'button', className: 'rb-btn', disabled: busy || projectId === null, onClick: onReload },
-          busy ? t('reloading') : t('reload')))
+        children)
     }
+
+    /** Ids that tie each board's toolbar buttons to what they control (several boards can be mounted). */
+    let toolbarIds = 0
 
     /**
      * The board for one project store: header, filters, five columns, drawer.
@@ -5157,6 +5179,44 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // The task whose chat pane is open; the drawer selection, filters and scroll survive it.
       const [chatId, setChatId] = useState(null)
       const chatReturn = useRef(null)
+      // Toolbar: Search reveals its field, Filter opens a popover of milestone chips.
+      const [searchOpen, setSearchOpen] = useState(false)
+      const [filterOpen, setFilterOpen] = useState(false)
+      const [toolIds] = useState(() => {
+        toolbarIds += 1
+        return { search: `rb-kb-search-${toolbarIds}`, filter: `rb-kb-filter-${toolbarIds}` }
+      })
+      const searchButtonRef = useRef(null)
+      const filterButtonRef = useRef(null)
+      const popoverRef = useRef(null)
+      const focusSearch = useRef(false)
+      /** Reveal the search field and focus it (now if it is mounted, else once it is). */
+      const openSearch = () => {
+        setSearchOpen(true)
+        if (searchRef.current !== null && searchRef.current !== undefined) searchRef.current.focus?.()
+        else focusSearch.current = true
+      }
+      useEffect(() => {
+        if (!focusSearch.current || searchRef.current === null || searchRef.current === undefined) return
+        focusSearch.current = false
+        searchRef.current.focus?.()
+      })
+      const closeFilter = (restore) => {
+        setFilterOpen(false)
+        if (restore) filterButtonRef.current?.focus?.()
+      }
+      // An open popover closes on a pointer press anywhere outside it and its button.
+      useEffect(() => {
+        const doc = globalThis.document
+        if (!filterOpen || typeof doc?.addEventListener !== 'function') return undefined
+        const onDown = (event) => {
+          const target = event?.target
+          if (popoverRef.current?.contains?.(target) || filterButtonRef.current?.contains?.(target)) return
+          setFilterOpen(false)
+        }
+        doc.addEventListener('pointerdown', onDown, true)
+        return () => doc.removeEventListener?.('pointerdown', onDown, true)
+      }, [filterOpen])
 
       useEffect(() => () => {
         startRun.current.cancelled = true
@@ -5248,7 +5308,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         event.preventDefault?.()
         if (action === 'close') keys.current.close()
         else if (action === 'blur') event.target?.blur?.()
-        else searchRef.current?.focus?.()
+        else openSearch()
       }
       useEffect(() => {
         const doc = globalThis.document
@@ -5316,48 +5376,92 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const reload = () => {
         perform(() => reloadProject(store, projectId)).catch(() => {})
       }
-      const header = h('header', { className: 'rb-kb-head' },
-        h(KanbanHeader, { state, projects, model, busy, onSelectProject, onReload: reload, t }),
+      const clearFilters = () => {
+        setQuery('')
+        setHidden([])
+      }
+      const filtered = model.shown !== model.total
+      // Filters that leave nothing: say so (with a way out) instead of five empty columns.
+      const noResults = filtered && model.total > 0 && model.shown === 0
+      const searchVisible = searchOpen || query !== ''
+      const activeFilters = model.chips.filter(chip => chip.hidden).length + (query.trim() === '' ? 0 : 1)
+      const filterName = activeFilters === 0 ? t('kanban.filters') : t('kanban.filtersActive', { count: activeFilters })
+      const reloadName = busy ? t('reloading') : t('reload')
+      const onFilterKey = (event) => {
+        if (event?.key !== 'Escape' || !filterOpen) return
+        event.preventDefault?.()
+        event.stopPropagation?.()
+        closeFilter(true)
+      }
+      const clearButton = () => h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: clearFilters }, t('kanban.clearFilters'))
+      const tools = h('div', { className: 'rb-kb-tools' },
+        view === null ? null : h('button', {
+          type: 'button', ref: searchButtonRef, className: `rb-btn rb-kb-tool${searchVisible ? ' rb-kb-tool-active' : ''}`,
+          'aria-label': t('kanban.search'), title: t('kanban.search'), 'aria-expanded': searchVisible,
+          'aria-controls': toolIds.search, 'aria-keyshortcuts': '/',
+          // Never hide an active query: with text the toggle only refocuses the field.
+          onClick: () => (searchVisible && query === '' ? setSearchOpen(false) : openSearch()),
+        }, h(Glyph, { name: 'search', size: 16 })),
+        view === null ? null : h('button', {
+          type: 'button', ref: filterButtonRef, className: `rb-btn rb-kb-tool${activeFilters > 0 ? ' rb-kb-tool-active' : ''}`,
+          'aria-label': filterName, title: filterName, 'aria-expanded': filterOpen, 'aria-haspopup': 'dialog',
+          'aria-controls': toolIds.filter, onKeyDown: onFilterKey,
+          onClick: () => setFilterOpen(value => !value),
+        }, h(Glyph, { name: 'filter', size: 16 }),
+        activeFilters === 0 ? null : h('span', { className: 'rb-kb-badge', 'aria-hidden': 'true' }, String(activeFilters))),
+        view === null || !filterOpen ? null : h('div', {
+          id: toolIds.filter, ref: popoverRef, className: 'rb-kb-pop', role: 'dialog', 'aria-label': t('kanban.filters'),
+          onKeyDown: onFilterKey,
+        },
+        h('div', { className: 'rb-kb-chips', role: 'group', 'aria-label': t('kanban.milestones') },
+          model.chips.map(chip => h('button', {
+            key: chip.id, type: 'button', className: `rb-kb-chip ${chip.swatch}`, 'aria-pressed': !chip.hidden,
+            title: `${chip.id}: ${chip.title}`,
+            'aria-label': t('kanban.chipLabel', { id: chip.id, title: chip.title, done: chip.done, total: chip.total }),
+            onClick: () => setHidden(current => (current.includes(chip.id) ? current.filter(id => id !== chip.id) : [...current, chip.id])),
+          },
+          h('span', { className: 'rb-kb-swatch', 'aria-hidden': 'true' }),
+          h('span', null, chip.id),
+          h('span', { className: 'rb-caption' }, `${chip.done}/${chip.total}`)))),
+        activeFilters === 0 ? null : clearButton()),
+        h('button', {
+          type: 'button', className: 'rb-btn rb-kb-tool', disabled: busy || projectId === null, 'aria-busy': busy,
+          'aria-label': reloadName, title: reloadName, onClick: reload,
+        }, h('span', { className: busy ? 'rb-kb-toolglyph rb-kb-spin' : 'rb-kb-toolglyph', 'aria-hidden': 'true' },
+          h(Glyph, { name: 'refresh', size: 16 }))),
         compact ? h('button', {
-          type: 'button', className: 'rb-btn rb-kb-full', disabled: projectId === null,
+          type: 'button', className: 'rb-btn rb-kb-tool rb-kb-full', disabled: projectId === null,
+          'aria-label': t('kanban.openFull'), title: t('kanban.openFull'),
           onClick: () => {
             try { onOpenFull(projectId); setActionError(null) }
             catch { setActionError(new BoardError('open-board-failed', t('error.open-board-failed'))) }
           },
-        }, t('kanban.openFull')) : null,
-        view === null ? null : h('div', { className: 'rb-kb-filters' },
-          h('label', { className: 'rb-kb-search' },
+        }, h(Glyph, { name: 'expand', size: 16 })) : null)
+      const header = h('header', { className: 'rb-kb-head' },
+        h(KanbanHeader, { state, projects, model, onSelectProject, t }, tools),
+        view === null || (!searchVisible && !filtered) ? null : h('div', { className: 'rb-kb-filters' },
+          !searchVisible ? null : h('label', { className: 'rb-kb-search', id: toolIds.search },
             h(Glyph, { name: 'search', size: 14 }),
             h('input', {
               ref: searchRef, type: 'search', value: query, placeholder: t('kanban.searchPlaceholder'),
               'aria-label': t('kanban.search'), 'aria-keyshortcuts': '/', autoComplete: 'off', spellCheck: false,
               onChange: (event) => setQuery(String(event.target.value ?? '')),
               onKeyDown: (event) => {
-                if (event.key === 'Escape' && query !== '') {
-                  event.preventDefault?.()
+                if (event.key !== 'Escape') return
+                event.preventDefault?.()
+                // Text first; an empty field folds back into its button.
+                if (query !== '') {
                   setQuery('')
+                  return
                 }
+                setSearchOpen(false)
+                searchButtonRef.current?.focus?.()
               },
             })),
-          h('div', { className: 'rb-kb-chips', role: 'group', 'aria-label': t('kanban.milestones') },
-            model.chips.map(chip => h('button', {
-              key: chip.id, type: 'button', className: `rb-kb-chip ${chip.swatch}`, 'aria-pressed': !chip.hidden,
-              title: `${chip.id}: ${chip.title}`,
-              'aria-label': t('kanban.chipLabel', { id: chip.id, title: chip.title, done: chip.done, total: chip.total }),
-              onClick: () => setHidden(current => (current.includes(chip.id) ? current.filter(id => id !== chip.id) : [...current, chip.id])),
-            },
-            h('span', { className: 'rb-kb-swatch', 'aria-hidden': 'true' }),
-            h('span', null, chip.id),
-            h('span', { className: 'rb-caption' }, `${chip.done}/${chip.total}`)))),
-          model.shown === model.total ? null : h('span', { className: 'rb-row' },
+          // The filter state stays on the board, not only inside the popover.
+          !filtered ? null : h('span', { className: 'rb-row' },
             h('span', { className: 'rb-caption', role: 'status' }, t('kanban.filtered', { shown: model.shown, total: model.total })),
-            h('button', {
-              type: 'button', className: 'rb-btn rb-btn-link',
-              onClick: () => {
-                setQuery('')
-                setHidden([])
-              },
-            }, t('kanban.clearFilters')))),
+            clearButton())),
         view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, onChat: openChat, t }))
 
       const chatOpen = view !== null && chatTask !== undefined
@@ -5389,7 +5493,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
         h(ErrorsBlock, { errors: view.errors, t }),
-        !compact || model.chips.length === 0 ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
+        !compact || model.chips.length === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
           KANBAN_COLUMNS.map(id => {
             const name = t(`kanban.column.${id}`)
             const count = model.columns[id].length
@@ -5400,7 +5504,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
           })),
         model.chips.length === 0
           ? h('p', { className: 'rb-notice rb-kb-notice' }, t('milestones.empty'))
-          : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
+          : noResults
+            ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
+            : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
               key: id, id, cards: model.columns[id], t, busy, startingId, selectedId, compact,
               collapsed: id === 'done' && !doneOpen,
               onToggle: id === 'done' ? () => setDoneOpen(value => !value) : undefined,

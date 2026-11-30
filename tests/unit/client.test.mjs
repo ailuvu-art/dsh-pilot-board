@@ -4793,3 +4793,291 @@ test('human input on the board: the drawer forwards onChat to its attention row'
     hooks.clear()
   }
 })
+
+/* ── compact board toolbar: Search, Filter, Reload, Open full board ────────── */
+
+const TOOLBAR_VIEW = {
+  ...CLAIMANT_VIEW,
+  milestones: [
+    CLAIMANT_VIEW.milestones[0],
+    {
+      id: 'M2', title: 'Second', progress: { done: 0, total: 1 },
+      tasks: [{ id: 'M2.1', title: 'Docs', description: '', doneWhen: null, depends: [], status: 'todo', claim: null, lastSummary: null, timeline: [] }],
+    },
+  ],
+}
+
+/** A KanbanBoard on TOOLBAR_VIEW through the hook harness. */
+function toolbarBoard(extra = {}) {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, TOOLBAR_VIEW)
+  return chatBoardHarness({ store, projects: [], onSelectProject() {}, t, ...extra })
+}
+const toolsOf = tree => walk(walk(tree).find(node => node.props?.className === 'rb-kb-tools'))
+  .filter(node => node.type === 'button')
+const toolNamed = (tree, pattern) => toolsOf(tree).find(node => pattern.test(String(node.props['aria-label'])))
+const searchInput = tree => walk(tree).find(node => node.type === 'input' && node.props.type === 'search')
+const glyphOf = node => walk(node).find(child => child.type?.name === 'Glyph')
+const isGone = (tree, className) => !walk(tree).some(node => node.props?.className === className)
+
+test('toolbar: four labelled icon buttons in compact, three on the full board', () => {
+  for (const [compact, names] of [[true, ['Search tasks', 'Filters', 'Reload', 'Open full board']], [false, ['Search tasks', 'Filters', 'Reload']]]) {
+    const { render, harness } = toolbarBoard(compact ? { compact, onOpenFull() {} } : {})
+    try {
+      const buttons = toolsOf(render())
+      assert.deepEqual(buttons.map(node => node.props['aria-label']), names)
+      for (const button of buttons) {
+        assert.equal(button.props.title, button.props['aria-label'], 'a tooltip matching the name, not the only label')
+        assert.equal(button.props.type, 'button')
+        assert.match(button.props.className, /rb-kb-tool\b/)
+        const glyph = glyphOf(button)
+        assert.ok(glyph, `${button.props['aria-label']} is an icon button`)
+        assert.ok(walk(glyph.type(glyph.props)).filter(node => node.type === 'path').length > 0, `${glyph.props.name} glyph exists`)
+        assert.equal(textOf(button).trim(), '', 'no visible text label')
+      }
+      const names2glyph = Object.fromEntries(buttons.map(node => [node.props['aria-label'], glyphOf(node).props.name]))
+      assert.equal(new Set(Object.values(names2glyph)).size, buttons.length, 'every action has its own glyph')
+    } finally {
+      harness.unmount()
+      hooks.clear()
+    }
+  }
+})
+
+test('toolbar Search: the toggle reveals and focuses the input; Escape clears, then collapses back to the button', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    let search = toolNamed(tree, /^Search tasks$/)
+    assert.equal(search.props['aria-expanded'], false)
+    assert.equal(search.props['aria-keyshortcuts'], '/')
+    assert.equal(typeof search.props['aria-controls'], 'string')
+    assert.equal(searchInput(tree), undefined, 'collapsed: no input')
+    const buttonFocus = []
+    search.props.ref.current = { focus: () => buttonFocus.push('search') }
+    search.props.onClick()
+    tree = render()
+    search = toolNamed(tree, /^Search tasks$/)
+    assert.equal(search.props['aria-expanded'], true)
+    let input = searchInput(tree)
+    assert.ok(input, 'the input is revealed')
+    assert.equal(input.props['aria-label'], 'Search tasks')
+    assert.equal(input.props.placeholder, locales.en['kanban.searchPlaceholder'])
+    const region = walk(tree).find(node => node.props?.id === search.props['aria-controls'])
+    assert.ok(region && walk(region).includes(input), 'aria-controls names the search field')
+    const focused = []
+    input.props.ref.current = { focus: () => focused.push('input') }
+    tree = render()
+    assert.deepEqual(focused, ['input'], 'opening focuses the input')
+    // Escape with text clears and keeps the field.
+    searchInput(tree).props.onChange({ target: { value: 'docs' } })
+    tree = render()
+    let prevented = 0
+    searchInput(tree).props.onKeyDown({ key: 'Escape', preventDefault: () => { prevented += 1 } })
+    tree = render()
+    input = searchInput(tree)
+    assert.equal(input.props.value, '')
+    assert.ok(input, 'still open after clearing')
+    // Escape on the empty field collapses and returns focus to Search.
+    input.props.onKeyDown({ key: 'Escape', preventDefault: () => { prevented += 1 } })
+    tree = render()
+    assert.equal(prevented, 2)
+    assert.equal(searchInput(tree), undefined)
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], false)
+    assert.deepEqual(buttonFocus, ['search'])
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: an active query keeps the field visible; / opens and focuses it', () => {
+  const { render, harness } = toolbarBoard({ compact: true, onOpenFull() {} })
+  try {
+    let tree = render()
+    let prevented = 0
+    tree.props.onKeyDown({ key: '/', target: { tagName: 'DIV' }, preventDefault: () => { prevented += 1 } })
+    tree = render()
+    assert.equal(prevented, 1)
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], true)
+    const focused = []
+    searchInput(tree).props.ref.current = { focus: () => focused.push('input') }
+    tree = render()
+    assert.deepEqual(focused, ['input'], '/ focuses the revealed field')
+    searchInput(tree).props.onChange({ target: { value: 'M2' } })
+    tree = render()
+    // The toggle never hides an active query.
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    assert.ok(searchInput(tree), 'an active filter is never hidden')
+    assert.equal(searchInput(tree).props.value, 'M2')
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], true)
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: a popover holds the milestone chips; Escape and outside click close it', () => {
+  const listeners = new Map()
+  globalThis.document.addEventListener = (type, fn) => listeners.set(type, fn)
+  globalThis.document.removeEventListener = (type, fn) => { if (listeners.get(type) === fn) listeners.delete(type) }
+  const { render, harness } = toolbarBoard({ compact: true, onOpenFull() {} })
+  try {
+    let tree = render()
+    let filter = toolNamed(tree, /^Filters/)
+    assert.equal(filter.props['aria-expanded'], false)
+    assert.equal(filter.props['aria-haspopup'], 'dialog')
+    assert.equal(walk(tree).some(node => node.props?.role === 'dialog'), false, 'closed: no popover')
+    const focus = []
+    filter.props.ref.current = { focus: () => focus.push('filter'), contains: () => false }
+    filter.props.onClick()
+    tree = render()
+    filter = toolNamed(tree, /^Filters/)
+    assert.equal(filter.props['aria-expanded'], true)
+    const popover = walk(tree).find(node => node.props?.role === 'dialog')
+    assert.equal(popover.props.id, filter.props['aria-controls'])
+    assert.equal(popover.props['aria-label'], 'Filters')
+    const chips = walk(popover).filter(node => node.type === 'button' && /rb-kb-chip/.test(node.props.className ?? ''))
+    assert.deepEqual(chips.map(node => node.props['aria-pressed']), [true, true])
+    assert.equal(chips[0].props['aria-label'], 'M1 Foundation, 0 of 1 done')
+    assert.ok(walk(popover).some(node => node.props?.role === 'group' && node.props['aria-label'] === 'Filter by milestone'))
+    // Escape closes and returns focus to Filter.
+    let prevented = 0
+    popover.props.onKeyDown({ key: 'Escape', preventDefault: () => { prevented += 1 }, stopPropagation() {} })
+    tree = render()
+    assert.equal(prevented, 1)
+    assert.equal(walk(tree).some(node => node.props?.role === 'dialog'), false)
+    assert.deepEqual(focus, ['filter'])
+    // Outside click closes; a click inside keeps it open.
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    const open = walk(tree).find(node => node.props?.role === 'dialog')
+    const inside = { inside: true }
+    open.props.ref.current = { contains: target => target === inside }
+    assert.equal(typeof listeners.get('pointerdown'), 'function')
+    listeners.get('pointerdown')({ target: inside })
+    tree = render()
+    assert.ok(walk(tree).some(node => node.props?.role === 'dialog'), 'inside click keeps it open')
+    listeners.get('pointerdown')({ target: { outside: true } })
+    tree = render()
+    assert.equal(walk(tree).some(node => node.props?.role === 'dialog'), false, 'outside click closes')
+    assert.equal(listeners.has('pointerdown'), false, 'the listener goes with the popover')
+  } finally {
+    harness.unmount()
+    delete globalThis.document.addEventListener
+    delete globalThis.document.removeEventListener
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: active filters show a count badge and name; status and Clear filters stay on the board', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    // Hiding M1 through its chip filters the board.
+    walk(walk(tree).find(node => node.props?.role === 'dialog')).find(node => node.type === 'button' && /rb-kb-chip\b/.test(node.props?.className ?? '')).props.onClick()
+    tree = render()
+    let filter = toolNamed(tree, /^Filters/)
+    assert.equal(filter.props['aria-label'], 'Filters, 1 active')
+    assert.equal(filter.props.title, 'Filters, 1 active')
+    assert.equal(textOf(walk(filter).find(node => node.props?.className === 'rb-kb-badge')), '1', 'a visible count, not colour alone')
+    assert.match(filter.props.className, /rb-kb-tool-active/)
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    searchInput(tree).props.onChange({ target: { value: 'docs' } })
+    tree = render()
+    filter = toolNamed(tree, /^Filters/)
+    assert.equal(filter.props['aria-label'], 'Filters, 2 active')
+    // Close the popover: the filter state stays visible on the board.
+    walk(tree).find(node => node.props?.role === 'dialog').props.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} })
+    tree = render()
+    assert.equal(walk(tree).some(node => node.props?.role === 'dialog'), false)
+    const status = walk(tree).find(node => node.props?.role === 'status' && /Showing/.test(textOf(node)))
+    assert.equal(textOf(status), 'Showing 1 of 2 tasks')
+    const clear = walk(tree).filter(node => node.type === 'button' && textOf(node) === 'Clear filters')
+    assert.ok(clear.length >= 1, 'Clear filters is on the board, outside the popover')
+    clear[0].props.onClick()
+    tree = render()
+    assert.equal(toolNamed(tree, /^Filters/).props['aria-label'], 'Filters')
+    assert.equal(walk(tree).some(node => node.props?.className === 'rb-kb-badge'), false)
+    assert.equal(walk(tree).some(node => node.props?.role === 'status' && /Showing/.test(textOf(node))), false)
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: no matching task shows a no-results line with Clear filters, not an empty board', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    assert.equal(isGone(tree, 'rb-kb-board'), false)
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    searchInput(tree).props.onChange({ target: { value: 'zzz-nothing' } })
+    tree = render()
+    assert.ok(isGone(tree, 'rb-kb-board'), 'no empty columns')
+    const empty = walk(tree).find(node => /rb-kb-noresults/.test(node.props?.className ?? ''))
+    assert.ok(empty, 'a no-results line')
+    assert.match(textOf(empty), /No tasks match these filters\./)
+    const clear = walk(empty).find(node => node.type === 'button' && textOf(node) === 'Clear filters')
+    clear.props.onClick()
+    tree = render()
+    assert.equal(isGone(tree, 'rb-kb-board'), false, 'the board is back')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Reload: busy disables it, sets aria-busy and the reloading name, and spins the glyph', async () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    let reload = toolNamed(tree, /^Reload/)
+    assert.equal(reload.props.disabled, false)
+    assert.equal(reload.props['aria-busy'], false)
+    reload.props.onClick()
+    tree = render()
+    reload = toolNamed(tree, /^Reload/)
+    assert.equal(reload.props['aria-label'], 'Reloading…')
+    assert.equal(reload.props.title, 'Reloading…')
+    assert.equal(reload.props.disabled, true)
+    assert.equal(reload.props['aria-busy'], true)
+    assert.match(walk(reload).find(node => /rb-kb-spin/.test(node.props?.className ?? ''))?.props.className ?? '', /rb-kb-spin/)
+    for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve))
+    tree = render()
+    reload = toolNamed(tree, /^Reload/)
+    assert.equal(reload.props['aria-label'], 'Reload')
+    assert.equal(reload.props['aria-busy'], false)
+    assert.equal(walk(reload).some(node => /rb-kb-spin/.test(node.props?.className ?? '')), false)
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Open full board: opens the project, and a refusal is reported as before', () => {
+  const opened = []
+  let refuse = false
+  const { render, harness } = toolbarBoard({ compact: true, onOpenFull: (id) => { if (refuse) throw new Error('not registered'); opened.push(id) } })
+  try {
+    let tree = render()
+    toolNamed(tree, /^Open full board$/).props.onClick()
+    assert.deepEqual(opened, ['p1'])
+    refuse = true
+    tree = render()
+    assert.doesNotThrow(() => toolNamed(tree, /^Open full board$/).props.onClick())
+    tree = render()
+    const line = walk(tree).find(node => node.type?.name === 'ErrorLine' && node.props.error !== null)
+    assert.equal(line?.props.error.code, 'open-board-failed')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
