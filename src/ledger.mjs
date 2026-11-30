@@ -195,7 +195,7 @@ function step(prev, ev) {
     }
     case 'integrate': {
       if (prev.status !== 'review' && prev.status !== 'done') return null
-      return applied(prev, ev, {})
+      return applied(prev, ev, typeof ev.verificationPending === 'boolean' ? { verificationPending: ev.verificationPending } : {})
     }
     default:
       return null
@@ -406,6 +406,7 @@ export function applyCommand(events, cmd, ctx = {}) {
       }
       outText = requireText('integration summary')
       extra.outcome = command.outcome
+      if (typeof command.verificationPending === 'boolean') extra.verificationPending = command.verificationPending
       if (command.commit !== undefined) {
         if (typeof command.commit !== 'string' || !/^[0-9a-f]{40,64}$/.test(command.commit)) throw fail('invalid-transition', 'integrate commit must be a full sha')
         extra.commit = command.commit

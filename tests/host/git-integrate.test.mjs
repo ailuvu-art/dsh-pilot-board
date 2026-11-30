@@ -53,9 +53,10 @@ test('rebaseOnto replays the branch on the base and says whether commits changed
   f.commit(f.wt, 'b.txt', 'b\n', 'task work')
   f.commit(f.main, 'c.txt', 'c\n', 'main moved')
   const moved = await git.rebaseOnto(f.wt, 'main', OPTS)
-  assert.deepEqual(moved, { ok: true, changed: true, conflicts: [] })
+  const tip = f.run(f.wt, 'rev-parse', 'HEAD')
+  assert.deepEqual(moved, { ok: true, changed: true, tip, conflicts: [] })
   assert.ok(fs.existsSync(path.join(f.wt, 'c.txt')))
-  assert.deepEqual(await git.rebaseOnto(f.wt, 'main', OPTS), { ok: true, changed: false, conflicts: [] })
+  assert.deepEqual(await git.rebaseOnto(f.wt, 'main', OPTS), { ok: true, changed: false, tip, conflicts: [] })
 })
 
 test('a rebase conflict is aborted and reported with its files', async (t) => {
@@ -86,6 +87,35 @@ test('mergeNoFf makes a merge commit; a conflict is aborted', async (t) => {
   assert.deepEqual([conflict.ok, conflict.conflicts], [false, ['a.txt']])
   assert.equal(f.run(f.main, 'rev-parse', 'HEAD'), head)
   assert.deepEqual(await git.worktreeStatus(f.main, OPTS), { exists: true, branch: 'main', dirty: [], operation: null })
+})
+
+test('a switch to a same-tip branch at merge time cannot merge into it', async (t) => {
+  const f = fixture(t)
+  f.commit(f.wt, 'b.txt', 'b\n', 'task work')
+  const baseTip = f.run(f.main, 'rev-parse', 'HEAD')
+  f.run(f.main, 'branch', 'other')
+  const bin = path.join(f.root, 'bin')
+  fs.mkdirSync(bin)
+  const real = execFileSync('sh', ['-c', 'command -v git']).toString().trim()
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh
+if [ "$1" = merge ] && [ "$2" = --no-ff ]; then
+  "${real}" -C "$FIXTURE_MAIN" switch -q other || exit 3
+fi
+exec "${real}" "$@"
+`, { mode: 0o755 })
+  const savedPath = process.env.PATH
+  process.env.PATH = `${bin}${path.delimiter}${savedPath}`
+  process.env.FIXTURE_MAIN = f.main
+  t.after(() => { process.env.PATH = savedPath; delete process.env.FIXTURE_MAIN })
+  const result = await git.mergeNoFf(f.main, f.branch, 'Merge', {
+    ...OPTS, commonDir: path.join(f.main, '.git'), baseBranch: 'main', baseTip,
+    taskTip: f.run(f.wt, 'rev-parse', 'HEAD'),
+  }).catch(error => ({ ok: false, message: error.message }))
+  assert.equal(f.run(f.main, 'symbolic-ref', '--short', 'HEAD'), 'other')
+  assert.equal(f.run(f.main, 'rev-parse', 'other'), baseTip)
+  assert.equal(f.run(f.main, 'rev-parse', 'main'), baseTip)
+  assert.equal(fs.existsSync(path.join(f.main, 'b.txt')), false)
+  assert.equal(result.ok, false)
 })
 
 test('branchHead, isAncestor and unmergedBranches', async (t) => {

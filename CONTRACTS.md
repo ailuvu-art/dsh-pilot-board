@@ -71,7 +71,7 @@ export async function addWorktree({ root, branch, path, baseBranch }, opts) → 
 - repoName = basename of the main worktree (dirname of commonDir when it ends in `.git`).
 - Tests: `tests/host/git.test.mjs` create temp repos with `git init -b main`, a second worktree, detached HEAD.
 
-Merging approved work (SPEC §10.3):
+Merging approved work (SPEC §10.6):
 
 ```js
 export function mainWorktreeRoot(commonDir) → string | null   // dirname of commonDir ending in `.git`; null = bare
@@ -138,7 +138,7 @@ export function createAgentService({ rootOf }) → {
   update(projectId, name, { description, body, hash }) → AgentView ; remove(projectId, name, { hash }) → { removed }
 }   // rootOf = RoadmapService.projectRoot (main working tree, null for bare); mutations serialised per project
 ```
-- Shapes and codes: SPEC §10.5. `git.mainWorktreeRoot(commonDir)` → string|null.
+- Shapes and codes: SPEC §10.7. `git.mainWorktreeRoot(commonDir)` → string|null.
 
 ## src/service.mjs, tools.mjs, api.mjs, lifecycle.mjs, client.js
 Built after build step S1 against the contracts above (see later briefs).
@@ -278,13 +278,14 @@ export function withActivity(service, tracker, { intervalMs = 1000, now, setTime
 ```js
 export function runCheck(command, cwd, { timeoutMs }) → Promise<{ ok: boolean, output: string }>   // never throws
 export function createIntegrator({ service, config, git = gitModule, check = runCheck, logger }) → {
-  approve({ projectId, taskId }): Promise<boolean>   // false: no own branch, the caller approves directly
-  merge({ projectId, taskId }): Promise<void>        // done task; not-integrable without its own branch
+  approve({ projectId, taskId, confirmation? }): Promise<boolean>   // false: no own branch, the caller approves directly
+  merge({ projectId, taskId, confirmation }): Promise<void>        // done task; not-integrable without its own branch
   settled(projectId): Promise<void>                  // resolves when the running integration has finished
 }
 // service: { integrationTarget, setIntegrating, recordIntegration, approve({ projectId, taskId, merged }) }
 ```
-- Steps, outcomes and codes: SPEC §10.3. `approve`/`merge` check the board side, then run in the background; one run per project (`integration-running`).
+- Steps, outcomes and codes: SPEC §10.6. Own-branch requests require the displayed task’s `integrationToken` as `confirmation`; missing or stale confirmation fails before Git. `approve`/`merge` check the board side, then run in the background; one run per project (`integration-running`).
 - `runCheck`: `/bin/sh -c` in the task worktree, its own process group killed on timeout, output capped at 16 MB; on failure the output is the reason first, then the output's end, ≤ 4000 chars.
+- Verification owed by a changed rebase persists across retries and checkpoints, independent of the latest attempt outcome.
 - A retry after a partial success (merged and recorded, approve failed) only approves.
 - Tests: `tests/host/integrate.test.mjs`.

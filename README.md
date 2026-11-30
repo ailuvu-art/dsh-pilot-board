@@ -99,7 +99,9 @@ description: Reviews a diff for bugs and missing tests. Never edits code.
 You are a code reviewer. …
 ```
 
-The board's collapsible **Project agents** section lists them and creates, edits and removes them. The name is fixed after creation; other frontmatter fields are kept on save. An invalid file is listed with its error and is never rewritten unless a human saves a fix. A save or remove carries the hash of the file the form showed: if the file changed on disk meanwhile, it is refused with `agent-conflict` and the form shows the current file. The board never commits.
+In the left-sidebar **Roadmap Board**, choose a project and select **Subagent configuration** next to **Reload**. Close the panel (or press Escape) to return to the board. The right-sidebar **Roadmap** tab still offers the collapsible **Project agents** section. Both entry points list agents and let you create, edit, and remove them. The name is fixed after creation; other frontmatter fields are kept on save. An invalid file is listed with its error and is never rewritten unless a human saves a fix. A save or remove carries the hash of the file the form showed: if the file changed on disk meanwhile, it is refused with `agent-conflict` and the form shows the current file. The board never commits.
+
+Use the **Model** dropdown on each valid agent to choose from DSH’s live model catalog (including advertised reasoning efforts) or **DSH default**, which follows DSH’s configured default. The board stores the mapping in `dsh_roadmap_board_agents_v1`, not in the repository. New agents start unassigned. An unassigned agent or one whose mapping no longer resolves cannot be delegated to; the board shows why an existing mapping is unavailable.
 
 In **Project agents**, choose **Link for Codex and Claude Code** to preview the four relative links into `.agent/`, then **Create links** to create the missing ones:
 

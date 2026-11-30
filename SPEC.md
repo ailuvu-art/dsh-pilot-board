@@ -200,7 +200,7 @@ The follow-up is a user message in the session log, so it is reconstructable fro
 
 ## 8. Board UI (right sidebar tab)
 
-- **Header**: project picker (projects the ledger knows, plus the current session's project), roadmap title, base branch and commit, overall progress bar, and an icon toolbar: **Search** (reveals the search field; `/` focuses it), **Filter** (a popover of milestone chips; its badge counts the active filters and the board shows "Showing N of M tasks" with Clear filters), **Reload**, and, in the compact sidebar only, **Open full board**. Every toolbar button has an accessible name and a matching tooltip.
+- **Header**: project picker (projects the ledger knows, plus the current session's project), roadmap title, base branch and commit, overall progress bar, and an icon toolbar: **Search** (reveals the search field; `/` focuses it), **Filter** (a popover of milestone chips; its badge counts the active filters and the board shows "Showing N of M tasks" with Clear filters), **Reload**, then **Subagent configuration** on the full board only (opens the project agents modal, M7.2) or **Open full board** in the compact sidebar only. Every toolbar button has an accessible name and a matching tooltip.
 - **Milestone rows** (expandable): title, progress bar = done tasks ÷ all tasks, counts of `in_progress`, `review`, `blocked`.
 - **Task cards**: ID and title, status badge, branch/worktree, claimant session link (opens the session), "updated N minutes ago", dependency chips (grey until done).
 - **Review cards**: summary from `submit`, **Approve** and **Feedback** (text box) buttons.
@@ -215,7 +215,7 @@ The follow-up is a user message in the session log, so it is reconstructable fro
 
 ## 9. Data model
 
-Storage domains `dsh_roadmap_board_v2` (active ledger), `dsh_roadmap_board_archive_v2` (archived events) and `dsh_roadmap_board_feedback_v1` (milestone feedback, §10.2), version 1. They start fresh at the Milestone/Task rename: the old `dsh_roadmap_board` and `dsh_roadmap_board_archive` domains are left untouched and never read, and rolling back to a pre-rename release reopens them as they were at the rename without the work recorded in v2.
+Storage domains `dsh_roadmap_board_v2` (active ledger), `dsh_roadmap_board_archive_v2` (archived events), `dsh_roadmap_board_feedback_v1` (milestone feedback, §10.2), and `dsh_roadmap_board_agents_v1` (project agents, §10.7), version 1. The agents domain has tables `mappings` (by project and agent name) and `delegations` (reserved for delegation records). They start fresh at the Milestone/Task rename: the old `dsh_roadmap_board` and `dsh_roadmap_board_archive` domains are left untouched and never read, and rolling back to a pre-rename release reopens them as they were at the rename without the work recorded in v2.
 
 ```ts
 interface ProjectRecord {          // table: projects, key = projectId
@@ -330,8 +330,8 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | GET | `/view` | `?projectId=` or `?sessionId=` | `BoardView` |
 | GET | `/stream` | `?projectId=` | SSE of `BoardView` |
 | POST | `/reload` | `{ projectId }` | `BoardView` |
-| POST | `/tasks/:taskId/approve` | `{ projectId, merge? }` | `BoardView`; 202 + `BoardView` when the task has its own branch (§10.6); `merge: false` (boolean) approves without merging |
-| POST | `/tasks/:taskId/merge` | `{ projectId }` | 202 + `BoardView` (§10.6) |
+| POST | `/tasks/:taskId/approve` | `{ projectId, merge?, confirmation? }` | `BoardView`; 202 + `BoardView` for a confirmed own-branch approval (§10.6); `merge: false` (boolean) approves without merging |
+| POST | `/tasks/:taskId/merge` | `{ projectId, confirmation }` | 202 + `BoardView` (§10.6) |
 | PUT | `/projects/:projectId/settings` | `{ baseBranch?, roadmapPath?, verifyCommand? }` | `BoardView` |
 | POST | `/tasks/:taskId/feedback` | `{ projectId, text }` | `BoardView` |
 | POST | `/tasks/:taskId/release` | `{ projectId, reason? }` | `BoardView` |
@@ -349,11 +349,13 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | GET | `/projects/:projectId/revisions/:revisionId` | — | `Revision` (§6) |
 | GET | `/projects/:projectId/revisions/:revisionId/decision` | — | `DecisionView` (§10.3) |
 | POST | `/projects/:projectId/revisions/:revisionId/decision` | `{ decision: 'approve' \| 'request-changes', reason?, expectedVersion }` | `DecisionView` (§10.3) |
+| GET | `/projects/:projectId/models` | — | `{ models }` (§10.7) |
+| PUT | `/projects/:projectId/agents/:name/model` | `{ selection }` | `{ agent: AgentView }` (§10.7) |
 | GET | `/projects/:projectId/revisions/:revisionId/feedback` | — | `{ feedback: RevisionFeedback[] }` (§10.8) |
 | POST | `/projects/:projectId/revisions/:revisionId/feedback` | `{ text, artifactId? }` | 201 `{ feedback: RevisionFeedback }` (§10.8) |
 | GET | `/projects/:projectId/artifacts/:artifactId` | — | `Artifact` (§10.8) |
 
-Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404), `integration-running` (409, another task of the project is being merged) and `not-integrable` (409, merge of a task without its own branch, or no integrator on the Host). An error may carry extra fields (`feedback-conflict` adds `feedback`).
+Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404), `integration-running` (409, another task of the project is being merged), `integration-confirmation-required` (409, missing or stale snapshot token), and `not-integrable` (409, merge of a task without its own branch, or no integrator on the Host). An error may carry extra fields (`feedback-conflict` adds `feedback`).
 
 ### 10.2 Milestone feedback
 
@@ -418,21 +420,25 @@ Every claimed task (`in_progress`, `blocked`, `review`) carries `activity`: the 
 
 Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`; code: `src/integrate.mjs`.
 
-- **Approve** of a `review` task whose `target` branch is not the base branch answers 202 with the current view and integrates in the background; any other task is approved at once (200). **Merge** (`done` task, own branch) runs the same steps without changing status; otherwise `not-integrable`.
-- One integration per project (`integration-running`); `BoardView.integrating` shows its step.
-- Steps: preflight (main working tree on the base branch, clean, no merge/rebase/cherry-pick in progress; the task worktree, if present, likewise on its branch; else `blocked`, nothing changed) → rebase onto the base branch in the worktree (skipped without one) → the project's `verifyCommand`, only when the rebase changed the branch (`/bin/sh -c` in the worktree, own process group killed after `verifyTimeoutMs`, output capped at 16 MB) → `merge --no-ff` in the main working tree → `git worktree remove` (no `--force`) and `git branch -d`. A stopped rebase or merge is aborted (`conflict`); a failed check keeps the rebase and merges nothing (`check-failed`). A branch already in the base branch skips to cleanup.
-- Each attempt appends one `integrate` event; `merged` then approves the task in approve mode. If that approval fails, the task stays in `review` and a retry, finding the branch gone and the recorded commit in the base branch, only approves.
+- **Approve** of a `review` task with an own branch and **Merge** of a `done` task with an own branch require the `confirmation` copied from that task's `integrationToken`. It binds the displayed task, checkout, base branch and verification command. The dialog keeps the snapshot it opened with. Missing or stale confirmation is rejected before integration Git with `integration-confirmation-required` (409); reopen the confirmation on the latest view. Accepted requests return 202. An approval with no own branch, or an explicit `merge: false`, returns 200 without integrating. Missing integration support cannot silently approve an own-branch task.
+- One integration per project (`integration-running`); `BoardView.integrating` shows its step. An in-memory `viewRevision` orders publications within the Host; a late HTTP answer cannot replace a newer SSE view.
+- Preflight verifies the clean base checkout and the task worktree's registration, common directory and full branch. The run pins the base commit, rebases the task onto it, and pins the resulting task commit. A configured `verifyCommand` runs in the task worktree when rebase changes the tip; the obligation is persisted across interrupted, blocked or failed attempts and checked even when the next rebase is a no-op. Clearing the configured command explicitly disables the check.
+- Before merge the run revalidates the task target, checkout identities and exact tips, then merges the pinned task commit with `--no-ff`. Cleanup revalidates the checkout and proves the exact task tip is in the base; worktree removal never uses force, and branch deletion compares the expected task and base refs before deleting. A stopped Git operation reports `conflict` only if safely aborted. Unexpected errors (including abort failure) are recorded as `blocked`; a cleanup error preserves and annotates an already-proven merge.
+- `merged` then approves in approve mode. If approval fails, the task stays in `review`; a retry finding the branch gone and the recorded commit in the base branch only approves.
 - The board never pushes. The check runs with the Host's environment. A Host restart mid-run can leave a rebase or merge in progress; the next attempt reports it as `blocked`. macOS/Linux only.
 
 ### 10.7 Project agents
 
-M7.1 (docs/superpowers/specs/2026-11-28-agent-directory-design.md §2–§3). Files live in `.agent/agents/<name>.md` of the project's main working tree; every directory on the way must be a real directory (never a link). `AgentView` = `{ name, description, body, hash, error, model: null, status: 'not-assigned'|'invalid' }`; `hash` is the sha256 of the file text (`null` for an entry that is not a regular file or is larger than 64 KB: the board cannot edit or remove it), `error` is why the file is invalid or `null`.
+M7.1 (docs/superpowers/specs/2026-11-28-agent-directory-design.md §2–§3). Files live in `.agent/agents/<name>.md` of the project's main working tree; every directory on the way must be a real directory (never a link). `AgentView` = `{ name, description, body, hash, error, model: Selection | null, status: 'not-assigned'|'invalid'|'ready'|'model-unavailable', route?, reason? }`; `hash` is the sha256 of the file text (`null` for an entry that is not a regular file or is larger than 64 KB: the board cannot edit or remove it), `error` is why the file is invalid or `null`.
 
 - `GET /projects/:projectId/agents` → `{ agents: AgentView[] }`, sorted by name; `[]` without the directory. Invalid files are listed with `error` and `status: 'invalid'`.
 - `POST /projects/:projectId/agents` `{ name, description, body }` → 201 `{ agent }`. Creates the file; an existing name is `agent-conflict`.
 - `PUT /projects/:projectId/agents/:name` `{ description, body, hash }` → `{ agent }`. `hash` is the file the editor saw; frontmatter lines other than `name`/`description` are kept.
 - `POST /projects/:projectId/agents/:name/remove` `{ hash }` → `{ removed: name }`. Deletes the file only when `hash` matches.
 - Codes: `invalid-agent` (400, bad name, description, body or missing hash), `agent-not-found` (404), `agent-invalid` (422, `.agent` or `.agent/agents` is not a real directory), `agent-conflict` (409, body adds `agent`: the file as it is now), `agents-unavailable` (503), `unknown-project` (404), `not-a-project` (400, bare repository). Other methods → 405.
+- `GET /projects/:projectId/models` → `{ models: { default, choices, failures } }`, using the live DSH catalog. `default` is the configured route or `null`; choices include provider/model IDs and display names and their advertised reasoning efforts.
+- `PUT /projects/:projectId/agents/:name/model` `{ selection }` → `{ agent: AgentView }`. `Selection` is `{ kind: 'default' }` (follow DSH default) or `{ kind: 'route', provider, model, reasoningEffort? }`. `selection: null` clears the mapping via the API. The board dropdown offers only live catalog entries and DSH default; unassigned and retired routes are disabled displays, not selectable choices.
+- Model codes: `invalid-model` (400, invalid selection), `model-unavailable` (409, explicit route cannot run), `models-unavailable` (503, catalog cannot be read). A stored mapping that no longer resolves remains visible with `status: 'model-unavailable'` and a `reason`. No fallback model is used.
 - Writes are atomic (temporary file + rename) and serialised per project. The board never commits.
 
 **M7.4 CLI links:** `LinkState` = `{ path, target, state: 'missing'|'linked'|'conflict', detail? }`.

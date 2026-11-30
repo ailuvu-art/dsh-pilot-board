@@ -65,6 +65,9 @@ window.__ModuleLoader__.load({
         'retry': 'Try again',
         'reload': 'Reload',
         'reloading': 'Reloading…',
+        'kanban.subagents': 'Subagent configuration',
+        'kanban.subagentsClose': 'Close',
+        'kanban.subagentsUnsaved': 'Save or cancel the open agent form before closing.',
         'refresh': 'Refresh project list',
         'connection.live': 'Live',
         'connection.reconnecting': 'Reconnecting…',
@@ -247,6 +250,17 @@ window.__ModuleLoader__.load({
         'agents.removeCancel': 'Keep',
         'agents.invalid': 'Invalid file: {reason}',
         'agents.reason': 'Reason: {reason}',
+        'agents.model.label': 'Model for {name}',
+        'agents.model.loading': 'Loading model choices…',
+        'agents.model.saving': 'Saving model…',
+        'agents.model.none': 'Not assigned',
+        'agents.model.default': 'DSH default ({model})',
+        'agents.model.defaultMissing': 'DSH default (none set)',
+        'agents.model.unlisted': '{model} (not available)',
+        'error.invalid-model': 'The model choice is not valid.',
+        'error.model-unavailable': 'That model is not available now; pick another.',
+        'error.model-not-assigned': 'The agent has no model yet.',
+        'error.models-unavailable': 'The DSH model list is not available.',
         'agents.status.ready': 'ready',
         'agents.status.not-assigned': 'no model — cannot be delegated to',
         'agents.status.model-unavailable': 'model unavailable',
@@ -290,6 +304,36 @@ window.__ModuleLoader__.load({
         'event.block': 'blocked',
         'event.unblock': 'unblocked',
         'event.approve': 'approved',
+        'event.integrate': 'merge',
+        'header.verifyCommandLabel': 'Check command (runs before merging)',
+        'integrate.confirmTitle': 'Approve merges the branch',
+        'integrate.rebaseAndMerge': 'Rebase {branch} onto {base}, then merge it with a merge commit.',
+        'integrate.confirmCheck': 'Run the check if the rebase changes commits: {command}',
+        'integrate.confirmNoCheck': 'No check command is set (Settings); no check runs.',
+        'integrate.confirmRemove': 'Remove worktree {path}.',
+        'integrate.confirmDelete': 'Delete branch {branch}.',
+        'integrate.confirmStop': 'On a conflict or a failed check nothing is merged and nothing is removed.',
+        'integrate.confirmApprove': 'Approve and merge',
+        'integrate.confirmMerge': 'Merge',
+        'integrate.cancel': 'Cancel',
+        'integrate.approveWithoutMerge': 'Approve without merging',
+        'integrate.merge': 'Merge',
+        'integrate.mergeHint': 'This branch is not in {base} yet.',
+        'integrate.started': 'Merging started; the card shows the progress.',
+        'integrate.running': 'Merging: {step}…',
+        'integrate.step.preflight': 'checking',
+        'integrate.step.rebase': 'rebasing',
+        'integrate.step.check': 'running the check',
+        'integrate.step.merge': 'merging',
+        'integrate.step.cleanup': 'cleaning up',
+        'integrate.outcome.merged': 'Merged as {commit}',
+        'integrate.outcome.conflict': 'Conflict — not merged',
+        'integrate.outcome.check-failed': 'Check failed — not merged',
+        'integrate.outcome.blocked': 'Not merged',
+        'error.integration-running': 'Another task is being merged; wait for it to finish.',
+        'error.not-integrable': 'This task has no branch of its own to merge.',
+        'integrate.mergeTitle': 'Merge the branch',
+        'error.integration-unavailable': 'Merging is unavailable while the board shuts down.',
         'event.feedback': 'sent feedback',
         'event.release': 'released',
         'event.reopen': 'reopened',
@@ -469,6 +513,9 @@ window.__ModuleLoader__.load({
         'retry': 'Thử lại',
         'reload': 'Tải lại',
         'reloading': 'Đang tải lại…',
+        'kanban.subagents': 'Cấu hình tác tử phụ',
+        'kanban.subagentsClose': 'Đóng',
+        'kanban.subagentsUnsaved': 'Hãy lưu hoặc hủy biểu mẫu tác tử đang mở trước khi đóng.',
         'refresh': 'Làm mới danh sách dự án',
         'connection.live': 'Trực tiếp',
         'connection.reconnecting': 'Đang kết nối lại…',
@@ -651,6 +698,17 @@ window.__ModuleLoader__.load({
         'agents.removeCancel': 'Giữ lại',
         'agents.invalid': 'File không hợp lệ: {reason}',
         'agents.reason': 'Lý do: {reason}',
+        'agents.model.label': 'Model cho {name}',
+        'agents.model.loading': 'Đang tải danh sách model…',
+        'agents.model.saving': 'Đang lưu model…',
+        'agents.model.none': 'Chưa gán',
+        'agents.model.default': 'Mặc định của DSH ({model})',
+        'agents.model.defaultMissing': 'Mặc định của DSH (chưa đặt)',
+        'agents.model.unlisted': '{model} (không khả dụng)',
+        'error.invalid-model': 'Lựa chọn model không hợp lệ.',
+        'error.model-unavailable': 'Model này hiện không khả dụng; hãy chọn model khác.',
+        'error.model-not-assigned': 'Tác tử chưa được gán model.',
+        'error.models-unavailable': 'Không đọc được danh sách model của DSH.',
         'agents.status.ready': 'sẵn sàng',
         'agents.status.not-assigned': 'chưa gán model — chưa nhận việc được',
         'agents.status.model-unavailable': 'model không khả dụng',
@@ -694,6 +752,36 @@ window.__ModuleLoader__.load({
         'event.block': 'đã chặn',
         'event.unblock': 'đã bỏ chặn',
         'event.approve': 'đã duyệt',
+        'event.integrate': 'merge',
+        'header.verifyCommandLabel': 'Lệnh kiểm tra (chạy trước khi merge)',
+        'integrate.confirmTitle': 'Duyệt sẽ merge branch',
+        'integrate.rebaseAndMerge': 'Rebase {branch} lên {base}, rồi merge bằng một merge commit.',
+        'integrate.confirmCheck': 'Chạy lệnh kiểm tra nếu rebase đổi commit: {command}',
+        'integrate.confirmNoCheck': 'Chưa đặt lệnh kiểm tra (Cài đặt); bỏ qua bước kiểm tra.',
+        'integrate.confirmRemove': 'Xoá worktree {path}.',
+        'integrate.confirmDelete': 'Xoá branch {branch}.',
+        'integrate.confirmStop': 'Nếu conflict hoặc kiểm tra lỗi thì không merge và không xoá gì.',
+        'integrate.confirmApprove': 'Duyệt và merge',
+        'integrate.confirmMerge': 'Merge',
+        'integrate.cancel': 'Huỷ',
+        'integrate.approveWithoutMerge': 'Phê duyệt mà không hợp nhất',
+        'integrate.merge': 'Merge',
+        'integrate.mergeHint': 'Branch này chưa vào {base}.',
+        'integrate.started': 'Đã bắt đầu merge; tiến độ hiện trên card.',
+        'integrate.running': 'Đang merge: {step}…',
+        'integrate.step.preflight': 'kiểm tra điều kiện',
+        'integrate.step.rebase': 'rebase',
+        'integrate.step.check': 'chạy lệnh kiểm tra',
+        'integrate.step.merge': 'merge',
+        'integrate.step.cleanup': 'dọn dẹp',
+        'integrate.outcome.merged': 'Đã merge: {commit}',
+        'integrate.outcome.conflict': 'Conflict — chưa merge',
+        'integrate.outcome.check-failed': 'Kiểm tra lỗi — chưa merge',
+        'integrate.outcome.blocked': 'Chưa merge',
+        'error.integration-running': 'Đang merge một task khác; hãy chờ xong.',
+        'error.not-integrable': 'Task này không có branch riêng để merge.',
+        'integrate.mergeTitle': 'Merge branch',
+        'error.integration-unavailable': 'Không thể merge khi bảng đang tắt.',
         'event.feedback': 'đã gửi phản hồi',
         'event.release': 'đã thu hồi',
         'event.reopen': 'đã mở lại',
@@ -1165,6 +1253,7 @@ window.__ModuleLoader__.load({
         key,
         sessionId,
         attached: 0,
+        streamRevision: 0,
         detachTimer: null,
         mode: sessionId === null ? 'project' : 'session',
         projectId: null,
@@ -1461,7 +1550,7 @@ window.__ModuleLoader__.load({
         }
         // A complete view arrived: no resync read is needed for this connection.
         if (needView === true && payload.updatedAt !== undefined) needView = false
-        applyView(store, payload)
+        if (store.source === source && applyView(store, payload)) store.streamRevision += 1
         closeHealthTimer(store)
         let healthy = false
         store.onHealthy = () => {
@@ -1550,6 +1639,7 @@ window.__ModuleLoader__.load({
     async function mutate(store, projectId, path, { method = 'POST', body } = {}) {
       if (store === null || projectId === null || projectId === '') throw new BoardError('missing-project', 'No project selected.')
       const generation = store.generation
+      const streamRevision = store.streamRevision
       report(store, true)
       let state
       try {
@@ -1557,7 +1647,10 @@ window.__ModuleLoader__.load({
       } finally {
         report(store, false)
       }
-      if (current(store, generation, projectId)) applyView(store, state, projectId)
+      if (current(store, generation, projectId)) {
+        if (store.streamRevision === streamRevision || (state?.viewRevision > (store.view?.viewRevision ?? Infinity))) applyView(store, state, projectId)
+        return store.view
+      }
       return state
     }
 
@@ -2582,11 +2675,19 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-agent-form{display:flex;flex-direction:column;gap:6px}
 .rb-agent-status{font-size:11px;color:var(--dsw-alias-label-secondary)}
 .rb-agent-status-ready{color:var(--dsw-alias-state-success-primary)}
+.rb-agent-model-field{align-self:flex-start;max-width:100%}
 .rb-agent-status-not-assigned,.rb-agent-status-model-unavailable{color:var(--dsw-alias-state-warn-primary)}
 .rb-agent-status-invalid,.rb-agent-link-conflict{color:var(--dsw-alias-state-error-primary)}
 .rb-agent-link-linked{color:var(--dsw-alias-state-success-primary)}
 .rb-btn-danger{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
 .rb-btn-danger:hover{background:var(--dsw-alias-interactive-bg-hover-danger)}
+.rb-integrate{margin-top:6px;padding:6px 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l1)}
+.rb-integrate-head{margin:0;font-weight:600}
+.rb-integrate-merged .rb-integrate-head{color:var(--dsw-alias-state-success-primary)}
+.rb-integrate-conflict .rb-integrate-head,.rb-integrate-check-failed .rb-integrate-head{color:var(--dsw-alias-state-error-primary)}
+.rb-integrate-blocked .rb-integrate-head{color:var(--dsw-alias-state-warn-primary)}
+.rb-integrate-detail{max-height:180px;overflow:auto}
+.rb-integrate-steps{margin:4px 0;padding-left:18px}
 .rb-notice-ok{border-color:var(--dsw-alias-state-success-secondary);color:var(--dsw-alias-label-primary)}
 .rb-timeline{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;max-height:320px;overflow:auto}
 .rb-timeline-row{display:grid;grid-template-columns:auto auto 1fr;gap:1px 6px;align-items:baseline;padding:3px 0;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px}
@@ -2712,6 +2813,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-draweropen:not(.rb-kb-compact)>.rb-kb-head{padding-right:calc(16px + min(480px,100%))}
 .rb-kb-drawerhead{display:flex;align-items:center;gap:8px;min-width:0;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .rb-kb-colchip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--rb-tone);color:var(--rb-tone);font-size:11px;font-weight:600;white-space:nowrap}
+.rb-kb-agents-dialog{box-sizing:border-box;width:min(840px,calc(100% - 32px));max-height:calc(100% - 32px);padding:0;overflow:hidden;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}
+.rb-kb-agents-dialog[open]{display:flex;flex-direction:column}
+.rb-kb-agents-dialog::backdrop{background:var(--dsw-alias-bg-mask-1)}
 .rb-kb-drawerbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .rb-kb-sidebar{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:clip}
 .rb-kb-sidebar-tools{flex:none;display:flex;justify-content:flex-end;padding:4px 10px}
@@ -2823,6 +2927,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     function SettingsForm({ view, busy, onClose, onSave, onError, t }) {
       const [baseBranch, setBaseBranch] = useState(() => String(view?.project?.baseBranch ?? ''))
       const [roadmapPath, setRoadmapPath] = useState(() => String(view?.project?.roadmapPath ?? ''))
+      const [verifyCommand, setVerifyCommand] = useState(() => String(view?.project?.verifyCommand ?? ''))
       const first = useRef(null)
       useEffect(() => {
         if (typeof first.current?.focus === 'function') first.current.focus()
@@ -2832,6 +2937,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         const patch = {}
         if (baseBranch.trim() !== '' && baseBranch.trim() !== view?.project?.baseBranch) patch.baseBranch = baseBranch.trim()
         if (roadmapPath.trim() !== '' && roadmapPath.trim() !== view?.project?.roadmapPath) patch.roadmapPath = roadmapPath.trim()
+        if (verifyCommand.trim() !== String(view?.project?.verifyCommand ?? '')) patch.verifyCommand = verifyCommand.trim()
         if (Object.keys(patch).length === 0) {
           onClose()
           return
@@ -2858,6 +2964,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
             id: 'rb-roadmap-path', className: 'rb-input', name: 'roadmapPath', value: roadmapPath,
             autoComplete: 'off', spellCheck: false, disabled: busy === true,
             onChange: (event) => setRoadmapPath(String(event.target.value ?? '')),
+          })),
+        h('label', { className: 'rb-label', htmlFor: 'rb-verify-command' }, t('header.verifyCommandLabel'),
+          h('input', {
+            id: 'rb-verify-command', className: 'rb-input rb-mono', name: 'verifyCommand', value: verifyCommand,
+            autoComplete: 'off', spellCheck: false, disabled: busy === true, maxLength: 1000,
+            placeholder: 'npm run check && npm test',
+            onChange: (event) => setVerifyCommand(String(event.target.value ?? '')),
           })),
         h('div', { className: 'rb-row', style: { marginTop: '2px' } },
           h('span', { className: 'rb-grow' }),
@@ -2901,17 +3014,65 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }, t(`task.${kind}`)))) : null)
     }
 
+    /** What Approve or Merge will do; confirming is the human's consent to the deletions (spec §1). */
+    function IntegrationConfirmation({ task, project, mode, busy, t, onConfirm, onCancel }) {
+      const branch = String(task.target?.branch ?? '')
+      const worktree = typeof task.target?.worktree === 'string' && task.target.worktree !== '' ? task.target.worktree : null
+      const command = typeof project?.verifyCommand === 'string' ? project.verifyCommand : ''
+      const base = String(project?.baseBranch ?? 'main')
+      return h('div', { className: 'rb-card rb-integrate-confirm', role: 'group', 'aria-label': t(mode === 'approve' ? 'integrate.confirmTitle' : 'integrate.mergeTitle') },
+        h('h4', { className: 'rb-section-title' }, t(mode === 'approve' ? 'integrate.confirmTitle' : 'integrate.mergeTitle')),
+        h('ul', { className: 'rb-integrate-steps' },
+          h('li', null, t('integrate.rebaseAndMerge', { branch, base })),
+          h('li', null, command === '' ? t('integrate.confirmNoCheck') : t('integrate.confirmCheck', { command })),
+          worktree === null ? null : h('li', null, t('integrate.confirmRemove', { path: worktree })),
+          h('li', null, t('integrate.confirmDelete', { branch }))),
+        h('p', { className: 'rb-caption' }, t('integrate.confirmStop')),
+        h('div', { className: 'rb-row' },
+          h('span', { className: 'rb-grow' }),
+          h('button', { type: 'button', className: 'rb-btn', autoFocus: true, onClick: onCancel }, t('integrate.cancel')),
+          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy === true, onClick: onConfirm },
+            mode === 'approve' ? t('integrate.confirmApprove') : t('integrate.confirmMerge'))))
+    }
+
+    const INTEGRATION_OUTCOMES = ['merged', 'conflict', 'check-failed', 'blocked']
+    const INTEGRATION_STEPS = ['preflight', 'rebase', 'check', 'merge', 'cleanup']
+
+    /** The running step, or the last outcome with its detail; null when there is neither. */
+    function IntegrationStatus({ task, integrating, t }) {
+      if (integrating !== null && integrating !== undefined && integrating.taskId === task.id) {
+        const step = INTEGRATION_STEPS.includes(integrating.step) ? integrating.step : 'preflight'
+        return h('p', { className: 'rb-notice rb-integrate-running', role: 'status' }, t('integrate.running', { step: t(`integrate.step.${step}`) }))
+      }
+      const last = task.integration
+      if (last === null || last === undefined || !INTEGRATION_OUTCOMES.includes(last.outcome)) return null
+      const headline = last.outcome === 'merged'
+        ? t('integrate.outcome.merged', { commit: String(last.commit ?? '').slice(0, 7) })
+        : t(`integrate.outcome.${last.outcome}`)
+      return h('div', { className: `rb-integrate rb-integrate-${last.outcome}`, role: last.outcome === 'merged' ? 'status' : 'alert' },
+        h('p', { className: 'rb-integrate-head' }, headline),
+        h('p', { className: 'rb-caption' }, String(last.text ?? '')),
+        typeof last.detail === 'string' && last.detail !== '' ? h('pre', { className: 'rb-pre rb-integrate-detail' }, last.detail) : null)
+    }
+
     /** Review block: the agent's summary, Approve, and a feedback box. */
-    function ReviewBox({ task, disabled, onApprove, onFeedback, t }) {
+    function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating }) {
       const [feedback, setFeedback] = useState('')
       const [busy, setBusy] = useState(null)
       const [notice, setNotice] = useState(null)
-      const locked = disabled === true || busy !== null
+      const [confirming, setConfirming] = useState(false)
+      const running = integrating !== null && integrating !== undefined
+      const ownBranch = typeof task.target?.branch === 'string' && task.target.branch !== '' && task.target.branch !== project?.baseBranch
+      const locked = disabled === true || busy !== null || running
       const summary = plainText(task.lastSummary)
-      const approve = () => {
+      const approve = (body = {}) => {
         setNotice(null)
+        setConfirming(false)
         setBusy('approve')
-        onApprove(task.id).then(() => setNotice(t('review.approved')), () => setNotice(null)).finally(() => setBusy(null))
+        onApprove(task.id, body).then(
+          (view) => setNotice(view?.integrating?.taskId === task.id ? t('integrate.started') : ownBranch ? null : t('review.approved')),
+          () => setNotice(null),
+        ).finally(() => setBusy(null))
       }
       const send = () => {
         const text = feedback.trim()
@@ -2927,9 +3088,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h('h4', { className: 'rb-section-title' }, t('review.summary')),
         h('pre', { className: 'rb-pre' }, summary === '' ? '—' : summary),
         h('div', { className: 'rb-row' },
-          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: approve },
+          confirming ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming({ task, project }) : () => approve() },
             busy === 'approve' ? t('review.approving') : t('review.approve')),
-          notice === null ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
+          !confirming && ownBranch && ['blocked', 'conflict', 'check-failed'].includes(task.integration?.outcome)
+            ? h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => approve({ merge: false }) }, t('integrate.approveWithoutMerge')) : null,
+          notice === null || (notice === t('integrate.started') && integrating?.taskId !== task.id)
+            ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
+        confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'approve', busy: locked, t, onConfirm: () => approve({ confirmation: confirming.task.integrationToken }), onCancel: () => setConfirming(false) }) : null,
         h('label', { className: 'rb-label' }, t('review.feedbackLabel'),
           h('textarea', {
             className: 'rb-input', rows: 3, value: feedback, placeholder: t('review.empty'), disabled: locked,
@@ -2941,6 +3106,24 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('button', {
             type: 'button', className: 'rb-btn', disabled: locked || feedback.trim() === '', onClick: send,
           }, busy === 'feedback' ? t('review.feedbackSending') : t('review.feedbackSend'))))
+    }
+
+    /** Merge for a done task whose branch never reached the base branch. */
+    function MergeBox({ task, project, integrating, disabled, onMerge, t }) {
+      const [confirming, setConfirming] = useState(false)
+      const [busy, setBusy] = useState(false)
+      const locked = disabled === true || busy || (integrating !== null && integrating !== undefined)
+      const merge = () => {
+        setConfirming(false)
+        setBusy(true)
+        Promise.resolve(onMerge(task.id, { confirmation: confirming.task.integrationToken })).catch(() => {}).finally(() => setBusy(false))
+      }
+      return h('div', { className: 'rb-merge' },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('span', { className: 'rb-caption' }, t('integrate.mergeHint', { base: String(project?.baseBranch ?? 'main') })),
+          h('span', { className: 'rb-grow' }),
+          confirming ? null : h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => setConfirming({ task, project }) }, t('integrate.merge'))),
+        confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'merge', busy: locked, t, onConfirm: merge, onCancel: () => setConfirming(false) }) : null)
     }
 
     /** Undecided / Approved / Changes requested, as a badge. */
@@ -3404,6 +3587,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
           }, t('feedback.give'))))
       }
 
+      const status = h(IntegrationStatus, { key: 'integration', task, integrating: handlers?.integrating ?? null, t })
+      children.push(status)
+
+      if (task.status === 'done' && task.mergeable === true && typeof handlers?.merge === 'function') {
+        children.push(h(MergeBox, { key: 'merge', task, project: handlers.project, integrating: handlers.integrating ?? null, disabled, onMerge: handlers.merge, t }))
+      }
+
       children.push(h('div', { key: 'timeline', style: { marginTop: '4px' } },
         h('button', {
           type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': showTimeline,
@@ -3427,8 +3617,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       if (task.status === 'review') {
         children.push(h(ReviewBox, {
-          key: 'review', task, disabled, t,
-          onApprove: (id) => handlers.approve(id),
+          key: 'review', task, disabled, t, project: handlers.project, integrating: handlers.integrating,
+          onApprove: handlers.approve,
           onFeedback: (id, text) => handlers.feedback(id, text),
         }))
       }
@@ -4127,7 +4317,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const canOpen = typeof openSession === 'function'
       const handlers = {
         openSession: canOpen ? (id) => openSession(id) : undefined,
-        approve: (id) => perform(() => taskRequest(store, id, 'approve', {}, projectId)).then(() => setNotice(t('review.approved'))),
+        approve: (id, body) => perform(() => taskRequest(store, id, 'approve', body, projectId)).then((result) => {
+          const approved = taskIndex(result).get(id)
+          if (approved?.status === 'done' && !approved.integration) setNotice(t('review.approved'))
+          return result
+        }),
+        merge: (id, body) => perform(() => taskRequest(store, id, 'merge', body, projectId)),
+        integrating: view?.integrating ?? null,
+        project: view?.project ?? null,
         feedback: (id, text) => perform(() => taskRequest(store, id, 'feedback', { text }, projectId)),
         run: (kind, id) => {
           perform(() => taskRequest(store, id, kind, {}, projectId)).catch(() => {}) // the error is rendered from actionError
@@ -4594,6 +4791,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       filter: ['M3 4h18l-7 8.5V19l-4 2v-8.5z'],
       refresh: ['M20.5 9A8.5 8.5 0 0 0 5.6 6.1L3 8.5', 'M3 3.5v5h5', 'M3.5 15a8.5 8.5 0 0 0 14.9 2.9L21 15.5', 'M21 20.5v-5h-5'],
       expand: ['M14 3h7v7', 'M21 3l-7 7', 'M10 21H3v-7', 'M3 21l7-7'],
+      // Two people: Subagent configuration (M7.2).
+      agents: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
     }
     const COLUMN_GLYPH = { locked: 'lock', ready: 'play', running: 'run', review: 'eye', done: 'check' }
 
@@ -5239,6 +5438,36 @@ textarea.rb-input{min-height:54px;resize:vertical}
         doc.addEventListener('pointerdown', onDown, true)
         return () => doc.removeEventListener?.('pointerdown', onDown, true)
       }, [filterOpen])
+      const [agentsProjectId, setAgentsProjectId] = useState(null)
+      const agentsButtonRef = useRef(null)
+      const agentsDialogRef = useRef(null)
+      const bindAgentsDialog = useCallback((dialog) => {
+        agentsDialogRef.current = dialog
+        if (dialog !== null && !dialog.open) dialog.showModal()
+      }, [])
+      const agentsOpen = projectId !== null && agentsProjectId === projectId
+      const agentsDirty = useRef(false)
+      const [agentsBlocked, setAgentsBlocked] = useState(false)
+      const onAgentsDraft = useCallback((dirty) => {
+        agentsDirty.current = dirty
+        if (!dirty) setAgentsBlocked(false)
+      }, [])
+      useEffect(() => {
+        if (agentsOpen || agentsProjectId === null) return
+        // The project changed under the modal: React removed it without a close event.
+        setAgentsProjectId(null)
+        agentsDirty.current = false
+        setAgentsBlocked(false)
+        agentsButtonRef.current?.focus?.()
+      }, [projectId, agentsOpen, agentsProjectId])
+      /** Close unless an agent form is open; then say why and keep it. */
+      const closeAgents = () => {
+        if (agentsDirty.current) {
+          setAgentsBlocked(true)
+          return
+        }
+        agentsDialogRef.current?.close()
+      }
 
       useEffect(() => () => {
         startRun.current.cancelled = true
@@ -5345,6 +5574,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         const onKey = (event) => {
           const root = rootRef.current
           if (root == null || root.isConnected === false || event.target?.closest?.('.rb-kb-sidebar')) return
+          if (agentsDialogRef.current?.open) return
           onBoardKey(event)
         }
         doc.addEventListener('keydown', onKey)
@@ -5405,6 +5635,42 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const reload = () => {
         perform(() => reloadProject(store, projectId)).catch(() => {})
       }
+      // Native modal handles focus containment and Escape, even when a task drawer is open.
+      // DSH's global shortcut dispatcher listens on window and does not treat a native
+      // <dialog> as modal, so keys typed here must not bubble past it.
+      const agentsDialog = !agentsOpen ? null : h('dialog', {
+        key: `agents:${projectId}`, ref: bindAgentsDialog, className: 'rb-kb-agents-dialog',
+        role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rb-kb-agents-title',
+        onKeyDown: (event) => event.stopPropagation?.(),
+        onCancel: (event) => {
+          if (!agentsDirty.current) return
+          event.preventDefault?.()
+          setAgentsBlocked(true)
+        },
+        onClose: () => {
+          // A browser may refuse to cancel a repeated Escape; reopen rather than drop the form.
+          const dialog = agentsDialogRef.current
+          if (agentsDirty.current && dialog !== null && dialog !== undefined && dialog.isConnected !== false) {
+            if (!dialog.open) dialog.showModal()
+            setAgentsBlocked(true)
+            return
+          }
+          setAgentsProjectId(null)
+          agentsDirty.current = false
+          setAgentsBlocked(false)
+          agentsButtonRef.current?.focus?.()
+        },
+      },
+      h('div', { className: 'rb-kb-drawerhead' },
+        h('h2', { id: 'rb-kb-agents-title', className: 'rb-section-title' }, t('kanban.subagents')),
+        h('span', { className: 'rb-grow' }),
+        h('button', {
+          type: 'button', className: 'rb-btn rb-btn-icon', 'aria-label': t('kanban.subagentsClose'), title: t('kanban.subagentsClose'),
+          onClick: closeAgents,
+        }, h(Glyph, { name: 'x', size: 14 }))),
+      h('div', { className: 'rb-kb-drawerbody' },
+        agentsBlocked ? h('p', { className: 'rb-notice', role: 'alert' }, t('kanban.subagentsUnsaved')) : null,
+        h(AgentsPanel, { projectId, t, embedded: true, onDraftChange: onAgentsDraft })))
       const clearFilters = () => {
         setQuery('')
         setHidden([])
@@ -5483,6 +5749,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
           'aria-label': reloadName, title: reloadName, onClick: () => { if (!busy) reload() },
         }, h('span', { className: busy ? 'rb-kb-toolglyph rb-kb-spin' : 'rb-kb-toolglyph', 'aria-hidden': 'true' },
           h(Glyph, { name: 'refresh', size: 16 }))),
+        compact ? null : h('button', {
+          type: 'button', ref: agentsButtonRef, className: 'rb-btn rb-kb-tool', disabled: projectId === null,
+          'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
+          onClick: () => setAgentsProjectId(projectId),
+        }, h(Glyph, { name: 'agents', size: 16 })),
         compact ? h('button', {
           type: 'button', className: 'rb-btn rb-kb-tool rb-kb-full', disabled: projectId === null,
           'aria-label': t('kanban.openFull'), title: t('kanban.openFull'),
@@ -5522,7 +5793,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
         'data-roadmap-kanban': '', onKeyDown: compact ? onBoardKey : undefined }
       if (view === null) {
-        return h('div', rootProps, header, h(ErrorLine, { error: actionError, t }),
+        return h('div', rootProps, header, agentsDialog, h(ErrorLine, { error: actionError, t }),
           h('div', { className: 'rb-kb-status' },
             state.loadError !== null
               ? h('div', { className: 'rb-card' },
@@ -5542,7 +5813,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // The full board reserves its header beside an open drawer (see .rb-kb-draweropen).
       if (!compact && selected !== undefined && !chatOpen) rootProps.className += ' rb-kb-draweropen'
       return h('div', rootProps,
-        header,
+        header, agentsDialog,
         selected !== undefined ? null : h(ErrorLine, { error: actionError, t }),
         selected !== undefined || notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok rb-kb-notice', role: 'status' }, notice),
         state.streamError === null ? null : h('p', { className: 'rb-notice rb-kb-notice', role: 'status' },
@@ -5651,6 +5922,70 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return request(agentsPath(projectId, `/${encodeURIComponent(name)}/remove`), { method: 'POST', body: { hash } })
     }
 
+    /** GET /projects/:id/models: the live DSH catalog. */
+    async function loadModels(projectId) {
+      const payload = await request(`/projects/${encodeURIComponent(projectId)}/models`)
+      return payload?.models ?? null
+    }
+
+    /** PUT /projects/:id/agents/:name/model. */
+    async function setAgentModel(projectId, name, selection) {
+      const payload = await request(agentsPath(projectId, `/${encodeURIComponent(name)}/model`), { method: 'PUT', body: { selection } })
+      return payload?.agent ?? null
+    }
+
+    const routeLabel = route => `${route.provider}/${route.model}${route.reasoningEffort === undefined ? '' : ` · ${route.reasoningEffort}`}`
+
+    /** A selection as a <select> value: '' (none), 'default', or a JSON route. */
+    function selectionValue(selection) {
+      if (selection === null || selection === undefined) return ''
+      if (selection.kind === 'default') return 'default'
+      return `route:${JSON.stringify([selection.provider, selection.model, selection.reasoningEffort ?? null])}`
+    }
+
+    /** The inverse of {@link selectionValue}. */
+    function selectionFromValue(value) {
+      if (value === '') return null
+      if (value === 'default') return { kind: 'default' }
+      const [provider, model, effort] = JSON.parse(value.slice('route:'.length))
+      return { kind: 'route', provider, model, ...(effort === null ? {} : { reasoningEffort: effort }) }
+    }
+
+    /** Dropdown options; a current route missing from the catalog stays visible as "not available". */
+    function modelOptions(models, current, t) {
+      const fallback = models?.default ?? null
+      const options = [
+        { value: 'default', label: fallback === null ? t('agents.model.defaultMissing') : t('agents.model.default', { model: routeLabel(fallback) }) },
+      ]
+      if (current == null) options.unshift({ value: '', label: t('agents.model.none'), disabled: true })
+      for (const choice of Array.isArray(models?.choices) ? models.choices : []) {
+        const efforts = Array.isArray(choice.efforts) && choice.efforts.length > 0 ? choice.efforts : [null]
+        for (const effort of efforts) {
+          const selection = { kind: 'route', provider: choice.provider, model: choice.model, ...(effort === null ? {} : { reasoningEffort: effort.id }) }
+          options.push({ value: selectionValue(selection), label: `${choice.providerName} · ${choice.modelName}${effort === null ? '' : ` · ${effort.name}`}` })
+        }
+      }
+      const value = selectionValue(current)
+      if (value !== '' && value !== 'default' && !options.some(option => option.value === value)) {
+        options.push({ value, label: t('agents.model.unlisted', { model: routeLabel(current) }), disabled: true })
+      }
+      return options
+    }
+
+    /** The model of one agent. */
+    function AgentModelSelect({ agent, models, busy, t, onChange }) {
+      const options = modelOptions(models, agent.model, t)
+      const disabled = busy === true || models == null
+      return h('label', { className: 'rb-label rb-agent-model-field' }, t('agents.model.label', { name: String(agent.name) }),
+        h('select', {
+          className: 'rb-select', value: selectionValue(agent.model), disabled,
+          onChange: (event) => {
+            const value = String(event.target.value ?? '')
+            if (!disabled && options.some(option => option.value === value && !option.disabled)) onChange(selectionFromValue(value))
+          },
+        }, options.map(option => h('option', { key: option.value, value: option.value, disabled: option.disabled }, option.label))))
+    }
+
     /** GET /projects/:id/agent-links: what the link action would do. */
     async function loadLinks(projectId) {
       const payload = await request(`/projects/${encodeURIComponent(projectId)}/agent-links`)
@@ -5750,7 +6085,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: busy === true }, t('agents.form.save'))))
     }
 
-    /** One agent: name, status, purpose (or why the file is invalid), actions; `modelControl` comes with Task 7. */
+    /** One agent: name, status, purpose (or why the file is invalid), actions and model control. */
     function AgentDirRow({ agent, t, busy, confirming, onEdit, onAskRemove, onCancelRemove, onRemove, modelControl = null }) {
       const status = AGENT_STATUSES.includes(agent.status) ? agent.status : 'invalid'
       const locked = busy === true || agent.hash === null
@@ -5777,33 +6112,59 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
     /**
      * The project-level agents section. Collapsed by default; opening it loads
-     * the agents. `initial` seeds state (tests and snapshots).
-     * @param {{ projectId: string|null, t: Function, initial?: { open?: boolean, agents?: any[], draft?: any } }} props
+     * the agents and live models. `initial` seeds state (tests and snapshots).
+     * @param {{ projectId: string|null, t: Function, initial?: { open?: boolean, agents?: any[], models?: any, draft?: any } }} props
      */
-    function AgentsPanel({ projectId, t, initial }) {
-      const [open, setOpen] = useState(() => initial?.open === true)
+    function AgentsPanel({ projectId, t, initial, embedded = false, onDraftChange }) {
+      const [open, setOpen] = useState(() => embedded || initial?.open === true)
       const [agents, setAgents] = useState(() => initial?.agents ?? null)
+      const [models, setModels] = useState(() => initial?.models ?? null)
+      const [modelsLoading, setModelsLoading] = useState(false)
+      const [modelSaving, setModelSaving] = useState(false)
+      const [modelsError, setModelsError] = useState(null)
       const [draft, setDraft] = useState(() => initial?.draft ?? null)
       const [confirming, setConfirming] = useState(null)
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState(null)
 
+      const refreshGeneration = useRef(0)
+      // The modal host must not discard an unsaved form (main board, Escape or ✕).
+      useEffect(() => {
+        if (typeof onDraftChange === 'function') onDraftChange(draft !== null)
+      }, [draft, onDraftChange])
+
       const refresh = useCallback(() => {
         if (typeof projectId !== 'string' || projectId === '') return Promise.resolve()
-        return loadAgents(projectId).then(setAgents, (failure) => {
-          setError(failure)
-          setAgents(previous => previous ?? [])
-        })
+        const generation = ++refreshGeneration.current
+        const latest = handler => value => {
+          if (refreshGeneration.current === generation) handler(value)
+        }
+        setModelsLoading(true)
+        setModelsError(null)
+        return Promise.all([
+          loadAgents(projectId).then(latest(setAgents), latest(failure => {
+            setError(failure)
+            setAgents(previous => previous ?? [])
+          })),
+          loadModels(projectId).then(latest(catalog => {
+            setModels(catalog)
+            setModelsLoading(false)
+          }), latest(failure => {
+            setModelsLoading(false)
+            setModels(null)
+            setModelsError(failure)
+          })),
+        ])
       }, [projectId])
       useEffect(() => {
         if (open) void refresh()
       }, [open, refresh])
 
       /** One request at a time; a stale save reloads the form with the file as it is now (spec §3). */
-      const run = (work) => {
+      const run = (work, after) => {
         setBusy(true)
         setError(null)
-        return Promise.resolve().then(work).then(
+        return Promise.resolve().then(work).then(after).then(
           (value) => {
             setBusy(false)
             return value
@@ -5833,6 +6194,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
         return refresh()
       }).catch(() => {})
 
+      const changeModel = (agent, selection) => {
+        setModelSaving(true)
+        return run(() => setAgentModel(projectId, agent.name, selection), refresh).catch(failure => {
+          // The route may have retired after the catalog loaded. Keep the error and refresh.
+          if (failure?.code === 'model-unavailable') return refresh()
+        }).finally(() => setModelSaving(false))
+      }
+
       const list = Array.isArray(agents) ? agents : []
       const rows = list.map(agent => h(AgentDirRow, {
         key: agent.name, agent, t, busy, confirming: confirming === agent.name,
@@ -5840,16 +6209,22 @@ textarea.rb-input{min-height:54px;resize:vertical}
         onAskRemove: () => setConfirming(agent.name),
         onCancelRemove: () => setConfirming(null),
         onRemove: () => remove(agent),
+        modelControl: agent.error == null
+          ? h(AgentModelSelect, { agent, models, busy: busy || modelSaving, t, onChange: selection => changeModel(agent, selection) })
+          : null,
       }))
       return h('section', { className: 'rb-card rb-agents', 'aria-label': t('agents.title') },
         h('div', { className: 'rb-row' },
-          h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: () => setOpen(value => !value) },
+          embedded ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: () => setOpen(value => !value) },
             h('h3', { className: 'rb-section-title' }, t('agents.title'))),
           agents === null ? null : h('span', { className: 'rb-caption' }, t('agents.count', { count: list.length })),
           h('span', { className: 'rb-grow' }),
           open ? h('button', { type: 'button', className: 'rb-btn', disabled: busy || draft !== null, onClick: () => setDraft({ ...NEW_DRAFT }) }, t('agents.new')) : null),
         open ? h('p', { className: 'rb-caption' }, t('agents.hint')) : null,
+        h('div', { className: 'rb-caption', role: 'status', 'aria-atomic': 'true' },
+          !open ? '' : modelSaving ? t('agents.model.saving') : modelsLoading ? t('agents.model.loading') : ''),
         open ? h(AgentError, { error, t }) : null,
+        open ? h(AgentError, { error: modelsError, t }) : null,
         open && draft !== null
           ? h(AgentForm, { key: draft.hash ?? 'new', draft, busy, t, onCancel: () => { setDraft(null); setError(null) }, onSave: save })
           : null,
@@ -6114,11 +6489,17 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /** Pieces the unit test drives through `face.testHooks`; `apply` stays the only entry the module system acts on. */
     function testHooks() {
       return {
-        /** The project agents section; `initial` seeds open/agents/draft. */
+        /** The project agents section; `initial` seeds open/agents/models/draft. */
         agentLinks: (props) => AgentLinks(props),
         agentsPanel: (props) => AgentsPanel(props),
         agentForm: (props) => AgentForm(props),
+        agentModelSelect: AgentModelSelect,
+        modelOptions,
+        selectionValue,
+        selectionFromValue,
         agentRequests: {
+          models: loadModels,
+          setModel: setAgentModel,
           list: (projectId) => loadAgents(projectId),
           save: (projectId, draft) => saveAgent(projectId, draft),
           remove: (projectId, name, hash) => removeAgentRequest(projectId, name, hash),
@@ -6159,6 +6540,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
         chatBoundary: ChatBoundary,
         glyphs: GLYPHS,
         taskConversation: TaskConversation,
+        settingsForm: SettingsForm,
+        integrationConfirmation: IntegrationConfirmation,
+        integrationStatus: IntegrationStatus,
         lineDiff: (before, after) => lineDiff(before, after),
         /** The board element itself; `initialProjectId` opens it on a picked project. */
         board: (props) => h(RoadmapBoard, props),

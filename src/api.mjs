@@ -446,6 +446,12 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, service.getRevision({ projectId: pathParam(revision[1]), revisionId: pathParam(revision[2]) }))
     }
 
+    const modelsRoute = /^\/projects\/([^/]+)\/models$/.exec(rest)
+    if (modelsRoute !== null) {
+      if (method !== 'GET') return methodNotAllowed('GET')
+      if (agents === undefined || agents === null) throw fail('agents-unavailable', 'Project agents are not available on this Host.')
+      return sendJson(res, 200, { models: await agents.models(pathParam(modelsRoute[1])) })
+    }
     const linksRoute = /^\/projects\/([^/]+)\/agent-links$/.exec(rest)
     if (linksRoute !== null) {
       if (method !== 'GET' && method !== 'POST') return methodNotAllowed('GET, POST')
@@ -456,10 +462,10 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       return sendJson(res, 200, await agents.applyLinks(projectId))
     }
 
-    const agentsRoute = /^\/projects\/([^/]+)\/agents(?:\/([^/]+)(?:\/(remove))?)?$/.exec(rest)
+    const agentsRoute = /^\/projects\/([^/]+)\/agents(?:\/([^/]+)(?:\/(remove|model))?)?$/.exec(rest)
     if (agentsRoute !== null) {
       const [, rawProject, rawName, action] = agentsRoute
-      const allow = rawName === undefined ? 'GET, POST' : action === undefined ? 'PUT' : 'POST'
+      const allow = rawName === undefined ? 'GET, POST' : action === 'remove' ? 'POST' : 'PUT'
       if (!allow.split(', ').includes(method)) return methodNotAllowed(allow)
       if (agents === undefined || agents === null) throw fail('agents-unavailable', 'Project agents are not available on this Host.')
       const projectId = pathParam(rawProject)
@@ -469,6 +475,7 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       }
       const name = pathParam(rawName)
       if (action === undefined) return sendJson(res, 200, { agent: await agents.update(projectId, name, await readBody(req)) })
+      if (action === 'model') return sendJson(res, 200, { agent: await agents.setModel(projectId, name, await readBody(req)) })
       return sendJson(res, 200, await agents.remove(projectId, name, await readBody(req)))
     }
     if (rest === '/capabilities') {
@@ -494,6 +501,9 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
       const action = task[2]
       const body = await readBody(req)
       const projectId = requiredString(body, 'projectId')
+      if (action === 'approve' || action === 'merge') {
+        if (body.confirmation !== undefined && (typeof body.confirmation !== 'string' || !/^[a-f0-9]{64}$/.test(body.confirmation))) throw badRequest('confirmation must be the integration confirmation token.')
+      }
       if (action === 'approve') {
         // `merge: false`: the human approves without merging, e.g. a branch merged by hand.
         if (body.merge !== undefined && typeof body.merge !== 'boolean') throw badRequest('merge must be a boolean.')
@@ -501,14 +511,15 @@ export function createApiHandler({ service, rejection, cwdOfSession, starter, st
         if (!merge && service.view(projectId).integrating?.taskId === taskId) {
           throw fail('integration-running', `Task ${taskId} is being merged; wait for it to finish.`)
         }
-        if (merge && integrator !== undefined && integrator !== null && await integrator.approve({ projectId, taskId })) {
+        if (merge && integrator !== undefined && integrator !== null && await integrator.approve({ projectId, taskId, confirmation: body.confirmation })) {
           return sendJson(res, 202, service.view(projectId))
         }
-        return sendJson(res, 200, await service.approve({ projectId, taskId }))
+        if (merge && body.confirmation !== undefined) throw fail('integration-confirmation-required', 'The confirmed integration is no longer available.')
+        return sendJson(res, 200, await service.approve({ projectId, taskId, directOnly: merge }))
       }
       if (action === 'merge') {
         if (integrator === undefined || integrator === null) throw fail('not-integrable', 'Merging is not available on this Host.')
-        await integrator.merge({ projectId, taskId })
+        await integrator.merge({ projectId, taskId, confirmation: body.confirmation })
         return sendJson(res, 202, service.view(projectId))
       }
       if (action === 'reopen') return sendJson(res, 200, await service.reopen({ projectId, taskId }))

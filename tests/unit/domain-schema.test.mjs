@@ -8,7 +8,7 @@ import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ledgerEventSchema, projectRecordSchema } from '../../src/domain.mjs'
+import { ledgerEventSchema, projectRecordSchema, agentMappingSchema, agentDelegationSchema } from '../../src/domain.mjs'
 import { fold } from '../../src/ledger.mjs'
 
 /**
@@ -89,4 +89,36 @@ test('an old block event and checkpoint without the marker parse unchanged', { s
 test('the marker must be exactly true', { skip }, () => {
   assert.throws(() => ledgerEventSchema(z).parse({ ...markedBlock, needsHumanInput: false }))
   assert.throws(() => ledgerEventSchema(z).parse({ ...markedBlock, needsHumanInput: 'yes' }))
+})
+
+// M8.2: an integrate event records whether verification is still pending, and
+// the folded task state carries it into checkpoints.
+const review = [
+  claim,
+  { seq: 2, taskId: 'M1.1', kind: 'submit', actor: 'agent', sessionId: 's1', text: 'done', at: 2 },
+]
+const integrate = { seq: 3, taskId: 'M1.1', kind: 'integrate', actor: 'human', outcome: 'merged', text: 'merged', commit: 'a'.repeat(40), verificationPending: true, at: 3 }
+
+test('an integrate event keeps verificationPending through the stored record and archive', { skip }, () => {
+  assert.equal(ledgerEventSchema(z).parse(integrate).verificationPending, true)
+  const loaded = projectRecordSchema(z).parse(record([...review, integrate]))
+  assert.equal(loaded.events[2].verificationPending, true)
+  assert.equal(fold(loaded.events).get('M1.1').verificationPending, true)
+})
+
+test('a checkpoint state carrying verificationPending keeps it after a reload', { skip }, () => {
+  const { events: _events, ...state } = fold([...review, integrate]).get('M1.1')
+  assert.equal(state.verificationPending, true)
+  const loaded = projectRecordSchema(z).parse(record([], [{ taskId: 'M1.1', seq: 3, state }]))
+  assert.equal(loaded.checkpoints[0].state.verificationPending, true)
+})
+
+// M7.2/M7.3: the agents domain rows the agent service writes.
+test('agent mapping and delegation rows keep every field', { skip }, () => {
+  const route = { projectId: 'p', agent: 'coder', kind: 'route', provider: 'x', model: 'm', reasoningEffort: 'high', updatedAt: 1 }
+  const fallback = { projectId: 'p', agent: 'coder', kind: 'default', updatedAt: 2 }
+  assert.deepEqual(agentMappingSchema(z).parse(route), route)
+  assert.deepEqual(agentMappingSchema(z).parse(fallback), fallback)
+  const delegation = { projectId: 'p', taskId: 'M1.1', agent: 'coder', parentSessionId: 's1', childSessionId: 's2', childName: 'coder-1', provider: 'x', model: 'm', reasoningEffort: 'low', at: 3 }
+  assert.deepEqual(agentDelegationSchema(z).parse(delegation), delegation)
 })

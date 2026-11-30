@@ -1,6 +1,6 @@
 /** Storage domain specs (SPEC §9, P2.2), built lazily so tests never need DSH packages. */
 import { createRequire } from 'node:module'
-import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC } from './store.mjs'
+import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC } from './store.mjs'
 import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './feedback.mjs'
 import { REPLY_STATES } from './questions.mjs'
 
@@ -33,6 +33,7 @@ export function ledgerEventSchema(z) {
     detail: z.string().optional(),
     // A block that waits for a human answer; optional, so older events validate unchanged.
     needsHumanInput: z.literal(true).optional(),
+    verificationPending: z.boolean().optional(),
     at: z.number().int(),
   })
 }
@@ -60,6 +61,7 @@ export function projectRecordSchema(z) {
     blockerReason: z.string().optional(),
     needsHumanInput: z.literal(true).optional(),
     updatedAt: z.number().int(),
+    verificationPending: z.boolean().optional(),
   })
   const claimMetadata = z.object({ sessionId: z.string(), worktree: z.string().optional(), branch: z.string().optional() })
   const checkpoint = z.object({
@@ -227,5 +229,49 @@ export function roadmapFeedbackDomainSpec() {
     version: FEEDBACK_DOMAIN_SPEC.version,
     layout: 'per-record',
     tables: { feedback: storageDomain.domainTable(feedbackRecord) },
+  })
+}
+
+/** One agent model mapping row (M7.2). @param {any} z */
+export function agentMappingSchema(z) {
+  return z.object({
+    projectId: z.string(),
+    agent: z.string(),
+    kind: z.enum(['default', 'route']),
+    provider: z.string().optional(),
+    model: z.string().optional(),
+    reasoningEffort: z.string().optional(),
+    updatedAt: z.number().int(),
+  })
+}
+
+/** One delegation registry row (M7.3). @param {any} z */
+export function agentDelegationSchema(z) {
+  return z.object({
+    projectId: z.string(),
+    taskId: z.string(),
+    agent: z.string(),
+    parentSessionId: z.string(),
+    childSessionId: z.string(),
+    childName: z.string(),
+    provider: z.string(),
+    model: z.string(),
+    reasoningEffort: z.string().optional(),
+    at: z.number().int(),
+  })
+}
+
+/**
+ * The agents domain (M7.2): model mappings per project agent, and the
+ * registry of subagents the board started (M7.3). Opened on first use.
+ */
+export function roadmapAgentsDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  const z = zodModule()
+  return storageDomain.defineDomain({
+    name: AGENTS_DOMAIN_SPEC.name,
+    version: AGENTS_DOMAIN_SPEC.version,
+    layout: 'per-record',
+    tables: { mappings: storageDomain.domainTable(agentMappingSchema(z)), delegations: storageDomain.domainTable(agentDelegationSchema(z)) },
   })
 }
