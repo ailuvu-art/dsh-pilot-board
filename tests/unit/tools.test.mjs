@@ -205,6 +205,41 @@ test('note / submit / block / unblock confirm and tell the agent to wait for rev
   assert.match(submitted, /approval \(the task becomes done\)/)
 })
 
+test('roadmap_block takes an optional boolean needs_human_input and says the human answers in the task chat', async () => {
+  const { tool } = setup()
+  const block = tool('roadmap_block')
+  assert.deepEqual(block.parameters.required, ['task_id', 'reason'])
+  assert.deepEqual(block.parameters.properties.needs_human_input?.type, 'boolean')
+  assert.match(block.description, /needs_human_input/)
+  assert.match(block.description, /task chat/)
+  assert.match(block.parameters.properties.needs_human_input.description, /decision|answer/)
+})
+
+test('roadmap_block records needs_human_input on the board; unblock clears it', async () => {
+  const { tool, exec, service } = setup()
+  const view = () => service.view(REPO.projectId).milestones[0].tasks[0]
+  await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec())
+  const asked = await tool('roadmap_block').execute({ task_id: 'M1.1', reason: 'Pick a runner', needs_human_input: true }, exec())
+  assert.match(asked, /^Blocked M1\.1/)
+  assert.match(asked, /task chat/)
+  assert.equal(view().needsHumanInput, true)
+  await tool('roadmap_unblock').execute({ task_id: 'M1.1', text: 'runner picked' }, exec())
+  assert.equal(view().needsHumanInput, false)
+  const plain = await tool('roadmap_block').execute({ task_id: 'M1.1', reason: 'CI is down', needs_human_input: false }, exec())
+  assert.doesNotMatch(plain, /task chat/)
+  assert.equal(view().needsHumanInput, false)
+})
+
+test('roadmap_block rejects a non-boolean needs_human_input as text and changes nothing', async () => {
+  const { tool, exec, service } = setup()
+  await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec())
+  for (const value of ['true', 1, null]) {
+    const result = await tool('roadmap_block').execute({ task_id: 'M1.1', reason: 'r', needs_human_input: value }, exec())
+    assert.match(result, /^Error invalid-transition: needs_human_input must be true or false/)
+  }
+  assert.equal(service.view(REPO.projectId).milestones[0].tasks[0].status, 'in_progress')
+})
+
 test('results are plain text, never JSON', async () => {
   const { tool, exec } = setup()
   for (const [name, args] of [

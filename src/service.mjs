@@ -16,7 +16,8 @@
  * @typedef {import('./ledger.mjs').Claim} Claim
  * @typedef {'todo'|'in_progress'|'blocked'|'review'|'done'} Status
  * @typedef {{ id: string, title: string, description: string, doneWhen: string|null, depends: string[],
- *             status: Status, claim: Claim|null, lastSummary: string|null, blockerReason: string|null, timeline: LedgerEvent[],
+ *             status: Status, claim: Claim|null, chatSessionIds: string[], lastSummary: string|null,
+ *             blockerReason: string|null, needsHumanInput: boolean, timeline: LedgerEvent[],
  *             target: { branch: string, worktree: string|null }|null,
  *             integration: { outcome: string|null, text: string, at: number, commit?: string, detail?: string }|null,
  *             mergeable: boolean }} TaskView
@@ -281,6 +282,22 @@ function integrationOf(state) {
   }
 }
 
+/** Default first: the active owner, then distinct owners by most recent claim. */
+function chatLinksOf(state) {
+  const links = state?.chatSessionIds ?? []
+  const active = ACTIVE.has(state?.status) ? state?.claim?.sessionId : null
+  return isPlainString(active) ? [active, ...links.filter(id => id !== active)] : [...links]
+}
+
+/**
+ * True only while the task is blocked by a block its owner explicitly marked as
+ * waiting for a human decision. Never inferred from the reason text.
+ * @param {TaskState|undefined} state @returns {boolean}
+ */
+function needsHumanInputOf(state) {
+  return state?.status === 'blocked' && state.needsHumanInput === true
+}
+
 /**
  * Derive a `BoardView` from a parsed roadmap and a project record. The only
  * input for status is `fold(record.events, record.checkpoints)` (SPEC §9).
@@ -303,8 +320,10 @@ function deriveView(parsed, record) {
       depends: [...(task.depends ?? [])],
       status: state?.status ?? 'todo',
       claim: state?.claim ? { ...state.claim } : null,
+      chatSessionIds: chatLinksOf(state),
       lastSummary: state?.lastSummary ?? null,
       blockerReason: state?.status === 'blocked' ? state.blockerReason ?? null : null,
+      needsHumanInput: needsHumanInputOf(state),
       timeline: (state?.events ?? []).slice(-TIMELINE_LIMIT),
       target: targetOf(state, record.checkpoints?.find(entry => entry.taskId === task.id)),
       integration: integrationOf(state),
@@ -345,8 +364,10 @@ function deriveView(parsed, record) {
       depends: [],
       status: state?.status ?? 'todo',
       claim: state?.claim ? { ...state.claim } : null,
+      chatSessionIds: chatLinksOf(state),
       lastSummary: state?.lastSummary ?? null,
       blockerReason: state?.status === 'blocked' ? state.blockerReason ?? null : null,
+      needsHumanInput: needsHumanInputOf(state),
       timeline: (state?.events ?? []).slice(-TIMELINE_LIMIT),
       target: targetOf(state, record.checkpoints?.find(entry => entry.taskId === taskId)),
       integration: integrationOf(state),
@@ -553,6 +574,46 @@ export function createRoadmapService({
     return { checkpoints: record.checkpoints, sequenceFloor: record.sequenceFloor }
   }
 
+  /** Successful recoveries only, keyed by the legacy checkpoint entry. */
+  const legacyChatLinks = new WeakMap()
+
+  /**
+   * Recover legacy checkpoint links by replaying the archived prefix, not raw claim metadata.
+   * A failed archive read leaves its checkpoint as is (`chatSessionIds` undefined, so the
+   * fold falls back to the checkpoint's last claimant) and lists the task in `incomplete`;
+   * nothing is cached for it, so a later call retries.
+   * @param {ProjectRecord} record @returns {Promise<{ record: ProjectRecord, incomplete: Set<string> }>}
+   */
+  async function restoreChatLinks(record) {
+    /** @type {Set<string>} */
+    const incomplete = new Set()
+    if (!archive?.readTask || !record.checkpoints?.some(entry => entry.state.chatSessionIds === undefined)) return { record, incomplete }
+    const checkpoints = []
+    for (const entry of record.checkpoints) {
+      if (entry.state.chatSessionIds !== undefined) {
+        checkpoints.push(entry)
+        continue
+      }
+      let recovered = legacyChatLinks.get(entry)
+      if (!recovered) {
+        let prefix
+        try {
+          prefix = await archive.readTask(record.projectId, entry.taskId, entry.seq)
+        } catch (error) {
+          logger?.warn?.(`roadmap-board: cannot recover chat links of ${entry.taskId}: ${String(error?.message ?? error)}`)
+          incomplete.add(entry.taskId)
+          checkpoints.push(entry)
+          continue
+        }
+        const replayed = fold(prefix.filter(event => event.taskId === entry.taskId && event.seq <= entry.seq)).get(entry.taskId)
+        recovered = replayed ? { ...entry, state: { ...entry.state, chatSessionIds: replayed.chatSessionIds ?? [] } } : entry
+        legacyChatLinks.set(entry, recovered)
+      }
+      checkpoints.push(recovered)
+    }
+    return { record: { ...record, checkpoints }, incomplete }
+  }
+
   /**
    * Append events to the ledger and compact completed tasks, then recompute
    * the view (status is derived by the fold) and publish. Runs inside a
@@ -564,17 +625,24 @@ export function createRoadmapService({
    * then writes the record with its checkpoint. If an archive write fails, the
    * record is left exactly as it was and the same transition can be retried.
    *
+   * Fails with `unavailable` (503) and writes nothing when the write would
+   * recompact a task whose legacy checkpoint chat links could not be recovered
+   * from the archive (`restoreChatLinks` marked it incomplete); folding the
+   * fallback links into a new checkpoint would lose them for good.
+   *
    * @param {string} projectId @param {LedgerEvent[]} appended @param {Telemetry} telemetry
    * @returns {Promise<BoardView>}
    */
   async function persist(projectId, appended, telemetry) {
-    const current = requireRecord(projectId)
+    const { record: current, incomplete } = await restoreChatLinks(requireRecord(projectId))
     const events = [...current.events, ...appended]
     const checkpoints = new Map((current.checkpoints ?? []).map(entry => [entry.taskId, entry]))
     if (archive) {
       for (const [taskId, state] of fold(events, current.checkpoints)) {
         // Active tasks keep their full history; only a completed task is compacted.
         if (state.status !== 'done' || state.events.length <= TIMELINE_LIMIT) continue
+        // Never fold fallback links into a new checkpoint as if they were the full history.
+        if (incomplete.has(taskId)) throw new RoadmapError('unavailable', `Cannot recover the archived chat links of ${taskId}; retry later.`, 503)
         const prefix = state.events.slice(0, -TIMELINE_LIMIT)
         const previous = checkpoints.get(taskId)
         // Fold the removed prefix on top of the previous checkpoint; its state
@@ -648,8 +716,8 @@ export function createRoadmapService({
         if (event.kind === 'reopen' && event.sessionId && archive?.readTask) {
           const checkpoint = record.checkpoints?.find(entry => entry.taskId === event.taskId)
           const state = fold(candidateEvents, record.checkpoints).get(event.taskId)
-          // A hand-written ledger can legally fold a reopen to a different session.
-          // Its raw claim may be archived but not be the checkpoint's cached one.
+          // The fold only accepts a reopen to the last claimant, but a legacy checkpoint
+          // may cache no claim metadata for it; its raw claim is then only in the archive.
           if (checkpoint && !findRawClaim(state.events, event.sessionId) && !checkpointClaim(checkpoint, event.sessionId)) {
             const prefix = await archive.readTask(projectId, event.taskId, checkpoint.seq)
             context = { ...context, reopenClaim: findRawClaim(prefix, event.sessionId) }
@@ -741,7 +809,10 @@ export function createRoadmapService({
     // Throttled miss after a miss: keep the error without another file read.
     if (!force && head === null && state.view.errors.some((error) => error.code === 'roadmap-missing')) return state.view
 
-    return publish(projectId, viewOf(record, await readRoadmap(record)))
+    const { record: hydrated, incomplete } = await restoreChatLinks(record)
+    // An incomplete recovery must not throttle the next refresh, so it retries.
+    if (incomplete.size) state.headChecked = false
+    return publish(projectId, viewOf(hydrated, await readRoadmap(record)))
   }
 
   /**
@@ -830,8 +901,9 @@ export function createRoadmapService({
   }
 
   /**
-   * One agent write (note/submit/block/unblock).
-   * @param {Caller & { taskId?: string, text?: string }} op
+   * One agent write (note/submit/block/unblock). A block may carry the
+   * explicit human-input marker; the ledger validates it.
+   * @param {Caller & { taskId?: string, text?: string, needsHumanInput?: boolean }} op
    * @param {'note'|'submit'|'block'|'unblock'} kind
    */
   async function agentWrite(op, kind) {
@@ -844,6 +916,7 @@ export function createRoadmapService({
     if (caller.worktree !== null) base.worktree = caller.worktree
     if (caller.branch !== null) base.branch = caller.branch
     if (typeof op.text === 'string') base.text = op.text
+    if (kind === 'block' && op.needsHumanInput !== undefined) base.needsHumanInput = op.needsHumanInput
     const next = await commit(projectId, [base])
     return { view: next, task: findTask(next, taskId).task }
   }
@@ -1048,7 +1121,7 @@ export function createRoadmapService({
     async readView(projectId) {
       const record = requireRecord(projectId)
       const telemetry = await readRoadmap(record)
-      return { ...viewOf(record, telemetry), feedbackMarkers: telemetry.missing ? [] : [...(telemetry.parsed.feedbackMarkers ?? [])] }
+      return { ...viewOf((await restoreChatLinks(record)).record, telemetry), feedbackMarkers: telemetry.missing ? [] : [...(telemetry.parsed.feedbackMarkers ?? [])] }
     },
 
     /**
@@ -1126,7 +1199,7 @@ export function createRoadmapService({
         await table.put(projectId, next)
         const state = liveOf(projectId)
         state.headChecked = false
-        return publish(projectId, viewOf(next, await readRoadmap(next)))
+        return publish(projectId, viewOf((await restoreChatLinks(next)).record, await readRoadmap(next)))
       })
     },
 
@@ -1685,7 +1758,7 @@ export function createRoadmapService({
  * @property {(op: Caller & { taskId: string }) => Promise<ClaimOpResult>} claim
  * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} note
  * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} submit
- * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} block
+ * @property {(op: Caller & { taskId: string, text: string, needsHumanInput?: boolean }) => Promise<WriteOpResult>} block
  * @property {(op: Caller & { taskId: string, text?: string }) => Promise<WriteOpResult>} unblock
  * @property {(op: Caller & { milestoneId?: string }) => Promise<StatusOpResult>} status
  * @property {(op: Caller, input: { type: unknown, content: unknown }) => Promise<Revision>} submitRevision

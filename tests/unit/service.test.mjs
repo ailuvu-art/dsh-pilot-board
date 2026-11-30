@@ -201,8 +201,10 @@ test('refresh derives the view from parser + fold: title, milestones, progress, 
     depends: [],
     status: 'todo',
     claim: null,
+    chatSessionIds: [],
     lastSummary: null,
     blockerReason: null,
+    needsHumanInput: false,
     timeline: [],
     target: null,
     integration: null,
@@ -933,7 +935,168 @@ test('the current blocker reason survives more than 50 subsequent notes', async 
   assert.equal(task(service.view(projectId), op.taskId).blockerReason, null)
 })
 
+test('a block marked as needing human input is exposed on the TaskView only while blocked', async () => {
+  const { service, projectId } = setup()
+  const op = { ...A(), taskId: 'M1.1' }
+  await service.claim(op)
+  assert.equal(task(service.view(projectId), op.taskId).needsHumanInput, false)
+  // An ordinary technical blocker carries no marker, whatever its reason says.
+  await service.block({ ...op, text: 'Needs your input: the CI runner is down' })
+  assert.equal(task(service.view(projectId), op.taskId).needsHumanInput, false)
+  await service.unblock(op)
+  const marked = await service.block({ ...op, text: 'Postgres or SQLite?', needsHumanInput: true })
+  assert.equal(marked.task.needsHumanInput, true)
+  assert.equal(marked.task.blockerReason, 'Postgres or SQLite?')
+  // Notes (e.g. after the human answered in chat) do not clear it; only the owner's unblock does.
+  await service.note({ ...op, text: 'human replied in chat' })
+  assert.equal(task(service.view(projectId), op.taskId).needsHumanInput, true)
+  const resumed = await service.unblock({ ...op, text: 'Going with Postgres' })
+  assert.equal(resumed.task.needsHumanInput, false)
+  assert.equal(resumed.task.status, 'in_progress')
+})
+
+test('a marked block from a session that does not hold the claim is rejected and leaves no badge', async () => {
+  const { service, projectId } = setup()
+  await service.claim({ ...A(), taskId: 'M1.1' })
+  await rejectsWith(() => service.block({ ...B(), taskId: 'M1.1', text: 'Which option?', needsHumanInput: true }), 'not-claim-holder')
+  const view = task(service.view(projectId), 'M1.1')
+  assert.equal(view.status, 'in_progress')
+  assert.equal(view.needsHumanInput, false)
+})
+
+test('a human-input block is cleared when the task is released', async () => {
+  const { service, projectId } = setup()
+  const op = { ...A(), taskId: 'M1.1' }
+  await service.claim(op)
+  await service.block({ ...op, text: 'Which option?', needsHumanInput: true })
+  await service.release({ projectId, taskId: op.taskId })
+  assert.equal(task(service.view(projectId), op.taskId).needsHumanInput, false)
+})
+
+// ── task chat links ─────────────────────────────────────────────────────────
+
+test('task chat links follow claim recency across release, reassignment and completion', async () => {
+  const { service, projectId } = setup()
+  const human = { projectId, taskId: 'M1.1' }
+  const first = { ...A(), taskId: human.taskId }
+  const next = { ...B(), taskId: human.taskId }
+  const links = (taskId = human.taskId) => task(service.view(projectId), taskId).chatSessionIds
+  await service.claim(first)
+  assert.deepEqual(links(), ['sess-a'])
+  await service.release(human)
+  assert.deepEqual(links(), ['sess-a'])
+  await service.claim(next)
+  assert.deepEqual(links(), ['sess-b', 'sess-a'])
+  await service.release(human)
+  await service.claim(first)
+  await service.submit({ ...first, text: 'ready' })
+  await service.approve(human)
+  assert.deepEqual(links(), ['sess-a', 'sess-b'])
+  assert.deepEqual(links('M1.2'), [])
+})
+
+test('task chat links ignore invalid claim transitions and arbitrary reopen sessions', async () => {
+  const { service, table, projectId } = setup()
+  const taskId = 'M1.1'
+  const event = (seq, kind, actor, sessionId) => ({ seq, kind, actor, sessionId, taskId, at: seq })
+  await table.put(projectId, { ...table.get(projectId), events: [
+    event(1, 'claim', 'human', 'wrong-actor'),
+    event(2, 'claim', 'agent', 'owner'),
+    event(3, 'claim', 'agent', 'occupied'),
+    { ...event(4, 'submit', 'agent', 'owner'), text: 'ready' },
+    event(5, 'approve', 'human'),
+    event(6, 'reopen', 'human', 'forged-reopen'),
+  ] })
+  assert.deepEqual(task(await service.refresh(projectId), taskId).chatSessionIds, ['owner'])
+})
+
 // ── ledger compaction ──────────────────────────────────────────────────────
+test('task chat links recover distinct owners from a legacy compacted ledger', async () => {
+  const archives = archiveSpy()
+  const { service, table, projectId, git } = setup({ archives })
+  const human = { projectId, taskId: 'M1.1' }
+  const first = { ...A(), taskId: human.taskId }
+  const next = { ...B(), taskId: human.taskId }
+  await service.claim(first)
+  await service.release(human)
+  await service.claim(next)
+  for (let i = 0; i < 50; i++) await service.note({ ...next, text: 'progress' })
+  await service.submit({ ...next, text: 'ready' })
+  await service.approve(human)
+  const saved = table.get(projectId)
+  assert.ok(saved.checkpoints[0].seq >= 3, 'both claim events are archived')
+  service.close()
+  const restart = (storage) => setup({ table, git, archives: storage, registered: false }).service
+  const cold = restart()
+  assert.deepEqual(task(await cold.refresh(projectId), human.taskId).chatSessionIds, ['sess-b', 'sess-a'])
+  cold.close()
+
+  const legacy = structuredClone(saved)
+  delete legacy.checkpoints[0].state.chatSessionIds
+  await table.put(projectId, legacy)
+  const legacyReader = restart(archives)
+  assert.deepEqual(task(await legacyReader.refresh(projectId), human.taskId).chatSessionIds, ['sess-b', 'sess-a'])
+  legacyReader.close()
+})
+
+/** A done task whose compacted checkpoint predates `chatSessionIds`, owned by sess-b then sess-a. */
+async function legacyCompactedProject() {
+  const archives = archiveSpy()
+  const { service, table, projectId, git } = setup({ archives })
+  const human = { projectId, taskId: 'M1.1' }
+  await service.claim({ ...A(), taskId: human.taskId })
+  await service.release(human)
+  await service.claim({ ...B(), taskId: human.taskId })
+  for (let i = 0; i < 50; i++) await service.note({ ...B(), taskId: human.taskId, text: 'progress' })
+  await service.submit({ ...B(), taskId: human.taskId, text: 'ready' })
+  await service.approve(human)
+  service.close()
+  const legacy = structuredClone(table.get(projectId))
+  delete legacy.checkpoints[0].state.chatSessionIds
+  await table.put(projectId, legacy)
+  const reader = setup({ table, git, archives, registered: false })
+  return { ...reader, archives, human }
+}
+
+test('saving project settings keeps legacy chat links recovered by refresh', async () => {
+  const { service, projectId, human } = await legacyCompactedProject()
+  assert.deepEqual(task(await service.refresh(projectId), human.taskId).chatSessionIds, ['sess-b', 'sess-a'])
+  const saved = await service.setProjectSettings(projectId, { verifyCommand: 'npm test' })
+  assert.deepEqual(task(saved, human.taskId).chatSessionIds, ['sess-b', 'sess-a'])
+  service.close()
+})
+
+test('legacy chat link recovery failure keeps the board and unrelated writes usable and retries later', async () => {
+  const { service, table, projectId, human, archives, notices } = await legacyCompactedProject()
+  const readTask = archives.readTask
+  archives.readTask = async () => { throw new Error('archive medium unavailable') }
+  // Fallback: the checkpoint's known links (its last claimant), not a rejection.
+  assert.deepEqual(task(await service.refresh(projectId), human.taskId).chatSessionIds, ['sess-b'])
+  assert.deepEqual(task(await service.readView(projectId), human.taskId).chatSessionIds, ['sess-b'])
+  await service.claim({ ...A('sess-c'), taskId: 'M1.2' })
+  await service.note({ ...A('sess-c'), taskId: 'M1.2', text: 'unrelated progress' })
+  assert.equal(table.get(projectId).checkpoints[0].state.chatSessionIds, undefined, 'the degraded fallback is not persisted')
+  assert.ok(notices.some(message => /archive medium unavailable/.test(message)))
+  archives.readTask = readTask
+  // An immediate unforced retry re-attempts recovery instead of serving the stale view.
+  assert.deepEqual(task(await service.refresh(projectId), human.taskId).chatSessionIds, ['sess-b', 'sess-a'])
+  service.close()
+})
+
+test('a write that recompacts an unrecovered legacy task fails without persisting fallback links', async () => {
+  const { service, table, projectId, human, archives } = await legacyCompactedProject()
+  const readTask = archives.readTask
+  archives.readTask = async () => { throw new Error('archive medium unavailable') }
+  const before = structuredClone(table.get(projectId))
+  const integrate = () => service.recordIntegration({ ...human, outcome: 'conflict', text: 'Rebase stopped.' })
+  await rejectsWith(integrate, 'unavailable')
+  assert.deepEqual(table.get(projectId), before)
+  archives.readTask = readTask
+  await integrate()
+  assert.deepEqual(table.get(projectId).checkpoints[0].state.chatSessionIds, ['sess-b', 'sess-a'])
+  service.close()
+})
+
 test('archive failure leaves the active record unchanged; retry preserves recent timeline and reopen metadata', async () => {
   const archives = archiveSpy()
   const git = fakeGit({ roadmap: COMPACT_ROADMAP })
@@ -983,7 +1146,7 @@ test('archive failure leaves the active record unchanged; retry preserves recent
   assert.equal(archives.reads, 1)
 })
 
-test('repeated completion cycles bound the checkpoint and claim feedback crosses the archive boundary once', async () => {
+test('repeated completion cycles bound checkpoint data apart from distinct chat IDs and preserve archived feedback', async () => {
   const archives = archiveSpy()
   const make = (storage) => setup({ git: fakeGit({ roadmap: COMPACT_ROADMAP }), archives: storage,
     sessionExists: () => true, deliverFeedback: async () => ({ ok: false, code: 'missing' }) })
@@ -1017,7 +1180,9 @@ test('repeated completion cycles bound the checkpoint and claim feedback crosses
     const saved = compact.table.get(projectId)
     assert.equal(saved.events.length, 50)
     assert.equal(saved.events[0].kind, 'release', 'first retained event is the boundary marker')
-    const bytes = JSON.stringify(saved.checkpoints[0]).length
+    const { chatSessionIds, ...state } = saved.checkpoints[0].state
+    assert.equal(new Set(chatSessionIds).size, chatSessionIds.length)
+    const bytes = JSON.stringify({ ...saved.checkpoints[0], state }).length
     checkpointBytes ??= bytes
     assert.ok(bytes <= checkpointBytes + 15, `checkpoint grew from ${checkpointBytes} to ${bytes} bytes`)
     const before = archives.reads

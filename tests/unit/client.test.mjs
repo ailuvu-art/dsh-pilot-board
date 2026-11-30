@@ -129,7 +129,19 @@ const hookNames = [
   'useCallback', 'useEffect', 'useMemo', 'useRef', 'useState', 'useSyncExternalStore',
   'useLayoutEffect', 'useId', 'useTransition', 'useDeferredValue', 'useContext', 'useReducer',
 ]
-const stubReact = { Fragment: Symbol('Fragment'), createElement }
+/** A class-component base: enough for an error boundary rendered by `boundaryHost`. */
+class StubComponent {
+  constructor(props) {
+    this.props = props
+    this.state = {}
+  }
+
+  setState(next) {
+    this.state = { ...this.state, ...(typeof next === 'function' ? next(this.state, this.props) : next) }
+  }
+}
+StubComponent.prototype.isReactComponent = {}
+const stubReact = { Fragment: Symbol('Fragment'), createElement, Component: StubComponent }
 /** The default hooks: every hook returns its initial value and no effect runs. */
 const STUB_HOOKS = {}
 /** What the bundle's hooks call right now; a test may swap in `hookHarness()` (the bundle destructures React once). */
@@ -202,6 +214,7 @@ function textOf(node, depth = 0) {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   if (Array.isArray(node)) return node.map(child => textOf(child, depth)).join('')
   if (typeof node !== 'object') return ''
+  if (typeof node.type === 'function' && node.type.prototype?.isReactComponent) return textOf(new node.type(node.props ?? {}).render(), depth + 1)
   if (typeof node.type === 'function') return textOf(node.type(node.props ?? {}), depth + 1)
   return textOf(node.props?.children, depth + 1)
 }
@@ -290,14 +303,17 @@ test('apply registers the tab type, both slots, and the locale', () => {
   assert.equal(locales[0].dicts.vi['tab.title'], 'Lộ trình')
 
   // Slots: the body and the live title, both keyed by the tab id.
-  assert.deepEqual(slots.map(slot => slot.name), ['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'main', 'sidebar.panellist'])
-  for (const slot of slots.slice(0, 3)) {
+  assert.deepEqual(slots.map(slot => slot.name), [
+    'sidebar.right.pane.tab', 'roadmap.task.conversation.sidebar', 'sidebar.right.pane.tab.title',
+    'main', 'roadmap.task.conversation', 'sidebar.panellist',
+  ])
+  for (const slot of slots.filter(slot => ['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'main'].includes(slot.name))) {
     assert.equal(slot.key, 'dsh-roadmap-board')
     assert.equal(slot.locale, 'roadmapBoard')
     assert.equal(typeof slot.component, 'function')
   }
   // M9.1: the Kanban panel's left-sidebar entry addresses the `main` key by the same id.
-  const entry = slots[3]
+  const entry = slots.find(slot => slot.name === 'sidebar.panellist')
   assert.equal(entry.id, 'dsh-roadmap-board')
   assert.equal(entry.locale, 'roadmapBoard')
   assert.equal(entry.label(), 'roadmapBoard:kanban.panel')
@@ -321,7 +337,7 @@ test('apply registers the tab type, both slots, and the locale', () => {
   assert.equal(streams.length, 0, 'no stream before the mount effect runs')
 
   // The title follows the 't' binding the locale gave apply().
-  const title = slots[1].component({ sessionId: 's1' })
+  const title = slots.find(slot => slot.name === 'sidebar.right.pane.tab.title').component({ sessionId: 's1' })
   assert.match(textOf(title), /roadmapBoard:tab.title/)
 
   // Claimant navigation is only called through the lazily resolved service.
@@ -449,7 +465,7 @@ test('the claimant link is resolved lazily and called with the Session id', asyn
 test('without uiWorkspace at apply time the board still registers; a later one is used', async () => {
   let workspace
   const slots = applyWith({ get: (name) => (name === 'uiWorkspace' ? workspace : undefined) })
-  assert.equal(slots.length, 4, 'every slot registers without the optional service')
+  assert.equal(slots.length, 6, 'every slot registers without the optional services')
   // No service yet: the link answers, and the board says why it did not open.
   const early = await claimantCard(slots, 's-late').props.handlers.openSession('sess-claimant-1')
   assert.deepEqual(early, { ok: false, code: 'no-workspace' })
@@ -503,7 +519,7 @@ test('a shell without uiWorkspace or sidebarRightTabs still activates', () => {
     },
   }
   assert.doesNotThrow(() => face.apply(ctx))
-  assert.equal(slots.length, 4)
+  assert.equal(slots.length, 6)
   assert.doesNotThrow(() => slots[0].component({ sessionId: 's-shell' }))
 })
 
@@ -1140,7 +1156,7 @@ test('a locale collision still yields bound translations', () => {
   face.apply(ctx)
   // The collision is swallowed, but the binding is real (not a key echo).
   assert.deepEqual(registered, ['roadmapBoard'], 'bind() is called even after the collision')
-  const title = slots[1].component({ sessionId: 's-locale' })
+  const title = slots.find(slot => slot.name === 'sidebar.right.pane.tab.title').component({ sessionId: 's-locale' })
   assert.match(textOf(title), /bound:tab\.title/)
   face.testHooks().reset('s-locale')
 })
@@ -3820,8 +3836,10 @@ for (const [locale, reload, label, close] of [
     const first = render()
     const toolbar = first.find(node => node.props?.className === 'rb-kb-top')
     const buttons = walk(toolbar).filter(node => node.type === 'button')
-    const trigger = buttons[buttons.findIndex(node => textOf(node) === reload) + 1]
-    assert.equal(textOf(trigger), label)
+    // An icon button in the full-board toolbar (not the compact sidebar), right after Reload; its name is its aria-label and tooltip.
+    const trigger = buttons[buttons.findIndex(node => node.props['aria-label'] === reload) + 1]
+    assert.equal(trigger.props['aria-label'], label)
+    assert.equal(trigger.props.title, label)
     assert.equal(trigger.props['aria-haspopup'], 'dialog')
     assert.equal(dialogIn(first), undefined)
 
@@ -3855,7 +3873,7 @@ test('an open Kanban subagent panel is never rendered for a different project', 
   const harness = hookHarness()
   const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
   const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t })))
-  const trigger = render().find(node => node.type === 'button' && textOf(node) === 'Subagent configuration')
+  const trigger = render().find(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration')
   assert.ok(trigger)
   trigger.props.onClick()
   assert.ok(render().find(node => node.type === 'dialog'))
@@ -3867,7 +3885,7 @@ test('keys typed in the Kanban subagent dialog do not reach DSH global shortcuts
   const harness = hookHarness()
   const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
   const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t })))
-  render().find(node => node.type === 'button' && textOf(node) === 'Subagent configuration').props.onClick()
+  render().find(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration').props.onClick()
   const dialog = render().find(node => node.type === 'dialog')
   assert.equal(dialog.props.role, 'dialog')
   assert.equal(dialog.props['aria-modal'], 'true')
@@ -3882,7 +3900,7 @@ test('Escape and close keep the Kanban subagent dialog open while an agent form 
   const harness = hookHarness()
   const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
   const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t })))
-  render().find(node => node.type === 'button' && textOf(node) === 'Subagent configuration').props.onClick()
+  render().find(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration').props.onClick()
   let dialog = render().find(node => node.type === 'dialog')
   let closed = false
   dialog.props.ref({ open: true, showModal() {}, close: () => { closed = true } })
@@ -3917,7 +3935,7 @@ test('a forced close of the Kanban subagent dialog reopens it while an agent for
   const harness = hookHarness()
   const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
   const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t })))
-  render().find(node => node.type === 'button' && textOf(node) === 'Subagent configuration').props.onClick()
+  render().find(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration').props.onClick()
   let dialog = render().find(node => node.type === 'dialog')
   let reopened = 0
   const element = { open: false, isConnected: true, showModal: () => { reopened += 1; element.open = true }, close() {} }
@@ -3949,6 +3967,2025 @@ test('Create links shows the Host warning about a hand-written Codex copy', asyn
     assert.match(text, /hand-written files: reviewer\.toml/)
   } finally {
     globalThis.fetch = defaultFetch
+  }
+})
+
+/* ── embedded task chat (spec 2026-11-30-embedded-task-chat) ─────────────── */
+
+/** A scripted `ctx.sessions`: every retain answers a reference whose `ready` the test settles. */
+function fakeSessions({ throwFor = [] } = {}) {
+  const retained = []
+  const released = []
+  const pending = []
+  return {
+    retained,
+    released,
+    retain(target, options) {
+      if (throwFor.includes(target)) throw new Error(`unknown session ${target}`)
+      retained.push({ target, source: options?.source, signal: options?.signal })
+      let settle
+      const ready = new Promise((resolve, reject) => { settle = { resolve, reject } })
+      ready.catch(() => {})
+      const reference = { sessionId: target, binding: {}, ready, release() { released.push(target) } }
+      pending.push({ target, settle, reference })
+      return reference
+    },
+    /** Settle the oldest still-pending retain of `target`. */
+    resolve(target) {
+      const at = pending.findIndex(entry => entry.target === target)
+      assert.notEqual(at, -1, `no pending retain of ${target}`)
+      const [entry] = pending.splice(at, 1)
+      entry.settle.resolve({})
+    },
+    reject(target, error = new Error('open failed')) {
+      const at = pending.findIndex(entry => entry.target === target)
+      assert.notEqual(at, -1, `no pending retain of ${target}`)
+      const [entry] = pending.splice(at, 1)
+      entry.settle.reject(error)
+    },
+  }
+}
+const tick = async (rounds = 5) => {
+  for (let i = 0; i < rounds; i += 1) await new Promise(resolve => setImmediate(resolve))
+}
+
+test('chat: both board entries declare a uniquely named session-scoped child slot and fill it', () => {
+  const slots = applyWith({ layout: { selectPanel() {} } })
+  const main = slots.find(slot => slot.name === 'main')
+  const tab = slots.find(slot => slot.name === 'sidebar.right.pane.tab')
+  assert.deepEqual(main.children, { 'roadmap.task.conversation': { kind: 'single', scope: 'session' } })
+  assert.deepEqual(tab.children, { 'roadmap.task.conversation.sidebar': { kind: 'single', scope: 'session' } })
+  for (const name of ['roadmap.task.conversation', 'roadmap.task.conversation.sidebar']) {
+    const child = slots.find(slot => slot.name === name)
+    assert.ok(child, `${name} has a registered body`)
+    assert.equal(child.component, hooks.taskConversation)
+  }
+})
+
+test('chat: the Client package depends on the session controller; the service stays lazily resolved', () => {
+  const pkg = JSON.parse(read('package.json'))
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-api-session-controller'))
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-conversation'))
+  // Cordis has no optional inject: a required `sessions` would hold the whole board.
+  assert.equal(face.inject.includes('sessions'), false)
+})
+
+test('chat: the target retains the selected session and releases it on switch and close', async () => {
+  const sessions = fakeSessions()
+  const states = []
+  const target = hooks.chatTarget(() => sessions, state => states.push(state))
+  target.open('sess-a')
+  assert.deepEqual(sessions.retained.map(entry => [entry.target, entry.source]), [['sess-a', 'roadmap-task-chat']])
+  assert.equal(target.state.status, 'loading')
+  assert.equal(target.state.reference.sessionId, 'sess-a')
+  target.open('sess-b')
+  assert.deepEqual(sessions.released, ['sess-a'], 'the old reference is released on switch')
+  assert.equal(sessions.retained[0].signal?.aborted, true, 'the old waiter is cancelled')
+  target.close()
+  assert.deepEqual(sessions.released, ['sess-a', 'sess-b'], 'close releases (it never stops the agent)')
+  assert.equal(target.state.status, 'idle')
+  assert.equal(target.state.reference, null)
+  target.close()
+  assert.deepEqual(sessions.released, ['sess-a', 'sess-b'], 'release happens once')
+})
+
+test('chat: a late ready of an earlier selection is discarded', async () => {
+  const sessions = fakeSessions()
+  const target = hooks.chatTarget(() => sessions, () => {})
+  target.open('sess-a')
+  target.open('sess-b')
+  target.open('sess-c')
+  sessions.resolve('sess-a')
+  await tick()
+  assert.equal(target.state.sessionId, 'sess-c')
+  assert.equal(target.state.status, 'loading', 'A settling does not mark C ready')
+  sessions.reject('sess-b')
+  await tick()
+  assert.equal(target.state.status, 'loading', 'nor does a late B failure')
+  assert.equal(target.state.reference.sessionId, 'sess-c')
+  sessions.resolve('sess-c')
+  await tick()
+  assert.equal(target.state.status, 'ready')
+  assert.equal(target.state.reference.sessionId, 'sess-c')
+})
+
+test('chat: unavailable service, a throwing retain and a failed open are explicit errors', async () => {
+  const none = hooks.chatTarget(() => undefined, () => {})
+  none.open('sess-a')
+  assert.deepEqual([none.state.status, none.state.code, none.state.reference], ['error', 'unavailable', null])
+  const throwing = hooks.chatTarget(() => { throw new Error('cannot get property "sessions" without inject') }, () => {})
+  throwing.open('sess-a')
+  assert.equal(throwing.state.code, 'unavailable')
+
+  const sessions = fakeSessions({ throwFor: ['gone'] })
+  const target = hooks.chatTarget(() => sessions, () => {})
+  target.open('gone')
+  assert.deepEqual([target.state.status, target.state.reference], ['error', null])
+  assert.equal(target.state.sessionId, 'gone')
+  target.open('sess-a')
+  sessions.reject('sess-a')
+  await tick()
+  assert.deepEqual([target.state.status, target.state.reference], ['error', null])
+  assert.deepEqual(sessions.released, [], 'release waits until the provider has unmounted')
+  target.releaseFailed()
+  assert.deepEqual(sessions.released, ['sess-a'], 'a failed open releases its reference')
+  target.releaseFailed()
+  assert.deepEqual(sessions.released, ['sess-a'], 'once')
+  target.retry()
+  assert.equal(sessions.retained.at(-1).target, 'sess-a', 'Retry retains the same selection again')
+  assert.equal(target.state.status, 'loading')
+})
+
+/** A task with linked chat sessions, as the BoardView carries it. */
+const chatTask = (ids, extra = {}) => ({
+  id: 'M2.1', title: 'Wire chat', description: '', doneWhen: null, depends: [], status: 'in_progress',
+  claim: { sessionId: ids[0] ?? 'x', worktree: '/w', branch: 'task/x', at: 1 }, lastSummary: null, timeline: [],
+  chatSessionIds: ids, ...extra,
+})
+const cardOf = (task) => ({ task, column: 'running', flags: { questions: 0, revisions: 0, blocked: false, waiting: [] }, swatch: 'rb-kb-m0', milestoneId: 'M2', milestoneTitle: 'Second' })
+
+test('chat: a card with linked sessions offers Chat, named with its task id; none without', () => {
+  const t = translate(locales.en)
+  const chats = []
+  const opened = []
+  const card = hooks.kanbanCard({ card: cardOf(chatTask(['sess-a'])), t, onOpen: id => opened.push(id), onChat: id => chats.push(id) })
+  const chat = walk(card).find(node => node.type === 'button' && node.props['data-kanban-chat'] === 'M2.1')
+  assert.ok(chat, 'Chat action')
+  assert.match(chat.props['aria-label'], /M2\.1/)
+  let stopped = 0
+  chat.props.onClick({ stopPropagation: () => { stopped += 1 } })
+  assert.deepEqual(chats, ['M2.1'])
+  assert.deepEqual(opened, [], 'Chat does not also open the drawer')
+  assert.equal(stopped, 1)
+  for (const ids of [[], undefined]) {
+    const plain = hooks.kanbanCard({ card: cardOf(chatTask([], { chatSessionIds: ids })), t, onOpen() {}, onChat() { throw new Error('no chat') } })
+    assert.equal(walk(plain).some(node => node.props?.['data-kanban-chat'] !== undefined), false, `no Chat for ${JSON.stringify(ids)}`)
+  }
+})
+
+/** A Session-scoped renderer seat as the slot renderer injects it. */
+function chatHost(sessions, extra = {}) {
+  const rendered = []
+  function SessionProvider(props) { return props.children }
+  return {
+    rendered,
+    chat: {
+      SessionProvider,
+      renderSlot: (name, props) => { rendered.push(name); return { type: 'slot', props: { name, ...props, children: [] } } },
+      slot: 'roadmap.task.conversation',
+      getSessions: () => sessions,
+      ...extra,
+    },
+  }
+}
+
+/** Render a TaskChatPane through the hook harness (effects flushed each time). */
+function paneHarness(props) {
+  const harness = hookHarness()
+  let current = props
+  const pane = {
+    harness,
+    /** The tree of the last commit: effects flushed by `render` run after it. */
+    committed: null,
+    render(next = {}) {
+      current = { ...current, ...next }
+      pane.committed = harness.render(() => hooks.taskChatPane(current))
+      harness.flush()
+      pane.committed = harness.render(() => hooks.taskChatPane(current))
+      return pane.committed
+    },
+  }
+  return pane
+}
+
+/**
+ * A React-like committer for class boundaries whose instances PERSIST across
+ * commits (one per class and key), as React keeps a mounted boundary: its
+ * props update, `componentDidUpdate(previous)` runs after each re-render (a
+ * `setState` there re-renders synchronously), and an instance missing from a
+ * commit is unmounted. Function components are called; a render error inside
+ * a class with `getDerivedStateFromError` is caught there, then
+ * `componentDidCatch` runs.
+ */
+function boundaryHost() {
+  const instances = new Map()
+  let seen = new Set()
+  const renderInstance = (instance) => {
+    try {
+      return mount(instance.render())
+    } catch (error) {
+      const type = instance.constructor
+      if (typeof type.getDerivedStateFromError !== 'function') throw error
+      instance.state = { ...instance.state, ...type.getDerivedStateFromError(error) }
+      instance.componentDidCatch?.(error, {})
+      return mount(instance.render())
+    }
+  }
+  function mount(node) {
+    if (Array.isArray(node)) return node.map(mount)
+    if (node === null || typeof node !== 'object' || !('type' in node)) return node
+    const { type, props } = node
+    if (typeof type === 'function' && type.prototype?.isReactComponent) {
+      const key = `${type.name}:${props?.key ?? ''}`
+      seen.add(key)
+      let instance = instances.get(key)
+      const previous = instance?.props
+      if (instance === undefined) {
+        instance = new type(props)
+        instances.set(key, instance)
+      } else {
+        instance.props = props
+      }
+      let out = renderInstance(instance)
+      if (previous !== undefined) {
+        const before = instance.state
+        instance.componentDidUpdate?.(previous, before)
+        if (instance.state !== before) out = renderInstance(instance)
+      }
+      return out
+    }
+    if (typeof type === 'function') return mount(type(props ?? {}))
+    return { type, props: { ...props, children: mount(props?.children) } }
+  }
+  return {
+    instances,
+    commit(tree) {
+      seen = new Set()
+      const out = mount(tree)
+      for (const key of [...instances.keys()]) if (!seen.has(key)) instances.delete(key)
+      return out
+    },
+  }
+}
+
+/**
+ * A TaskChatPane committed through `boundaryHost` (boundaries persist), with
+ * the hook harness's effects flushed after each commit, as React runs passive
+ * effects after the commit. `update()` drives one user-visible update to rest.
+ */
+function mountedPane(props) {
+  const harness = hookHarness()
+  const host = boundaryHost()
+  const pane = {
+    harness,
+    host,
+    /** The host tree of the last commit. */
+    committed: null,
+    commit() {
+      pane.committed = host.commit(harness.render(() => hooks.taskChatPane(props)))
+      return pane.committed
+    },
+    update() {
+      for (let i = 0; i < 4; i += 1) {
+        pane.commit()
+        harness.flush()
+      }
+      return pane.commit()
+    },
+  }
+  return pane
+}
+
+/**
+ * Sessions whose provider throws for an ended reference (and for a released
+ * one, as DSH's binding does); every release records whether a provider for
+ * that reference was in the last commit.
+ */
+function crashingChat(pane) {
+  const sessions = fakeSessions()
+  const ended = new Set()
+  const references = []
+  const providerAtRelease = []
+  const original = sessions.retain
+  sessions.retain = (target, options) => {
+    const reference = original.call(sessions, target, options)
+    const release = reference.release
+    reference.released = 0
+    reference.release = () => {
+      reference.released += 1
+      providerAtRelease.push(walk(pane().committed).some(node => node.type === 'x-provider' && node.props.session === reference))
+      release()
+    }
+    references.push(reference)
+    return reference
+  }
+  function Provider({ session, children }) {
+    if (session === null || session === undefined || session.released > 0) throw new Error('session binding read after release')
+    if (ended.has(session)) throw new Error('session ended: binding gone')
+    return { type: 'x-provider', props: { session, children } }
+  }
+  const { chat } = chatHost(sessions, { SessionProvider: Provider })
+  return { sessions, chat, ended, references, providerAtRelease }
+}
+
+const held = sessions => sessions.retained.length - sessions.released.length
+const providersIn = tree => walk(tree).filter(node => node.type === 'x-provider').map(node => node.props.session)
+const buttonIn = (tree, label) => walk(tree).find(node => node.type === 'button' && textOf(node) === label)
+
+test('chat pane: header, default session index 0, explicit SessionProvider target, switch releases', async () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  const { chat, rendered } = chatHost(sessions)
+  const { render, harness } = paneHarness({ task: chatTask(['sess-new', 'sess-old']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  let tree = render()
+  assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-new'], 'index 0 is the default')
+  const text = textOf(tree)
+  assert.match(text, /M2\.1/)
+  assert.match(text, /Wire chat/)
+  assert.match(text, /In progress/)
+  const nodes = walk(tree)
+  const close = nodes.find(node => node.type === 'button' && node.props['aria-label'] === t('chat.close'))
+  assert.ok(close, 'an icon close button with an accessible name')
+  const select = nodes.find(node => node.type === 'select')
+  assert.ok(select, 'two linked sessions: a selector')
+  assert.equal(select.props.value, 'sess-new')
+  assert.deepEqual(walk(select).filter(node => node.type === 'option').map(node => node.props.value), ['sess-new', 'sess-old'])
+  const provider = nodes.find(node => node.type === chat.SessionProvider)
+  assert.ok(provider, 'the transcript renders under the explicit provider')
+  assert.ok('session' in provider.props, 'session is always passed explicitly')
+  assert.equal(provider.props.session.sessionId, 'sess-new')
+  assert.ok(rendered.includes('roadmap.task.conversation'))
+
+  select.props.onChange({ target: { value: 'sess-old' } })
+  tree = render()
+  assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-new', 'sess-old'])
+  assert.deepEqual(sessions.released, ['sess-new'])
+  const switched = walk(tree).find(node => node.type === chat.SessionProvider)
+  assert.equal(switched.props.session.sessionId, 'sess-old', 'never a merged transcript: one session at a time')
+  harness.unmount()
+  assert.deepEqual(sessions.released, ['sess-new', 'sess-old'], 'unmount releases')
+})
+
+test('chat pane: a single linked session shows no selector', () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(fakeSessions())
+  const { render } = paneHarness({ task: chatTask(['only']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  assert.equal(walk(render()).some(node => node.type === 'select'), false)
+})
+
+test('chat pane: unavailable chat offers Retry and Open in DSH and never an un-scoped provider', async () => {
+  const t = translate(locales.en)
+  const { chat, rendered } = chatHost(undefined)
+  const opened = []
+  const { render } = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async (id) => { opened.push(id); return { ok: true } }, onClose() {}, t })
+  const tree = render()
+  const nodes = walk(tree)
+  assert.equal(nodes.some(node => node.type === chat.SessionProvider), false)
+  assert.deepEqual(rendered, [], 'nothing renders into the surrounding session')
+  assert.match(textOf(tree), new RegExp(t('chat.error.unavailable').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  const retry = nodes.find(node => node.type === 'button' && textOf(node) === t('retry'))
+  assert.ok(retry, 'Retry')
+  const open = nodes.find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh'))
+  assert.ok(open, 'Open in DSH')
+  await open.props.onClick()
+  assert.deepEqual(opened, ['sess-a'])
+})
+
+test('chat pane: a failed open shows Retry, which retains the same session again', async () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  const { chat } = chatHost(sessions)
+  const { render } = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  render()
+  sessions.reject('sess-a')
+  await tick()
+  let tree = render()
+  assert.equal(walk(tree).some(node => node.type === chat.SessionProvider), false)
+  walk(tree).find(node => node.type === 'button' && textOf(node) === t('retry')).props.onClick()
+  tree = render()
+  assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-a', 'sess-a'])
+  assert.ok(walk(tree).some(node => node.type === chat.SessionProvider))
+})
+
+test('chat pane: no renderer seat (no SessionProvider) is an error, not the surrounding session', () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  const { chat } = chatHost(sessions, { SessionProvider: undefined, renderSlot: undefined })
+  const { render } = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  const tree = render()
+  assert.deepEqual(sessions.retained, [], 'nothing is retained without a seat to render it')
+  assert.match(textOf(tree), new RegExp(t('chat.error.unavailable').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+})
+
+test('chat pane: compact form offers Back; full form offers Close', () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(fakeSessions())
+  const closes = []
+  const compact = paneHarness({ task: chatTask(['a']), chat, compact: true, openSession: async () => ({ ok: true }), onClose: () => closes.push('back'), t }).render()
+  const back = walk(compact).find(node => node.type === 'button' && textOf(node).includes(t('chat.back')))
+  assert.ok(back)
+  back.props.onClick()
+  assert.deepEqual(closes, ['back'])
+})
+
+test('chat: the conversation body renders the embedded factory with a fixed chat view', () => {
+  const calls = []
+  const element = hooks.taskConversation({
+    sessionId: 'sess-a',
+    useSession: select => select({ blank: false, awaitingFirstTurn: false, running: false, promptAttempted: true, openState: 'open' }),
+    useConversation: select => select({ activeTargets: new Set() }),
+    useSessions: select => select({ byId: { 'sess-a': { blank: false } } }),
+    renderFactorySlot: (name, props, options) => { calls.push({ name, props, options }); return 'factory' },
+  })
+  assert.equal(element, 'factory')
+  assert.equal(calls[0].name, 'conversation.content')
+  assert.deepEqual(calls[0].props, { variant: 'embedded', phase: 'active', hero: false })
+  const views = calls[0].options.slots.views
+  const asked = []
+  views({ renderSlot: (name, props) => { asked.push([name, props]); return null } })
+  assert.deepEqual(asked, [['conversation.session', { view: 'chat' }]])
+  // A blank, opened session shows the native hero.
+  hooks.taskConversation({
+    sessionId: 'b',
+    useSession: select => select({ blank: true, awaitingFirstTurn: true, running: false, promptAttempted: false, openState: 'open' }),
+    useConversation: select => select({ activeTargets: new Set() }),
+    useSessions: select => select({ byId: {} }),
+    renderFactorySlot: (name, props) => { calls.push({ name, props }); return null },
+  })
+  assert.deepEqual(calls[1].props, { variant: 'embedded', phase: 'hero', hero: true })
+})
+
+/** Render one KanbanBoard through the hook harness (children stay elements). */
+function chatBoardHarness(props) {
+  const harness = hookHarness()
+  const render = () => {
+    harness.render(() => hooks.kanbanBoard(props))
+    harness.flush()
+    return harness.render(() => hooks.kanbanBoard(props))
+  }
+  return { render, harness }
+}
+const CHAT_VIEW = {
+  ...CLAIMANT_VIEW,
+  milestones: [{
+    id: 'M2', title: 'Second', progress: { done: 0, total: 2 },
+    tasks: [chatTask(['sess-new', 'sess-old']), { ...chatTask([]), id: 'M2.2', title: 'No chat', claim: null, status: 'todo' }],
+  }],
+}
+
+test('chat on the board: Chat opens a side pane, keeps selection, and Close (narrow layout) restores scroll and leaves focus with the drawer', () => withMedia(true, () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, CHAT_VIEW)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+  try {
+  let tree = render()
+  const columns = walk(tree).filter(node => node.type?.name === 'KanbanColumn')
+  assert.ok(columns.every(column => typeof column.props.onChat === 'function'), 'cards get the Chat action')
+  // Select a task (drawer), then scroll and open chat from M2.1's Chat button.
+  columns[0].props.onOpen('M2.2')
+  tree = render()
+  const root = tree
+  const focused = []
+  const chatButton = { focus: () => focused.push('chat-button'), isConnected: true, getAttribute: () => 'M2.1' }
+  const scroller = { scrollLeft: 120, scrollTop: 0 }
+  root.props.ref.current = {
+    scrollTop: 40, scrollLeft: 0, parentElement: null,
+    querySelector: () => null,
+    querySelectorAll: selector => (selector === '[data-kanban-chat]' ? [chatButton] : []),
+    focus: () => focused.push('root'),
+  }
+  walk(tree).find(node => node.props?.className === 'rb-kb-board').props.ref.current = scroller
+  globalThis.document.activeElement = chatButton
+  columns[0].props.onChat('M2.1')
+  tree = render()
+  assert.match(tree.props.className, /rb-kb-chatopen/)
+  const pane = walk(tree).find(node => node.type === hooks.taskChatPane)
+  assert.ok(pane, 'the chat pane renders next to the board')
+  assert.equal(pane.props.task.id, 'M2.1')
+  assert.equal(pane.props.compact, false)
+  assert.equal(walk(tree).some(node => node.type?.name === 'KanbanDrawer'), false, 'the pane takes the drawer’s place while open')
+  // The board moved meanwhile; closing restores it.
+  root.props.ref.current.scrollTop = 0
+  scroller.scrollLeft = 0
+  globalThis.document.activeElement = null
+  pane.props.onClose()
+  tree = render()
+  assert.equal(walk(tree).some(node => node.type === hooks.taskChatPane), false)
+  assert.doesNotMatch(tree.props.className, /rb-kb-chatopen/)
+  const drawer = walk(tree).find(node => node.type?.name === 'KanbanDrawer')
+  assert.equal(drawer?.props.card.task.id, 'M2.2', 'task selection is restored')
+  assert.deepEqual(focused, [], 'the reopened drawer keeps focus; it is not pulled to the Chat button')
+  assert.equal(root.props.ref.current.scrollTop, 40)
+  assert.equal(scroller.scrollLeft, 120)
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+}))
+
+test('chat on the compact board: the pane replaces the board in its own region', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, CHAT_VIEW)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], compact: true, onOpenFull() {}, t, chat, openSession: async () => ({ ok: true }) })
+  try {
+    let tree = render()
+    walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+    tree = render()
+    assert.match(tree.props.className, /rb-kb-chatopen/)
+    const pane = walk(tree).find(node => node.type === hooks.taskChatPane)
+    assert.equal(pane.props.compact, true)
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+/* ── embedded task chat: review fixes ──────────────────────────────────────── */
+
+/** Capture console.warn while `fn` runs. */
+async function withWarnings(fn) {
+  const warnings = []
+  const original = console.warn
+  console.warn = (...args) => warnings.push(args)
+  try {
+    await fn(warnings)
+  } finally {
+    console.warn = original
+  }
+  return warnings
+}
+
+test('chat pane: a rejected open unmounts the provider before it releases the reference', async () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  const { chat } = chatHost(sessions)
+  const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  const mountedAtRelease = []
+  const original = sessions.retain
+  sessions.retain = (target, options) => {
+    const reference = original.call(sessions, target, options)
+    const release = reference.release
+    reference.release = () => {
+      mountedAtRelease.push(walk(pane.committed).some(node => node.type === chat.SessionProvider))
+      release()
+    }
+    return reference
+  }
+  assert.ok(walk(pane.render()).some(node => node.type === chat.SessionProvider), 'loading: the provider is mounted')
+  await withWarnings(async () => {
+    sessions.reject('sess-a')
+    await tick()
+    pane.render()
+  })
+  assert.deepEqual(sessions.released, ['sess-a'], 'the failed reference is released')
+  assert.deepEqual(mountedAtRelease, [false], 'never released while the provider still renders it')
+  assert.equal(walk(pane.committed).some(node => node.type === chat.SessionProvider), false)
+})
+
+const CRASHED = t => new RegExp(t('chat.error.crashed').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+
+test('chat pane: a throw inside the provider subtree shows the pane error UI, not a crash', async () => {
+  const t = translate(locales.en)
+  let pane
+  const { sessions, chat, ended, references, providerAtRelease } = crashingChat(() => pane)
+  const opened = []
+  pane = mountedPane({ task: chatTask(['sess-a']), chat, openSession: async (id) => { opened.push(id); return { ok: true } }, onClose() {}, t })
+  let tree
+  const warnings = await withWarnings(() => {
+    pane.update()
+    ended.add(references[0])
+    tree = pane.update()
+  })
+  const text = textOf(tree)
+  assert.match(text, /M2\.1/, 'the pane header (and so the board around it) still renders')
+  assert.match(text, CRASHED(t))
+  assert.doesNotMatch(text, /binding gone/, 'raw internal text is not shown')
+  assert.ok(warnings.some(args => args.some(arg => arg instanceof Error && /binding gone/.test(arg.message))), 'the raw error is logged')
+  assert.equal(walk(tree).some(node => node.props?.title !== undefined && /binding gone/.test(String(node.props.title))), false)
+  assert.ok(buttonIn(tree, t('retry')), 'Retry')
+  await buttonIn(tree, t('chat.openInDsh')).props.onClick()
+  assert.deepEqual(opened, ['sess-a'])
+  assert.deepEqual(providerAtRelease, [false], 'the crashed reference is released once, after its provider is gone')
+  assert.equal(held(sessions), 0, 'a crash holds no reference')
+})
+
+test('chat pane: Retry after a crash renders the conversation under one new reference', async () => {
+  const t = translate(locales.en)
+  let pane
+  const { sessions, chat, ended, references, providerAtRelease } = crashingChat(() => pane)
+  pane = mountedPane({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  await withWarnings(() => {
+    assert.deepEqual(providersIn(pane.update()), [references[0]])
+    for (let press = 1; press <= 3; press += 1) {
+      ended.add(references.at(-1))
+      let tree = pane.update()
+      assert.match(textOf(tree), CRASHED(t), `crash ${press}: the pane error state`)
+      buttonIn(tree, t('retry')).props.onClick()
+      tree = pane.update()
+      assert.equal(references.length, press + 1, `Retry ${press}: exactly one new retain`)
+      assert.deepEqual(providersIn(tree), [references[press]], `Retry ${press}: the conversation renders under the new reference, no stuck fallback`)
+      assert.doesNotMatch(textOf(tree), CRASHED(t))
+      assert.deepEqual(references.map(reference => reference.released), [...Array(press).fill(1), 0], `Retry ${press}: every old reference released exactly once`)
+      assert.equal(held(sessions), 1, `Retry ${press}: held references do not accumulate`)
+    }
+  })
+  assert.ok(providerAtRelease.every(mounted => mounted === false), 'never released while its provider renders')
+  pane.harness.unmount()
+  assert.equal(held(sessions), 0)
+})
+
+test('chat pane: a stale crash from a previous selection does not affect the current one', async () => {
+  const t = translate(locales.en)
+  let pane
+  const { sessions, chat, references } = crashingChat(() => pane)
+  pane = mountedPane({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  let tree = pane.update()
+  const boundaryOfA = [...pane.host.instances.values()].find(instance => instance instanceof hooks.chatBoundary)
+  assert.ok(boundaryOfA, 'a mounted boundary around A')
+  walk(tree).find(node => node.type === 'select').props.onChange({ target: { value: 'sess-b' } })
+  tree = pane.update()
+  assert.deepEqual(providersIn(tree), [references[1]])
+  await withWarnings(() => {
+    boundaryOfA.componentDidCatch(new Error('late crash of A'), {})
+    tree = pane.update()
+  })
+  assert.deepEqual(providersIn(tree), [references[1]], 'B still renders')
+  assert.doesNotMatch(textOf(tree), CRASHED(t))
+  assert.deepEqual(references.map(reference => reference.released), [1, 0], 'B stays retained')
+  assert.equal(held(sessions), 1)
+})
+
+test('chat target: crashed(reference) moves the current open to the crashed error state; a stale one is ignored', async () => {
+  const sessions = fakeSessions()
+  const target = hooks.chatTarget(() => sessions, () => {})
+  target.open('sess-a')
+  const a = target.state.reference
+  target.open('sess-b')
+  const b = target.state.reference
+  target.crashed(a)
+  assert.equal(target.state.status, 'loading', 'a crash of a reference no longer current is ignored')
+  assert.equal(target.state.reference, b)
+  await withWarnings(() => target.crashed(b))
+  assert.deepEqual({ ...target.state }, { sessionId: 'sess-b', status: 'error', reference: null, code: 'crashed' })
+  assert.deepEqual(sessions.released, ['sess-a'], 'not released before the provider has unmounted')
+  sessions.resolve('sess-b')
+  await tick()
+  assert.equal(target.state.status, 'error', 'a late ready does not revive the crashed open')
+  target.releaseFailed()
+  assert.deepEqual(sessions.released, ['sess-a', 'sess-b'])
+})
+
+test('chat target: the loading state carries no message field', () => {
+  const target = hooks.chatTarget(() => fakeSessions(), () => {})
+  target.open('sess-a')
+  assert.equal('message' in target.state, false)
+})
+
+test('chat pane: a failed open shows localized text only and logs the raw error', async () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  const { chat } = chatHost(sessions)
+  const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  pane.render()
+  const raw = new Error('internal: binding 0xdead not found')
+  const warnings = await withWarnings(async () => {
+    sessions.reject('sess-a', raw)
+    await tick()
+  })
+  const tree = pane.render()
+  assert.equal(walk(tree).some(node => /0xdead/.test(String(node.props?.title ?? ''))), false, 'no raw text in a title')
+  assert.doesNotMatch(textOf(tree), /0xdead/)
+  assert.ok(warnings.some(args => args.includes(raw)), 'the raw error goes to console.warn')
+})
+
+test('chat pane: a rapid A→B switch discards the late A result; only B renders and stays retained', async () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  const { chat } = chatHost(sessions)
+  const pane = paneHarness({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  let tree = pane.render()
+  walk(tree).find(node => node.type === 'select').props.onChange({ target: { value: 'sess-b' } })
+  tree = pane.render()
+  sessions.resolve('sess-a')
+  await tick()
+  tree = pane.render()
+  let providers = walk(tree).filter(node => node.type === chat.SessionProvider)
+  assert.deepEqual(providers.map(node => node.props.session.sessionId), ['sess-b'], 'a late A ready does not bring A back')
+  sessions.resolve('sess-b')
+  await tick()
+  tree = pane.render()
+  providers = walk(tree).filter(node => node.type === chat.SessionProvider)
+  assert.deepEqual(providers.map(node => node.props.session.sessionId), ['sess-b'])
+  assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-a', 'sess-b'])
+  assert.deepEqual(sessions.released, ['sess-a'], 'only B stays retained')
+  pane.harness.unmount()
+  assert.deepEqual(sessions.released, ['sess-a', 'sess-b'])
+})
+
+/** A fake keydown target: `inside` lists the selectors `closest` matches. */
+const keyTarget = (tagName, inside) => ({ tagName, closest: selector => (inside.includes(selector) ? {} : null) })
+const escape = target => ({ key: 'Escape', target, preventDefault() {} })
+
+test('chat keys: Escape on the pane header controls closes the pane; Escape in the conversation is left alone', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, CHAT_VIEW)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], compact: true, onOpenFull() {}, t, chat, openSession: async () => ({ ok: true }) })
+  const isOpen = tree => walk(tree).some(node => node.type === hooks.taskChatPane)
+  const openChat = () => {
+    walk(render()).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+    return render()
+  }
+  try {
+    let tree = openChat()
+    tree.props.onKeyDown(escape(keyTarget('TEXTAREA', ['.rb-kb-chat', '.rb-kb-chatbody'])))
+    tree = render()
+    assert.ok(isOpen(tree), 'Escape inside the native composer stays with the conversation')
+    tree.props.onKeyDown(escape(keyTarget('DIV', ['.rb-kb-chat', '.rb-kb-chatbody'])))
+    assert.ok(isOpen(render()), 'nor anywhere else in the conversation body')
+    for (const [tag, label] of [['BUTTON', 'Close/Back'], ['SELECT', 'session selector']]) {
+      tree = openChat()
+      tree.props.onKeyDown(escape(keyTarget(tag, ['.rb-kb-chat'])))
+      assert.equal(isOpen(render()), false, `Escape on ${label} closes the pane`)
+    }
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('chat on the board: the pane closes when its task leaves the roadmap and does not come back', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, CHAT_VIEW)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+  try {
+    walk(render()).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+    assert.ok(walk(render()).some(node => node.type === hooks.taskChatPane))
+    const without = { ...CHAT_VIEW, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: CHAT_VIEW.milestones[0].tasks.filter(task => task.id !== 'M2.1') }] }
+    hooks.seedView(store, without)
+    render()
+    let tree = render()
+    assert.equal(walk(tree).some(node => node.type === hooks.taskChatPane), false, 'chatGone closes the pane')
+    assert.doesNotMatch(tree.props.className, /rb-kb-chatopen/)
+    hooks.seedView(store, CHAT_VIEW)
+    tree = render()
+    assert.equal(walk(tree).some(node => node.type === hooks.taskChatPane), false, 'a returning task does not reopen it')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+/** A board with chat open on M2.1 and fake DOM for scroll and focus. */
+function chatBoardWithDom(t, { drawer = null, compact = false } = {}) {
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, CHAT_VIEW)
+  const { chat } = chatHost(fakeSessions())
+  const layout = compact ? { compact: true, onOpenFull() {} } : { onSelectProject() {} }
+  const { render, harness } = chatBoardHarness({ store, projects: [], ...layout, t, chat, openSession: async () => ({ ok: true }) })
+  let tree = render()
+  if (drawer !== null) {
+    walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onOpen(drawer)
+    tree = render()
+  }
+  const focused = []
+  const chatButton = { focus: () => focused.push('M2.1-chat'), isConnected: true, getAttribute: () => 'M2.1' }
+  const scroller = { scrollLeft: 120, scrollTop: 0 }
+  tree.props.ref.current = {
+    scrollTop: 40, scrollLeft: 0, parentElement: null,
+    querySelector: () => null,
+    querySelectorAll: selector => (selector === '[data-kanban-chat]' ? [chatButton] : []),
+    focus: () => focused.push('root'),
+  }
+  walk(tree).find(node => node.props?.className === 'rb-kb-board').props.ref.current = scroller
+  globalThis.document.activeElement = chatButton
+  walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+  return { render, harness, focused, scroller, root: tree.props.ref.current }
+}
+
+/** Run `fn` with `matchMedia` answering `matches` for every query (the narrow-layout check). */
+function withMedia(matches, fn) {
+  const had = Object.prototype.hasOwnProperty.call(globalThis, 'matchMedia')
+  const original = globalThis.matchMedia
+  globalThis.matchMedia = query => ({ matches, media: query })
+  try {
+    return fn()
+  } finally {
+    if (had) globalThis.matchMedia = original
+    else delete globalThis.matchMedia
+  }
+}
+
+test('chat on the board: clicking another card closes the chat and opens that card’s drawer (narrow layout)', () => withMedia(true, () => {
+  const t = translate(locales.en)
+  const { render, harness, focused, scroller, root } = chatBoardWithDom(t)
+  try {
+    let tree = render()
+    assert.ok(walk(tree).some(node => node.type === hooks.taskChatPane))
+    root.scrollTop = 0
+    scroller.scrollLeft = 0
+    globalThis.document.activeElement = { isConnected: true, focus: () => focused.push('card') }
+    walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onOpen('M2.2')
+    tree = render()
+    assert.equal(walk(tree).some(node => node.type === hooks.taskChatPane), false, 'the chat closes')
+    const drawer = walk(tree).find(node => node.type?.name === 'KanbanDrawer')
+    assert.equal(drawer?.props.card.task.id, 'M2.2', 'the clicked card’s drawer opens')
+    assert.equal(root.scrollTop, 40, 'board scroll is restored as on a normal close')
+    assert.equal(scroller.scrollLeft, 120)
+    assert.deepEqual(focused, [], 'focus is not pulled back to the Chat button away from the drawer')
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+}))
+
+test('chat on the board: opening a second chat keeps the first open’s scroll and focus snapshot (narrow layout)', () => withMedia(true, () => {
+  const t = translate(locales.en)
+  const { render, harness, focused, scroller, root } = chatBoardWithDom(t)
+  try {
+    let tree = render()
+    // The pane narrowed the board; the user scrolls and opens another chat from there.
+    root.scrollTop = 0
+    scroller.scrollLeft = 0
+    globalThis.document.activeElement = { isConnected: true, focus: () => focused.push('second-opener') }
+    walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.2')
+    tree = render()
+    assert.equal(walk(tree).find(node => node.type === hooks.taskChatPane)?.props.task.id, 'M2.2')
+    walk(tree).find(node => node.type === hooks.taskChatPane).props.onClose()
+    render()
+    assert.equal(root.scrollTop, 40, 'the original scroll comes back')
+    assert.equal(scroller.scrollLeft, 120)
+    assert.deepEqual(focused, ['M2.1-chat'], 'focus returns to where the first chat was opened')
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+}))
+
+test('chat on the board: closing chat with a drawer selected leaves focus with the drawer, not the Chat button', () => {
+  const t = translate(locales.en)
+  const { render, harness, focused } = chatBoardWithDom(t, { drawer: 'M2.2' })
+  try {
+    let tree = render()
+    globalThis.document.activeElement = null
+    walk(tree).find(node => node.type === hooks.taskChatPane).props.onClose()
+    tree = render()
+    assert.equal(walk(tree).find(node => node.type?.name === 'KanbanDrawer')?.props.card.task.id, 'M2.2', 'the drawer is back')
+    assert.deepEqual(focused, [], 'the drawer’s own focus is not overridden')
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('chat on the board: closing chat without a drawer still returns focus to the Chat button', () => {
+  const t = translate(locales.en)
+  const { render, harness, focused } = chatBoardWithDom(t)
+  try {
+    const tree = render()
+    globalThis.document.activeElement = null
+    walk(tree).find(node => node.type === hooks.taskChatPane).props.onClose()
+    render()
+    assert.deepEqual(focused, ['M2.1-chat'])
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('chat on the wide full board: closing chat keeps the scroll the user made beside the pane', () => {
+  const t = translate(locales.en)
+  const { render, harness, scroller, root } = chatBoardWithDom(t)
+  try {
+    const tree = render()
+    root.scrollTop = 10
+    scroller.scrollLeft = 5
+    walk(tree).find(node => node.type === hooks.taskChatPane).props.onClose()
+    render()
+    assert.equal(root.scrollTop, 10, 'the visible board was not hidden, so its scroll is the user’s')
+    assert.equal(scroller.scrollLeft, 5)
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('chat on a narrow full board: the pane hid the board, so closing chat restores its scroll', () => withMedia(true, () => {
+  const t = translate(locales.en)
+  const { render, harness, scroller, root } = chatBoardWithDom(t)
+  try {
+    const tree = render()
+    root.scrollTop = 0
+    scroller.scrollLeft = 0
+    walk(tree).find(node => node.type === hooks.taskChatPane).props.onClose()
+    render()
+    assert.equal(root.scrollTop, 40)
+    assert.equal(scroller.scrollLeft, 120)
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+}))
+
+test('chat on the compact board: the pane hid the board, so Back restores its scroll', () => {
+  const t = translate(locales.en)
+  const { render, harness, scroller, root } = chatBoardWithDom(t, { compact: true })
+  try {
+    const tree = render()
+    root.scrollTop = 0
+    scroller.scrollLeft = 0
+    walk(tree).find(node => node.type === hooks.taskChatPane).props.onClose()
+    render()
+    assert.equal(root.scrollTop, 40)
+    assert.equal(scroller.scrollLeft, 120)
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('chat pane: an Open in DSH error clears when the selected session changes', async () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(undefined)
+  const pane = paneHarness({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: async () => ({ ok: false, code: 'gone' }), onClose() {}, t })
+  const failed = t('chat.openFailed', { code: 'gone' })
+  await walk(pane.render()).find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh')).props.onClick()
+  let tree = pane.render()
+  assert.ok(textOf(tree).includes(failed), 'the error shows for sess-a')
+  walk(tree).find(node => node.type === 'select').props.onChange({ target: { value: 'sess-b' } })
+  tree = pane.render()
+  assert.equal(textOf(tree).includes(failed), false, 'sess-b does not inherit sess-a’s Open in DSH error')
+})
+
+test('chat pane: switching away and back does not bring an old Open in DSH error back', async () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(undefined)
+  const pane = paneHarness({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: async () => ({ ok: false, code: 'gone' }), onClose() {}, t })
+  const failed = t('chat.openFailed', { code: 'gone' })
+  await walk(pane.render()).find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh')).props.onClick()
+  assert.ok(textOf(pane.render()).includes(failed))
+  walk(pane.render()).find(node => node.type === 'select').props.onChange({ target: { value: 'sess-b' } })
+  pane.render()
+  walk(pane.render()).find(node => node.type === 'select').props.onChange({ target: { value: 'sess-a' } })
+  assert.equal(textOf(pane.render()).includes(failed), false)
+})
+
+test('chat pane: an Open in DSH error clears on Retry', async () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(undefined)
+  const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: false, code: 'gone' }), onClose() {}, t })
+  const failed = t('chat.openFailed', { code: 'gone' })
+  await walk(pane.render()).find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh')).props.onClick()
+  let tree = pane.render()
+  assert.ok(textOf(tree).includes(failed))
+  walk(tree).find(node => node.type === 'button' && textOf(node) === t('retry')).props.onClick()
+  tree = pane.render()
+  assert.equal(textOf(tree).includes(failed), false, 'a new attempt starts without the old error')
+})
+
+test('chat pane: a late Open in DSH failure for an earlier session does not show on the current one', async () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(undefined)
+  let finish
+  const pane = paneHarness({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: () => new Promise(resolve => { finish = resolve }), onClose() {}, t })
+  const click = walk(pane.render()).find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh')).props.onClick()
+  walk(pane.render()).find(node => node.type === 'select').props.onChange({ target: { value: 'sess-b' } })
+  pane.render()
+  finish({ ok: false, code: 'gone' })
+  await click
+  assert.equal(textOf(pane.render()).includes(t('chat.openFailed', { code: 'gone' })), false)
+})
+
+test('chat: the Chat action has its own glyph, distinct from the open-questions flag', () => {
+  const t = translate(locales.en)
+  const card = cardOf(chatTask(['sess-a']))
+  card.flags = { ...card.flags, questions: 2 }
+  const tree = hooks.kanbanCard({ card, t, onOpen() {}, onChat() {} })
+  const chat = walk(tree).find(node => node.type === 'button' && node.props['data-kanban-chat'] === 'M2.1')
+  const chatGlyph = walk(chat).find(node => typeof node.type === 'function' && node.type.name === 'Glyph')
+  assert.ok(chatGlyph, 'the Chat action shows a glyph')
+  const others = walk(tree).filter(node => node.type?.name === 'Glyph' && !walk(chat).includes(node))
+  assert.ok(others.some(node => node.props.name === 'msg'), 'the questions flag uses msg')
+  assert.notEqual(chatGlyph.props.name, 'msg')
+  assert.ok(hooks.glyphs[chatGlyph.props.name]?.length > 0, 'a glyph from the same outline family')
+})
+
+test('chat pane: a throwing Open in DSH shows a localized code, never the raw error text', async () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(undefined)
+  const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => { throw new Error('internal: socket 0xbeef closed') }, onClose() {}, t })
+  const open = walk(pane.render()).find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh'))
+  const warnings = await withWarnings(() => open.props.onClick())
+  const text = textOf(pane.render())
+  assert.doesNotMatch(text, /0xbeef/)
+  assert.match(text, new RegExp(t('chat.openFailed', { code: 'open-failed' }).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  assert.ok(warnings.some(args => args.some(arg => arg instanceof Error && /0xbeef/.test(arg.message))))
+})
+
+/* ── chat-first human input (spec 2026-11-30-embedded-task-chat, increment 2) ── */
+
+const inputTask = (ids, extra = {}) => chatTask(ids, { status: 'blocked', blockerReason: 'Postgres or SQLite?', needsHumanInput: true, ...extra })
+const blockedCardOf = (task) => ({ ...cardOf(task), flags: { questions: 0, revisions: 0, blocked: true, waiting: [] } })
+const inputBadges = (tree) => walk(tree).filter(node => node.props?.['data-kanban-input'] !== undefined)
+
+test('human input: copy exists in every dictionary, Vietnamese included', () => {
+  assert.equal(locales.en['input.badge'], 'Needs your input')
+  assert.equal(locales.vi['input.badge'], 'Cần bạn phản hồi')
+  for (const key of ['input.badge', 'input.open', 'input.noChat', 'input.noChatHere', 'kanban.cardLabelInput']) {
+    assert.equal(typeof locales.en[key], 'string', key)
+    assert.equal(typeof locales.vi[key], 'string', key)
+  }
+})
+
+test('human input: a marked card shows a text badge that opens that task’s chat', () => {
+  const t = translate(locales.en)
+  const chats = []
+  const opened = []
+  const tree = hooks.kanbanCard({ card: blockedCardOf(inputTask(['sess-new', 'sess-old'])), t, onOpen: id => opened.push(id), onChat: id => chats.push(id) })
+  const [badge] = inputBadges(tree)
+  assert.ok(badge, 'the badge renders')
+  assert.equal(badge.type, 'button')
+  assert.equal(badge.props['data-kanban-input'], 'M2.1')
+  assert.match(textOf(badge), /Needs your input/, 'text, not colour only')
+  assert.match(badge.props['aria-label'], /M2\.1/)
+  assert.match(badge.props.className, /\brb-btn\b/, 'shares the visible focus ring of board buttons')
+  let stopped = 0
+  badge.props.onClick({ stopPropagation: () => { stopped += 1 } })
+  assert.deepEqual(chats, ['M2.1'], 'opens the chat (default session) of this task')
+  assert.deepEqual(opened, [], 'does not also open the drawer')
+  assert.equal(stopped, 1)
+})
+
+test('human input: the Vietnamese badge reads “Cần bạn phản hồi”', () => {
+  const tree = hooks.kanbanCard({ card: blockedCardOf(inputTask(['s'])), t: translate(locales.vi), onOpen() {}, onChat() {} })
+  assert.match(textOf(inputBadges(tree)[0]), /Cần bạn phản hồi/)
+})
+
+test('human input: a plain technical blocker has no badge; neither does a stale marker on a non-blocked task', () => {
+  const t = translate(locales.en)
+  for (const task of [
+    chatTask(['s'], { status: 'blocked', blockerReason: 'Needs your input: CI is down' }),
+    chatTask(['s'], { status: 'blocked', needsHumanInput: false }),
+    chatTask(['s'], { status: 'in_progress', needsHumanInput: true }),
+  ]) {
+    const tree = hooks.kanbanCard({ card: blockedCardOf(task), t, onOpen() {}, onChat() {} })
+    assert.equal(inputBadges(tree).length, 0, JSON.stringify(task))
+    assert.doesNotMatch(textOf(tree), /Needs your input$|Needs your input[^:]/)
+  }
+})
+
+test('human input: without a linked chat the badge still shows, explains there is no chat, and never opens one', () => {
+  const t = translate(locales.en)
+  const chats = []
+  const opened = []
+  const tree = hooks.kanbanCard({ card: blockedCardOf(inputTask([], { chatSessionIds: [] })), t, onOpen: id => opened.push(id), onChat: id => chats.push(id) })
+  const [badge] = inputBadges(tree)
+  assert.ok(badge, 'badge renders without a chat')
+  assert.notEqual(badge.type, 'button', 'not an action that could create a chat')
+  assert.match(textOf(badge), /Needs your input/)
+  assert.match(textOf(badge), new RegExp(t('input.noChat')))
+  // The card itself still opens the drawer (the existing path).
+  tree.props.onClick()
+  assert.deepEqual(opened, ['M2.1'])
+  assert.deepEqual(chats, [])
+})
+
+/** A board model with one human-input task (chat), one without a chat, and a plain blocker. */
+function inputModel() {
+  const view = {
+    ...CHAT_VIEW,
+    milestones: [{
+      id: 'M2', title: 'Second', progress: { done: 0, total: 3 },
+      tasks: [
+        inputTask(['sess-new', 'sess-old']),
+        inputTask([], { id: 'M2.2', title: 'No chat', chatSessionIds: [] }),
+        chatTask(['sess-c'], { id: 'M2.3', title: 'CI', status: 'blocked', blockerReason: 'runner down' }),
+      ],
+    }],
+  }
+  return hooks.kanbanModel(view, {})
+}
+
+test('human input: the attention strip names marked tasks with a badge that opens their chat', () => {
+  const t = translate(locales.en)
+  const chats = []
+  const opened = []
+  const tree = hooks.kanbanAttention({ questions: [], model: inputModel(), onOpen: id => opened.push(id), onChat: id => chats.push(id), t })
+  const badges = inputBadges(tree)
+  assert.deepEqual(badges.map(node => node.props['data-kanban-input']), ['M2.1', 'M2.2'], 'only marked tasks')
+  const [withChat, withoutChat] = badges
+  assert.equal(withChat.type, 'button')
+  assert.match(textOf(withChat), /Needs your input/)
+  assert.match(withChat.props['aria-label'], /M2\.1/)
+  withChat.props.onClick()
+  assert.deepEqual(chats, ['M2.1'])
+  assert.notEqual(withoutChat.type, 'button')
+  assert.match(textOf(withoutChat), new RegExp(t('input.noChat')))
+  // Every attention task, the plain blocker and the chat-less one included, keeps its drawer button.
+  for (const id of ['M2.1', 'M2.2', 'M2.3']) {
+    const button = buttonsOf(tree).find(node => node.props['data-kanban-input'] === undefined && textOf(node) === id)
+    assert.ok(button, `drawer button for ${id}`)
+  }
+  buttonsOf(tree).find(node => textOf(node) === 'M2.2').props.onClick()
+  assert.deepEqual(opened, ['M2.2'])
+})
+
+test('human input: the drawer’s attention row shows the badge; a plain blocker row stays reason-only', () => {
+  const t = translate(locales.en)
+  const chats = []
+  const state = { questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }
+  const marked = inputTask(['sess-new'])
+  const tree = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat: id => chats.push(id) })
+  assert.match(textOf(tree), /Postgres or SQLite\?/)
+  const [badge] = inputBadges(tree)
+  assert.equal(badge?.type, 'button')
+  assert.match(textOf(badge), /Needs your input/)
+  badge.props.onClick()
+  assert.deepEqual(chats, ['M2.1'])
+  const plain = chatTask(['s'], { status: 'blocked', blockerReason: 'runner down' })
+  const plainTree = hooks.attentionContent({ t, index: new Map([[plain.id, plain]]), state, controls: {}, onChat() {} })
+  assert.equal(inputBadges(plainTree).length, 0)
+  assert.equal(buttonsOf(plainTree).length, 0)
+})
+
+test('human input: the card’s accessible label names the input state only when the task needs input', () => {
+  for (const [lang, phrase] of [['en', 'needs your input'], ['vi', 'cần bạn phản hồi']]) {
+    const t = translate(locales[lang])
+    const marked = hooks.kanbanCard({ card: blockedCardOf(inputTask(['s'])), t, onOpen() {}, onChat() {} })
+    assert.match(marked.props['aria-label'], new RegExp(`^M2\\.1: .*${phrase}`), lang)
+    for (const task of [
+      chatTask(['s'], { status: 'blocked', blockerReason: 'runner down' }),
+      chatTask(['s'], { status: 'in_progress', needsHumanInput: true }),
+    ]) {
+      const plain = hooks.kanbanCard({ card: blockedCardOf(task), t, onOpen() {}, onChat() {} })
+      assert.doesNotMatch(plain.props['aria-label'], new RegExp(phrase), `${lang} ${JSON.stringify(task)}`)
+    }
+  }
+})
+
+test('human input: inside the task drawer the no-chat note does not tell the user to open the task', () => {
+  const state = { questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }
+  const marked = inputTask([], { chatSessionIds: [] })
+  for (const lang of ['en', 'vi']) {
+    const t = translate(locales[lang])
+    const inDrawer = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat() {}, inTask: true })
+    const [badge] = inputBadges(inDrawer)
+    assert.match(textOf(badge), new RegExp(t('input.noChatHere')), lang)
+    assert.doesNotMatch(textOf(badge), new RegExp(t('input.noChat')), lang)
+    const elsewhere = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat() {} })
+    assert.match(textOf(inputBadges(elsewhere)[0]), new RegExp(t('input.noChat')), lang)
+  }
+  assert.doesNotMatch(locales.en['input.noChatHere'], /open the task/)
+  // The drawer renders its attention row in the in-task mode.
+  assert.match(clientSource, /h\(AttentionContent, \{ index: own,[^)]*inTask: true \}\)/)
+})
+
+test('human input: a legacy pending question beside a marked task is still answered through its own form', () => {
+  const t = translate(locales.en)
+  const marked = inputTask(['sess-new'], { id: 'M1.1' })
+  const submitted = []
+  const state = { questions: [openQuestion], drafts: new Map([[openQuestion.id, 'Use A']]), pending: new Set(), errors: new Map(), loadError: null }
+  const tree = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), state, controls: { submit: (id, mode) => submitted.push([id, mode]) }, onChat() {} })
+  const form = walk(tree).find(node => node.type === 'form')
+  assert.ok(form, 'the legacy reply form remains')
+  form.props.onSubmit({ preventDefault() {} })
+  assert.deepEqual(submitted, [[openQuestion.id, 'reply']])
+  assert.ok(buttonNamed(tree, 'Send reply'))
+})
+
+test('human input on the board: the strip badge opens the chat pane for that task', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, { ...CHAT_VIEW, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: [inputTask(['sess-new', 'sess-old']), CHAT_VIEW.milestones[0].tasks[1]] }] })
+  const { chat } = chatHost(fakeSessions())
+  for (const compact of [false, true]) {
+    const { render, harness } = chatBoardHarness({ store, projects: [], compact, onOpenFull() {}, onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+    try {
+      let tree = render()
+      const strip = walk(tree).find(node => node.type?.name === 'KanbanAttention')
+      assert.equal(typeof strip?.props.onChat, 'function', 'the strip can open chats')
+      const column = walk(tree).find(node => node.type?.name === 'KanbanColumn')
+      assert.equal(typeof column.props.onChat, 'function', 'cards can open chats')
+      strip.props.onChat('M2.1')
+      tree = render()
+      const pane = walk(tree).find(node => node.type === hooks.taskChatPane)
+      assert.equal(pane?.props.task.id, 'M2.1')
+      assert.equal(pane.props.compact, compact)
+    } finally {
+      harness.unmount()
+    }
+  }
+  hooks.clear()
+})
+
+test('human input on the board: the drawer forwards onChat to its attention row', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, { ...CHAT_VIEW, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: [inputTask(['sess-new']), CHAT_VIEW.milestones[0].tasks[1]] }] })
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+  try {
+    let tree = render()
+    walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onOpen('M2.1')
+    tree = render()
+    const drawer = walk(tree).find(node => node.type?.name === 'KanbanDrawer')
+    assert.equal(typeof drawer?.props.onChat, 'function')
+    drawer.props.onChat('M2.1')
+    tree = render()
+    assert.equal(walk(tree).find(node => node.type === hooks.taskChatPane)?.props.task.id, 'M2.1')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+/* ── compact board toolbar: Search, Filter, Reload, Open full board ────────── */
+
+const TOOLBAR_VIEW = {
+  ...CLAIMANT_VIEW,
+  milestones: [
+    CLAIMANT_VIEW.milestones[0],
+    {
+      id: 'M2', title: 'Second', progress: { done: 0, total: 1 },
+      tasks: [{ id: 'M2.1', title: 'Docs', description: '', doneWhen: null, depends: [], status: 'todo', claim: null, lastSummary: null, timeline: [] }],
+    },
+  ],
+}
+
+/** A KanbanBoard on TOOLBAR_VIEW through the hook harness. */
+function toolbarBoard(extra = {}) {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, TOOLBAR_VIEW)
+  return chatBoardHarness({ store, projects: [], onSelectProject() {}, t, ...extra })
+}
+const toolsOf = tree => walk(walk(tree).find(node => node.props?.className === 'rb-kb-tools'))
+  .filter(node => node.type === 'button')
+const toolNamed = (tree, pattern) => toolsOf(tree).find(node => pattern.test(String(node.props['aria-label'])))
+const searchInput = tree => walk(tree).find(node => node.type === 'input' && node.props.type === 'search')
+const glyphOf = node => walk(node).find(child => child.type?.name === 'Glyph')
+const isGone = (tree, className) => !walk(tree).some(node => node.props?.className === className)
+
+test('toolbar: four labelled icon buttons in compact and on the full board', () => {
+  // The full board trades Open full board for Subagent configuration (M7.2), which the compact sidebar does not offer.
+  for (const [compact, names] of [[true, ['Search tasks', 'Filters', 'Reload', 'Open full board']], [false, ['Search tasks', 'Filters', 'Reload', 'Subagent configuration']]]) {
+    const { render, harness } = toolbarBoard(compact ? { compact, onOpenFull() {} } : {})
+    try {
+      const buttons = toolsOf(render())
+      assert.deepEqual(buttons.map(node => node.props['aria-label']), names)
+      for (const button of buttons) {
+        assert.equal(button.props.title, button.props['aria-label'], 'a tooltip matching the name, not the only label')
+        assert.equal(button.props.type, 'button')
+        assert.match(button.props.className, /rb-kb-tool\b/)
+        const glyph = glyphOf(button)
+        assert.ok(glyph, `${button.props['aria-label']} is an icon button`)
+        assert.ok(walk(glyph.type(glyph.props)).filter(node => node.type === 'path').length > 0, `${glyph.props.name} glyph exists`)
+        assert.equal(textOf(button).trim(), '', 'no visible text label')
+      }
+      const names2glyph = Object.fromEntries(buttons.map(node => [node.props['aria-label'], glyphOf(node).props.name]))
+      assert.equal(new Set(Object.values(names2glyph)).size, buttons.length, 'every action has its own glyph')
+    } finally {
+      harness.unmount()
+      hooks.clear()
+    }
+  }
+})
+
+test('toolbar Search: the toggle reveals and focuses the input; Escape clears, then collapses back to the button', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    let search = toolNamed(tree, /^Search tasks$/)
+    assert.equal(search.props['aria-expanded'], false)
+    assert.equal(search.props['aria-keyshortcuts'], '/')
+    assert.equal(search.props['aria-controls'], undefined, 'collapsed: no dangling id')
+    assert.equal(searchInput(tree), undefined, 'collapsed: no input')
+    const buttonFocus = []
+    search.props.ref.current = { focus: () => buttonFocus.push('search') }
+    search.props.onClick()
+    tree = render()
+    search = toolNamed(tree, /^Search tasks$/)
+    assert.equal(search.props['aria-expanded'], true)
+    let input = searchInput(tree)
+    assert.ok(input, 'the input is revealed')
+    assert.equal(input.props['aria-label'], 'Search tasks')
+    assert.equal(input.props.placeholder, locales.en['kanban.searchPlaceholder'])
+    const region = walk(tree).find(node => node.props?.id === search.props['aria-controls'])
+    assert.ok(region && walk(region).includes(input), 'aria-controls names the search field')
+    const focused = []
+    input.props.ref.current = { focus: () => focused.push('input') }
+    tree = render()
+    assert.deepEqual(focused, ['input'], 'opening focuses the input')
+    // Escape with text clears and keeps the field.
+    searchInput(tree).props.onChange({ target: { value: 'docs' } })
+    tree = render()
+    let prevented = 0
+    searchInput(tree).props.onKeyDown({ key: 'Escape', preventDefault: () => { prevented += 1 } })
+    tree = render()
+    input = searchInput(tree)
+    assert.equal(input.props.value, '')
+    assert.ok(input, 'still open after clearing')
+    // Escape on the empty field collapses and returns focus to Search.
+    input.props.onKeyDown({ key: 'Escape', preventDefault: () => { prevented += 1 } })
+    tree = render()
+    assert.equal(prevented, 2)
+    assert.equal(searchInput(tree), undefined)
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], false)
+    assert.deepEqual(buttonFocus, ['search'])
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: an active query keeps the field visible; / opens and focuses it', () => {
+  const { render, harness } = toolbarBoard({ compact: true, onOpenFull() {} })
+  try {
+    let tree = render()
+    let prevented = 0
+    tree.props.onKeyDown({ key: '/', target: { tagName: 'DIV' }, preventDefault: () => { prevented += 1 } })
+    tree = render()
+    assert.equal(prevented, 1)
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], true)
+    const focused = []
+    searchInput(tree).props.ref.current = { focus: () => focused.push('input') }
+    tree = render()
+    assert.deepEqual(focused, ['input'], '/ focuses the revealed field')
+    searchInput(tree).props.onChange({ target: { value: 'M2' } })
+    tree = render()
+    // The toggle never hides an active query.
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    assert.ok(searchInput(tree), 'an active filter is never hidden')
+    assert.equal(searchInput(tree).props.value, 'M2')
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], true)
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: a popover holds the milestone chips; Escape and outside click close it', () => {
+  const listeners = new Map()
+  globalThis.document.addEventListener = (type, fn) => listeners.set(type, fn)
+  globalThis.document.removeEventListener = (type, fn) => { if (listeners.get(type) === fn) listeners.delete(type) }
+  const { render, harness } = toolbarBoard({ compact: true, onOpenFull() {} })
+  try {
+    let tree = render()
+    let filter = toolNamed(tree, /^Filters/)
+    assert.equal(filter.props['aria-expanded'], false)
+    assert.equal(filter.props['aria-haspopup'], 'dialog')
+    assert.equal(walk(tree).some(node => node.props?.role === 'dialog'), false, 'closed: no popover')
+    const focus = []
+    filter.props.ref.current = { focus: () => focus.push('filter'), contains: () => false }
+    filter.props.onClick()
+    tree = render()
+    filter = toolNamed(tree, /^Filters/)
+    assert.equal(filter.props['aria-expanded'], true)
+    const popover = walk(tree).find(node => node.props?.role === 'dialog')
+    assert.equal(popover.props.id, filter.props['aria-controls'])
+    assert.equal(popover.props['aria-label'], 'Filters')
+    const chips = walk(popover).filter(node => node.type === 'button' && /rb-kb-chip/.test(node.props.className ?? ''))
+    assert.deepEqual(chips.map(node => node.props['aria-pressed']), [true, true])
+    assert.equal(chips[0].props['aria-label'], 'M1 Foundation, 0 of 1 done')
+    assert.ok(walk(popover).some(node => node.props?.role === 'group' && node.props['aria-label'] === 'Filter by milestone'))
+    // Escape closes and returns focus to Filter.
+    let prevented = 0
+    popover.props.onKeyDown({ key: 'Escape', preventDefault: () => { prevented += 1 }, stopPropagation() {} })
+    tree = render()
+    assert.equal(prevented, 1)
+    assert.equal(walk(tree).some(node => node.props?.role === 'dialog'), false)
+    assert.deepEqual(focus, ['filter'])
+    // Outside click closes; a click inside keeps it open.
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    const open = walk(tree).find(node => node.props?.role === 'dialog')
+    const inside = { inside: true }
+    open.props.ref.current = { contains: target => target === inside }
+    assert.equal(typeof listeners.get('pointerdown'), 'function')
+    listeners.get('pointerdown')({ target: inside })
+    tree = render()
+    assert.ok(walk(tree).some(node => node.props?.role === 'dialog'), 'inside click keeps it open')
+    listeners.get('pointerdown')({ target: { outside: true } })
+    tree = render()
+    assert.equal(walk(tree).some(node => node.props?.role === 'dialog'), false, 'outside click closes')
+    assert.equal(listeners.has('pointerdown'), false, 'the listener goes with the popover')
+  } finally {
+    harness.unmount()
+    delete globalThis.document.addEventListener
+    delete globalThis.document.removeEventListener
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: active filters show a count badge and name; status and Clear filters stay on the board', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    // Hiding M1 through its chip filters the board.
+    walk(walk(tree).find(node => node.props?.role === 'dialog')).find(node => node.type === 'button' && /rb-kb-chip\b/.test(node.props?.className ?? '')).props.onClick()
+    tree = render()
+    let filter = toolNamed(tree, /^Filters/)
+    assert.equal(filter.props['aria-label'], 'Filters, 1 active')
+    assert.equal(filter.props.title, 'Filters, 1 active')
+    assert.equal(textOf(walk(filter).find(node => node.props?.className === 'rb-kb-badge')), '1', 'a visible count, not colour alone')
+    assert.match(filter.props.className, /rb-kb-tool-active/)
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    searchInput(tree).props.onChange({ target: { value: 'docs' } })
+    tree = render()
+    filter = toolNamed(tree, /^Filters/)
+    assert.equal(filter.props['aria-label'], 'Filters, 2 active')
+    // Close the popover: the filter state stays visible on the board.
+    walk(tree).find(node => node.props?.role === 'dialog').props.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} })
+    tree = render()
+    assert.equal(walk(tree).some(node => node.props?.role === 'dialog'), false)
+    const status = walk(tree).find(node => node.props?.role === 'status' && /Showing/.test(textOf(node)))
+    assert.equal(textOf(status), 'Showing 1 of 2 tasks')
+    const clear = walk(tree).filter(node => node.type === 'button' && textOf(node) === 'Clear filters')
+    assert.ok(clear.length >= 1, 'Clear filters is on the board, outside the popover')
+    clear[0].props.onClick()
+    tree = render()
+    assert.equal(toolNamed(tree, /^Filters/).props['aria-label'], 'Filters')
+    assert.equal(walk(tree).some(node => node.props?.className === 'rb-kb-badge'), false)
+    assert.equal(walk(tree).some(node => node.props?.role === 'status' && /Showing/.test(textOf(node))), false)
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: no matching task shows a no-results line with Clear filters, not an empty board', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    assert.equal(isGone(tree, 'rb-kb-board'), false)
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    searchInput(tree).props.onChange({ target: { value: 'zzz-nothing' } })
+    tree = render()
+    assert.ok(isGone(tree, 'rb-kb-board'), 'no empty columns')
+    const empty = walk(tree).find(node => /rb-kb-noresults/.test(node.props?.className ?? ''))
+    assert.ok(empty, 'a no-results line')
+    assert.match(textOf(empty), /No tasks match these filters\./)
+    const clear = walk(empty).find(node => node.type === 'button' && textOf(node) === 'Clear filters')
+    clear.props.onClick()
+    tree = render()
+    assert.equal(isGone(tree, 'rb-kb-board'), false, 'the board is back')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Reload: busy marks it aria-disabled, sets aria-busy and the reloading name, and spins the glyph', async () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    let reload = toolNamed(tree, /^Reload/)
+    assert.equal(reload.props.disabled, false)
+    assert.equal(reload.props['aria-busy'], false)
+    reload.props.onClick()
+    tree = render()
+    reload = toolNamed(tree, /^Reload/)
+    assert.equal(reload.props['aria-label'], 'Reloading…')
+    assert.equal(reload.props.title, 'Reloading…')
+    assert.equal(reload.props['aria-disabled'], 'true')
+    assert.equal(reload.props['aria-busy'], true)
+    assert.match(walk(reload).find(node => /rb-kb-spin/.test(node.props?.className ?? ''))?.props.className ?? '', /rb-kb-spin/)
+    for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve))
+    tree = render()
+    reload = toolNamed(tree, /^Reload/)
+    assert.equal(reload.props['aria-label'], 'Reload')
+    assert.equal(reload.props['aria-busy'], false)
+    assert.equal(walk(reload).some(node => /rb-kb-spin/.test(node.props?.className ?? '')), false)
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Open full board: opens the project, and a refusal is reported as before', () => {
+  const opened = []
+  let refuse = false
+  const { render, harness } = toolbarBoard({ compact: true, onOpenFull: (id) => { if (refuse) throw new Error('not registered'); opened.push(id) } })
+  try {
+    let tree = render()
+    toolNamed(tree, /^Open full board$/).props.onClick()
+    assert.deepEqual(opened, ['p1'])
+    refuse = true
+    tree = render()
+    assert.doesNotThrow(() => toolNamed(tree, /^Open full board$/).props.onClick())
+    tree = render()
+    const line = walk(tree).find(node => node.type?.name === 'ErrorLine' && node.props.error !== null)
+    assert.equal(line?.props.error.code, 'open-board-failed')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+/* ── toolbar review fixes: drawer reserve, popover focus, chat '/', reload focus ── */
+
+/** A key event whose preventDefault is visible to later listeners, as in the DOM. */
+function keyEvent(key, target = { tagName: 'DIV' }) {
+  const event = {
+    key, target, defaultPrevented: false, propagationStopped: false,
+    preventDefault() { event.defaultPrevented = true },
+    stopPropagation() { event.propagationStopped = true },
+  }
+  return event
+}
+const popoverOf = tree => walk(tree).find(node => node.props?.role === 'dialog')
+const drawerOf = tree => walk(tree).find(node => node.type?.name === 'KanbanDrawer')
+const chipsOf = tree => walk(popoverOf(tree)).filter(node => node.type === 'button' && /rb-kb-chip\b/.test(node.props?.className ?? ''))
+/** Swap in a document whose listeners a test can fire; returns them and a restore. */
+function documentListeners() {
+  const listeners = new Map()
+  globalThis.document.addEventListener = (type, fn) => listeners.set(type, fn)
+  globalThis.document.removeEventListener = (type, fn) => { if (listeners.get(type) === fn) listeners.delete(type) }
+  return {
+    listeners,
+    restore() {
+      delete globalThis.document.addEventListener
+      delete globalThis.document.removeEventListener
+    },
+  }
+}
+/** Open the task drawer for M2.1 on the board. */
+function openDrawer(tree) {
+  walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onOpen('M2.1')
+}
+
+test('toolbar on the full board: an open drawer reserves the header, so Search and Filter stay usable', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    assert.doesNotMatch(tree.props.className, /rb-kb-draweropen/, 'no drawer, no reserve')
+    openDrawer(tree)
+    tree = render()
+    assert.ok(drawerOf(tree), 'the drawer is open')
+    assert.match(tree.props.className, /\brb-kb-draweropen\b/, 'the root says a drawer is open')
+    // The full board's header gives the drawer its width (the drawer is min(480px,100%) wide).
+    const rule = clientSource.match(/\.rb-kb-draweropen:not\(\.rb-kb-compact\)>\.rb-kb-head\{([^}]*)\}/)?.[1] ?? ''
+    assert.match(rule, /padding-right:calc\(16px \+ min\(480px,100%\)\)/)
+    // Search and Filter still work with the drawer open.
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    assert.ok(searchInput(tree), 'Search reveals its field beside the drawer')
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    assert.ok(popoverOf(tree), 'Filter opens its popover beside the drawer')
+    assert.ok(drawerOf(tree), 'the drawer stays open')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+  // The compact board's drawer covers the whole sidebar by design: no reserve there.
+  const compact = toolbarBoard({ compact: true, onOpenFull() {} })
+  try {
+    let tree = compact.render()
+    openDrawer(tree)
+    tree = compact.render()
+    assert.doesNotMatch(tree.props.className, /rb-kb-draweropen/)
+  } finally {
+    compact.harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: Clear filters inside the popover moves focus to its first chip, and Escape still closes it', () => {
+  const doc = documentListeners()
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    tree.props.ref.current = { isConnected: true, querySelector: () => null, querySelectorAll: () => [] }
+    openDrawer(tree)
+    tree = render()
+    const focus = []
+    toolNamed(tree, /^Filters/).props.ref.current = { focus: () => focus.push('filter'), contains: () => false }
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    const firstChip = { focus: () => focus.push('chip') }
+    popoverOf(tree).props.ref.current = { contains: () => false, querySelector: selector => (/rb-kb-chip/.test(selector) ? firstChip : null) }
+    chipsOf(tree)[0].props.onClick()
+    tree = render()
+    const clear = walk(popoverOf(tree)).find(node => node.type === 'button' && textOf(node) === 'Clear filters')
+    assert.ok(clear, 'Clear filters sits in the popover while a filter is active')
+    clear.props.onClick()
+    tree = render()
+    assert.equal(toolNamed(tree, /^Filters/).props['aria-label'], 'Filters', 'filters are cleared')
+    assert.ok(popoverOf(tree), 'the popover stays open')
+    assert.deepEqual(focus, ['chip'], 'focus moves to a chip that stays, not to <body>')
+    // Escape (from the chip, inside the popover) closes the popover, not the drawer.
+    const escape = keyEvent('Escape', { tagName: 'BUTTON' })
+    popoverOf(tree).props.onKeyDown(escape)
+    doc.listeners.get('keydown')?.(escape)
+    tree = render()
+    assert.equal(popoverOf(tree), undefined, 'Escape closes the popover')
+    assert.deepEqual(focus, ['chip', 'filter'], 'and returns focus to Filter')
+    assert.ok(drawerOf(tree), 'the drawer stays open')
+  } finally {
+    harness.unmount()
+    doc.restore()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: Clear filters in the board status row moves focus to the Filter button, not <body>', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    const focus = []
+    toolNamed(tree, /^Filters/).props.ref.current = { focus: () => focus.push('filter'), contains: () => false }
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    searchInput(tree).props.onChange({ target: { value: 'docs' } })
+    tree = render()
+    focus.length = 0
+    const row = walk(tree).find(node => node.props?.className === 'rb-kb-filters')
+    const status = walk(row).find(node => node.props?.role === 'status' && /Showing/.test(textOf(node)))
+    assert.ok(status, 'the board status row is shown')
+    const clear = walk(row).find(node => node.type === 'button' && textOf(node) === 'Clear filters')
+    assert.ok(clear, 'Clear filters sits in the board status row')
+    assert.equal(popoverOf(tree), undefined, 'not the popover button')
+    clear.props.onClick()
+    tree = render()
+    assert.equal(toolNamed(tree, /^Filters/).props['aria-label'], 'Filters', 'filters are cleared')
+    assert.deepEqual(focus, ['filter'], 'focus moves to the Filter button, not <body>')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: Clear filters in the no-results line moves focus to the Filter button, not <body>', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    const focus = []
+    toolNamed(tree, /^Filters/).props.ref.current = { focus: () => focus.push('filter'), contains: () => false }
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    searchInput(tree).props.onChange({ target: { value: 'zzz-nothing' } })
+    tree = render()
+    focus.length = 0
+    const empty = walk(tree).find(node => /rb-kb-noresults/.test(node.props?.className ?? ''))
+    assert.ok(empty, 'the no-results line is shown')
+    walk(empty).find(node => node.type === 'button' && textOf(node) === 'Clear filters').props.onClick()
+    tree = render()
+    assert.equal(toolNamed(tree, /^Filters/).props['aria-label'], 'Filters', 'filters are cleared')
+    assert.equal(isGone(tree, 'rb-kb-board'), false, 'the board is back')
+    assert.deepEqual(focus, ['filter'], 'focus moves to the Filter button, not <body>')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: focus leaving the popover and its button closes it without moving focus; chip clicks keep it open', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    const focus = []
+    const chipNode = { chip: true }
+    const card = { card: true }
+    toolNamed(tree, /^Filters/).props.ref.current = { focus: () => focus.push('filter'), contains: target => target === 'filter-button' }
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    popoverOf(tree).props.ref.current = { contains: target => target === chipNode, querySelector: () => null }
+    // Tab from Filter into the popover: open.
+    toolNamed(tree, /^Filters/).props.onBlur({ relatedTarget: chipNode })
+    tree = render()
+    assert.ok(popoverOf(tree), 'moving into the popover keeps it open')
+    // A chip click keeps it open (and a click that focuses nothing is not a departure).
+    chipsOf(tree)[0].props.onClick()
+    popoverOf(tree).props.onBlur({ relatedTarget: null })
+    tree = render()
+    assert.ok(popoverOf(tree), 'chip clicks keep it open')
+    popoverOf(tree).props.onBlur({ relatedTarget: 'filter-button' })
+    tree = render()
+    assert.ok(popoverOf(tree), 'Shift+Tab back to Filter keeps it open')
+    // Tab past the last chip onto a card: closed, focus stays on the card.
+    popoverOf(tree).props.onBlur({ relatedTarget: card })
+    tree = render()
+    assert.equal(popoverOf(tree), undefined, 'leaving closes the popover')
+    assert.equal(toolNamed(tree, /^Filters/).props['aria-expanded'], false)
+    assert.deepEqual(focus, [], 'focus is not moved')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: focus falling back to an ancestor (the board root) keeps the popover open; a sibling card closes it', () => {
+  // Real browsers: a click on non-focusable popover padding (and, in Safari/Firefox on macOS, on a chip
+  // button) focuses the nearest focusable ancestor — the board root, tabIndex -1 — not null.
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    const focus = []
+    const filterNode = { filter: true, contains: target => target === filterNode }
+    toolNamed(tree, /^Filters/).props.ref.current = { focus: () => focus.push('filter'), contains: target => target === filterNode }
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    const popoverNode = { contains: () => false, querySelector: () => null }
+    popoverOf(tree).props.ref.current = popoverNode
+    const boardRoot = { contains: target => target === popoverNode || target === filterNode }
+    const card = { contains: () => false }
+    popoverOf(tree).props.onBlur({ relatedTarget: boardRoot })
+    tree = render()
+    assert.ok(popoverOf(tree), 'a padding click (focus to the board root) keeps the popover open')
+    chipsOf(tree)[0].props.onClick()
+    popoverOf(tree).props.onBlur({ relatedTarget: boardRoot })
+    tree = render()
+    assert.ok(popoverOf(tree), 'a chip click that focuses the board root (Safari) keeps it open')
+    assert.equal(chipsOf(tree)[0].props['aria-pressed'], false, 'and the chip toggled')
+    toolNamed(tree, /^Filters/).props.onBlur({ relatedTarget: boardRoot })
+    tree = render()
+    assert.ok(popoverOf(tree), 'focus leaving Filter for the board root keeps it open')
+    popoverOf(tree).props.onBlur({ relatedTarget: filterNode })
+    tree = render()
+    assert.ok(popoverOf(tree), 'focus to the Filter button keeps it open')
+    popoverOf(tree).props.onBlur({ relatedTarget: card })
+    tree = render()
+    assert.equal(popoverOf(tree), undefined, 'Tab onto a sibling card closes it')
+    assert.deepEqual(focus, [], 'focus is not moved')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+/** The toolbar board with the M2.1 chat pane open (and the M2.1 drawer selected underneath). */
+function toolbarChat() {
+  const board = toolbarBoard({ chat: chatHost(fakeSessions()).chat, openSession: async () => ({ ok: true }) })
+  let tree = board.render()
+  tree.props.ref.current = { isConnected: true, scrollTop: 0, scrollLeft: 0, parentElement: null, querySelector: () => null, querySelectorAll: () => [], focus() {} }
+  openDrawer(tree)
+  tree = board.render()
+  walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+  tree = board.render()
+  assert.match(tree.props.className, /\brb-kb-chatopen\b/, 'the chat pane is open')
+  return { ...board, tree }
+}
+
+test('toolbar Search: / on the wide full board with chat open reveals the still-visible search', () => {
+  const doc = documentListeners()
+  const { render, harness } = toolbarChat()
+  try {
+    const event = keyEvent('/', { tagName: 'DIV', closest: () => null })
+    doc.listeners.get('keydown')(event)
+    const tree = render()
+    assert.equal(event.defaultPrevented, true)
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], true, 'the search beside the pane opens')
+    assert.ok(walk(tree).some(node => node.type === hooks.taskChatPane), 'the chat stays open')
+  } finally {
+    harness.unmount()
+    doc.restore()
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: / on the compact board with chat open (board hidden) does not open search', () => {
+  const t = translate(locales.en)
+  const { render, harness } = chatBoardWithDom(t, { compact: true })
+  try {
+    let tree = render()
+    const event = keyEvent('/', { tagName: 'DIV', closest: () => null })
+    tree.props.onKeyDown(event)
+    tree = render()
+    assert.equal(event.defaultPrevented, false)
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], false)
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: / with the chat pane hiding a narrow board never opens its search, wherever focus is', () => withMedia(true, () => {
+  const doc = documentListeners()
+  const { render, harness } = toolbarChat()
+  try {
+    for (const target of [{ tagName: 'DIV', closest: () => null }, { tagName: 'BODY', closest: () => null }]) {
+      const event = keyEvent('/', target)
+      doc.listeners.get('keydown')(event)
+      const tree = render()
+      assert.equal(event.defaultPrevented, false, `${target.tagName}: the key is left alone`)
+      assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], false, `${target.tagName}: search stays hidden`)
+    }
+  } finally {
+    harness.unmount()
+    doc.restore()
+    hooks.clear()
+  }
+}))
+
+test('toolbar: the drawer header reserve is off while chat is open and returns when it closes with the drawer selected', () => {
+  const { render, harness, tree: open } = toolbarChat()
+  try {
+    assert.doesNotMatch(open.props.className, /rb-kb-draweropen/, 'no reserve while the chat pane is open')
+    walk(open).find(node => node.type === hooks.taskChatPane).props.onClose()
+    const tree = render()
+    assert.doesNotMatch(tree.props.className, /rb-kb-chatopen/)
+    assert.ok(drawerOf(tree), 'the drawer is still selected')
+    assert.match(tree.props.className, /\brb-kb-draweropen\b/, 'the reserve returns')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Reload: a busy (aria-disabled) button gets no hover style', () => {
+  for (const name of ['rb-btn', 'rb-btn-primary', 'rb-btn-link']) {
+    const rules = [...clientSource.matchAll(new RegExp(`\\.${name}:(?:hover|active)([^{,]*)\\{`, 'g'))]
+    assert.ok(rules.length > 0, `${name} has a hover rule`)
+    for (const [rule, rest] of rules) assert.match(rest, /:not\(\[aria-disabled=true\]\)/, `${rule} excludes aria-disabled`)
+  }
+})
+
+test('toolbar Search: / inside the chat pane does not open the hidden board search', () => {
+  const { render, harness } = toolbarBoard({ compact: true, onOpenFull() {} })
+  try {
+    let tree = render()
+    const inChat = { tagName: 'BUTTON', closest: selector => (selector === '.rb-kb-chat' ? {} : null) }
+    const event = keyEvent('/', inChat)
+    tree.props.onKeyDown(event)
+    tree = render()
+    assert.equal(event.defaultPrevented, false, 'the key is left alone')
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], false)
+    assert.equal(searchInput(tree), undefined)
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: any active filter shows the board status and Clear filters, even when every task matches', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    searchInput(tree).props.onChange({ target: { value: 'M' } })
+    tree = render()
+    assert.equal(toolNamed(tree, /^Filters/).props['aria-label'], 'Filters, 1 active')
+    const status = walk(tree).find(node => node.props?.role === 'status' && /Showing/.test(textOf(node)))
+    assert.equal(textOf(status), 'Showing 2 of 2 tasks', 'the badge never shows without a board-level status')
+    assert.ok(walk(tree).some(node => node.type === 'button' && textOf(node) === 'Clear filters'))
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: aria-controls names the field only while it is rendered', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-controls'], undefined, 'collapsed: no dangling id')
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    const id = toolNamed(tree, /^Search tasks$/).props['aria-controls']
+    assert.equal(typeof id, 'string')
+    assert.ok(walk(tree).some(node => node.props?.id === id))
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: pointer and key events inside the popover never close the open drawer', () => {
+  const doc = documentListeners()
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    tree.props.ref.current = { isConnected: true, querySelector: () => null, querySelectorAll: () => [] }
+    openDrawer(tree)
+    tree = render()
+    toolNamed(tree, /^Filters/).props.ref.current = { focus() {}, contains: () => false }
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    const inside = { inside: true }
+    popoverOf(tree).props.ref.current = { contains: target => target === inside, querySelector: () => null }
+    doc.listeners.get('pointerdown')({ target: inside })
+    chipsOf(tree)[1].props.onClick()
+    tree = render()
+    assert.ok(popoverOf(tree), 'a chip press keeps the popover open')
+    assert.ok(drawerOf(tree), 'and leaves the drawer open')
+    assert.equal(chipsOf(tree)[1].props['aria-pressed'], false, 'the chip toggled')
+    // Escape in the popover: the full board's document listener sees it handled.
+    const escape = keyEvent('Escape', { tagName: 'BUTTON' })
+    popoverOf(tree).props.onKeyDown(escape)
+    doc.listeners.get('keydown')(escape)
+    tree = render()
+    assert.equal(popoverOf(tree), undefined)
+    assert.ok(drawerOf(tree), 'Escape in the popover does not close the drawer')
+    // A second Escape, from the board, closes the drawer as before.
+    doc.listeners.get('keydown')(keyEvent('Escape', { tagName: 'DIV' }))
+    tree = render()
+    assert.equal(drawerOf(tree), undefined, 'the drawer still answers its own Escape')
+  } finally {
+    harness.unmount()
+    doc.restore()
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: Escape in the field with a drawer open clears, then folds to Search; the drawer stays', () => {
+  const doc = documentListeners()
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    tree.props.ref.current = { isConnected: true, querySelector: () => null, querySelectorAll: () => [] }
+    openDrawer(tree)
+    tree = render()
+    const focus = []
+    toolNamed(tree, /^Search tasks$/).props.ref.current = { focus: () => focus.push('search') }
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    searchInput(tree).props.onChange({ target: { value: 'docs' } })
+    tree = render()
+    const input = { tagName: 'INPUT', type: 'search' }
+    for (const expected of ['docs-cleared', 'folded']) {
+      const escape = keyEvent('Escape', input)
+      searchInput(tree).props.onKeyDown(escape)
+      doc.listeners.get('keydown')(escape)
+      tree = render()
+      assert.ok(drawerOf(tree), `${expected}: the drawer stays open`)
+    }
+    assert.equal(searchInput(tree), undefined, 'the empty field folded away')
+    assert.deepEqual(focus, ['search'], 'focus returns to Search, which the drawer no longer covers')
+    assert.match(tree.props.className, /\brb-kb-draweropen\b/)
+  } finally {
+    harness.unmount()
+    doc.restore()
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: / from the full board document listener reveals and focuses the field', () => {
+  const doc = documentListeners()
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    tree.props.ref.current = { isConnected: true, querySelector: () => null, querySelectorAll: () => [] }
+    const event = keyEvent('/', { tagName: 'DIV', closest: () => null })
+    doc.listeners.get('keydown')(event)
+    tree = render()
+    assert.equal(event.defaultPrevented, true)
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], true)
+    const focused = []
+    searchInput(tree).props.ref.current = { focus: () => focused.push('input') }
+    tree = render()
+    assert.deepEqual(focused, ['input'])
+  } finally {
+    harness.unmount()
+    doc.restore()
+    hooks.clear()
+  }
+})
+
+test('toolbar Reload: busy keeps it focusable (aria-disabled) so Reloading… is announced; a busy click does not reload twice', async () => {
+  const before = requests.filter(request => /\/reload$/.test(request.url)).length
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    let reload = toolNamed(tree, /^Reload/)
+    assert.equal(reload.props.disabled, false)
+    reload.props.onClick()
+    tree = render()
+    reload = toolNamed(tree, /^Reload/)
+    assert.equal(reload.props['aria-label'], 'Reloading…')
+    assert.equal(reload.props['aria-busy'], true)
+    assert.equal(reload.props['aria-disabled'], 'true', 'busy is announced as unavailable')
+    assert.equal(reload.props.disabled, false, 'never disabled while it may hold focus')
+    reload.props.onClick()
+    for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve))
+    assert.equal(requests.filter(request => /\/reload$/.test(request.url)).length - before, 1, 'one reload, not two')
+    tree = render()
+    reload = toolNamed(tree, /^Reload/)
+    assert.equal(reload.props['aria-label'], 'Reload')
+    assert.equal(reload.props['aria-disabled'], undefined)
+  } finally {
+    harness.unmount()
+    hooks.clear()
   }
 })
 
@@ -4080,6 +6117,461 @@ test('the compact sidebar Kanban does not offer subagent configuration', () => {
   const harness = hookHarness()
   const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
   const tree = expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t, compact: true, onOpenFull() {} })))
-  assert.equal(tree.some(node => node.type === 'button' && textOf(node) === 'Subagent configuration'), false)
-  assert.ok(tree.some(node => node.type === 'button' && textOf(node) === 'Reload'))
+  assert.equal(tree.some(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration'), false)
+  assert.ok(tree.some(node => node.type === 'button' && node.props?.['aria-label'] === 'Reload'))
+})
+
+/* ── chat pane: Approve & Merge (spec: embedded task chat, Interaction) ── */
+
+const REVIEW_CHAT = (extra = {}) => chatTask(['sess-a'], {
+  status: 'review', target: { branch: 'task/x', worktree: '/w/x' }, integrationToken: 'tok-1', integration: null, ...extra,
+})
+const CHAT_PROJECT = { projectId: 'p1', repoName: 'repo', baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abc', verifyCommand: 'npm test' }
+/** A mounted pane with a ready conversation and an approve spy. */
+async function approvePane(extra = {}) {
+  const t = extra.t ?? translate(locales.en)
+  const sessions = fakeSessions()
+  const Provider = ({ session, children }) => ({ type: 'x-provider', props: { session, children } })
+  const { chat } = chatHost(sessions, { SessionProvider: Provider })
+  const approvals = []
+  let answer = async () => ({ integrating: { taskId: 'M2.1', step: 'preflight' } })
+  const closes = []
+  const props = {
+    task: REVIEW_CHAT(), chat, openSession: async () => ({ ok: true }), onClose: () => closes.push('close'), t,
+    project: CHAT_PROJECT, integrating: null,
+    onApprove: (id, body) => { approvals.push([id, body]); return answer() },
+    ...extra,
+  }
+  const pane = mountedPane(props)
+  pane.update()
+  sessions.resolve('sess-a')
+  await tick()
+  pane.update()
+  return { pane, props, sessions, chat, approvals, closes, t, answerWith: (fn) => { answer = fn } }
+}
+const approveButtonOf = tree => walk(tree).find(node => node.type === 'button' && node.props?.['data-chat-approve'] !== undefined)
+const confirmOf = tree => walk(tree).find(node => node.props?.role === 'group' && node.props?.className?.includes('rb-integrate-confirm'))
+const conversationOf = tree => walk(tree).filter(node => node.type === 'x-provider')
+const providersOf = tree => conversationOf(tree).map(node => node.props.session)
+
+test('chat approve: only a review task offers it; Approve & Merge with its own branch, Approve without; named with the task id', async () => {
+  const { pane, props } = await approvePane()
+  let button = approveButtonOf(pane.committed)
+  assert.ok(button, 'a review task offers approval in the pane header')
+  assert.equal(textOf(button), 'Approve & Merge')
+  assert.match(button.props['aria-label'], /M2\.1/)
+  assert.ok(walk(pane.committed).find(node => node.type === 'header')?.props && walk(walk(pane.committed).find(node => node.type === 'header')).includes(button), 'it sits in the header')
+  props.task = REVIEW_CHAT({ target: { branch: 'main', worktree: null } })
+  button = approveButtonOf(pane.update())
+  assert.equal(textOf(button), 'Approve', 'a task on the base branch has nothing to merge')
+  assert.equal(button.props['aria-label'], 'Approve M2.1')
+  props.task = REVIEW_CHAT({ target: { branch: '', worktree: null } })
+  assert.equal(textOf(approveButtonOf(pane.update())), 'Approve')
+  for (const status of ['in_progress', 'todo', 'blocked', 'done']) {
+    props.task = REVIEW_CHAT({ status })
+    assert.equal(approveButtonOf(pane.update()), undefined, `no approval for ${status}`)
+  }
+  const vi = await approvePane({ t: translate(locales.vi) })
+  assert.equal(textOf(approveButtonOf(vi.pane.committed)), 'Duyệt & Merge')
+})
+
+test('chat approve: the confirmation opens in the pane before the conversation; Cancel sends nothing and restores focus', async () => {
+  const { pane, approvals, chat } = await approvePane()
+  const button = approveButtonOf(pane.committed)
+  const focus = []
+  button.props.ref.current = { focus: () => focus.push('approve') }
+  button.props.onClick()
+  let tree = pane.update()
+  const confirm = confirmOf(tree)
+  assert.ok(confirm, 'a labelled group')
+  assert.equal(confirm.props['aria-label'], 'Approve merges the branch')
+  assert.match(textOf(confirm), /Rebase task\/x onto main/)
+  assert.match(textOf(confirm), /npm test/)
+  assert.match(textOf(confirm), /Remove worktree \/w\/x\./)
+  const order = walk(tree).filter(node => node === confirm || node.props?.className === 'rb-kb-chatbody' || node.type === 'header')
+  assert.deepEqual(order.map(node => node.type === 'header' ? 'header' : node === confirm ? 'confirm' : 'body'), ['header', 'confirm', 'body'])
+  assert.equal(approveButtonOf(tree), undefined, 'the confirmation replaces the button while open')
+  assert.equal(conversationOf(tree, chat).length > 0, true, 'the conversation stays on screen')
+  buttonIn(tree, 'Cancel').props.onClick()
+  tree = pane.update()
+  assert.equal(confirmOf(tree), undefined)
+  assert.deepEqual(approvals, [])
+  assert.deepEqual(focus, ['approve'], 'focus returns to Approve & Merge')
+})
+
+test('chat approve: Escape inside the confirmation cancels it, not the pane, and the board leaves it alone', async () => {
+  const { pane, approvals, closes } = await approvePane()
+  const focus = []
+  approveButtonOf(pane.committed).props.ref.current = { focus: () => focus.push('approve') }
+  approveButtonOf(pane.committed).props.onClick()
+  let tree = pane.update()
+  const holder = walk(tree).find(node => typeof node.props?.onKeyDown === 'function' && walk(node).includes(confirmOf(tree)))
+  assert.ok(holder, 'the confirmation handles its own keys')
+  const event = keyEvent('Escape', keyTarget('BUTTON', ['.rb-kb-chat']))
+  holder.props.onKeyDown(event)
+  assert.equal(event.defaultPrevented, true, 'later listeners (the board) see it handled')
+  assert.equal(event.propagationStopped, true)
+  assert.equal(hooks.kanbanKeyAction(event, { selected: 'M2.1' }), null, 'the board does not close the pane for it')
+  tree = pane.update()
+  assert.equal(confirmOf(tree), undefined)
+  assert.deepEqual(closes, [])
+  assert.deepEqual(approvals, [])
+  assert.deepEqual(focus, ['approve'])
+  // Other keys are left to the browser.
+  approveButtonOf(tree).props.onClick()
+  tree = pane.update()
+  const other = keyEvent('Tab', keyTarget('BUTTON', ['.rb-kb-chat']))
+  walk(tree).find(node => typeof node.props?.onKeyDown === 'function' && walk(node).includes(confirmOf(tree))).props.onKeyDown(other)
+  assert.equal(other.defaultPrevented, false)
+  assert.ok(confirmOf(pane.update()))
+})
+
+test('chat approve: Confirm sends the shown token through the approve handler once; no double submit while in flight', async () => {
+  const { pane, approvals, answerWith } = await approvePane()
+  let settle
+  answerWith(() => new Promise(resolve => { settle = resolve }))
+  const focus = []
+  approveButtonOf(pane.committed).props.ref.current = { focus: () => focus.push('approve') }
+  approveButtonOf(pane.committed).props.onClick()
+  let tree = pane.update()
+  buttonIn(tree, 'Approve and merge').props.onClick()
+  tree = pane.update()
+  assert.deepEqual(approvals, [['M2.1', { confirmation: 'tok-1' }]])
+  assert.equal(confirmOf(tree), undefined)
+  const busy = approveButtonOf(tree)
+  assert.equal(busy.props['aria-disabled'], 'true', 'in flight: unavailable but still focusable')
+  assert.equal(busy.props.disabled, false)
+  assert.equal(textOf(busy), 'Approving…')
+  assert.deepEqual(focus, ['approve'], 'focus lands back on the button, not <body>')
+  busy.props.onClick()
+  tree = pane.update()
+  assert.equal(confirmOf(tree), undefined, 'a click while in flight does nothing')
+  assert.equal(approvals.length, 1)
+  settle({ integrating: { taskId: 'M2.1', step: 'preflight' } })
+  await tick()
+  tree = pane.update()
+  assert.equal(approveButtonOf(tree).props['aria-disabled'], undefined)
+})
+
+test('chat approve: a task without its own branch approves at once, as the drawer does', async () => {
+  const { pane, approvals, answerWith } = await approvePane({ task: REVIEW_CHAT({ target: { branch: 'main', worktree: null } }) })
+  answerWith(async () => ({}))
+  approveButtonOf(pane.committed).props.onClick()
+  const tree = pane.update()
+  assert.equal(confirmOf(tree), undefined)
+  assert.deepEqual(approvals, [['M2.1', {}]])
+})
+
+test('chat approve: unavailable while any integration runs; the running step and outcomes show in the pane', async () => {
+  const { pane, props, approvals } = await approvePane()
+  props.integrating = { taskId: 'M9.9', step: 'rebase' }
+  let tree = pane.update()
+  let button = approveButtonOf(tree)
+  assert.equal(button.props['aria-disabled'], 'true', 'another task is merging')
+  button.props.onClick()
+  tree = pane.update()
+  assert.equal(confirmOf(tree), undefined)
+  assert.deepEqual(approvals, [])
+  props.integrating = { taskId: 'M2.1', step: 'rebase' }
+  tree = pane.update()
+  const running = walk(tree).find(node => node.props?.role === 'status' && /Merging: rebasing…/.test(textOf(node)))
+  assert.ok(running, 'the running step is announced in the pane')
+  props.integrating = null
+  props.task = REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'Rebasing stopped.', detail: 'conflict: a.txt', at: 1 } })
+  tree = pane.update()
+  const alert = walk(tree).find(node => node.props?.role === 'alert' && /Conflict — not merged/.test(textOf(node)))
+  assert.ok(alert, 'the outcome is an alert in the pane')
+  assert.match(textOf(alert), /conflict: a\.txt/)
+  assert.equal(approveButtonOf(tree).props['aria-disabled'], undefined, 'still in review: it can be tried again')
+  props.task = REVIEW_CHAT({ status: 'done', integration: { outcome: 'merged', text: 'Merged.', commit: 'abcdef1234', at: 2 } })
+  tree = pane.update()
+  assert.ok(walk(tree).find(node => node.props?.role === 'status' && /Merged as abcdef1/.test(textOf(node))))
+  assert.equal(approveButtonOf(tree), undefined, 'done: no approval')
+})
+
+test('chat approve: a failed request is reported in the pane and the conversation stays mounted throughout', async () => {
+  const { pane, props, sessions, chat, answerWith } = await approvePane()
+  const before = providersOf(pane.committed, chat)
+  assert.equal(before.length, 1)
+  const reference = before[0]
+  // The server's real code for a stale or missing consent token (src/service.mjs, src/api.mjs).
+  answerWith(async () => { throw Object.assign(new Error('The confirmation is missing or outdated.'), { code: 'integration-confirmation-required' }) })
+  approveButtonOf(pane.committed).props.onClick()
+  buttonIn(pane.update(), 'Approve and merge').props.onClick()
+  await tick()
+  let tree = pane.update()
+  const error = walk(tree).find(node => node.props?.role === 'alert' && node.props?.className?.includes('rb-notice-error'))
+  assert.ok(error, 'the failure is shown in the pane')
+  assert.equal(textOf(error), 'The merge details changed. Review the confirmation again.', 'localized, not the unknown-error fallback')
+  assert.deepEqual(providersOf(tree, chat), [reference], 'the same retained reference')
+  props.integrating = { taskId: 'M2.1', step: 'check' }
+  pane.update()
+  props.integrating = null
+  props.task = REVIEW_CHAT({ integration: { outcome: 'check-failed', text: 'Check failed.', detail: 'exit 1', at: 3 } })
+  tree = pane.update()
+  assert.deepEqual(providersOf(tree, chat), [reference])
+  props.task = REVIEW_CHAT({ status: 'in_progress' })
+  tree = pane.update()
+  assert.equal(approveButtonOf(tree), undefined, 'feedback sent elsewhere: the button disappears live')
+  assert.deepEqual(providersOf(tree, chat), [reference])
+  assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-a'], 'never a new retain')
+  assert.deepEqual(sessions.released, [])
+})
+
+test('chat approve: the stale-confirmation code has copy in both dictionaries and locale files', () => {
+  const en = JSON.parse(readFileSync(new URL('../../locale/en.json', import.meta.url), 'utf8'))
+  const vi = JSON.parse(readFileSync(new URL('../../locale/vi.json', import.meta.url), 'utf8'))
+  const key = 'error.integration-confirmation-required'
+  assert.equal(locales.en[key], 'The merge details changed. Review the confirmation again.')
+  assert.equal(locales.vi[key], 'Thông tin merge đã thay đổi. Hãy xem lại bước xác nhận.')
+  assert.equal(en[key], locales.en[key])
+  assert.equal(vi[key], locales.vi[key])
+})
+
+test('chat approve: after a failed merge outcome the pane points to Approve without merging in the task details', async () => {
+  const opened = []
+  for (const outcome of ['conflict', 'check-failed', 'blocked']) {
+    const { pane } = await approvePane({
+      task: REVIEW_CHAT({ integration: { outcome, text: 'Not merged.', at: 1 } }),
+      onOpenTask: (id) => opened.push(id),
+    })
+    const tree = pane.committed
+    assert.match(textOf(tree), /Approve without merging is in the task details\./, outcome)
+    assert.equal(walk(tree).some(node => node.type === 'button' && textOf(node) === 'Approve without merging'), false, 'not offered in the pane itself')
+    buttonIn(tree, 'Open task details').props.onClick()
+  }
+  assert.deepEqual(opened, ['M2.1', 'M2.1', 'M2.1'])
+  // No hint without a failed outcome, after a merge, or while a run is going.
+  const plain = await approvePane({ onOpenTask() {} })
+  assert.doesNotMatch(textOf(plain.pane.committed), /task details/)
+  plain.props.integrating = { taskId: 'M2.1', step: 'rebase' }
+  plain.props.task = REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'x', at: 1 } })
+  assert.doesNotMatch(textOf(plain.pane.update()), /task details/)
+  const vi = await approvePane({ t: translate(locales.vi), task: REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'x', at: 1 } }), onOpenTask() {} })
+  assert.match(textOf(vi.pane.committed), /Phê duyệt mà không hợp nhất có trong chi tiết nhiệm vụ\./)
+  assert.ok(buttonIn(vi.pane.committed, 'Mở chi tiết nhiệm vụ'))
+})
+
+test('chat approve on the board: Open task details closes the chat and opens the task drawer', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  const view = { ...CHAT_VIEW, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: [REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'x', at: 1 } }), CHAT_VIEW.milestones[0].tasks[1]] }] }
+  hooks.seedView(store, view)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+  try {
+    walk(render()).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+    const pane = walk(render()).find(node => node.type === hooks.taskChatPane)
+    pane.props.onOpenTask('M2.1')
+    const tree = render()
+    assert.equal(walk(tree).some(node => node.type === hooks.taskChatPane), false, 'the chat closes')
+    assert.equal(walk(tree).find(node => node.type?.name === 'KanbanDrawer')?.props.card.task.id, 'M2.1', 'the drawer opens on the task')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('chat approve: while in flight the accessible name follows the visible Approving… label', async () => {
+  const { pane, answerWith } = await approvePane()
+  answerWith(() => new Promise(() => {}))
+  approveButtonOf(pane.committed).props.onClick()
+  buttonIn(pane.update(), 'Approve and merge').props.onClick()
+  const busy = approveButtonOf(pane.update())
+  assert.equal(textOf(busy), 'Approving…')
+  assert.equal(busy.props['aria-label'], 'Approving… M2.1', 'the name contains the visible text and the task id')
+  const vi = await approvePane({ t: translate(locales.vi), task: REVIEW_CHAT({ target: { branch: 'main', worktree: null } }) })
+  vi.answerWith(() => new Promise(() => {}))
+  approveButtonOf(vi.pane.committed).props.onClick()
+  const viBusy = approveButtonOf(vi.pane.update())
+  assert.ok(viBusy.props['aria-label'].startsWith(textOf(viBusy)), 'vi: the name starts with the visible label')
+  assert.match(viBusy.props['aria-label'], /M2\.1/)
+})
+
+test('chat approve: focus on Approve or Cancel moves to the pane close button when the task leaves review', async () => {
+  const saved = globalThis.document.activeElement
+  try {
+    for (const where of ['approve', 'cancel']) {
+      const { pane, props } = await approvePane()
+      const focused = []
+      const closeButton = walk(pane.committed).find(node => node.type === 'button' && node.props?.['aria-label'] === 'Close chat')
+      closeButton.props.ref.current = { focus: () => focused.push('close') }
+      const button = approveButtonOf(pane.committed)
+      const approveNode = { focus: () => focused.push('approve') }
+      button.props.ref.current = approveNode
+      if (where === 'approve') {
+        globalThis.document.activeElement = approveNode
+      } else {
+        button.props.onClick()
+        const tree = pane.update()
+        const holder = walk(tree).find(node => node.props?.className === 'rb-kb-chatapprove')
+        const cancelNode = { focus() {} }
+        holder.props.ref.current = { contains: node => node === cancelNode }
+        globalThis.document.activeElement = cancelNode
+      }
+      props.task = REVIEW_CHAT({ status: 'in_progress' })
+      pane.update()
+      assert.deepEqual(focused, ['close'], `${where}: focus goes to the close button, not <body>`)
+    }
+    // Focus elsewhere is left alone.
+    const { pane, props } = await approvePane()
+    const focused = []
+    walk(pane.committed).find(node => node.type === 'button' && node.props?.['aria-label'] === 'Close chat').props.ref.current = { focus: () => focused.push('close') }
+    approveButtonOf(pane.committed).props.ref.current = { focus() {} }
+    globalThis.document.activeElement = { focus() {} }
+    props.task = REVIEW_CHAT({ status: 'done' })
+    pane.update()
+    assert.deepEqual(focused, [])
+  } finally {
+    if (saved === undefined) delete globalThis.document.activeElement
+    else globalThis.document.activeElement = saved
+  }
+})
+
+test('chat approve: an old request error clears when the task leaves review or a new run or outcome arrives', async () => {
+  const failing = async () => { throw Object.assign(new Error('x'), { code: 'integration-running' }) }
+  const errorIn = tree => walk(tree).find(node => node.props?.role === 'alert' && node.props?.className?.includes('rb-notice-error'))
+  const fail = async (ctx) => {
+    ctx.answerWith(failing)
+    approveButtonOf(ctx.pane.committed).props.onClick()
+    buttonIn(ctx.pane.update(), 'Approve and merge').props.onClick()
+    await tick()
+    assert.ok(errorIn(ctx.pane.update()), 'the error shows first')
+  }
+  // A new run of this task.
+  let ctx = await approvePane()
+  await fail(ctx)
+  ctx.props.integrating = { taskId: 'M2.1', step: 'preflight' }
+  assert.equal(errorIn(ctx.pane.update()), undefined, 'a new run clears it')
+  // A new outcome.
+  ctx = await approvePane()
+  await fail(ctx)
+  ctx.props.task = REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'x', at: 5 } })
+  assert.equal(errorIn(ctx.pane.update()), undefined, 'a new outcome clears it')
+  // Leaving review.
+  ctx = await approvePane()
+  await fail(ctx)
+  ctx.props.task = REVIEW_CHAT({ status: 'in_progress' })
+  assert.equal(errorIn(ctx.pane.update()), undefined, 'leaving review clears it')
+  // An unrelated re-render keeps it.
+  ctx = await approvePane()
+  await fail(ctx)
+  ctx.props.task = REVIEW_CHAT({ title: 'Renamed' })
+  assert.ok(errorIn(ctx.pane.update()), 'an unrelated update keeps it')
+})
+
+test('chat approve: a confirmation open when the task leaves review closes with it', async () => {
+  const { pane, props } = await approvePane()
+  approveButtonOf(pane.committed).props.onClick()
+  assert.ok(confirmOf(pane.update()))
+  props.task = REVIEW_CHAT({ status: 'done' })
+  const tree = pane.update()
+  assert.equal(confirmOf(tree), undefined)
+  assert.equal(approveButtonOf(tree), undefined)
+  props.task = REVIEW_CHAT()
+  assert.equal(confirmOf(pane.update()), undefined, 'it does not pop back')
+})
+
+test('chat approve: the pane offers no feedback box or revision UI', async () => {
+  const { pane } = await approvePane()
+  approveButtonOf(pane.committed).props.onClick()
+  const tree = pane.update()
+  assert.equal(walk(tree).some(node => node.type === 'textarea'), false)
+  assert.doesNotMatch(textOf(tree), /Send feedback|Revisions?/)
+})
+
+test('chat approve on the board: the pane gets the drawer’s approve handler, project and integration', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  const view = { ...CHAT_VIEW, integrating: { taskId: 'M9.9', step: 'merge' }, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: [REVIEW_CHAT(), CHAT_VIEW.milestones[0].tasks[1]] }] }
+  hooks.seedView(store, view)
+  const { chat } = chatHost(fakeSessions())
+  for (const compact of [false, true]) {
+    const { render, harness } = chatBoardHarness({ store, projects: [], compact, onOpenFull() {}, t, chat, openSession: async () => ({ ok: true }) })
+    try {
+      walk(render()).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+      const pane = walk(render()).find(node => node.type === hooks.taskChatPane)
+      assert.equal(typeof pane.props.onApprove, 'function')
+      assert.deepEqual(pane.props.project, view.project)
+      assert.deepEqual(pane.props.integrating, view.integrating)
+    } finally {
+      harness.unmount()
+    }
+  }
+  hooks.clear()
+})
+
+test('chat approve: copy exists in both dictionaries and locale files', () => {
+  const en = JSON.parse(readFileSync(new URL('../../locale/en.json', import.meta.url), 'utf8'))
+  const vi = JSON.parse(readFileSync(new URL('../../locale/vi.json', import.meta.url), 'utf8'))
+  for (const key of ['chat.approveMerge', 'chat.approveMergeLabel', 'chat.approveLabel']) {
+    for (const dict of [locales.en, locales.vi, en, vi]) assert.equal(typeof dict[key], 'string', key)
+  }
+})
+
+/* ── the chat-pane reserve leaves the Subagent configuration dialog alone ── */
+
+/**
+ * The board-root child rules (`<root compound>><child compound>{…}`) from the
+ * shipped CSS, with a tiny matcher for class, tag and `:not(...)` compounds.
+ */
+function childRules(css) {
+  const rules = []
+  for (const match of css.matchAll(/([^{}]*\.rb-kb-chatopen[^{}>]*)>([^{}\s,]+)\{([^}]*)\}/g)) {
+    rules.push({ parent: match[1].replace(/^.*(@media[^{]*\{)/, '').trim(), child: match[2].trim(), body: match[3], media: /@media[^{]*\{$/.test(css.slice(0, match.index).trimEnd().split('}').at(-1) + '{') })
+  }
+  return rules
+}
+function compoundMatches(compound, element) {
+  const nots = [...compound.matchAll(/:not\(([^)]*)\)/g)].map(m => m[1])
+  const rest = compound.replace(/:not\([^)]*\)/g, '')
+  const simple = (part) => {
+    const classes = [...part.matchAll(/\.([\w-]+)/g)].map(m => m[1])
+    const tag = part.replace(/\.[\w-]+/g, '')
+    return (tag === '' || tag === element.tag) && classes.every(name => element.classes.includes(name))
+  }
+  return simple(rest) && nots.every(part => !simple(part))
+}
+const elementOf = node => ({ tag: String(node.type), classes: String(node.props?.className ?? '').split(/\s+/).filter(Boolean) })
+
+test('chat reserve CSS: the full-board pane rules skip the Subagent configuration dialog', () => {
+  const rules = childRules(CSS).filter(rule => /margin-right|visibility:hidden/.test(rule.body))
+  assert.ok(rules.length >= 2, 'the reserve and the narrow cover rules are found')
+  const root = { tag: 'div', classes: ['rb-kb', 'rb-kb-chatopen'] }
+  const dialog = { tag: 'dialog', classes: ['rb-kb-agents-dialog'] }
+  const board = { tag: 'div', classes: ['rb-kb-board'] }
+  for (const rule of rules) {
+    const parentSelector = rule.parent.split(/[\s{]/).filter(Boolean).at(-1)
+    assert.ok(compoundMatches(parentSelector, root), `${rule.parent} matches the open board`)
+    assert.ok(compoundMatches(rule.child, board), `${rule.child} still reserves for the board`)
+    assert.equal(compoundMatches(rule.child, dialog), false, `${rule.child}{${rule.body}} must not reach the dialog`)
+  }
+})
+
+test('chat reserve: with the chat open, the opened agents dialog gets neither the reserve nor the narrow hiding', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, CHAT_VIEW)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+  try {
+    walk(render()).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+    let tree = render()
+    walk(tree).find(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration').props.onClick()
+    tree = render()
+    assert.match(tree.props.className, /\brb-kb-chatopen\b/)
+    const children = [tree.props.children].flat(Infinity).filter(node => node !== null && typeof node === 'object' && 'type' in node)
+    const dialog = children.find(node => node.type === 'dialog')
+    assert.ok(dialog, 'the dialog is a direct child of the board root')
+    const root = elementOf(tree)
+    const hits = childRules(CSS).filter(rule => /margin-right|visibility:hidden|display:none/.test(rule.body)
+      && compoundMatches(rule.parent.split(/[\s{]/).filter(Boolean).at(-1), root) && compoundMatches(rule.child, elementOf(dialog)))
+    assert.deepEqual(hits.map(rule => `${rule.parent}>${rule.child}{${rule.body}}`), [])
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
 })

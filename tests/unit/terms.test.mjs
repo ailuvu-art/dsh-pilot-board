@@ -23,7 +23,11 @@ const LINK_PREVIEW_FILES = new Set(['src/agents.mjs', 'src/agent-service.mjs'])
 const REVISION_COPY = /^["']revision\.[\w.-]+["']: /
 
 const REVISION_TERMS = new Map([
-  ['client.js', new Set(["const REVISION_TYPES = ['spec', 'plan']"])],
+  ['client.js', new Set([
+    "const REVISION_TYPES = ['spec', 'plan']",
+    // DSH's native `conversation.content` factory prop (embedded task chat), not board copy.
+    "const props = { variant: 'embedded', phase: mode, hero }",
+  ])],
   ['src/store.mjs', new Set(['*   Table `revisions` holds immutable spec/plan rows keyed by UUID.'])],
   ['src/domain.mjs', new Set(["type: z.enum(['spec', 'plan']),"])],
   ['src/service.mjs', new Set([

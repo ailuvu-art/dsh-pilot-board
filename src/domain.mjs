@@ -12,8 +12,13 @@ function zodModule() {
   return zod.z ?? zod
 }
 
-/** The LedgerEvent shape, shared by the active record and the archive table. */
-function ledgerEventSchema(z) {
+/**
+ * The LedgerEvent shape, shared by the active record and the archive table.
+ * The schema builders take `z` so a test can run the real schema without DSH.
+ * Storage re-parses every record through these on open and zod strips unknown
+ * keys, so every field the ledger persists must be listed here.
+ */
+export function ledgerEventSchema(z) {
   return z.object({
     seq: z.number().int(),
     taskId: z.string(),
@@ -26,6 +31,8 @@ function ledgerEventSchema(z) {
     outcome: z.enum(['merged', 'conflict', 'check-failed', 'blocked']).optional(),
     commit: z.string().optional(),
     detail: z.string().optional(),
+    // A block that waits for a human answer; optional, so older events validate unchanged.
+    needsHumanInput: z.literal(true).optional(),
     verificationPending: z.boolean().optional(),
     at: z.number().int(),
   })
@@ -36,9 +43,7 @@ function ledgerEventSchema(z) {
  * a record written before them opens and validates unchanged (still version
  * 1: no format break, so no version bump and no restamp on load).
  */
-export function roadmapDomainSpec() {
-  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
-  const z = zodModule()
+export function projectRecordSchema(z) {
   const ledgerEvent = ledgerEventSchema(z)
   const taskState = z.object({
     status: z.enum(['todo', 'in_progress', 'blocked', 'review', 'done']),
@@ -51,6 +56,10 @@ export function roadmapDomainSpec() {
     lastSummary: z.string().nullable(),
     lastFeedback: z.string().nullable(),
     lastClaimant: z.string().nullable(),
+    chatSessionIds: z.array(z.string()).optional(),
+    // Folded block state a checkpoint can carry; optional, so older checkpoints validate unchanged.
+    blockerReason: z.string().optional(),
+    needsHumanInput: z.literal(true).optional(),
     updatedAt: z.number().int(),
     verificationPending: z.boolean().optional(),
   })
@@ -62,7 +71,7 @@ export function roadmapDomainSpec() {
     feedback: z.array(z.string()).optional(),
     lastEvent: z.object({ kind: z.string(), text: z.string().optional() }).optional(),
   })
-  const projectRecord = z.object({
+  return z.object({
     projectId: z.string(),
     commonDir: z.string(),
     repoName: z.string(),
@@ -88,6 +97,13 @@ export function roadmapDomainSpec() {
       acknowledgment: z.object({ text: z.string(), at: z.number().int() }).optional(),
     })).optional(),
   })
+}
+
+/** The active domain spec built on `projectRecordSchema`. */
+export function roadmapDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  const z = zodModule()
+  const projectRecord = projectRecordSchema(z)
   const revision = z.object({
     id: z.string().uuid(),
     projectId: z.string(),
@@ -216,14 +232,9 @@ export function roadmapFeedbackDomainSpec() {
   })
 }
 
-/**
- * The agents domain (M7.2): model mappings per project agent, and the
- * registry of subagents the board started (M7.3). Opened on first use.
- */
-export function roadmapAgentsDomainSpec() {
-  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
-  const z = zodModule()
-  const mapping = z.object({
+/** One agent model mapping row (M7.2). @param {any} z */
+export function agentMappingSchema(z) {
+  return z.object({
     projectId: z.string(),
     agent: z.string(),
     kind: z.enum(['default', 'route']),
@@ -232,7 +243,11 @@ export function roadmapAgentsDomainSpec() {
     reasoningEffort: z.string().optional(),
     updatedAt: z.number().int(),
   })
-  const delegation = z.object({
+}
+
+/** One delegation registry row (M7.3). @param {any} z */
+export function agentDelegationSchema(z) {
+  return z.object({
     projectId: z.string(),
     taskId: z.string(),
     agent: z.string(),
@@ -244,10 +259,19 @@ export function roadmapAgentsDomainSpec() {
     reasoningEffort: z.string().optional(),
     at: z.number().int(),
   })
+}
+
+/**
+ * The agents domain (M7.2): model mappings per project agent, and the
+ * registry of subagents the board started (M7.3). Opened on first use.
+ */
+export function roadmapAgentsDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  const z = zodModule()
   return storageDomain.defineDomain({
     name: AGENTS_DOMAIN_SPEC.name,
     version: AGENTS_DOMAIN_SPEC.version,
     layout: 'per-record',
-    tables: { mappings: storageDomain.domainTable(mapping), delegations: storageDomain.domainTable(delegation) },
+    tables: { mappings: storageDomain.domainTable(agentMappingSchema(z)), delegations: storageDomain.domainTable(agentDelegationSchema(z)) },
   })
 }

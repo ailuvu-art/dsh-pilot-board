@@ -331,6 +331,7 @@ window.__ModuleLoader__.load({
         'integrate.outcome.check-failed': 'Check failed — not merged',
         'integrate.outcome.blocked': 'Not merged',
         'error.integration-running': 'Another task is being merged; wait for it to finish.',
+        'error.integration-confirmation-required': 'The merge details changed. Review the confirmation again.',
         'error.not-integrable': 'This task has no branch of its own to merge.',
         'integrate.mergeTitle': 'Merge the branch',
         'error.integration-unavailable': 'Merging is unavailable while the board shuts down.',
@@ -464,9 +465,13 @@ window.__ModuleLoader__.load({
         'kanban.chipLabel': '{id} {title}, {done} of {total} done',
         'kanban.filtered': 'Showing {shown} of {total} tasks',
         'kanban.clearFilters': 'Clear filters',
+        'kanban.filters': 'Filters',
+        'kanban.filtersActive': 'Filters, {count} active',
+        'kanban.noResults': 'No tasks match these filters.',
         'kanban.progress': '{done}/{total} done · {percent}%',
         'kanban.segments': 'Tasks by column: {summary}',
         'kanban.cardLabel': '{id}: {title} ({column})',
+        'kanban.cardLabelInput': '{id}: {title} ({column}, needs your input)',
         'kanban.flag.questions': '{count} open questions',
         'kanban.flag.revisions': '{count} awaiting decision',
         'kanban.flag.blocked': 'Blocked',
@@ -477,6 +482,31 @@ window.__ModuleLoader__.load({
         'kanban.close': 'Close task details',
         'kanban.attentionQuestions': '{count} open questions',
         'kanban.attentionBlockers': '{count} blocked',
+        'chat.action': 'Chat',
+        'chat.open': 'Open chat for {id}',
+        'chat.pane': 'Chat for {id}: {title}',
+        'chat.close': 'Close chat',
+        'chat.back': 'Back to board',
+        'chat.session': 'Conversation',
+        'chat.sessionLatest': 'Latest · {id}',
+        'chat.sessionEarlier': 'Earlier · {id}',
+        'chat.loading': 'Opening the task chat…',
+        'chat.none': 'This task has no linked chat yet.',
+        'chat.error.unavailable': 'Chat is not available in this DSH window.',
+        'chat.error.failed': 'The task chat could not be opened ({code}).',
+        'chat.error.crashed': 'The task chat stopped. Its session may have ended.',
+        'chat.openInDsh': 'Open in DSH',
+        'chat.openFailed': 'Could not open the session in DSH ({code}).',
+        'chat.approveMerge': 'Approve & Merge',
+        'chat.approveMergeLabel': 'Approve & Merge {id}',
+        'chat.approveLabel': 'Approve {id}',
+        'chat.approvingLabel': 'Approving… {id}',
+        'chat.approveElsewhere': 'Approve without merging is in the task details.',
+        'chat.openTaskDetails': 'Open task details',
+        'input.badge': 'Needs your input',
+        'input.open': '{id} needs your input: open its chat',
+        'input.noChat': 'no chat yet — open the task',
+        'input.noChatHere': 'no linked chat yet',
       }
     }
 
@@ -756,6 +786,7 @@ window.__ModuleLoader__.load({
         'integrate.outcome.check-failed': 'Kiểm tra lỗi — chưa merge',
         'integrate.outcome.blocked': 'Chưa merge',
         'error.integration-running': 'Đang merge một task khác; hãy chờ xong.',
+        'error.integration-confirmation-required': 'Thông tin merge đã thay đổi. Hãy xem lại bước xác nhận.',
         'error.not-integrable': 'Task này không có branch riêng để merge.',
         'integrate.mergeTitle': 'Merge branch',
         'error.integration-unavailable': 'Không thể merge khi bảng đang tắt.',
@@ -890,9 +921,13 @@ window.__ModuleLoader__.load({
         'kanban.chipLabel': '{id} {title}, đã xong {done}/{total}',
         'kanban.filtered': 'Đang hiện {shown}/{total} nhiệm vụ',
         'kanban.clearFilters': 'Xóa bộ lọc',
+        'kanban.filters': 'Bộ lọc',
+        'kanban.filtersActive': 'Bộ lọc, {count} đang bật',
+        'kanban.noResults': 'Không có nhiệm vụ nào khớp bộ lọc.',
         'kanban.progress': '{done}/{total} đã xong · {percent}%',
         'kanban.segments': 'Nhiệm vụ theo cột: {summary}',
         'kanban.cardLabel': '{id}: {title} ({column})',
+        'kanban.cardLabelInput': '{id}: {title} ({column}, cần bạn phản hồi)',
         'kanban.flag.questions': '{count} câu hỏi chưa trả lời',
         'kanban.flag.revisions': '{count} chờ quyết định',
         'kanban.flag.blocked': 'Bị chặn',
@@ -903,6 +938,31 @@ window.__ModuleLoader__.load({
         'kanban.close': 'Đóng chi tiết nhiệm vụ',
         'kanban.attentionQuestions': '{count} câu hỏi chưa trả lời',
         'kanban.attentionBlockers': '{count} bị chặn',
+        'chat.action': 'Trò chuyện',
+        'chat.open': 'Mở trò chuyện của {id}',
+        'chat.pane': 'Trò chuyện của {id}: {title}',
+        'chat.close': 'Đóng trò chuyện',
+        'chat.back': 'Quay lại bảng',
+        'chat.session': 'Cuộc trò chuyện',
+        'chat.sessionLatest': 'Mới nhất · {id}',
+        'chat.sessionEarlier': 'Trước đó · {id}',
+        'chat.loading': 'Đang mở trò chuyện của nhiệm vụ…',
+        'chat.none': 'Nhiệm vụ này chưa có trò chuyện liên kết.',
+        'chat.error.unavailable': 'Trò chuyện không khả dụng trong cửa sổ DSH này.',
+        'chat.error.failed': 'Không mở được trò chuyện của nhiệm vụ ({code}).',
+        'chat.error.crashed': 'Trò chuyện của nhiệm vụ đã dừng. Phiên có thể đã kết thúc.',
+        'chat.openInDsh': 'Mở trong DSH',
+        'chat.openFailed': 'Không mở được phiên trong DSH ({code}).',
+        'chat.approveMerge': 'Duyệt & Merge',
+        'chat.approveMergeLabel': 'Duyệt & Merge {id}',
+        'chat.approveLabel': 'Duyệt {id}',
+        'chat.approvingLabel': 'Đang duyệt… {id}',
+        'chat.approveElsewhere': 'Phê duyệt mà không hợp nhất có trong chi tiết nhiệm vụ.',
+        'chat.openTaskDetails': 'Mở chi tiết nhiệm vụ',
+        'input.badge': 'Cần bạn phản hồi',
+        'input.open': '{id} cần bạn phản hồi: mở trò chuyện của nhiệm vụ',
+        'input.noChat': 'chưa có trò chuyện — mở nhiệm vụ',
+        'input.noChatHere': 'chưa có trò chuyện liên kết',
       }
     }
 
@@ -2567,13 +2627,13 @@ window.__ModuleLoader__.load({
 .rb-title{margin:0;font-size:14px;font-weight:600;line-height:1.3}
 .rb-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
 .rb-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:24px;padding:0 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
-.rb-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.rb-btn:hover:not(:disabled):not([aria-disabled=true]){background:var(--dsw-alias-interactive-bg-hover)}
 .rb-btn:disabled{cursor:not-allowed;opacity:.45}
 .rb-btn:focus-visible,.rb-milestone-head:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
 .rb-btn-primary{background:var(--dsw-alias-button-primary-fill);border-color:transparent;color:var(--dsw-alias-label-primary-foreground);padding:0 10px}
-.rb-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}
+.rb-btn-primary:hover:not(:disabled):not([aria-disabled=true]){background:var(--dsw-alias-button-primary-hover)}
 .rb-btn-link{height:auto;padding:0;border:0;background:transparent;color:var(--dsw-alias-link);max-width:100%;overflow:hidden;text-overflow:ellipsis;justify-content:flex-start}
-.rb-btn-link:hover:not(:disabled){background:transparent;text-decoration:underline}
+.rb-btn-link:hover:not(:disabled):not([aria-disabled=true]){background:transparent;text-decoration:underline}
 .rb-btn-icon{width:24px;padding:0}
 .rb-input{box-sizing:border-box;width:100%;min-height:26px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);padding:4px 8px;font:inherit;font-size:12px}
 .rb-input:focus{outline:none;border-color:var(--dsw-alias-border-l2)}
@@ -2685,7 +2745,17 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-diff-add .rb-diff-mark,.rb-diff-del .rb-diff-mark{color:inherit}
 .rb-kb{position:relative;box-sizing:border-box;display:flex;flex-direction:column;flex:1 1 auto;height:100%;min-height:0;min-width:0;overflow:hidden;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);overflow-wrap:anywhere}
 .rb-kb-head{display:flex;flex-direction:column;gap:8px;padding:12px 16px;padding-top:calc(12px + var(--dsh-frame-top-clearance, 0px));border-bottom:1px solid var(--dsw-alias-border-l1)}
-.rb-kb-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.rb-kb-top{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.rb-kb-tools{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto}
+.rb-kb-tool{position:relative;width:32px;min-width:32px;height:32px;padding:0;border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-secondary)}
+.rb-kb-tool:hover:not(:disabled):not([aria-disabled=true]){color:var(--dsw-alias-label-primary)}
+.rb-kb-tool[aria-disabled=true]{cursor:progress}
+.rb-kb-tool[aria-expanded=true],.rb-kb-tool-active{border-color:var(--dsw-alias-border-selected);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.rb-kb .rb-kb-tool:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:2px}
+.rb-kb-toolglyph{display:inline-flex}
+.rb-kb-badge{position:absolute;top:-6px;right:-6px;box-sizing:border-box;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-on-color);font-size:10px;font-weight:700;line-height:16px;text-align:center}
+.rb-kb-pop{position:absolute;top:calc(100% + 6px);right:0;z-index:6;box-sizing:border-box;width:min(360px,100%);max-height:min(320px,60vh);overflow:auto;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px;border-radius:var(--dsw-radius-md);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-overlay);box-shadow:0 8px 24px var(--dsw-alias-bg-mask-1)}
+.rb-kb-noresults{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .rb-kb-project{max-width:240px}
 .rb-kb-title{margin:0;font-size:15px;font-weight:600;line-height:1.3;min-width:0;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rb-kb-ellipsis{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2749,8 +2819,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-flag-revision{color:var(--dsw-alias-state-warn-primary)}
 .rb-kb-flag-blocked{color:var(--dsw-alias-state-error-primary)}
 .rb-kb-flag-waiting{color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l2)}
+.rb-kb-input{display:inline-flex;align-items:center;gap:4px;color:var(--dsw-alias-state-warn-primary);border-color:currentColor;font-weight:600}
+.rb-kb-input-note{font-weight:400;color:var(--dsw-alias-label-secondary)}
 .rb-kb-glyph{flex:none}
 .rb-kb-drawer{position:absolute;top:0;right:0;bottom:0;z-index:4;box-sizing:border-box;width:min(480px,100%);display:flex;flex-direction:column;background:var(--dsw-alias-bg-base);border-left:1px solid var(--dsw-alias-border-l2);box-shadow:-8px 0 24px var(--dsw-alias-bg-mask-1)}
+/* The full board's drawer overlays the board, never the header: the toolbar stays usable beside it. */
+.rb-kb-draweropen:not(.rb-kb-compact)>.rb-kb-head{padding-right:calc(16px + min(480px,100%))}
 .rb-kb-drawerhead{display:flex;align-items:center;gap:8px;min-width:0;padding:10px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .rb-kb-colchip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--rb-tone);color:var(--rb-tone);font-size:11px;font-weight:600;white-space:nowrap}
 .rb-kb-agents-dialog{box-sizing:border-box;width:min(840px,calc(100% - 32px));max-height:calc(100% - 32px);padding:0;overflow:hidden;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}
@@ -2762,7 +2836,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-compact{width:100%;height:auto;overflow:clip auto;overscroll-behavior-x:contain}
 .rb-kb-compact .rb-kb-head{padding:8px 10px}
 .rb-kb-sidebar .rb-btn,.rb-kb-compact .rb-select,.rb-kb-compact .rb-kb-search,.rb-kb-compact .rb-kb-chip,.rb-kb-compact .rb-kb-expand{min-height:32px}
-.rb-kb-compact .rb-kb-full{align-self:flex-start}
 .rb-kb-jumps{display:flex;flex:none;flex-wrap:wrap;gap:4px;padding:4px 10px}
 .rb-kb-compact .rb-kb-jump{min-height:44px;display:inline-flex;align-items:center;gap:4px}
 .rb-kb-jump svg{color:var(--rb-tone)}
@@ -2774,6 +2847,21 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-sidebar .rb-kb-compact{position:static}
 .rb-kb-compact .rb-kb-expand{writing-mode:horizontal-tb;padding:6px 10px}
 .rb-kb-compact:focus-visible,.rb-kb-compact .rb-kb-col:focus,.rb-kb-compact button:focus-visible,.rb-kb-sidebar-tools button:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:-2px}
+.rb-kb-chatopen:not(.rb-kb-compact)>:not(.rb-kb-chat):not(dialog){margin-right:min(440px,48%)}
+.rb-kb-chat{position:absolute;top:0;right:0;bottom:0;z-index:4;box-sizing:border-box;width:min(440px,48%);display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--dsw-alias-bg-base);border-left:1px solid var(--dsw-alias-border-l2)}
+.rb-kb-chathead{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.rb-kb-chattitle{flex:1 1 120px;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-kb-chatapprove,.rb-kb-chatintegrate{flex:none;max-height:40%;overflow:auto;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);display:flex;flex-direction:column;gap:6px}
+.rb-kb-chatintegrate:empty{display:none}
+.rb-kb-chatbody{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.rb-kb-chatstate{padding:12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.rb-kb-chat .rb-btn:focus-visible,.rb-kb-chat .rb-select:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
+.rb-kb-compact.rb-kb-chatopen{flex:1 1 auto;min-height:0;overflow:hidden}
+.rb-kb-compact.rb-kb-chatopen>:not(.rb-kb-chat):not(dialog){display:none}
+.rb-kb-compact .rb-kb-chat{position:relative;top:auto;right:auto;bottom:auto;width:100%;flex:1 1 auto;min-height:360px;border-left:0}
+@media (max-width:900px){.rb-kb-chatopen:not(.rb-kb-compact)>:not(.rb-kb-chat):not(dialog){margin-right:0;visibility:hidden}.rb-kb-chatopen:not(.rb-kb-compact) .rb-kb-chat{width:100%;border-left:0}}
+@keyframes rb-kb-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:no-preference){.rb-kb-spin{animation:rb-kb-spin 1s linear infinite}}
 @media (prefers-reduced-motion:reduce){.rb-kb *{transition:none!important;animation:none!important}}
 `
     let ownsStyle = false
@@ -2965,6 +3053,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
     const INTEGRATION_OUTCOMES = ['merged', 'conflict', 'check-failed', 'blocked']
     const INTEGRATION_STEPS = ['preflight', 'rebase', 'check', 'merge', 'cleanup']
+    /** Not-merged outcomes after which the drawer also offers Approve without merging. */
+    const FALLBACK_OUTCOMES = ['blocked', 'conflict', 'check-failed']
 
     /** The running step, or the last outcome with its detail; null when there is neither. */
     function IntegrationStatus({ task, integrating, t }) {
@@ -3018,7 +3108,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h('div', { className: 'rb-row' },
           confirming ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming({ task, project }) : () => approve() },
             busy === 'approve' ? t('review.approving') : t('review.approve')),
-          !confirming && ownBranch && ['blocked', 'conflict', 'check-failed'].includes(task.integration?.outcome)
+          !confirming && ownBranch && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
             ? h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => approve({ merge: false }) }, t('integrate.approveWithoutMerge')) : null,
           notice === null || (notice === t('integrate.started') && integrating?.taskId !== task.id)
             ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
@@ -3647,7 +3737,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h(AttentionContent, { index, t, state, controls })
     }
 
-    function AttentionContent({ index, t, state, controls }) {
+    function AttentionContent({ index, t, state, controls, onChat, inTask = false }) {
       const blockers = [...index.values()].filter(task => task.status === 'blocked' && !task.removed)
       if (blockers.length === 0 && state.questions.length === 0 && state.loadError === null) return null
       const taskLabel = (id) => {
@@ -3693,6 +3783,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         blockers.map(task => {
           return h('article', { key: task.id, className: 'rb-attention-item' },
             h('h4', { className: 'rb-section-title' }, `${t('attention.blocker')} · ${taskLabel(task.id)}`),
+            // Inside the task drawer the user is already in the task, so the no-chat note says only that.
+            inputBadge({ task, onChat, t, noChatKey: inTask ? 'input.noChatHere' : 'input.noChat' }),
             paragraph(task.blockerReason || t('attention.noReason')))
         }))
     }
@@ -4500,7 +4592,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
     /** The sidebar starts on its Session's project. Keep the older project-wide
      * tools accessible without replacing the default Kanban view. */
-    function CompactRoadmap({ sessionId, openSession, onOpenFull, t }) {
+    function CompactRoadmap({ sessionId, openSession, onOpenFull, chat, t }) {
       const sessionStore = typeof sessionId === 'string' && sessionId !== '' ? storeFor(sessionId) : null
       const [picked, setPicked] = useState(null)
       const [tools, setTools] = useState(false)
@@ -4526,7 +4618,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }, t(tools ? 'kanban.backToBoard' : 'kanban.projectTools'))),
         tools ? h(RoadmapBoard, { sessionId, openSession, t, initialProjectId: picked, onProjectChange: setPicked })
           : h(KanbanBoard, { key: store?.key, store, projects, onSelectProject: setPicked,
-              sessionStore, sessionId, openSession, onOpenFull, compact: true, t }))
+              sessionStore, sessionId, openSession, onOpenFull, compact: true, chat, t }))
     }
 
     /* ── Shared main and compact Kanban board ─────────────────────────────── */
@@ -4705,12 +4797,20 @@ textarea.rb-input{min-height:54px;resize:vertical}
       eye: ['M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
       check: ['M20 6L9 17l-5-5'],
       msg: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
+      // A round speech bubble: the Chat action, distinct from `msg` (open questions).
+      chat: ['M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z'],
       doc: ['M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z', 'M14 3v6h6'],
       ban: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M5.7 5.7l12.6 12.6'],
       x: ['M18 6L6 18', 'M6 6l12 12'],
       search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M21 21l-4.3-4.3'],
       chevron: ['M9 6l6 6-6 6'],
       alert: ['M12 3l10 18H2z', 'M12 10v5', 'M12 18h.01'],
+      // Toolbar: a funnel (Filter), two chasing arrows (Reload, unlike `run`'s one), outward corners (Open full board).
+      filter: ['M3 4h18l-7 8.5V19l-4 2v-8.5z'],
+      refresh: ['M20.5 9A8.5 8.5 0 0 0 5.6 6.1L3 8.5', 'M3 3.5v5h5', 'M3.5 15a8.5 8.5 0 0 0 14.9 2.9L21 15.5', 'M21 20.5v-5h-5'],
+      expand: ['M14 3h7v7', 'M21 3l-7 7', 'M10 21H3v-7', 'M3 21l7-7'],
+      // Two people: Subagent configuration (M7.2).
+      agents: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
     }
     const COLUMN_GLYPH = { locked: 'lock', ready: 'play', running: 'run', review: 'eye', done: 'check' }
 
@@ -4734,8 +4834,41 @@ textarea.rb-input{min-height:54px;resize:vertical}
       h('path', { d: 'M5.3 7.5h1.4M11.3 7.5h1.4M17.3 7.5h1.4M11.3 11h1.4M17.3 11h1.4M17.3 14.5h1.4' }))
     }
 
+    /** Blocked by its owner with the explicit human-input marker. */
+    function needsInput(task) {
+      return task?.status === 'blocked' && task.needsHumanInput === true
+    }
+
+    /**
+     * "Needs your input" (spec 2026-11-30-embedded-task-chat): only for a task
+     * its owner blocked with the explicit human-input marker, never inferred
+     * from the reason. With a linked chat and `onChat` it is a button opening
+     * that task's chat (default session); without a chat it stays a text badge
+     * that says so, and never creates one. Nothing here clears the marker.
+     */
+    function inputBadge({ task, onChat, t, key, noChatKey = 'input.noChat' }) {
+      if (!needsInput(task)) return null
+      const id = String(task.id)
+      const badge = [h(Glyph, { key: 'g', name: 'alert', size: 11 }), h('span', { key: 'l' }, t('input.badge'))]
+      if (chatIdsOf(task).length > 0 && typeof onChat === 'function') {
+        const stop = (event) => event?.stopPropagation?.()
+        return h('button', {
+          key, type: 'button', className: 'rb-btn rb-kb-input', 'data-kanban-input': id,
+          'aria-label': t('input.open', { id }), title: t('input.open', { id }),
+          onClick: (event) => {
+            stop(event)
+            onChat(id)
+          },
+          onKeyDown: stop,
+        }, badge)
+      }
+      const noChat = chatIdsOf(task).length === 0
+      return h('span', { key, className: 'rb-kb-flag rb-kb-input', 'data-kanban-input': id },
+        badge, noChat ? h('span', { key: 'n', className: 'rb-kb-input-note' }, ` · ${t(noChatKey)}`) : null)
+    }
+
     /** One card: milestone colour + id, two-line title, claimant, flags, one primary action. */
-    function KanbanCard({ card, selected, busy, startingId, onOpen, onStart, t }) {
+    function KanbanCard({ card, selected, busy, startingId, onOpen, onStart, onChat, t }) {
       const { task, column, flags, swatch } = card
       const title = String(task.title ?? '')
       const claimant = typeof task.claim?.sessionId === 'string' && task.claim.sessionId !== '' ? task.claim.sessionId : null
@@ -4743,6 +4876,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const moreWaiting = flags.waiting.length - 2
       const stop = (event) => event?.stopPropagation?.()
       const flagNodes = []
+      // Called, not mounted: the badge is plain markup with no state of its own.
+      const input = inputBadge({ task, onChat, t, key: 'input' })
+      if (input !== null) flagNodes.push(input)
       if (flags.questions > 0) {
         const label = t('kanban.flag.questions', { count: flags.questions })
         flagNodes.push(h('span', { key: 'q', className: 'rb-kb-flag rb-kb-flag-question', title: label, role: 'img', 'aria-label': label },
@@ -4783,12 +4919,23 @@ textarea.rb-input{min-height:54px;resize:vertical}
           onKeyDown: stop,
         }, t('kanban.review'))
       }
+      // Chat only for a task with a linked session: no session means no chat, never a new one.
+      const chatIds = Array.isArray(task.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
+      const chat = chatIds.length === 0 || typeof onChat !== 'function' ? null : h('button', {
+        type: 'button', className: 'rb-btn', 'data-kanban-chat': task.id,
+        'aria-label': t('chat.open', { id: task.id }), title: t('chat.open', { id: task.id }),
+        onClick: (event) => {
+          stop(event)
+          onChat(task.id)
+        },
+        onKeyDown: stop,
+      }, h(Glyph, { name: 'chat', size: 11 }), t('chat.action'))
       return h('article', {
         className: `rb-kb-card ${swatch}${column === 'done' ? ' rb-kb-card-done' : ''}`,
         tabIndex: 0,
         'data-kanban-task': task.id,
         'aria-current': selected === true ? 'true' : undefined,
-        'aria-label': t('kanban.cardLabel', { id: task.id, title, column: t(`kanban.column.${column}`) }),
+        'aria-label': t(needsInput(task) ? 'kanban.cardLabelInput' : 'kanban.cardLabel', { id: task.id, title, column: t(`kanban.column.${column}`) }),
         onClick: () => onOpen(task.id),
         onKeyDown: (event) => {
           if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
@@ -4805,11 +4952,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
         column === 'done' ? h('span', { className: 'rb-kb-donemark', title: t('status.done') }, h(Glyph, { name: 'check', size: 14 })) : null),
       h('div', { className: 'rb-kb-cardtitle', title }, title),
       flagNodes.length === 0 ? null : h('div', { className: 'rb-kb-flags' }, flagNodes),
-      action === null ? null : h('div', { className: 'rb-row' }, action))
+      action === null && chat === null ? null : h('div', { className: 'rb-row' }, action, chat))
     }
 
     /** One column: tone + glyph + name + count, a hint, and its cards; Done can collapse to a rail. */
-    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, compact, t }) {
+    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, onChat, compact, t }) {
       const name = t(`kanban.column.${id}`)
       const label = t('kanban.columnLabel', { name, count: cards.length })
       if (collapsed) {
@@ -4838,11 +4985,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
         cards.length === 0
           ? h('p', { className: 'rb-kb-empty' }, t('kanban.empty'))
           : h('ul', { className: 'rb-kb-list' }, cards.map(card => h('li', { key: card.task.id },
-              h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, t })))))
+              h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t })))))
     }
 
-    /** "Needs your attention": open questions and blockers, each a button to its task. */
-    function KanbanAttention({ questions, model, onOpen, t }) {
+    /**
+     * "Needs your attention": open questions and blockers, each a button to its
+     * task (drawer); a task waiting for human input also gets its badge, which
+     * opens its chat.
+     */
+    function KanbanAttention({ questions, model, onOpen, onChat, t }) {
       const open = (Array.isArray(questions) ? questions : []).filter(question => questionOpen(question) && model.cards.has(question?.taskId))
       const blockers = [...model.cards.values()].filter(card => card.task.status === 'blocked')
       if (open.length === 0 && blockers.length === 0) return null
@@ -4858,11 +5009,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h('strong', null, t('attention.title')),
         h('span', { className: 'rb-muted' }, parts.join(' · ')),
         h('span', { className: 'rb-row rb-wrap' }, ids.map(id => {
-          const title = String(model.cards.get(id)?.task?.title ?? '')
-          return h('button', {
+          const task = model.cards.get(id)?.task
+          const title = String(task?.title ?? '')
+          const button = h('button', {
             key: id, type: 'button', className: 'rb-btn', title: t('attention.task', { id, title }),
             onClick: () => onOpen(id),
           }, id)
+          const input = inputBadge({ task, onChat, t, key: `input:${id}` })
+          return input === null ? button : h('span', { key: id, className: 'rb-row' }, button, input)
         })))
     }
 
@@ -4872,7 +5026,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * timeline, revisions with compare and decisions, review with Approve /
      * Feedback, Give feedback) and, once asked, the milestone feedback form.
      */
-    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, attention, feedback, notice, actionError, onClose, onFeedbackLinked, sessions = false, t }) {
+    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, attention, feedback, notice, actionError, onClose, onFeedbackLinked, onChat, sessions = false, t }) {
       const closeRef = useRef(null)
       const task = card.task
       useEffect(() => {
@@ -4900,7 +5054,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       h('div', { className: 'rb-kb-drawerbody' },
         h(ErrorLine, { error: actionError, t }),
         notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
-        h(AttentionContent, { index: own, t, state: attentionState, controls: attention.controls }),
+        h(AttentionContent, { index: own, t, state: attentionState, controls: attention.controls, onChat, inTask: true }),
         h(TaskCard, { task, milestoneId: card.milestoneId, index: model.index, now, disabled: busy, handlers, t, expanded: true }),
         feedback === null || milestone === undefined || projectId === null ? null : h(FeedbackInbox, {
           key: `kb-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index: model.index, t,
@@ -4910,8 +5064,394 @@ textarea.rb-input{min-height:54px;resize:vertical}
         })))
     }
 
-    /** Header: project picker, title, live progress, and project actions. */
-    function KanbanHeader({ state, projects, model, busy, onSelectProject, onReload, onOpenAgents, agentsButtonRef, t }) {
+    /* ── embedded task chat (spec 2026-11-30-embedded-task-chat) ──────────── */
+
+    /** Reference-source label for `ctx.sessions.retain` (a free-form consumer id). */
+    const CHAT_SOURCE = 'roadmap-task-chat'
+    /** Session-scoped child slots: one per board entry (a slot has exactly one declarer). */
+    const CHAT_SLOT_MAIN = 'roadmap.task.conversation'
+    const CHAT_SLOT_SIDEBAR = 'roadmap.task.conversation.sidebar'
+    const IDLE_CHAT = Object.freeze({ sessionId: null, status: 'idle', reference: null, code: null })
+    /** The viewport below which the full-board chat pane covers the board (the `.rb-kb-chatopen` @media rule). */
+    const CHAT_NARROW_QUERY = '(max-width:900px)'
+
+    /** Whether an open chat pane hides the board: always in compact, on the full board only when narrow. */
+    function chatHidesBoard(compact) {
+      if (compact) return true
+      try {
+        return globalThis.matchMedia?.(CHAT_NARROW_QUERY)?.matches === true
+      } catch {
+        return false
+      }
+    }
+
+    /** A task's linked chat sessions: index 0 is the default, then earlier ones. */
+    function chatIdsOf(task) {
+      return Array.isArray(task?.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
+    }
+
+    /**
+     * One pane's retained target Session. `open(id)` releases any previous
+     * reference (cancelling its waiter) and retains `id`; a `ready` that
+     * settles after another `open`/`close` is discarded. Releasing only drops
+     * this page's reference: it never stops the agent. The service is
+     * resolved per open, so a shell without `sessions` gets an explicit
+     * `unavailable` error instead of a broken activation.
+     * @param {() => any} getSessions the `ctx.sessions` face, or undefined
+     * @param {(state: object) => void} onChange
+     */
+    function createChatTarget(getSessions, onChange) {
+      let state = IDLE_CHAT
+      let held = null
+      let generation = 0
+      const set = (next, notify = true) => {
+        state = next
+        if (notify) onChange?.(state)
+      }
+      const drop = () => {
+        if (held === null) return
+        const { reference, abort } = held
+        held = null
+        try { abort?.abort() } catch { /* the waiter is gone either way */ }
+        try { reference.release() } catch { /* already released or disposed */ }
+      }
+      // The raw error is for the console only; the pane shows localized text.
+      const failed = (sessionId, error, code) => {
+        if (error !== null && error !== undefined) console.warn?.('[roadmap-board] task chat could not open', sessionId, error)
+        set({
+          sessionId, status: 'error', reference: null,
+          code: code ?? (typeof error?.code === 'string' && error.code !== '' ? error.code : 'open-failed'),
+        })
+      }
+      function open(sessionId) {
+        drop()
+        const mine = ++generation
+        if (typeof sessionId !== 'string' || sessionId === '') {
+          set(IDLE_CHAT)
+          return
+        }
+        let sessions
+        try {
+          sessions = getSessions()
+        } catch {
+          sessions = undefined
+        }
+        if (typeof sessions?.retain !== 'function') {
+          failed(sessionId, null, 'unavailable')
+          return
+        }
+        const abort = typeof AbortController === 'function' ? new AbortController() : null
+        let reference
+        try {
+          reference = sessions.retain(sessionId, abort === null ? { source: CHAT_SOURCE } : { source: CHAT_SOURCE, signal: abort.signal })
+        } catch (error) {
+          failed(sessionId, error)
+          return
+        }
+        held = { reference, abort }
+        set({ sessionId, status: 'loading', reference, code: null })
+        Promise.resolve(reference?.ready).then(() => {
+          if (mine !== generation) return
+          set({ ...state, status: 'ready' })
+        }, (error) => {
+          if (mine !== generation) return
+          // Error state first: the provider must unmount before its reference
+          // is released (reading a released binding throws). The pane calls
+          // `releaseFailed()` from an effect, after that commit.
+          failed(sessionId, error)
+        })
+      }
+      return {
+        get state() { return state },
+        open,
+        retry: () => open(state.sessionId),
+        /**
+         * The conversation under `reference` crashed: enter the `crashed`
+         * error state, which unmounts its provider; `releaseFailed()` then
+         * releases it. A crash of a reference no longer current is ignored.
+         */
+        crashed(reference) {
+          if (held === null || held.reference !== reference) return
+          generation += 1
+          set({ sessionId: state.sessionId, status: 'error', reference: null, code: 'crashed' })
+        },
+        /** Release a reference whose open failed; call after the error state has rendered. */
+        releaseFailed() {
+          if (state.status === 'error') drop()
+        },
+        /** Release the reference; `quiet` skips the notification (an unmounting pane). */
+        close({ quiet = false } = {}) {
+          generation += 1
+          drop()
+          set(IDLE_CHAT, !quiet)
+        },
+      }
+    }
+
+    /** The fixed Chat view an embedded conversation renders (no view switcher). */
+    function FixedChatView(props) {
+      return props.renderSlot('conversation.session', { view: 'chat' })
+    }
+
+    /**
+     * Child-slot body under the explicit SessionProvider: the native embedded
+     * conversation, its shell state and hero derived from the embedded
+     * Session as DSH ui-subagent's ConversationSlotPanel does.
+     */
+    function TaskConversation({ sessionId, useSession, useConversation, useSessions, renderFactorySlot }) {
+      const session = useSession(value => value)
+      const conversation = useConversation(value => value)
+      const active = (conversation?.activeTargets?.size ?? 0) > 0
+        || (session?.blank !== true && session?.awaitingFirstTurn !== true)
+        || session?.running === true
+      const shell = active ? 'active' : session?.promptAttempted === true ? 'engaging' : 'blank'
+      const summaryBlank = useSessions(state => state?.byId?.[sessionId]?.blank)
+      const settling = shell === 'blank' && session?.openState === 'loading' && summaryBlank !== true
+      const hero = shell === 'blank' && (session?.openState === 'open' || summaryBlank === true)
+      const mode = settling ? 'settling' : hero ? 'hero' : 'active'
+      // DSH's `conversation.content` factory names this prop; it is not board terminology.
+      const props = { variant: 'embedded', phase: mode, hero }
+      return renderFactorySlot('conversation.content', props, { slots: { views: FixedChatView } })
+    }
+
+    /**
+     * Keeps a render error in the embedded conversation inside the pane. The
+     * Session binding throws once its reference is released or its session
+     * ends; without this the slot renderer's boundary would replace the whole
+     * board. `onCrash` moves the pane to its error state, which unmounts
+     * this boundary; Retry mounts a new one, so it never resets itself.
+     */
+    class ChatBoundary extends (typeof React.Component === 'function' ? React.Component : class {}) {
+      constructor(props) {
+        super(props)
+        this.props = props
+        this.state = { error: null }
+      }
+
+      static getDerivedStateFromError(error) {
+        return { error: error ?? new Error('chat render failed') }
+      }
+
+      componentDidCatch(error) {
+        console.warn?.('[roadmap-board] task chat stopped rendering', error)
+        this.props.onCrash?.(error)
+      }
+
+      render() {
+        return this.state.error === null ? this.props.children : this.props.fallback()
+      }
+    }
+
+    /**
+     * The task chat pane: header (id, title, live status, session selector,
+     * close or Back) and the native conversation of the selected linked
+     * Session, keyed by that session. Errors never fall back to the
+     * surrounding Session: without a seat, a service or an open reference,
+     * the pane says so and offers Retry and Open in DSH.
+     */
+    function TaskChatPane({ task, chat, openSession, compact = false, onClose, t, project = null, integrating = null, onApprove, disabled = false, onOpenTask }) {
+      const ids = chatIdsOf(task)
+      const [picked, setPicked] = useState(null)
+      const selected = picked !== null && ids.includes(picked) ? picked : (ids[0] ?? null)
+      const [state, setState] = useState(IDLE_CHAT)
+      const [attempt, setAttempt] = useState(0)
+      // An Open in DSH failure belongs to one session and attempt; a switch or Retry clears it.
+      const [openFailure, setOpenFailure] = useState(null)
+      const openKey = `${attempt}:${selected ?? ''}`
+      const openError = openFailure !== null && openFailure.key === openKey ? openFailure.code : null
+      useEffect(() => {
+        setOpenFailure(current => (current === null || current.key === openKey ? current : null))
+      }, [openKey])
+      const target = useRef(null)
+      const firstControl = useRef(null)
+      const seat = typeof chat?.SessionProvider === 'function' && typeof chat?.renderSlot === 'function' && typeof chat?.slot === 'string'
+      if (target.current === null) target.current = createChatTarget(() => chat?.getSessions?.(), setState)
+      useEffect(() => () => target.current?.close({ quiet: true }), [])
+      useEffect(() => {
+        firstControl.current?.focus?.({ preventScroll: true })
+      }, [])
+      useEffect(() => {
+        if (!seat || selected === null) target.current.close()
+        else target.current.open(selected)
+      }, [selected, attempt, seat])
+      // A failed open is released only after the commit that unmounted its provider.
+      useEffect(() => {
+        if (state.status === 'error') target.current.releaseFailed()
+      }, [state])
+      // Approve (& Merge): the drawer's authorized flow, from the header. Pane state only;
+      // nothing here touches the retained conversation.
+      const [confirming, setConfirming] = useState(null)
+      const [approving, setApproving] = useState(false)
+      const [approveError, setApproveError] = useState(null)
+      const [approveNotice, setApproveNotice] = useState(null)
+      const approveRef = useRef(null)
+      const refocusApprove = useRef(false)
+      const reviewable = task?.status === 'review' && typeof onApprove === 'function'
+      const ownBranch = typeof task?.target?.branch === 'string' && task.target.branch !== '' && task.target.branch !== project?.baseBranch
+      const running = integrating !== null && integrating !== undefined
+      const approveLocked = disabled === true || approving || running
+      const showConfirm = confirming !== null && reviewable
+      const confirmRef = useRef(null)
+      const refocusClose = useRef(false)
+      const wasReviewable = useRef(reviewable)
+      // Leaving review removes Approve and the confirmation; if focus was on either, it is
+      // noted now, while the old nodes are still mounted, and moved to close/Back after commit.
+      if (wasReviewable.current && !reviewable) {
+        const active = globalThis.document?.activeElement
+        if (active !== null && active !== undefined
+          && ((approveRef.current !== null && active === approveRef.current)
+            || (confirmRef.current !== null && (active === confirmRef.current || confirmRef.current.contains?.(active) === true)))) {
+          refocusClose.current = true
+        }
+      }
+      // A confirmation does not outlive the review it was opened for.
+      useEffect(() => {
+        if (confirming !== null && !reviewable) setConfirming(null)
+      }, [reviewable, confirming])
+      useEffect(() => {
+        wasReviewable.current = reviewable
+        if (refocusClose.current) {
+          refocusClose.current = false
+          refocusApprove.current = false
+          firstControl.current?.focus?.({ preventScroll: true })
+          return
+        }
+        if (!refocusApprove.current || showConfirm) return
+        refocusApprove.current = false
+        approveRef.current?.focus?.({ preventScroll: true })
+      })
+      // A request error belongs to the state it was made in: leaving review, a new run of
+      // this task or a new outcome supersedes it.
+      const runOf = integrating !== null && integrating !== undefined && integrating.taskId === task?.id ? 'run' : ''
+      const errorEpoch = `${reviewable}|${runOf}|${task?.integration?.outcome ?? ''}:${task?.integration?.at ?? ''}`
+      const lastEpoch = useRef(errorEpoch)
+      useEffect(() => {
+        if (lastEpoch.current === errorEpoch) return
+        lastEpoch.current = errorEpoch
+        setApproveError(null)
+      }, [errorEpoch])
+      const approve = (body) => {
+        refocusApprove.current = true
+        setConfirming(null)
+        setApproveError(null)
+        setApproveNotice(null)
+        setApproving(true)
+        let request
+        try {
+          request = Promise.resolve(onApprove(task.id, body))
+        } catch (error) {
+          request = Promise.reject(error)
+        }
+        request.then(
+          (view) => setApproveNotice(view?.integrating?.taskId === task.id || ownBranch ? null : t('review.approved')),
+          (error) => setApproveError(error ?? new Error('approve failed')),
+        ).finally(() => setApproving(false))
+      }
+      const cancelConfirm = () => {
+        refocusApprove.current = true
+        setConfirming(null)
+      }
+      const title = String(task?.title ?? '')
+      const id = String(task?.id ?? '')
+      const live = seat && state.reference !== null && state.sessionId === selected && (state.status === 'loading' || state.status === 'ready')
+      const failure = !seat ? { code: 'unavailable' } : state.status === 'error' && state.sessionId === selected ? state : null
+      /** The explicit error UI: localized message, Retry, Open in DSH. */
+      const errorBox = (code) => h('div', { className: 'rb-kb-chatstate' },
+        h('p', { className: 'rb-notice rb-notice-error', role: 'alert' },
+          code === 'unavailable' ? t('chat.error.unavailable') : code === 'crashed' ? t('chat.error.crashed') : t('chat.error.failed', { code })),
+        h('div', { className: 'rb-row rb-wrap' },
+          h('button', { type: 'button', className: 'rb-btn', onClick: () => setAttempt(value => value + 1) }, t('retry')),
+          typeof openSession !== 'function' ? null : h('button', {
+            type: 'button', className: 'rb-btn',
+            onClick: async () => {
+              const key = openKey
+              setOpenFailure(null)
+              try {
+                const result = await openSession(selected)
+                if (result?.ok === false) setOpenFailure({ key, code: String(result.code ?? 'open-failed') })
+              } catch (error) {
+                console.warn?.('[roadmap-board] Open in DSH failed', selected, error)
+                setOpenFailure({ key, code: 'open-failed' })
+              }
+            },
+          }, t('chat.openInDsh'))),
+        openError === null ? null : h('p', { className: 'rb-notice rb-notice-error', role: 'alert' }, t('chat.openFailed', { code: openError })))
+      let body
+      if (selected === null) {
+        body = h('div', { className: 'rb-kb-chatstate' }, h('p', { className: 'rb-notice', role: 'status' }, t('chat.none')))
+      } else if (live) {
+        const reference = state.reference
+        body = h(ChatBoundary, { key: `chat:${selected}`, onCrash: () => target.current.crashed(reference), fallback: () => errorBox('crashed') },
+          h('div', { className: 'rb-kb-chatbody', 'data-chat-session': selected },
+            h(chat.SessionProvider, { session: state.reference }, chat.renderSlot(chat.slot, {}))))
+      } else if (failure !== null) {
+        body = errorBox(failure.code)
+      } else {
+        body = h('div', { className: 'rb-kb-chatstate' }, h('p', { className: 'rb-notice', role: 'status' }, t('chat.loading')))
+      }
+      return h('section', {
+        className: 'rb-kb-chat', role: 'region', 'aria-label': t('chat.pane', { id, title }), 'data-kanban-chat-pane': id,
+      },
+      h('header', { className: 'rb-kb-chathead' },
+        compact ? h('button', { type: 'button', className: 'rb-btn', ref: firstControl, onClick: onClose },
+          h('span', { style: { display: 'inline-flex', transform: 'scaleX(-1)' } }, h(Glyph, { name: 'chevron', size: 12 })), t('chat.back')) : null,
+        h('span', { className: 'rb-kb-tag' }, id),
+        h('span', { className: 'rb-kb-chattitle', title }, title),
+        h(StatusBadge, { status: task?.status, t }),
+        ids.length > 1 ? h('select', {
+          className: 'rb-select', value: selected ?? '', 'aria-label': t('chat.session'), title: t('chat.session'),
+          onChange: (event) => setPicked(String(event?.target?.value ?? '')),
+        }, ids.map((sessionId, position) => h('option', { key: sessionId, value: sessionId, title: sessionId },
+          t(position === 0 ? 'chat.sessionLatest' : 'chat.sessionEarlier', { id: shortSession(sessionId) })))) : null,
+        !reviewable || showConfirm ? null : h('button', {
+          type: 'button', className: 'rb-btn rb-btn-primary', ref: approveRef, 'data-chat-approve': id,
+          // The name follows the visible label, in flight too (WCAG 2.5.3).
+          'aria-label': t(approving ? 'chat.approvingLabel' : ownBranch ? 'chat.approveMergeLabel' : 'chat.approveLabel', { id }),
+          // Busy stays focusable (aria-disabled) so focus and the Approving… label survive.
+          disabled: false, 'aria-disabled': approveLocked ? 'true' : undefined, 'aria-busy': approving ? true : undefined,
+          onClick: () => {
+            if (approveLocked) return
+            if (ownBranch) setConfirming({ task, project })
+            else approve({})
+          },
+        }, approving ? t('review.approving') : t(ownBranch ? 'chat.approveMerge' : 'review.approve')),
+        compact ? null : h('button', {
+          type: 'button', className: 'rb-btn rb-btn-icon', ref: firstControl,
+          'aria-label': t('chat.close'), title: t('chat.close'), onClick: onClose,
+        }, h(Glyph, { name: 'x', size: 14 }))),
+      // Fixed slots: the conversation below keeps its position and key whatever shows here.
+      !showConfirm ? null : h('div', {
+        className: 'rb-kb-chatapprove', ref: confirmRef,
+        // Escape cancels the confirmation only; the board's pane Escape never sees it.
+        onKeyDown: (event) => {
+          if (event?.key !== 'Escape' || event.isComposing === true) return
+          event.preventDefault?.()
+          event.stopPropagation?.()
+          cancelConfirm()
+        },
+      }, h(IntegrationConfirmation, {
+        ...confirming, mode: 'approve', busy: approveLocked, t,
+        onConfirm: () => {
+          if (!approveLocked) approve({ confirmation: confirming.task.integrationToken })
+        },
+        onCancel: cancelConfirm,
+      })),
+      task === null || task === undefined ? null : h('div', { className: 'rb-kb-chatintegrate' },
+        h(IntegrationStatus, { task, integrating: integrating ?? null, t }),
+        h(ErrorLine, { error: approveError, t }),
+        approveNotice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, approveNotice),
+        // After a failed merge the pane retries Approve & Merge only; approving without
+        // merging stays in the task details, which this opens.
+        reviewable && ownBranch && !running && !showConfirm && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
+          ? h('div', { className: 'rb-row rb-wrap' },
+            h('span', { className: 'rb-caption' }, t('chat.approveElsewhere')),
+            typeof onOpenTask !== 'function' ? null : h('button', { type: 'button', className: 'rb-btn', onClick: () => onOpenTask(task.id) }, t('chat.openTaskDetails')))
+          : null),
+      body)
+    }
+
+    /** Header: project picker, title, base, live status, progress by column, then the toolbar (children). */
+    function KanbanHeader({ state, projects, model, onSelectProject, t, children }) {
       const view = state.view
       const projectId = state.projectId
       const known = projectId === null || projects.some(project => project.projectId === projectId) ? projects
@@ -4943,13 +5483,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
             ? h('span', { key: id, className: `rb-kb-c-${id}`, style: { flex: `${model.totals[id]} 1 0` } })
             : null))),
         view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total: model.total, percent })),
-        h('button', { type: 'button', className: 'rb-btn', disabled: busy || projectId === null, onClick: onReload },
-          busy ? t('reloading') : t('reload')),
-        typeof onOpenAgents !== 'function' ? null : h('button', {
-          type: 'button', className: 'rb-btn', ref: agentsButtonRef, disabled: projectId === null,
-          'aria-haspopup': 'dialog', onClick: onOpenAgents,
-        }, t('kanban.subagents')))
+        children)
     }
+
+    /** Ids that tie each board's toolbar buttons to what they control (several boards can be mounted). */
+    let toolbarIds = 0
 
     /**
      * The board for one project store: header, filters, five columns, drawer.
@@ -4965,7 +5503,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t,
-      compact = false, onOpenFull, sessionStore, sessionId, focusOnMount = false }) {
+      compact = false, onOpenFull, sessionStore, sessionId, focusOnMount = false, chat }) {
       const state = useBoard(store)
       const projectId = state.projectId
       const view = state.view
@@ -4990,6 +5528,47 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const searchRef = useRef(null)
       const returnFocus = useRef(null)
       const keys = useRef({ selected: null, close: () => {} })
+      // The task whose chat pane is open; the drawer selection, filters and scroll survive it.
+      const [chatId, setChatId] = useState(null)
+      const chatReturn = useRef(null)
+      // Toolbar: Search reveals its field, Filter opens a popover of milestone chips.
+      const [searchOpen, setSearchOpen] = useState(false)
+      const [filterOpen, setFilterOpen] = useState(false)
+      const [toolIds] = useState(() => {
+        toolbarIds += 1
+        return { search: `rb-kb-search-${toolbarIds}`, filter: `rb-kb-filter-${toolbarIds}` }
+      })
+      const searchButtonRef = useRef(null)
+      const filterButtonRef = useRef(null)
+      const popoverRef = useRef(null)
+      const focusSearch = useRef(false)
+      /** Reveal the search field and focus it (now if it is mounted, else once it is). */
+      const openSearch = () => {
+        setSearchOpen(true)
+        if (searchRef.current !== null && searchRef.current !== undefined) searchRef.current.focus?.()
+        else focusSearch.current = true
+      }
+      useEffect(() => {
+        if (!focusSearch.current || searchRef.current === null || searchRef.current === undefined) return
+        focusSearch.current = false
+        searchRef.current.focus?.()
+      })
+      const closeFilter = (restore) => {
+        setFilterOpen(false)
+        if (restore) filterButtonRef.current?.focus?.()
+      }
+      // An open popover closes on a pointer press anywhere outside it and its button.
+      useEffect(() => {
+        const doc = globalThis.document
+        if (!filterOpen || typeof doc?.addEventListener !== 'function') return undefined
+        const onDown = (event) => {
+          const target = event?.target
+          if (popoverRef.current?.contains?.(target) || filterButtonRef.current?.contains?.(target)) return
+          setFilterOpen(false)
+        }
+        doc.addEventListener('pointerdown', onDown, true)
+        return () => doc.removeEventListener?.('pointerdown', onDown, true)
+      }, [filterOpen])
       const [agentsProjectId, setAgentsProjectId] = useState(null)
       const agentsButtonRef = useRef(null)
       const agentsDialogRef = useRef(null)
@@ -5038,6 +5617,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const open = useCallback((id) => {
         const active = globalThis.document?.activeElement
         returnFocus.current = { id, opener: active !== null && typeof active === 'object' ? active : null }
+        // A card clicked while a chat is open closes the chat (scroll restores) and opens its drawer instead.
+        if (chatReturn.current !== null) {
+          chatReturn.current.focus = false
+          setChatId(null)
+        }
         setFeedback(current => (current !== null && current.taskId !== id ? null : current))
         setSelectedId(id)
       }, [])
@@ -5045,19 +5629,75 @@ textarea.rb-input{min-height:54px;resize:vertical}
         setSelectedId(null)
         setFeedback(null)
       }, [])
+      /** Open a task's chat, remembering what Back/close restores: scroll positions and the opener. */
+      const openChat = useCallback((id) => {
+        // Switching chats keeps the snapshot of the first open until the pane finally closes.
+        if (chatReturn.current !== null) {
+          setChatId(id)
+          return
+        }
+        const active = globalThis.document?.activeElement
+        const scrolls = []
+        const remember = (element) => {
+          if (element === null || typeof element !== 'object' || scrolls.some(entry => entry.element === element)) return
+          scrolls.push({ element, top: Number(element.scrollTop) || 0, left: Number(element.scrollLeft) || 0 })
+        }
+        remember(scrollerRef.current)
+        for (let element = rootRef.current, depth = 0; element !== null && element !== undefined && depth < 8; element = element.parentElement, depth += 1) {
+          remember(element)
+        }
+        chatReturn.current = { id, opener: active !== null && typeof active === 'object' ? active : null, scrolls }
+        setChatId(id)
+      }, [])
+      const closeChat = useCallback(() => setChatId(null), [])
       useEffect(() => {
-        keys.current = { selected: selectedId, close }
+        keys.current = chatId !== null ? { selected: chatId, close: closeChat, chat: true } : { selected: selectedId, close }
       })
+      // A closed chat restores the board's scroll if the pane hid the board (compact, narrow);
+      // beside a wide pane the board stayed visible, so the user's own scrolling is kept.
+      // Focus then goes to its Chat button (else the opener, else the board).
+      useEffect(() => {
+        if (chatId !== null || chatReturn.current === null) return
+        const { id, opener, scrolls, focus = true } = chatReturn.current
+        chatReturn.current = null
+        if (chatHidesBoard(compact)) {
+          for (const { element, top, left } of scrolls) {
+            try {
+              element.scrollTop = top
+              element.scrollLeft = left
+            } catch {
+              // Scroll is a convenience.
+            }
+          }
+        }
+        // A drawer shown in its place (newly opened, or selected underneath and back now) takes focus itself.
+        if (!focus || selectedId !== null) return
+        try {
+          const root = rootRef.current
+          const button = [...(root?.querySelectorAll?.('[data-kanban-chat]') ?? [])].find(element => element.getAttribute?.('data-kanban-chat') === id)
+          const target = button ?? (opener?.isConnected === true && opener !== globalThis.document?.body ? opener : root)
+          target?.focus?.({ preventScroll: true })
+        } catch {
+          // Focus is a convenience.
+        }
+      }, [chatId])
 
       // A compact tab may stay mounted while hidden. Its shortcuts are local;
       // the full board's document listener also leaves compact events alone.
       const onBoardKey = (event) => {
-        const action = kanbanKeyAction(event, { selected: keys.current.selected })
+        // The embedded conversation owns its own keys (Escape, '/'); the pane header does not.
+        if (event?.target?.closest?.('.rb-kb-chatbody')) return
+        let action = kanbanKeyAction(event, { selected: keys.current.selected })
         if (action === null) return
+        // '/' typed in the pane is the pane's. While the pane hides the board (compact, narrow),
+        // its search is hidden too, so '/' is left alone; beside a wide pane the search stays visible.
+        if (action === 'search' && (event?.target?.closest?.('.rb-kb-chat') || (keys.current.chat === true && chatHidesBoard(compact)))) return
+        // The header has no text to lose: Escape on its selector closes the pane at once.
+        if (action === 'blur' && event?.target?.closest?.('.rb-kb-chat')) action = 'close'
         event.preventDefault?.()
         if (action === 'close') keys.current.close()
         else if (action === 'blur') event.target?.blur?.()
-        else searchRef.current?.focus?.()
+        else openSearch()
       }
       useEffect(() => {
         const doc = globalThis.document
@@ -5102,6 +5742,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         if (selectionGone) close()
       }, [selectionGone])
+      const chatTask = chatId === null ? undefined : model.index.get(chatId)
+      const chatGone = chatId !== null && view !== null && chatTask === undefined
+      useEffect(() => {
+        if (chatGone) closeChat()
+      }, [chatGone])
       // The picker follows the projects the Host knows.
       useEffect(() => {
         if (view !== null) onRefreshProjects?.()
@@ -5157,54 +5802,126 @@ textarea.rb-input{min-height:54px;resize:vertical}
       h('div', { className: 'rb-kb-drawerbody' },
         agentsBlocked ? h('p', { className: 'rb-notice', role: 'alert' }, t('kanban.subagentsUnsaved')) : null,
         h(AgentsPanel, { projectId, t, embedded: true, onDraftChange: onAgentsDraft })))
-      const header = h('header', { className: 'rb-kb-head' },
-        h(KanbanHeader, {
-          state, projects, model, busy, onSelectProject, onReload: reload, t, agentsButtonRef,
-          onOpenAgents: compact ? undefined : () => setAgentsProjectId(projectId),
-        }),
+      const clearFilters = () => {
+        setQuery('')
+        setHidden([])
+      }
+      const searchVisible = searchOpen || query !== ''
+      const activeFilters = model.chips.filter(chip => chip.hidden).length + (query.trim() === '' ? 0 : 1)
+      // Any active filter is said on the board, even when every task still matches it.
+      const filtered = activeFilters > 0
+      // Filters that leave nothing: say so (with a way out) instead of five empty columns.
+      const noResults = filtered && model.total > 0 && model.shown === 0
+      const filterName = activeFilters === 0 ? t('kanban.filters') : t('kanban.filtersActive', { count: activeFilters })
+      const reloadName = busy ? t('reloading') : t('reload')
+      const onFilterKey = (event) => {
+        if (event?.key !== 'Escape' || !filterOpen) return
+        event.preventDefault?.()
+        event.stopPropagation?.()
+        closeFilter(true)
+      }
+      // The board's Clear filters (status row, no-results line) unmounts itself: hand focus to the Filter button, which stays.
+      const clearOnBoard = () => {
+        clearFilters()
+        filterButtonRef.current?.focus?.()
+      }
+      const clearButton = () => h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: clearOnBoard }, t('kanban.clearFilters'))
+      // The popover's Clear filters unmounts itself: hand focus to a chip that stays, so Escape still closes the popover.
+      const clearInPopover = () => {
+        clearFilters()
+        const chip = popoverRef.current?.querySelector?.('.rb-kb-chip')
+        if (chip !== null && chip !== undefined) chip.focus?.()
+        else filterButtonRef.current?.focus?.()
+      }
+      // Focus that leaves both the popover and its button (Tab onto a card) closes it, and stays where it went.
+      // A null relatedTarget (a click that focuses nothing) is not a departure; outside presses close it anyway.
+      // Nor is focus falling back to an ancestor: a click on popover padding (or, in Safari, on a chip) focuses the board root.
+      const onFilterBlur = (event) => {
+        const next = event?.relatedTarget
+        if (next === null || next === undefined) return
+        if (popoverRef.current?.contains?.(next) || filterButtonRef.current?.contains?.(next)) return
+        if (popoverRef.current != null && next.contains?.(popoverRef.current)) return
+        setFilterOpen(false)
+      }
+      const tools = h('div', { className: 'rb-kb-tools' },
+        view === null ? null : h('button', {
+          type: 'button', ref: searchButtonRef, className: `rb-btn rb-kb-tool${searchVisible ? ' rb-kb-tool-active' : ''}`,
+          'aria-label': t('kanban.search'), title: t('kanban.search'), 'aria-expanded': searchVisible,
+          'aria-controls': searchVisible ? toolIds.search : undefined, 'aria-keyshortcuts': '/',
+          // Never hide an active query: with text the toggle only refocuses the field.
+          onClick: () => (searchVisible && query === '' ? setSearchOpen(false) : openSearch()),
+        }, h(Glyph, { name: 'search', size: 16 })),
+        view === null ? null : h('button', {
+          type: 'button', ref: filterButtonRef, className: `rb-btn rb-kb-tool${activeFilters > 0 ? ' rb-kb-tool-active' : ''}`,
+          'aria-label': filterName, title: filterName, 'aria-expanded': filterOpen, 'aria-haspopup': 'dialog',
+          'aria-controls': toolIds.filter, onKeyDown: onFilterKey, onBlur: onFilterBlur,
+          onClick: () => setFilterOpen(value => !value),
+        }, h(Glyph, { name: 'filter', size: 16 }),
+        activeFilters === 0 ? null : h('span', { className: 'rb-kb-badge', 'aria-hidden': 'true' }, String(activeFilters))),
+        view === null || !filterOpen ? null : h('div', {
+          id: toolIds.filter, ref: popoverRef, className: 'rb-kb-pop', role: 'dialog', 'aria-label': t('kanban.filters'),
+          onKeyDown: onFilterKey, onBlur: onFilterBlur,
+        },
+        h('div', { className: 'rb-kb-chips', role: 'group', 'aria-label': t('kanban.milestones') },
+          model.chips.map(chip => h('button', {
+            key: chip.id, type: 'button', className: `rb-kb-chip ${chip.swatch}`, 'aria-pressed': !chip.hidden,
+            title: `${chip.id}: ${chip.title}`,
+            'aria-label': t('kanban.chipLabel', { id: chip.id, title: chip.title, done: chip.done, total: chip.total }),
+            onClick: () => setHidden(current => (current.includes(chip.id) ? current.filter(id => id !== chip.id) : [...current, chip.id])),
+          },
+          h('span', { className: 'rb-kb-swatch', 'aria-hidden': 'true' }),
+          h('span', null, chip.id),
+          h('span', { className: 'rb-caption' }, `${chip.done}/${chip.total}`)))),
+        activeFilters === 0 ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: clearInPopover }, t('kanban.clearFilters'))),
+        h('button', {
+          // Busy keeps it focusable (aria-disabled, not disabled) so focus is not dropped and Reloading… is announced.
+          type: 'button', className: 'rb-btn rb-kb-tool', disabled: projectId === null, 'aria-busy': busy,
+          'aria-disabled': busy ? 'true' : undefined,
+          'aria-label': reloadName, title: reloadName, onClick: () => { if (!busy) reload() },
+        }, h('span', { className: busy ? 'rb-kb-toolglyph rb-kb-spin' : 'rb-kb-toolglyph', 'aria-hidden': 'true' },
+          h(Glyph, { name: 'refresh', size: 16 }))),
+        compact ? null : h('button', {
+          type: 'button', ref: agentsButtonRef, className: 'rb-btn rb-kb-tool', disabled: projectId === null,
+          'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
+          onClick: () => setAgentsProjectId(projectId),
+        }, h(Glyph, { name: 'agents', size: 16 })),
         compact ? h('button', {
-          type: 'button', className: 'rb-btn rb-kb-full', disabled: projectId === null,
+          type: 'button', className: 'rb-btn rb-kb-tool rb-kb-full', disabled: projectId === null,
+          'aria-label': t('kanban.openFull'), title: t('kanban.openFull'),
           onClick: () => {
             try { onOpenFull(projectId); setActionError(null) }
             catch { setActionError(new BoardError('open-board-failed', t('error.open-board-failed'))) }
           },
-        }, t('kanban.openFull')) : null,
-        view === null ? null : h('div', { className: 'rb-kb-filters' },
-          h('label', { className: 'rb-kb-search' },
+        }, h(Glyph, { name: 'expand', size: 16 })) : null)
+      const header = h('header', { className: 'rb-kb-head' },
+        h(KanbanHeader, { state, projects, model, onSelectProject, t }, tools),
+        view === null || (!searchVisible && !filtered) ? null : h('div', { className: 'rb-kb-filters' },
+          !searchVisible ? null : h('label', { className: 'rb-kb-search', id: toolIds.search },
             h(Glyph, { name: 'search', size: 14 }),
             h('input', {
               ref: searchRef, type: 'search', value: query, placeholder: t('kanban.searchPlaceholder'),
               'aria-label': t('kanban.search'), 'aria-keyshortcuts': '/', autoComplete: 'off', spellCheck: false,
               onChange: (event) => setQuery(String(event.target.value ?? '')),
               onKeyDown: (event) => {
-                if (event.key === 'Escape' && query !== '') {
-                  event.preventDefault?.()
+                if (event.key !== 'Escape') return
+                event.preventDefault?.()
+                // Text first; an empty field folds back into its button.
+                if (query !== '') {
                   setQuery('')
+                  return
                 }
+                setSearchOpen(false)
+                searchButtonRef.current?.focus?.()
               },
             })),
-          h('div', { className: 'rb-kb-chips', role: 'group', 'aria-label': t('kanban.milestones') },
-            model.chips.map(chip => h('button', {
-              key: chip.id, type: 'button', className: `rb-kb-chip ${chip.swatch}`, 'aria-pressed': !chip.hidden,
-              title: `${chip.id}: ${chip.title}`,
-              'aria-label': t('kanban.chipLabel', { id: chip.id, title: chip.title, done: chip.done, total: chip.total }),
-              onClick: () => setHidden(current => (current.includes(chip.id) ? current.filter(id => id !== chip.id) : [...current, chip.id])),
-            },
-            h('span', { className: 'rb-kb-swatch', 'aria-hidden': 'true' }),
-            h('span', null, chip.id),
-            h('span', { className: 'rb-caption' }, `${chip.done}/${chip.total}`)))),
-          model.shown === model.total ? null : h('span', { className: 'rb-row' },
+          // The filter state stays on the board, not only inside the popover.
+          !filtered ? null : h('span', { className: 'rb-row' },
             h('span', { className: 'rb-caption', role: 'status' }, t('kanban.filtered', { shown: model.shown, total: model.total })),
-            h('button', {
-              type: 'button', className: 'rb-btn rb-btn-link',
-              onClick: () => {
-                setQuery('')
-                setHidden([])
-              },
-            }, t('kanban.clearFilters')))),
-        view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, t }))
+            clearButton())),
+        view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, onChat: openChat, t }))
 
-      const rootProps = { className: compact ? 'rb-kb rb-kb-compact' : 'rb-kb', ref: rootRef, tabIndex: -1,
+      const chatOpen = view !== null && chatTask !== undefined
+      const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
         'data-roadmap-kanban': '', onKeyDown: compact ? onBoardKey : undefined }
       if (view === null) {
         return h('div', rootProps, header, agentsDialog, h(ErrorLine, { error: actionError, t }),
@@ -5224,6 +5941,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }
 
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
+      // The full board reserves its header beside an open drawer (see .rb-kb-draweropen).
+      if (!compact && selected !== undefined && !chatOpen) rootProps.className += ' rb-kb-draweropen'
       return h('div', rootProps,
         header, agentsDialog,
         selected !== undefined ? null : h(ErrorLine, { error: actionError, t }),
@@ -5232,7 +5951,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
         h(ErrorsBlock, { errors: view.errors, t }),
-        !compact || model.chips.length === 0 ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
+        !compact || model.chips.length === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
           KANBAN_COLUMNS.map(id => {
             const name = t(`kanban.column.${id}`)
             const count = model.columns[id].length
@@ -5243,19 +5962,28 @@ textarea.rb-input{min-height:54px;resize:vertical}
           })),
         model.chips.length === 0
           ? h('p', { className: 'rb-notice rb-kb-notice' }, t('milestones.empty'))
-          : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
+          : noResults
+            ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
+            : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
               key: id, id, cards: model.columns[id], t, busy, startingId, selectedId, compact,
               collapsed: id === 'done' && !doneOpen,
               onToggle: id === 'done' ? () => setDoneOpen(value => !value) : undefined,
               onOpen: open,
               onStart: typeof handlers.start === 'function' ? handlers.start : undefined,
+              onChat: openChat,
             }))),
-        selected === undefined ? null : h(KanbanDrawer, {
+        selected === undefined || chatOpen ? null : h(KanbanDrawer, {
           key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, attention, t,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
-          notice, actionError, onClose: close, sessions: capabilities?.start === true,
+          notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
-        }))
+        }),
+        chatOpen ? h(TaskChatPane, {
+          key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
+          project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,
+          // Approve without merging lives in the drawer: open it as a card click does (closes the chat).
+          onOpenTask: open,
+        }) : null)
     }
 
     /**
@@ -5263,7 +5991,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * GET /projects, the last pick is remembered per browser, and each project
      * renders on its own project-keyed store.
      */
-    function KanbanPanel({ openSession, t, requestedProject = null, onManualProject }) {
+    function KanbanPanel({ openSession, t, requestedProject = null, onManualProject, chat }) {
       const [projects, setProjects] = useState(null)
       const [loadError, setLoadError] = useState(null)
       const [projectId, setProjectId] = useState(() => requestedProject ?? rememberedProject())
@@ -5304,7 +6032,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }
       const store = storeForProject(active)
       return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t,
-        focusOnMount: requestedProject !== null })
+        focusOnMount: requestedProject !== null, chat })
     }
 
     /* ── project agents (spec 2026-11-28-agent-directory §3) ─────────────── */
@@ -5779,18 +6507,31 @@ textarea.rb-input{min-height:54px;resize:vertical}
         panelRequest = { ...panelRequest, projectId }
         for (const notify of panelListeners) notify()
       }
-      function MainBoard() {
+      function MainBoard({ chat }) {
         const { projectId, serial } = useSyncExternalStore(subscribePanel, getPanelRequest, getPanelRequest)
-        return h(KanbanPanel, { key: serial, requestedProject: projectId, onManualProject: recordManualProject, openSession, t })
+        return h(KanbanPanel, { key: serial, requestedProject: projectId, onManualProject: recordManualProject, openSession, chat, t })
       }
+
+      // Embedded task chat. `sessions` is NOT in `face.inject`: this Cordis has
+      // no optional inject, so a required one would hold the whole board in a
+      // shell without it. It is resolved per open through `ctx.get`, and a
+      // missing one is an explicit error in the pane, never a throw here.
+      const getSessions = () => (typeof ctx.get === 'function' ? ctx.get('sessions') : undefined)
+      /** The renderer's seat for one entry: its SessionProvider and child-slot renderSlot. */
+      const chatSeat = (props, slot) => ({
+        SessionProvider: props?.SessionProvider, renderSlot: props?.renderSlot, slot, getSessions,
+      })
 
       ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
         name: 'sidebar.right.pane.tab', key: TAB_ID, locale: NS,
+        // The renderer injects SessionProvider + renderSlot for a session-scoped child.
+        children: { [CHAT_SLOT_SIDEBAR]: { kind: 'single', scope: 'session' } },
       }, (props) => h(CompactRoadmap, {
         key: props?.sessionId, sessionId: props?.sessionId,
-        openSession, onOpenFull: openFullBoard,
+        openSession, onOpenFull: openFullBoard, chat: chatSeat(props, CHAT_SLOT_SIDEBAR),
         t,
       })))
+      ctx.slots.inject(CHAT_SLOT_SIDEBAR, () => ctx.slots.register({ name: CHAT_SLOT_SIDEBAR }, TaskConversation))
 
       ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
         name: 'sidebar.right.pane.tab.title', key: TAB_ID, locale: NS,
@@ -5800,7 +6541,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // left-sidebar entry (the same id addresses both, as ui-schedule does).
       ctx.slots.inject('main', () => ctx.slots.register({
         name: 'main', key: PANEL_ID, locale: NS,
-      }, () => h(MainBoard)))
+        children: { [CHAT_SLOT_MAIN]: { kind: 'single', scope: 'session' } },
+      }, (props) => h(MainBoard, { chat: chatSeat(props, CHAT_SLOT_MAIN) })))
+      ctx.slots.inject(CHAT_SLOT_MAIN, () => ctx.slots.register({ name: CHAT_SLOT_MAIN }, TaskConversation))
 
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
         name: 'sidebar.panellist', id: PANEL_ID, order: 40, locale: NS, label: () => t('kanban.panel'),
@@ -5927,6 +6670,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
         artifactItem: ArtifactItemView,
         compareView: CompareView,
         taskCard: TaskCard,
+        /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */
+        chatTarget: (getSessions, onChange) => createChatTarget(getSessions, onChange),
+        taskChatPane: TaskChatPane,
+        chatBoundary: ChatBoundary,
+        glyphs: GLYPHS,
+        taskConversation: TaskConversation,
         settingsForm: SettingsForm,
         integrationConfirmation: IntegrationConfirmation,
         integrationStatus: IntegrationStatus,

@@ -367,10 +367,16 @@ test('the board renders header, chips, five columns (Done collapsed) for a seede
   const columns = nodes.filter(node => node.type === 'section' && typeof node.props['data-kanban-column'] === 'string')
   assert.deepEqual(columns.map(node => node.props['data-kanban-column']), ['locked', 'ready', 'running', 'review', 'done'])
   assert.match(columns[4].props.className, /rb-kb-collapsed/)
-  assert.ok(nodes.some(node => node.type === 'input' && node.props['aria-keyshortcuts'] === '/'))
-  const chips = nodes.filter(node => node.type === 'button' && /rb-kb-chip/.test(node.props.className ?? ''))
-  assert.deepEqual(chips.map(node => node.props['aria-pressed']), [true, true])
-  assert.equal(chips[0].props['aria-label'], 'M1 Foundation, 2 of 5 done')
+  // Search and Filter are icon buttons; the field and the chip popover open on demand (see client.test.mjs).
+  const search = nodes.find(node => node.type === 'button' && node.props['aria-label'] === 'Search tasks')
+  assert.equal(search.props['aria-keyshortcuts'], '/')
+  assert.equal(search.props['aria-expanded'], false)
+  const filter = nodes.find(node => node.type === 'button' && node.props['aria-label'] === 'Filters')
+  assert.equal(filter.props['aria-haspopup'], 'dialog')
+  assert.equal(filter.props['aria-expanded'], false)
+  assert.equal(nodes.some(node => node.type === 'input' && node.props.type === 'search'), false, 'collapsed until asked')
+  assert.ok(nodes.some(node => node.type === 'button' && node.props['aria-label'] === 'Reload'))
+  assert.equal(nodes.some(node => node.props?.['aria-label'] === 'Open full board'), false, 'the full board has no Open full board')
   const text = textOf(board)
   assert.match(text, /2\/8 done · 25%/)
   assert.ok(nodes.some(node => node.props?.role === 'img' && node.props['aria-label'] === 'Tasks by column: Locked 2, Ready 1, Running 2, Review 1, Done 2'))
@@ -401,7 +407,7 @@ test('compact chips show visible counts and jump using only the board scroller',
   }
   chips[3].props.onClick()
   assert.deepEqual(calls, [['focus', { preventScroll: true }], ['scroll', { left: 930 }]])
-  nodes.find(node => node.type === 'button' && textOf(node) === 'Open full board').props.onClick()
+  nodes.find(node => node.type === 'button' && node.props['aria-label'] === 'Open full board').props.onClick()
   assert.equal(opened, 'p1')
   hooks.clear()
 })
@@ -412,7 +418,7 @@ test('compact Open full board: a refused selectPanel is reported, never thrown',
   hooks.seedView(store, VIEW)
   const board = hooks.kanbanBoard({ store, projects: [], compact: true, t,
     onOpenFull: () => { throw new Error('layout.selectPanel: main panel "dsh-roadmap-board" is not registered') } })
-  const open = expand(board).find(node => node.type === 'button' && textOf(node) === 'Open full board')
+  const open = expand(board).find(node => node.type === 'button' && node.props['aria-label'] === 'Open full board')
   assert.doesNotThrow(() => open.props.onClick())
   assert.equal(locales.en['error.open-board-failed'], 'Could not open the full board.')
   assert.equal(typeof locales.vi['error.open-board-failed'], 'string')
@@ -427,12 +433,11 @@ test('compact shortcuts live on the compact root; the full board keeps none ther
     .find(node => node.props?.['data-roadmap-kanban'] !== undefined)
   assert.match(compactRoot.props.className, /rb-kb-compact/)
   assert.equal(typeof compactRoot.props.onKeyDown, 'function')
-  const search = expand(compactRoot).find(node => node.type === 'input' && node.props.type === 'search')
-  let focused = 0
-  search.props.ref.current = { focus: () => { focused += 1 } }
+  // The field is collapsed until asked; '/' is claimed here (revealing and focusing it is tested with real hooks in client.test.mjs).
+  const search = expand(compactRoot).find(node => node.type === 'button' && node.props['aria-label'] === 'Search tasks')
+  assert.equal(search.props['aria-keyshortcuts'], '/')
   let prevented = 0
   compactRoot.props.onKeyDown({ key: '/', target: { tagName: 'DIV' }, preventDefault: () => { prevented += 1 } })
-  assert.equal(focused, 1, '/ focuses the compact search')
   assert.equal(prevented, 1)
   const fullRoot = expand(hooks.kanbanBoard({ store, projects: [], t }))
     .find(node => node.props?.['data-roadmap-kanban'] !== undefined)

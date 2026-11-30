@@ -193,7 +193,12 @@ export function renderWrite(kind, task) {
         'Wait for the review: do not start other roadmap tasks and do not change this one. The review arrives as a follow-up message — approval (the task becomes done) or feedback (the task returns to in_progress and you must address it, then call roadmap_submit again).',
       ].join('\n')
     case 'block':
-      return `Blocked ${task.id} ${task.title} with your reason. Status: ${task.status}. You still hold the claim, so nobody else can claim this task. Call roadmap_unblock once the blocker is gone.`
+      return [
+        `Blocked ${task.id} ${task.title} with your reason. Status: ${task.status}. You still hold the claim, so nobody else can claim this task. Call roadmap_unblock once the blocker is gone.`,
+        ...(task.needsHumanInput === true
+          ? ['The board shows "Needs your input": the human answers in this task chat, as a message to this session. Their reply does not unblock the task; call roadmap_unblock when you have what you need.']
+          : []),
+      ].join('\n')
     case 'unblock':
       return `Unblocked ${task.id} ${task.title}. Status: ${task.status}; the claim is still yours. Call roadmap_submit when the work is done.`
     default:
@@ -471,7 +476,10 @@ export function createTools({ service, config, cwdOf }) {
       description:
         'Mark the claimed task blocked when you cannot continue, for example because of a missing decision, a broken environment, or a dependency '
         + 'that is not really done. The reason is shown to the human. The claim is kept, so the task stays reserved for this session; '
-        + 'call roadmap_unblock once you can resume, or tell the user why you are blocked.',
+        + 'call roadmap_unblock once you can resume, or tell the user why you are blocked. '
+        + 'Set needs_human_input to true only when you need a decision or answer from the human: the board then marks the task '
+        + '"Needs your input" and the human answers in this task chat (your session). Leave it unset for technical blockers. '
+        + 'A human reply does not clear the mark; call roadmap_unblock once you have what you need.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -479,17 +487,26 @@ export function createTools({ service, config, cwdOf }) {
         properties: {
           task_id: { type: 'string', description: 'Id of the task this session holds.' },
           reason: { type: 'string', description: 'What blocks the work and what would unblock it.' },
+          needs_human_input: {
+            type: 'boolean',
+            description: 'Optional, default false. True when you are waiting for a human decision or answer, which the human gives in the task chat.',
+          },
         },
       },
       output,
       presentCall: (args) => `Block ${String(args?.task_id ?? '')}`,
       async execute(args, exec) {
         return run(exec, async ({ sessionId, cwd }) => {
+          const needsHumanInput = args?.needs_human_input
+          if (needsHumanInput !== undefined && typeof needsHumanInput !== 'boolean') {
+            throw new RoadmapError('invalid-transition', 'needs_human_input must be true or false.')
+          }
           const { task } = await service.block({
             sessionId,
             cwd,
             taskId: requireString(args?.task_id, 'task_id'),
             text: requireString(args?.reason, 'reason'),
+            ...(needsHumanInput === true ? { needsHumanInput: true } : {}),
           })
           return renderWrite('block', task)
         })

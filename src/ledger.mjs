@@ -13,11 +13,11 @@
  * @typedef {'agent'|'human'|'system'} Actor
  * @typedef {{ seq: number, taskId: string, kind: EventKind, actor: Actor, sessionId?: string,
  *             worktree?: string, branch?: string, text?: string, outcome?: string, commit?: string,
- *             detail?: string, at: number }} LedgerEvent
+ *             detail?: string, needsHumanInput?: true, at: number }} LedgerEvent
  * @typedef {{ sessionId: string, worktree: string|null, branch: string|null, at: number }} Claim
  * @typedef {{ status: Status, claim: Claim|null, lastSummary: string|null,
- *             lastFeedback: string|null, lastClaimant: string|null, blockerReason?: string,
- *             updatedAt: number, events: LedgerEvent[] }} TaskState
+ *             lastFeedback: string|null, lastClaimant: string|null, blockerReason?: string, needsHumanInput?: true,
+ *             updatedAt: number, events: LedgerEvent[], chatSessionIds?: string[] }} TaskState
  * A compact checkpoint (P2.2): the folded state of one task plus `seq`, the
  * high-water mark of events already archived (never replayed), and the
  * last raw claim metadata required by reopen. Other fields are legacy.
@@ -27,7 +27,7 @@
  * @typedef {{ sessionId: string, worktree?: string, branch?: string }} ClaimMetadata
  * @typedef {{ kind: EventKind, taskId: string, actor: Actor, sessionId?: string, worktree?: string,
  *             branch?: string, text?: string, outcome?: string, commit?: string, detail?: string,
- *             at: number }} Command
+ *             needsHumanInput?: boolean, at: number }} Command
  * @typedef {{ taskExists?:(taskId: string) => boolean, dependsOf?:(taskId: string) => string[],
  *             sessionExists?:(sessionId: string) => boolean, checkpoints?:Checkpoint[],
  *             reopenClaim?: ClaimMetadata, sequenceFloor?:number }} CommandContext
@@ -97,6 +97,17 @@ function applied(prev, ev, patch) {
   }
 }
 
+/**
+ * The state without a human-input marker. The key is removed rather than set
+ * to undefined, so a ledger that never used the marker folds exactly as before.
+ * @param {TaskState} state @returns {TaskState}
+ */
+function withoutInputMarker(state) {
+  if (!('needsHumanInput' in state)) return state
+  const { needsHumanInput: _cleared, ...rest } = state
+  return rest
+}
+
 /** @param {LedgerEvent} ev @param {string} taskId @returns {boolean} */
 function isHolderEvent(ev, taskId) {
   return typeof ev.sessionId === 'string' && ev.sessionId.trim() !== '' && ev.taskId === taskId
@@ -141,7 +152,8 @@ function step(prev, ev) {
     case 'claim': {
       if (prev.status !== 'todo' || prev.claim) return null
       if (typeof ev.sessionId !== 'string' || !ev.sessionId) return null
-      return applied(prev, ev, { status: 'in_progress', claim: claimFrom(ev), lastClaimant: ev.sessionId })
+      const chatSessionIds = [ev.sessionId, ...(prev.chatSessionIds ?? []).filter(id => id !== ev.sessionId)]
+      return applied(prev, ev, { status: 'in_progress', claim: claimFrom(ev), lastClaimant: ev.sessionId, chatSessionIds })
     }
     case 'note': {
       if (!ACTIVE.has(prev.status)) return null
@@ -153,11 +165,13 @@ function step(prev, ev) {
     }
     case 'block': {
       if (prev.status !== 'in_progress') return null
-      return applied(prev, ev, { status: 'blocked', blockerReason: ev.text })
+      // Only an explicit `true` on the event marks a human-input block; the reason text never does.
+      const marker = ev.needsHumanInput === true ? { needsHumanInput: true } : {}
+      return applied(withoutInputMarker(prev), ev, { status: 'blocked', blockerReason: ev.text, ...marker })
     }
     case 'unblock': {
       if (prev.status !== 'blocked') return null
-      return applied(prev, ev, { status: 'in_progress', blockerReason: undefined })
+      return applied(withoutInputMarker(prev), ev, { status: 'in_progress', blockerReason: undefined })
     }
     case 'approve': {
       if (prev.status !== 'review') return null
@@ -169,12 +183,13 @@ function step(prev, ev) {
     }
     case 'release': {
       if (!ACTIVE.has(prev.status)) return null
-      return applied(prev, ev, { status: 'todo', claim: null, blockerReason: undefined })
+      return applied(withoutInputMarker(prev), ev, { status: 'todo', claim: null, blockerReason: undefined })
     }
     case 'reopen': {
       if (prev.status !== 'done') return null
-      if (typeof ev.sessionId === 'string' && ev.sessionId) {
-        return applied(prev, ev, { status: 'in_progress', claim: claimFrom(ev), lastClaimant: ev.sessionId })
+      if (ev.sessionId !== undefined) {
+        if (!isHolderEvent(ev, ev.taskId) || ev.sessionId !== prev.lastClaimant) return null
+        return applied(prev, ev, { status: 'in_progress', claim: claimFrom(ev) })
       }
       return applied(prev, ev, { status: 'todo', claim: null })
     }
@@ -205,7 +220,10 @@ export function fold(events, checkpoints = []) {
   if (Array.isArray(checkpoints)) {
     for (const checkpoint of checkpoints) {
       if (!checkpoint || typeof checkpoint.taskId !== 'string' || !checkpoint.taskId || !checkpoint.state) continue
-      states.set(checkpoint.taskId, { ...checkpoint.state, events: checkpoint.state.events ?? [] })
+      const { state } = checkpoint
+      // Older checkpoints attest only to the last legal claimant, not their raw claims metadata.
+      const chatSessionIds = state.chatSessionIds ?? (state.lastClaimant?.trim() ? [state.lastClaimant] : [])
+      states.set(checkpoint.taskId, { ...state, chatSessionIds, events: state.events ?? [] })
       marks.set(checkpoint.taskId, Number.isFinite(checkpoint.seq) ? checkpoint.seq : 0)
     }
   }
@@ -310,7 +328,7 @@ export function applyCommand(events, cmd, ctx = {}) {
   let branch
   /** @type {string|undefined} */
   let outText
-  /** @type {{ outcome?: string, commit?: string, detail?: string }} */
+  /** @type {{ outcome?: string, commit?: string, detail?: string, needsHumanInput?: true }} */
   const extra = {}
 
   switch (kind) {
@@ -333,6 +351,11 @@ export function applyCommand(events, cmd, ctx = {}) {
       if (kind === 'submit') outText = requireText('submit summary')
       else if (kind === 'block') outText = requireText('block reason')
       else if (text !== undefined) outText = text
+      if (kind === 'block' && command.needsHumanInput !== undefined) {
+        if (typeof command.needsHumanInput !== 'boolean') throw fail('invalid-transition', 'needsHumanInput must be true or false')
+        // `false` is the default and is not written, so an unmarked block event stays byte-identical.
+        if (command.needsHumanInput) extra.needsHumanInput = true
+      }
       // SPEC §9: sessionId identifies the claimant for every agent event.
       sessionId = command.sessionId
       if (typeof command.worktree === 'string') worktree = command.worktree
@@ -431,6 +454,9 @@ export function applyCommand(events, cmd, ctx = {}) {
   }
   if (kind === 'submit' && after.lastSummary !== event.text) {
     throw fail('invalid-transition', `state machine did not record the summary on ${taskId}`)
+  }
+  if (kind === 'block' && (after.needsHumanInput === true) !== (event.needsHumanInput === true)) {
+    throw fail('invalid-transition', `state machine did not record the human-input marker on ${taskId}`)
   }
   if (kind === 'feedback' && after.lastFeedback !== event.text) {
     throw fail('invalid-transition', `state machine did not record the feedback on ${taskId}`)
