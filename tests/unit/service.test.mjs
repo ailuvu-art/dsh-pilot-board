@@ -1000,6 +1000,64 @@ test('task chat links recover distinct owners from a legacy compacted ledger', a
   legacyReader.close()
 })
 
+/** A done task whose compacted checkpoint predates `chatSessionIds`, owned by sess-b then sess-a. */
+async function legacyCompactedProject() {
+  const archives = archiveSpy()
+  const { service, table, projectId, git } = setup({ archives })
+  const human = { projectId, taskId: 'M1.1' }
+  await service.claim({ ...A(), taskId: human.taskId })
+  await service.release(human)
+  await service.claim({ ...B(), taskId: human.taskId })
+  for (let i = 0; i < 50; i++) await service.note({ ...B(), taskId: human.taskId, text: 'progress' })
+  await service.submit({ ...B(), taskId: human.taskId, text: 'ready' })
+  await service.approve(human)
+  service.close()
+  const legacy = structuredClone(table.get(projectId))
+  delete legacy.checkpoints[0].state.chatSessionIds
+  await table.put(projectId, legacy)
+  const reader = setup({ table, git, archives, registered: false })
+  return { ...reader, archives, human }
+}
+
+test('saving project settings keeps legacy chat links recovered by refresh', async () => {
+  const { service, projectId, human } = await legacyCompactedProject()
+  assert.deepEqual(task(await service.refresh(projectId), human.taskId).chatSessionIds, ['sess-b', 'sess-a'])
+  const saved = await service.setProjectSettings(projectId, { verifyCommand: 'npm test' })
+  assert.deepEqual(task(saved, human.taskId).chatSessionIds, ['sess-b', 'sess-a'])
+  service.close()
+})
+
+test('legacy chat link recovery failure keeps the board and unrelated writes usable and retries later', async () => {
+  const { service, table, projectId, human, archives, notices } = await legacyCompactedProject()
+  const readTask = archives.readTask
+  archives.readTask = async () => { throw new Error('archive medium unavailable') }
+  // Fallback: the checkpoint's known links (its last claimant), not a rejection.
+  assert.deepEqual(task(await service.refresh(projectId), human.taskId).chatSessionIds, ['sess-b'])
+  assert.deepEqual(task(await service.readView(projectId), human.taskId).chatSessionIds, ['sess-b'])
+  await service.claim({ ...A('sess-c'), taskId: 'M1.2' })
+  await service.note({ ...A('sess-c'), taskId: 'M1.2', text: 'unrelated progress' })
+  assert.equal(table.get(projectId).checkpoints[0].state.chatSessionIds, undefined, 'the degraded fallback is not persisted')
+  assert.ok(notices.some(message => /archive medium unavailable/.test(message)))
+  archives.readTask = readTask
+  // An immediate unforced retry re-attempts recovery instead of serving the stale view.
+  assert.deepEqual(task(await service.refresh(projectId), human.taskId).chatSessionIds, ['sess-b', 'sess-a'])
+  service.close()
+})
+
+test('a write that recompacts an unrecovered legacy task fails without persisting fallback links', async () => {
+  const { service, table, projectId, human, archives } = await legacyCompactedProject()
+  const readTask = archives.readTask
+  archives.readTask = async () => { throw new Error('archive medium unavailable') }
+  const before = structuredClone(table.get(projectId))
+  const integrate = () => service.recordIntegration({ ...human, outcome: 'conflict', text: 'Rebase stopped.' })
+  await rejectsWith(integrate, 'unavailable')
+  assert.deepEqual(table.get(projectId), before)
+  archives.readTask = readTask
+  await integrate()
+  assert.deepEqual(table.get(projectId).checkpoints[0].state.chatSessionIds, ['sess-b', 'sess-a'])
+  service.close()
+})
+
 test('archive failure leaves the active record unchanged; retry preserves recent timeline and reopen metadata', async () => {
   const archives = archiveSpy()
   const git = fakeGit({ roadmap: COMPACT_ROADMAP })

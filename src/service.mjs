@@ -550,11 +550,20 @@ export function createRoadmapService({
     return { checkpoints: record.checkpoints, sequenceFloor: record.sequenceFloor }
   }
 
+  /** Successful recoveries only, keyed by the legacy checkpoint entry. */
   const legacyChatLinks = new WeakMap()
 
-  /** Recover legacy checkpoint links by replaying the archived prefix, not raw claim metadata. */
+  /**
+   * Recover legacy checkpoint links by replaying the archived prefix, not raw claim metadata.
+   * A failed archive read leaves its checkpoint as is (`chatSessionIds` undefined, so the
+   * fold falls back to the checkpoint's last claimant) and lists the task in `incomplete`;
+   * nothing is cached for it, so a later call retries.
+   * @param {ProjectRecord} record @returns {Promise<{ record: ProjectRecord, incomplete: Set<string> }>}
+   */
   async function restoreChatLinks(record) {
-    if (!archive?.readTask || !record.checkpoints?.some(entry => entry.state.chatSessionIds === undefined)) return record
+    /** @type {Set<string>} */
+    const incomplete = new Set()
+    if (!archive?.readTask || !record.checkpoints?.some(entry => entry.state.chatSessionIds === undefined)) return { record, incomplete }
     const checkpoints = []
     for (const entry of record.checkpoints) {
       if (entry.state.chatSessionIds !== undefined) {
@@ -563,14 +572,22 @@ export function createRoadmapService({
       }
       let recovered = legacyChatLinks.get(entry)
       if (!recovered) {
-        const prefix = await archive.readTask(record.projectId, entry.taskId, entry.seq)
+        let prefix
+        try {
+          prefix = await archive.readTask(record.projectId, entry.taskId, entry.seq)
+        } catch (error) {
+          logger?.warn?.(`roadmap-board: cannot recover chat links of ${entry.taskId}: ${String(error?.message ?? error)}`)
+          incomplete.add(entry.taskId)
+          checkpoints.push(entry)
+          continue
+        }
         const replayed = fold(prefix.filter(event => event.taskId === entry.taskId && event.seq <= entry.seq)).get(entry.taskId)
         recovered = replayed ? { ...entry, state: { ...entry.state, chatSessionIds: replayed.chatSessionIds ?? [] } } : entry
         legacyChatLinks.set(entry, recovered)
       }
       checkpoints.push(recovered)
     }
-    return { ...record, checkpoints }
+    return { record: { ...record, checkpoints }, incomplete }
   }
 
   /**
@@ -588,13 +605,15 @@ export function createRoadmapService({
    * @returns {Promise<BoardView>}
    */
   async function persist(projectId, appended, telemetry) {
-    const current = await restoreChatLinks(requireRecord(projectId))
+    const { record: current, incomplete } = await restoreChatLinks(requireRecord(projectId))
     const events = [...current.events, ...appended]
     const checkpoints = new Map((current.checkpoints ?? []).map(entry => [entry.taskId, entry]))
     if (archive) {
       for (const [taskId, state] of fold(events, current.checkpoints)) {
         // Active tasks keep their full history; only a completed task is compacted.
         if (state.status !== 'done' || state.events.length <= TIMELINE_LIMIT) continue
+        // Never fold fallback links into a new checkpoint as if they were the full history.
+        if (incomplete.has(taskId)) throw new RoadmapError('unavailable', `Cannot recover the archived chat links of ${taskId}; retry later.`, 503)
         const prefix = state.events.slice(0, -TIMELINE_LIMIT)
         const previous = checkpoints.get(taskId)
         // Fold the removed prefix on top of the previous checkpoint; its state
@@ -662,8 +681,8 @@ export function createRoadmapService({
         if (event.kind === 'reopen' && event.sessionId && archive?.readTask) {
           const checkpoint = record.checkpoints?.find(entry => entry.taskId === event.taskId)
           const state = fold(candidateEvents, record.checkpoints).get(event.taskId)
-          // A hand-written ledger can legally fold a reopen to a different session.
-          // Its raw claim may be archived but not be the checkpoint's cached one.
+          // The fold only accepts a reopen to the last claimant, but a legacy checkpoint
+          // may cache no claim metadata for it; its raw claim is then only in the archive.
           if (checkpoint && !findRawClaim(state.events, event.sessionId) && !checkpointClaim(checkpoint, event.sessionId)) {
             const prefix = await archive.readTask(projectId, event.taskId, checkpoint.seq)
             context = { ...context, reopenClaim: findRawClaim(prefix, event.sessionId) }
@@ -755,7 +774,10 @@ export function createRoadmapService({
     // Throttled miss after a miss: keep the error without another file read.
     if (!force && head === null && state.view.errors.some((error) => error.code === 'roadmap-missing')) return state.view
 
-    return publish(projectId, viewOf(await restoreChatLinks(record), await readRoadmap(record)))
+    const { record: hydrated, incomplete } = await restoreChatLinks(record)
+    // An incomplete recovery must not throttle the next refresh, so it retries.
+    if (incomplete.size) state.headChecked = false
+    return publish(projectId, viewOf(hydrated, await readRoadmap(record)))
   }
 
   /**
@@ -1061,7 +1083,7 @@ export function createRoadmapService({
     async readView(projectId) {
       const record = requireRecord(projectId)
       const telemetry = await readRoadmap(record)
-      return { ...viewOf(await restoreChatLinks(record), telemetry), feedbackMarkers: telemetry.missing ? [] : [...(telemetry.parsed.feedbackMarkers ?? [])] }
+      return { ...viewOf((await restoreChatLinks(record)).record, telemetry), feedbackMarkers: telemetry.missing ? [] : [...(telemetry.parsed.feedbackMarkers ?? [])] }
     },
 
     /**
@@ -1137,7 +1159,7 @@ export function createRoadmapService({
         await table.put(projectId, next)
         const state = liveOf(projectId)
         state.headChecked = false
-        return publish(projectId, viewOf(next, await readRoadmap(next)))
+        return publish(projectId, viewOf((await restoreChatLinks(next)).record, await readRoadmap(next)))
       })
     },
 
