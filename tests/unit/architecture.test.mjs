@@ -163,7 +163,7 @@ const LINE_LIMIT = 600
 const LEGACY_CAPS = new Map([
   ['src/core/service.mjs', 1366],
   ['client/630-task-chat.js', 971],
-  ['client/600-components.js', 899],
+  ['client/600-components.js', 898],
   ['client/610-milestone-feedback-ui.js', 832],
   ['src/core/git.mjs', 687],
 ])
