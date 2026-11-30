@@ -1,0 +1,78 @@
+/**
+ * Build roadmap proposals (spec 2026-12-01-master-agent §4): render the edit,
+ * validate it, and record what Confirm must find unchanged — the base commit,
+ * the file's hash and the hash of the exact text it will write.
+ */
+import { createHash } from 'node:crypto'
+import { fail } from './errors.mjs'
+import { addMilestone, dropMilestone, lineDiff, restoreMilestone, validateEdit } from './roadmap-edit.mjs'
+
+export const sha = text => createHash('sha256').update(text, 'utf8').digest('hex')
+export const ROADMAP_KINDS = Object.freeze(['milestone-add', 'milestone-drop', 'milestone-restore'])
+const CLAIMED = new Set(['in_progress', 'blocked', 'review'])
+const today = now => new Date(now()).toISOString().slice(0, 10)
+
+/**
+ * Re-run the edit for `payload` on `text` and return the text to write, exactly
+ * as the edit renders it. Deterministic, so Confirm can recompute it.
+ * Edit errors are already `proposal-invalid`.
+ */
+export function editRoadmap(text, kind, payload) {
+  if (kind === 'milestone-add') return addMilestone(text, payload).text
+  if (kind === 'milestone-drop') return dropMilestone(text, payload?.milestoneId, { date: payload?.date, reason: payload?.reason }).text
+  if (kind === 'milestone-restore') return restoreMilestone(text, payload?.milestoneId).text
+  throw fail('proposal-invalid', `Unknown roadmap proposal kind ${String(kind)}; use ${ROADMAP_KINDS.join(', ')}.`)
+}
+
+/** Why the file's line endings cannot be kept by an edit, or null: mixed CRLF and LF, or a lone CR. */
+export function lineEndingProblem(text) {
+  const lone = /\r(?!\n)/.test(text)
+  const mixed = text.includes('\r\n') && /(^|[^\r])\n/.test(text)
+  if (!lone && !mixed) return null
+  return `ROADMAP.md has ${lone ? 'a lone carriage return' : 'mixed CRLF and LF line endings'}; normalize the file's line endings first.`
+}
+
+function payloadOf(kind, input, now) {
+  if (kind === 'milestone-add') return { title: input.title, goal: input.goal ?? '', tasks: input.tasks }
+  if (kind === 'milestone-drop') return { milestoneId: input.milestoneId, reason: input.reason, date: today(now) }
+  return { milestoneId: input.milestoneId }
+}
+
+/** Claimed tasks of the dropped milestone and tasks elsewhere that depend on it. */
+function dropWarnings(view, milestoneId) {
+  const warnings = []
+  const milestone = view?.milestones?.find(m => m.id === milestoneId)
+  for (const task of milestone?.tasks ?? []) {
+    if (CLAIMED.has(task.status)) warnings.push(`${task.id} is ${task.status}${task.claim ? ` (session ${task.claim.sessionId})` : ''}; its claim is not released.`)
+  }
+  const ids = new Set((milestone?.tasks ?? []).map(task => task.id))
+  for (const other of view?.milestones ?? []) {
+    if (other.id === milestoneId) continue
+    for (const task of other.tasks) if ((task.depends ?? []).some(dep => ids.has(dep))) warnings.push(`${task.id} depends on a task of ${milestoneId}.`)
+  }
+  return warnings
+}
+
+/**
+ * @param {{ file: { commit: string, text: string }|null, view: object, kind: string, input: object, now: () => number, edit?: typeof editRoadmap }} args
+ * @returns {{ kind, payload, summary, diff, baseCommit, fileHash, afterHash, warnings: string[] }}
+ */
+export function roadmapProposal({ file, view, kind, input, now, edit = editRoadmap }) {
+  if (!ROADMAP_KINDS.includes(kind)) throw fail('proposal-invalid', `Unknown roadmap proposal kind ${String(kind)}; use ${ROADMAP_KINDS.join(', ')}.`)
+  if (file === null || file === undefined) throw fail('proposal-invalid', 'ROADMAP.md is missing on the base branch.')
+  const endings = lineEndingProblem(file.text)
+  if (endings !== null) throw fail('proposal-invalid', endings)
+  const payload = payloadOf(kind, input ?? {}, now)
+  const after = edit(file.text, kind, payload)
+  const problems = validateEdit(file.text, after)
+  if (problems.length > 0) throw fail('proposal-invalid', `The change would break ROADMAP.md: ${problems.join('; ')}`)
+  const diff = lineDiff(file.text, after)
+  if (diff === '') throw fail('proposal-invalid', 'The change changes nothing in ROADMAP.md.')
+  const summary = kind === 'milestone-add'
+    ? `Add milestone "${String(payload.title).trim()}" with ${payload.tasks.length} task(s)`
+    : kind === 'milestone-drop' ? `Drop ${payload.milestoneId}: ${String(payload.reason).trim()}` : `Restore ${payload.milestoneId}`
+  return {
+    kind, payload, summary, diff, baseCommit: file.commit, fileHash: sha(file.text), afterHash: sha(after),
+    warnings: kind === 'milestone-drop' ? dropWarnings(view, payload.milestoneId) : [],
+  }
+}

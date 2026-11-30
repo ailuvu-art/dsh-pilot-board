@@ -1,8 +1,8 @@
 # master — Master agent session and read tools
 
-Roadmap task: M10.2 · Code: src/features/master/ · Design: docs/superpowers/specs/2026-12-01-master-agent-design.md (§3 tools, §5 session)
+Roadmap tasks: M10.2 (session, read tools), M10.3 (roadmap proposals) · Code: src/features/master/ · Design: docs/superpowers/specs/2026-12-01-master-agent-design.md (§3 tools, §5 session)
 
-The Master is one persistent DSH chat per project, opened from the board, that reads the whole board and (from M10.3) proposes roadmap and agent changes the human confirms. This task adds the session, its model selection and the read tools. Proposal tools and routes arrive in M10.3 (roadmap) and M10.4 (agents and supervision); the board pane arrives in M10.5.
+The Master is one persistent DSH chat per project, opened from the board, that reads the whole board and (from M10.3) proposes roadmap and agent changes the human confirms. M10.2 added the session, its model selection and the read tools; M10.3 adds roadmap proposals (add, drop, restore a milestone) and the Confirm / Reject routes. Agent and model proposals and supervision arrive in M10.4; the board pane arrives in M10.5.
 
 ## Session lifecycle
 
@@ -31,6 +31,49 @@ All `master_*` tools answer only the project's registered Master session: the ca
 | `master_activity` | For each claimed task (`in_progress`, `blocked`, `review`), its agent tree: session id, name, preset, `provider/model/effort` (`model?` when unknown), working or idle; sub-agents indented. |
 | `master_list_agents` | Project agents in `.agent/agents`: name, description, mapped route (or DSH default / not assigned), readiness and reason; invalid files with their error. |
 
+## Roadmap proposal tools (M10.3)
+
+The Master never writes files or git. It drafts a change with one of these tools; the service renders the exact edit of `ROADMAP.md` on the base branch, validates it, and stores a `pending` proposal. Nothing changes until the human confirms it on the board. Each tool answers the proposal as text: `Proposal <id> (pending): <summary>`, one `Warning:` line per warning, the unified diff, and a note that the result will be delivered. An invalid draft answers `Error proposal-invalid: …` and stores nothing.
+
+| Tool | Arguments | Edit |
+|---|---|---|
+| `master_propose_milestone_add` | `title`, `goal?`, `tasks[1..30]` of `{ title, description?, done_when, depends? }` | Appends `## M<next>: <title>` with tasks `M<next>.1..n`. `depends` items are existing task ids or `+N` (the N-th task of this draft). The new milestone must read back exactly as rendered, with no new roadmap errors. |
+| `master_propose_milestone_drop` | `milestone_id`, `reason` | Inserts `<!-- roadmap-dropped: YYYY-MM-DD \| <reason> -->` (today, UTC) above the milestone heading. |
+| `master_propose_milestone_restore` | `milestone_id` | Removes the milestone's dropped marker line. |
+
+A proposal is refused with `proposal-invalid` when: the kind is unknown; `ROADMAP.md` is missing on the base; the file has mixed CRLF/LF line endings or a lone CR ("normalize the file's line endings first"); the edit is invalid (unknown milestone, already dropped / not dropped, bad text, unknown dependency…); the result has new roadmap errors; or the diff is empty. The edit keeps the file's CRLF endings and BOM, and Confirm writes its text exactly as rendered.
+
+**Drop warnings** (shown on the card, not blocking): each task of the milestone that is `in_progress`, `blocked` or `review` — `M1.1 is in_progress (session w1); its claim is not released.` — and each task of another milestone that depends on one of its tasks — `M2.1 depends on a task of M1.`
+
+### Proposal lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> pending: master_propose_* (valid draft)
+  pending --> applied: Confirm, base unchanged, commit made
+  pending --> stale: Confirm finds the base moved / file changed / Master replaced
+  pending --> stale: New conversation
+  pending --> rejected: Reject
+  pending --> pending: Confirm refused with base-busy
+```
+
+- **pending** — stored with `baseCommit` (the base tip it was drafted on), `fileHash` (sha256 of `ROADMAP.md` there) and `afterHash` (sha256 of the exact text Confirm will write).
+- **applied** — Confirm committed the change. `commit` is the new base commit; `reason` holds any post-commit warning (e.g. the main checkout could not be fast-forwarded).
+- **rejected** — the human rejected it; `reason` is the optional trimmed reason, or `null`.
+- **stale** — closed without writing anything, with a `reason`: the proposal's session is no longer the project's Master ("A newer Master conversation replaced the one that drafted this."), the base branch or `ROADMAP.md` changed since the draft, the edit no longer applies or renders differently, or the branch moved during the commit. New conversation also marks the old session's pending proposals stale. The Master redrafts if the change is still wanted.
+
+Confirm and Reject run on the project's write slot, so racing calls apply or close a proposal once; the loser gets `proposal-closed`.
+
+**Confirm** re-reads `ROADMAP.md` at the base tip, requires the same commit and file hash, recomputes the edit and requires the same `afterHash`, then commits that one file with git plumbing (a scratch index), moves the base branch by compare-and-swap from `baseCommit`, and fast-forwards the clean main checkout. A dirty main tree, a merge/rebase in progress, or a main checkout on another branch or commit refuses with `base-busy`; nothing is written and the proposal stays `pending`. After a commit the board refreshes and republishes.
+
+**Commit message:** `roadmap: <summary>`, where the summary is `Add milestone "<title>" with <n> task(s)`, `Drop <id>: <reason>` or `Restore <id>`. The commit's parent is `baseCommit`; it changes only `ROADMAP.md` (the configured `roadmapPath`).
+
+**Results to the Master session** (delivered as a message; a failed delivery does not fail the action):
+
+- `[Roadmap master] Confirmed: <summary> — applied as <sha7>.` (plus any warning)
+- `[Roadmap master] Proposal <id> (<summary>) is stale: <reason> Redraft it if it is still wanted.`
+- `[Roadmap master] Rejected: <summary> — reason: <reason>. Nothing was changed.` (without the reason part when none was given)
+
 ## HTTP routes
 
 JSON-only like the rest of the API: POST and PUT need `content-type: application/json`, even with an empty body (`{}`); otherwise 415 `unsupported-media-type` and nothing happens.
@@ -41,6 +84,8 @@ JSON-only like the rest of the API: POST and PUT need `content-type: application
 | POST | `/projects/:projectId/master/open` | `{}` | `MasterInfo` (creates the session only when none is stored) |
 | POST | `/projects/:projectId/master/new` | `{}` | `MasterInfo` of the new session |
 | PUT | `/projects/:projectId/master/model` | `{ selection }` | `MasterInfo` with the new `model` |
+| POST | `/projects/:projectId/master/proposals/:proposalId/confirm` | `{}` | `{ proposal }` with `status: 'applied'`; 409 `proposal-stale`, `base-busy` or `proposal-closed`; 404 `unknown-proposal` |
+| POST | `/projects/:projectId/master/proposals/:proposalId/reject` | `{ reason? }` | `{ proposal }` with `status: 'rejected'`; 409 `proposal-closed`; 404 `unknown-proposal` |
 
 `MasterInfo` = `{ sessionId: string|null, previous: string[], state: 'none'|'ready'|'unavailable', reason: string|null, model: Selection, modelPending: boolean, proposals: MasterProposal[] }`. `proposals` is newest first: every `pending` proposal plus only the 10 most recent closed ones (applied, rejected or stale), which is what the pane shows. An unknown project is `unknown-project` (404).
 
@@ -53,11 +98,11 @@ JSON-only like the rest of the API: POST and PUT need `content-type: application
 | `master-model-unavailable` | 409 | A well-formed route that is not in the live catalog, an effort the catalog does not offer, or a route the models port refuses |
 | `master-unavailable` | 503 | DSH sessions or the model catalog are not available on this Host yet, or the project has no main working tree |
 | `master-session-unavailable` | 409 | A session was created but could not be set up; the message names it |
-| `proposal-invalid` | 400 | An invalid proposal or roadmap edit (M10.3) |
-| `proposal-stale` | 409 | The base commit, file or agent changed since the draft; nothing written (M10.3/M10.4) |
+| `proposal-invalid` | 400 | An invalid proposal or roadmap edit, mixed line endings in ROADMAP.md, or an empty diff (M10.3) |
+| `proposal-stale` | 409 | The base commit, file or agent changed since the draft, or a newer Master conversation replaced the drafting session; nothing written (M10.3/M10.4) |
 | `proposal-closed` | 409 | The proposal is already applied, rejected or stale |
 | `unknown-proposal` | 404 | No such proposal in this project |
-| `base-busy` | 409 | Dirty main tree or a merge in progress (M10.3) |
+| `base-busy` | 409 | Dirty main tree, a merge or rebase in progress, or the main checkout not on the base tip; the proposal stays pending (M10.3) |
 | `session-not-supervisable` | 403 | A message or stop targets a session not in a claimed task's activity tree (M10.4) |
 
 ## Storage
