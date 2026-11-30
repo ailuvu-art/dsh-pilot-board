@@ -114,12 +114,12 @@ stateDiagram-v2
 |---|---|---|
 | `claim` | agent | task is `todo`; every `Depends` task is `done`; the calling session holds no other active claim (`in_progress`, `blocked`, or `review`) |
 | `submit` | agent | caller holds the claim; `summary` is non-empty |
-| `block` / `unblock` | agent | caller holds the claim; `block` needs a `reason` |
+| `block` / `unblock` | agent | caller holds the claim; `block` needs a `reason` and takes an optional `needsHumanInput` (`needs_human_input` on the tool, boolean); `true` marks the block as waiting for the human until the next block, unblock or release |
 | `note` | agent | caller holds the claim (any active state) |
 | `approve` | human | task is `review`; clears the claim |
 | `feedback` | human | task is `review`; text non-empty; claim kept |
 | `release` | human | task is `in_progress`, `blocked`, or `review` |
-| `reopen` | human | task is `done`; reassigned to the last claimant's session when it still exists, otherwise moved to `todo` |
+| `reopen` | human | task is `done`; reassigned to the last claimant's session when it still exists, otherwise moved to `todo`. The fold accepts a reopen with a `sessionId` only when it is that last claimant, ignores one with an empty `sessionId`, and never changes `lastClaimant` |
 | `integrate` | human | task is `review` or `done`; records one merge attempt (`outcome` `merged` \| `conflict` \| `check-failed` \| `blocked`, `text`, `commit?`, `detail?`); status unchanged (§10.6) |
 
 Rules enforced inside the service, not only in prompts:
@@ -200,11 +200,13 @@ The follow-up is a user message in the session log, so it is reconstructable fro
 
 ## 8. Board UI (right sidebar tab)
 
-- **Header**: project picker (projects the ledger knows, plus the current session's project), roadmap title, base branch and commit, overall progress bar, "Reload".
+- **Header**: project picker (projects the ledger knows, plus the current session's project), roadmap title, base branch and commit, overall progress bar, and an icon toolbar: **Search** (reveals the search field; `/` focuses it), **Filter** (a popover of milestone chips; its badge counts the active filters and the board shows "Showing N of M tasks" with Clear filters), **Reload**, and, in the compact sidebar only, **Open full board**. Every toolbar button has an accessible name and a matching tooltip.
 - **Milestone rows** (expandable): title, progress bar = done tasks ÷ all tasks, counts of `in_progress`, `review`, `blocked`.
 - **Task cards**: ID and title, status badge, branch/worktree, claimant session link (opens the session), "updated N minutes ago", dependency chips (grey until done).
 - **Review cards**: summary from `submit`, **Approve** and **Feedback** (text box) buttons.
 - **Actions menu** per card: Release, Reopen (when allowed).
+- **Embedded task chat** (docs/superpowers/specs/2026-11-30-embedded-task-chat-design.md): a Kanban card whose task has linked sessions (`chatSessionIds`) shows a **Chat** action. On the full board the chat opens as a right pane beside the board, with Close (below 900 px wide it covers the board); in the compact sidebar it replaces the board, with **Back**. The pane header shows the task id, title and status, and a session selector when more than one session is linked (latest first, the default). The body is the native DSH conversation of the selected session. A failed or unavailable chat shows a localized error with **Retry** (retains the session again) and **Open in DSH** (opens the session in DSH). Closing the chat returns to the board: the drawer selection and filters survive; the scroll is restored only when the pane hid the board. **Approve & Merge** in the pane waits for M8.2's consent contract (tokenized confirmation) to land on the base branch; until then it is not offered.
+- **Needs your input**: a task blocked with `needs_human_input` shows a "Needs your input" text badge on its card, in the attention strip and in its drawer; the badge opens that task's chat, or says there is no chat when none is linked. The badge is never inferred from the blocker text.
 - **Timeline**: per task inside the card, and a project-wide view (newest first, filter by milestone).
 - **Feedback inbox** (§10.2): every milestone row has an inbox entry with its pending count (one `GET /projects/:projectId/feedback` per board view); a `done` task card offers Give feedback with the task pre-filled. Pending/History views, link, close with a reason, create follow-up (prepare, publication instructions, Check publication, Regenerate on collision, Cancel draft). A link forces `POST /reload`. Multi-line done criteria render one line per criterion.
 - **Errors**: validation errors from §4 at the top, with line numbers.
@@ -239,6 +241,7 @@ interface LedgerEvent {
   outcome?: 'merged' | 'conflict' | 'check-failed' | 'blocked'   // integrate only
   commit?: string                  // integrate: full sha of the merge (or base head when already merged)
   detail?: string                  // integrate: conflicts, check output or cleanup notes, ≤ 4000 chars (end kept)
+  needsHumanInput?: true           // block only: the agent set needs_human_input; absent otherwise
   at: number                       // epoch ms
 }
 ```
@@ -297,6 +300,7 @@ interface TaskView {
   id; title; description; doneWhen: string | null; depends: string[]
   status: 'todo' | 'in_progress' | 'blocked' | 'review' | 'done'
   claim: { sessionId; worktree; branch; at } | null
+  chatSessionIds: string[]         // the active claimant first, then earlier claimants by most recent claim, no duplicates; [] when never claimed
   lastSummary: string | null
   blockerReason: string | null     // the current block's reason, only while blocked
   needsHumanInput: boolean         // only while blocked by a block marked needs_human_input; never inferred from text
@@ -476,6 +480,11 @@ Verified in the installed DSH source (0.2.2-rc.5) or in the working `dsh-working
 - Turn end: `ctx.on('session/event', (session, event) => …, { global: true })`, `event.type === 'turn/end'`, `event.data.reason.kind`.
 - Archive: `workspace/session-archived` event.
 - Right sidebar: `sidebar.right.pane.tab` slot + `ctx.sidebarRightTabs.register`.
+- Embedded task chat (Client):
+  - Each board entry declares one session-scoped child slot: `roadmap.task.conversation` on the `main` panel, `roadmap.task.conversation.sidebar` on `sidebar.right.pane.tab` (`children: { [slot]: { kind: 'single', scope: 'session' } }`; a slot has exactly one declarer). The renderer injects `SessionProvider` and `renderSlot`; the pane wraps the slot in `SessionProvider` for the selected session, never the surrounding one.
+  - The child slot body renders DSH's `conversation.content` factory (`variant: 'embedded'`) with its `views` slot fixed to the chat view.
+  - The target session is held with `ctx.sessions.retain(sessionId, { source: 'roadmap-task-chat', signal })` and released on switch, close and unmount.
+  - `sessions` is resolved lazily per open through `ctx.get('sessions')` and is **not** in the Client `inject` list: this Cordis has no optional inject, so a required one would hold the whole board in a shell without it. A missing service is an explicit error in the pane.
 
 All verified in S0; evidence in `docs/DSH-API.md`. Still to check in a browser: `ctx.uiWorkspace.openSession(sessionId)` for the claimant link.
 
@@ -525,3 +534,4 @@ tests/                 node --test: parser, ledger fold, service, tools, api
 | — | Source of milestones/tasks | `ROADMAP.md` in the repo; format defined here |
 | — | States | todo → in_progress → review → done, plus blocked |
 | — | Feedback | Sent to the claimant session and moves the task back to in_progress |
+| — | `reopen` fold rule (embedded task chat) | Stricter: a reopen with a `sessionId` is accepted only for the task's last claimant, a reopen with an empty `sessionId` is ignored, and reopen no longer sets `lastClaimant` (only a claim does), so a reopen cannot add a session to `chatSessionIds` (§5) |
