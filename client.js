@@ -161,6 +161,8 @@ window.__ModuleLoader__.load({
         "connection.offline": "Offline",
         "dropped.title": "Dropped milestones ({count})",
         "dropped.meta": "dropped {date}: {reason}",
+        "dropped.dependency": "Depends on dropped {ids}",
+        "error.milestone-dropped": "This task's milestone was dropped; restore the milestone first.",
         "error.reply-conflict": "A different reply was already saved.",
         "error.integration-confirmation-required": "The merge details changed. Review the confirmation again.",
         "error.integration-running": "Another task is being merged; wait for it to finish.",
@@ -653,6 +655,8 @@ window.__ModuleLoader__.load({
         "connection.offline": "Mất kết nối",
         "dropped.title": "Milestone đã bỏ ({count})",
         "dropped.meta": "bỏ ngày {date}: {reason}",
+        "dropped.dependency": "Phụ thuộc task đã bỏ {ids}",
+        "error.milestone-dropped": "Milestone của task này đã bị bỏ; hãy khôi phục milestone trước.",
         "error.reply-conflict": "Một câu trả lời khác đã được lưu.",
         "error.integration-confirmation-required": "Thông tin merge đã thay đổi. Hãy xem lại bước xác nhận.",
         "error.integration-running": "Đang merge một task khác; hãy chờ xong.",
@@ -2737,7 +2741,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-st-blocked{color:var(--dsw-alias-state-error-primary)}
 .rb-st-done{color:var(--dsw-alias-state-success-primary)}
 .rb-st-dropped{color:var(--dsw-alias-label-tertiary)}
-.rb-dropped{margin:8px 12px;flex:none}.rb-dropped-list{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}.rb-dropped-open .rb-kb-glyph{transform:rotate(90deg)}
+.rb-dropped{margin:8px 12px;flex:none}.rb-dropped-list{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}.rb-dropped-open .rb-kb-glyph{transform:rotate(90deg)}.rb-kb-flag-dropped{color:var(--dsw-alias-state-warn-primary)}
 .rb-dot{display:inline-block;width:6px;height:6px;border-radius:999px;flex:none;background:currentColor}
 .rb-counts{display:inline-flex;gap:6px;flex-wrap:wrap;font-size:11px}
 .rb-count{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
@@ -4804,6 +4808,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * question and revision lists. Removed tasks (ledger state ROADMAP.md no
      * longer lists) are not on the board. Column `totals`, milestone `chips`
      * and `total` ignore the filters; `columns` and `shown` apply them.
+     * `progress` counts done/all tasks of milestones that are not dropped.
      * @param {any} view
      * @param {{ query?: string, hidden?: Iterable<string>, questions?: any[], revisions?: any[] }} [filters]
      */
@@ -4819,6 +4824,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const cards = new Map()
       let shown = 0
       let total = 0
+      const progress = { done: 0, total: 0 }
       // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
       validMilestones(view).forEach((milestone, position) => {
         const dropped = milestone.dropped !== null && milestone.dropped !== undefined
@@ -4831,6 +4837,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
           done: tasks.filter(task => task.status === 'done').length, total: tasks.length,
           hidden: hiddenSet.has(milestone.id),
         })
+        if (!dropped) {
+          progress.total += tasks.length
+          progress.done += tasks.filter(task => task.status === 'done').length
+        }
         for (const task of tasks) {
           const column = kanbanColumn(task, index)
           totals[column] += 1
@@ -4842,6 +4852,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
               revisions: undecided.get(task.id) ?? 0,
               blocked: task.status === 'blocked',
               waiting: column === 'locked' ? waitingOn(task, index) : [],
+              droppedDeps: (Array.isArray(task.depends) ? task.depends : []).filter(id => index.get(id)?.status === 'dropped'),
             },
           }
           cards.set(task.id, card)
@@ -4850,7 +4861,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           columns[column].push(card)
         }
       })
-      return { index, columns, totals, chips, cards, shown, total }
+      return { index, columns, totals, chips, cards, shown, total, progress }
     }
 
     /** The project to show: the remembered one while it is still known, else the first. */
@@ -5016,6 +5027,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
           key: 'w', className: 'rb-kb-flag rb-kb-flag-waiting', title: t('kanban.flag.waiting', { ids: flags.waiting.join(', ') }),
         }, h(Glyph, { name: 'lock', size: 11 }),
         t('kanban.flag.waiting', { ids: moreWaiting > 0 ? `${shownWaiting} ${t('kanban.flag.more', { count: moreWaiting })}` : shownWaiting })))
+      }
+      if (flags.droppedDeps?.length > 0) {
+        const label = t('dropped.dependency', { ids: flags.droppedDeps.join(', ') })
+        flagNodes.push(h('span', { key: 'd', className: 'rb-kb-flag rb-kb-flag-dropped', title: label }, label))
       }
       let action = null
       if (column === 'ready' && typeof onStart === 'function') {
@@ -5579,8 +5594,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         : [{ projectId, repoName: String(view?.project?.repoName ?? '') }, ...projects]
       const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
       const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
-      const done = model.totals.done
-      const percent = model.total === 0 ? 0 : Math.round((done / model.total) * 100)
+      const { done, total } = model.progress
+      const percent = total === 0 ? 0 : Math.round((done / total) * 100)
       const summary = KANBAN_COLUMNS.map(id => `${t(`kanban.column.${id}`)} ${model.totals[id]}`).join(', ')
       const commit = shortCommit(view?.project?.baseCommit)
       return h('div', { className: 'rb-kb-top' },
@@ -5603,7 +5618,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           [...KANBAN_COLUMNS].reverse().map(id => (model.totals[id] > 0
             ? h('span', { key: id, className: `rb-kb-c-${id}`, style: { flex: `${model.totals[id]} 1 0` } })
             : null))),
-        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total: model.total, percent })),
+        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total, percent })),
         children)
     }
 

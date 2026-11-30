@@ -1,4 +1,6 @@
 {
   "dropped.title": "Milestone đã bỏ ({count})",
-  "dropped.meta": "bỏ ngày {date}: {reason}"
+  "dropped.meta": "bỏ ngày {date}: {reason}",
+  "dropped.dependency": "Phụ thuộc task đã bỏ {ids}",
+  "error.milestone-dropped": "Milestone của task này đã bị bỏ; hãy khôi phục milestone trước."
 }

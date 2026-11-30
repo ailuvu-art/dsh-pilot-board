@@ -291,8 +291,8 @@
         : [{ projectId, repoName: String(view?.project?.repoName ?? '') }, ...projects]
       const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
       const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
-      const done = model.totals.done
-      const percent = model.total === 0 ? 0 : Math.round((done / model.total) * 100)
+      const { done, total } = model.progress
+      const percent = total === 0 ? 0 : Math.round((done / total) * 100)
       const summary = KANBAN_COLUMNS.map(id => `${t(`kanban.column.${id}`)} ${model.totals[id]}`).join(', ')
       const commit = shortCommit(view?.project?.baseCommit)
       return h('div', { className: 'rb-kb-top' },
@@ -315,7 +315,7 @@
           [...KANBAN_COLUMNS].reverse().map(id => (model.totals[id] > 0
             ? h('span', { key: id, className: `rb-kb-c-${id}`, style: { flex: `${model.totals[id]} 1 0` } })
             : null))),
-        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total: model.total, percent })),
+        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total, percent })),
         children)
     }
 

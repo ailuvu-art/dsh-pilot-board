@@ -106,6 +106,8 @@
   "connection.offline": "Mất kết nối",
   "dropped.title": "Milestone đã bỏ ({count})",
   "dropped.meta": "bỏ ngày {date}: {reason}",
+  "dropped.dependency": "Phụ thuộc task đã bỏ {ids}",
+  "error.milestone-dropped": "Milestone của task này đã bị bỏ; hãy khôi phục milestone trước.",
   "error.reply-conflict": "Một câu trả lời khác đã được lưu.",
   "error.integration-confirmation-required": "Thông tin merge đã thay đổi. Hãy xem lại bước xác nhận.",
   "error.integration-running": "Đang merge một task khác; hãy chờ xong.",

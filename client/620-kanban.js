@@ -66,6 +66,7 @@
      * question and revision lists. Removed tasks (ledger state ROADMAP.md no
      * longer lists) are not on the board. Column `totals`, milestone `chips`
      * and `total` ignore the filters; `columns` and `shown` apply them.
+     * `progress` counts done/all tasks of milestones that are not dropped.
      * @param {any} view
      * @param {{ query?: string, hidden?: Iterable<string>, questions?: any[], revisions?: any[] }} [filters]
      */
@@ -81,6 +82,7 @@
       const cards = new Map()
       let shown = 0
       let total = 0
+      const progress = { done: 0, total: 0 }
       // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
       validMilestones(view).forEach((milestone, position) => {
         const dropped = milestone.dropped !== null && milestone.dropped !== undefined
@@ -93,6 +95,10 @@
           done: tasks.filter(task => task.status === 'done').length, total: tasks.length,
           hidden: hiddenSet.has(milestone.id),
         })
+        if (!dropped) {
+          progress.total += tasks.length
+          progress.done += tasks.filter(task => task.status === 'done').length
+        }
         for (const task of tasks) {
           const column = kanbanColumn(task, index)
           totals[column] += 1
@@ -104,6 +110,7 @@
               revisions: undecided.get(task.id) ?? 0,
               blocked: task.status === 'blocked',
               waiting: column === 'locked' ? waitingOn(task, index) : [],
+              droppedDeps: (Array.isArray(task.depends) ? task.depends : []).filter(id => index.get(id)?.status === 'dropped'),
             },
           }
           cards.set(task.id, card)
@@ -112,7 +119,7 @@
           columns[column].push(card)
         }
       })
-      return { index, columns, totals, chips, cards, shown, total }
+      return { index, columns, totals, chips, cards, shown, total, progress }
     }
 
     /** The project to show: the remembered one while it is still known, else the first. */
@@ -278,6 +285,10 @@
           key: 'w', className: 'rb-kb-flag rb-kb-flag-waiting', title: t('kanban.flag.waiting', { ids: flags.waiting.join(', ') }),
         }, h(Glyph, { name: 'lock', size: 11 }),
         t('kanban.flag.waiting', { ids: moreWaiting > 0 ? `${shownWaiting} ${t('kanban.flag.more', { count: moreWaiting })}` : shownWaiting })))
+      }
+      if (flags.droppedDeps?.length > 0) {
+        const label = t('dropped.dependency', { ids: flags.droppedDeps.join(', ') })
+        flagNodes.push(h('span', { key: 'd', className: 'rb-kb-flag rb-kb-flag-dropped', title: label }, label))
       }
       let action = null
       if (column === 'ready' && typeof onStart === 'function') {

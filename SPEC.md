@@ -157,7 +157,7 @@ All tools resolve the project from the calling session's working directory. They
 
 - The claim records `sessionId`, worktree path (repository toplevel of the caller), branch (`git branch --show-current`, or `HEAD@<sha7>` when detached), and time.
 - Results are plain text, bounded to `toolResultMaxChars` (config, default 6000), never raw JSON.
-- Errors use stable codes: `not-a-project`, `roadmap-invalid`, `unknown-task`, `already-claimed`, `dependencies-open`, `session-has-claim`, `not-claim-holder`, `invalid-transition`.
+- Errors use stable codes: `not-a-project`, `roadmap-invalid`, `unknown-task`, `already-claimed`, `dependencies-open`, `session-has-claim`, `not-claim-holder`, `invalid-transition`, `milestone-dropped` (409: the task's milestone is dropped, restore it first; see [docs/features/dropped-milestones.md](docs/features/dropped-milestones.md)).
 - Start a task (§10.1) adds these codes (`STATUS_BY_CODE` in `src/core/errors.mjs`):
 
   | Code | HTTP | When |
@@ -290,6 +290,7 @@ interface BoardView {              // the one payload for REST and SSE
   title: string | null
   errors: { code: string; message: string; line?: number }[]
   milestones: { id; title; description; progress: { done: number; total: number };
+                dropped: { date: string; reason: string } | null;   // roadmap-dropped marker
                 tasks: TaskView[] }[]
   removedTasks: TaskView[]
   updatedAt: number
@@ -298,7 +299,7 @@ interface BoardView {              // the one payload for REST and SSE
 
 interface TaskView {
   id; title; description; doneWhen: string | null; depends: string[]
-  status: 'todo' | 'in_progress' | 'blocked' | 'review' | 'done'
+  status: 'todo' | 'in_progress' | 'blocked' | 'review' | 'done' | 'dropped'   // dropped: todo in a dropped milestone
   claim: { sessionId; worktree; branch; at } | null
   chatSessionIds: string[]         // the active claimant first, then earlier claimants by most recent claim, no duplicates; [] when never claimed
   lastSummary: string | null

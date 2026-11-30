@@ -184,7 +184,7 @@ test('flags: open questions, undecided revisions, blocked, and waiting-for on lo
     { id: 'r3', taskId: 'M2.1', type: 'plan', version: 1, decision: { version: 1, current: { decision: 'request-changes' } } },
   ]
   const model = hooks.kanbanModel(VIEW, { questions, revisions })
-  assert.deepEqual(model.cards.get('M2.1').flags, { questions: 2, revisions: 1, blocked: false, waiting: [] })
+  assert.deepEqual(model.cards.get('M2.1').flags, { questions: 2, revisions: 1, blocked: false, waiting: [], droppedDeps: [] })
   assert.equal(model.cards.get('M2.2').flags.blocked, true)
   assert.deepEqual(model.cards.get('M1.4').flags.waiting, ['M1.3', 'M2.1'])
   assert.deepEqual(model.cards.get('M2.3').flags.waiting, ['M9.9'])

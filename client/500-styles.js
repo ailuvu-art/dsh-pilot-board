@@ -45,7 +45,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-st-blocked{color:var(--dsw-alias-state-error-primary)}
 .rb-st-done{color:var(--dsw-alias-state-success-primary)}
 .rb-st-dropped{color:var(--dsw-alias-label-tertiary)}
-.rb-dropped{margin:8px 12px;flex:none}.rb-dropped-list{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}.rb-dropped-open .rb-kb-glyph{transform:rotate(90deg)}
+.rb-dropped{margin:8px 12px;flex:none}.rb-dropped-list{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}.rb-dropped-open .rb-kb-glyph{transform:rotate(90deg)}.rb-kb-flag-dropped{color:var(--dsw-alias-state-warn-primary)}
 .rb-dot{display:inline-block;width:6px;height:6px;border-radius:999px;flex:none;background:currentColor}
 .rb-counts{display:inline-flex;gap:6px;flex-wrap:wrap;font-size:11px}
 .rb-count{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}

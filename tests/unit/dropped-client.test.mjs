@@ -138,3 +138,32 @@ test('the dropped copy exists in en and vi', () => {
     assert.match(locales[lang]['dropped.meta'], /\{date\}.*\{reason\}/)
   }
 })
+
+test('header progress counts only milestones that are not dropped', () => {
+  const mixed = {
+    ...view,
+    milestones: [view.milestones[0], { id: 'M4', title: 'Dropped busy', progress: { done: 1, total: 2 }, dropped: { date: '2026-12-01', reason: 'scope' },
+      tasks: [{ id: 'M4.1', title: 'shipped', status: 'done', depends: [] }, { id: 'M4.2', title: 'busy', status: 'in_progress', depends: [], claim: { sessionId: 's' } }] }],
+  }
+  const model = hooks.kanbanModel(mixed, {})
+  assert.deepEqual(model.progress, { done: 1, total: 2 })
+  assert.equal(model.total, 4)
+})
+
+test('a task depending on a dropped task carries a dropped-dependency warning', () => {
+  const t = (key, vars) => `${key}${vars ? JSON.stringify(vars) : ''}`
+  const deps = { ...view, milestones: [{ ...view.milestones[0], tasks: [...view.milestones[0].tasks,
+    { id: 'M1.3', title: 'needs gone', status: 'todo', depends: ['M1.1', 'M2.1'] }] }, view.milestones[1]] }
+  const model = hooks.kanbanModel(deps, {})
+  const card = model.cards.get('M1.3')
+  assert.deepEqual(card.flags.droppedDeps, ['M2.1'])
+  assert.deepEqual(model.cards.get('M1.2').flags.droppedDeps, [])
+  assert.match(JSON.stringify(hooks.kanbanCard({ card, t, onOpen: () => {} })), /dropped\.dependency\{\\"ids\\":\\"M2\.1\\"\}/)
+})
+
+test('the dropped-dependency and milestone-dropped error copy exist in en and vi', () => {
+  for (const lang of ['en', 'vi']) {
+    assert.match(locales[lang]['dropped.dependency'], /\{ids\}/)
+    assert.equal(typeof locales[lang]['error.milestone-dropped'], 'string')
+  }
+})
