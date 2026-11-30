@@ -129,7 +129,7 @@ const hookNames = [
   'useCallback', 'useEffect', 'useMemo', 'useRef', 'useState', 'useSyncExternalStore',
   'useLayoutEffect', 'useId', 'useTransition', 'useDeferredValue', 'useContext', 'useReducer',
 ]
-/** A class-component base: enough for an error boundary rendered by `deepRender`. */
+/** A class-component base: enough for an error boundary rendered by `boundaryHost`. */
 class StubComponent {
   constructor(props) {
     this.props = props
@@ -3899,28 +3899,128 @@ function paneHarness(props) {
 }
 
 /**
- * Render a tree to host elements: function components are called, class
- * components instantiated, and a render error inside a class with
- * `getDerivedStateFromError` is caught there, as React's boundary does.
+ * A React-like committer for class boundaries whose instances PERSIST across
+ * commits (one per class and key), as React keeps a mounted boundary: its
+ * props update, `componentDidUpdate(previous)` runs after each re-render (a
+ * `setState` there re-renders synchronously), and an instance missing from a
+ * commit is unmounted. Function components are called; a render error inside
+ * a class with `getDerivedStateFromError` is caught there, then
+ * `componentDidCatch` runs.
  */
-function deepRender(node) {
-  if (Array.isArray(node)) return node.map(deepRender)
-  if (node === null || typeof node !== 'object' || !('type' in node)) return node
-  const { type, props } = node
-  if (typeof type === 'function' && type.prototype?.isReactComponent) {
-    const instance = new type(props)
+function boundaryHost() {
+  const instances = new Map()
+  let seen = new Set()
+  const renderInstance = (instance) => {
     try {
-      return deepRender(instance.render())
+      return mount(instance.render())
     } catch (error) {
+      const type = instance.constructor
       if (typeof type.getDerivedStateFromError !== 'function') throw error
       instance.state = { ...instance.state, ...type.getDerivedStateFromError(error) }
       instance.componentDidCatch?.(error, {})
-      return deepRender(instance.render())
+      return mount(instance.render())
     }
   }
-  if (typeof type === 'function') return deepRender(type(props ?? {}))
-  return { type, props: { ...props, children: deepRender(props?.children) } }
+  function mount(node) {
+    if (Array.isArray(node)) return node.map(mount)
+    if (node === null || typeof node !== 'object' || !('type' in node)) return node
+    const { type, props } = node
+    if (typeof type === 'function' && type.prototype?.isReactComponent) {
+      const key = `${type.name}:${props?.key ?? ''}`
+      seen.add(key)
+      let instance = instances.get(key)
+      const previous = instance?.props
+      if (instance === undefined) {
+        instance = new type(props)
+        instances.set(key, instance)
+      } else {
+        instance.props = props
+      }
+      let out = renderInstance(instance)
+      if (previous !== undefined) {
+        const before = instance.state
+        instance.componentDidUpdate?.(previous, before)
+        if (instance.state !== before) out = renderInstance(instance)
+      }
+      return out
+    }
+    if (typeof type === 'function') return mount(type(props ?? {}))
+    return { type, props: { ...props, children: mount(props?.children) } }
+  }
+  return {
+    instances,
+    commit(tree) {
+      seen = new Set()
+      const out = mount(tree)
+      for (const key of [...instances.keys()]) if (!seen.has(key)) instances.delete(key)
+      return out
+    },
+  }
 }
+
+/**
+ * A TaskChatPane committed through `boundaryHost` (boundaries persist), with
+ * the hook harness's effects flushed after each commit, as React runs passive
+ * effects after the commit. `update()` drives one user-visible update to rest.
+ */
+function mountedPane(props) {
+  const harness = hookHarness()
+  const host = boundaryHost()
+  const pane = {
+    harness,
+    host,
+    /** The host tree of the last commit. */
+    committed: null,
+    commit() {
+      pane.committed = host.commit(harness.render(() => hooks.taskChatPane(props)))
+      return pane.committed
+    },
+    update() {
+      for (let i = 0; i < 4; i += 1) {
+        pane.commit()
+        harness.flush()
+      }
+      return pane.commit()
+    },
+  }
+  return pane
+}
+
+/**
+ * Sessions whose provider throws for an ended reference (and for a released
+ * one, as DSH's binding does); every release records whether a provider for
+ * that reference was in the last commit.
+ */
+function crashingChat(pane) {
+  const sessions = fakeSessions()
+  const ended = new Set()
+  const references = []
+  const providerAtRelease = []
+  const original = sessions.retain
+  sessions.retain = (target, options) => {
+    const reference = original.call(sessions, target, options)
+    const release = reference.release
+    reference.released = 0
+    reference.release = () => {
+      reference.released += 1
+      providerAtRelease.push(walk(pane().committed).some(node => node.type === 'x-provider' && node.props.session === reference))
+      release()
+    }
+    references.push(reference)
+    return reference
+  }
+  function Provider({ session, children }) {
+    if (session === null || session === undefined || session.released > 0) throw new Error('session binding read after release')
+    if (ended.has(session)) throw new Error('session ended: binding gone')
+    return { type: 'x-provider', props: { session, children } }
+  }
+  const { chat } = chatHost(sessions, { SessionProvider: Provider })
+  return { sessions, chat, ended, references, providerAtRelease }
+}
+
+const held = sessions => sessions.retained.length - sessions.released.length
+const providersIn = tree => walk(tree).filter(node => node.type === 'x-provider').map(node => node.props.session)
+const buttonIn = (tree, label) => walk(tree).find(node => node.type === 'button' && textOf(node) === label)
 
 test('chat pane: header, default session index 0, explicit SessionProvider target, switch releases', async () => {
   const t = translate(locales.en)
@@ -4179,49 +4279,103 @@ test('chat pane: a rejected open unmounts the provider before it releases the re
   assert.equal(walk(pane.committed).some(node => node.type === chat.SessionProvider), false)
 })
 
+const CRASHED = t => new RegExp(t('chat.error.crashed').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+
 test('chat pane: a throw inside the provider subtree shows the pane error UI, not a crash', async () => {
   const t = translate(locales.en)
-  const sessions = fakeSessions()
-  function EndedProvider() { throw new Error('session binding read after release') }
-  const { chat } = chatHost(sessions, { SessionProvider: EndedProvider })
+  let pane
+  const { sessions, chat, ended, references, providerAtRelease } = crashingChat(() => pane)
   const opened = []
-  const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async (id) => { opened.push(id); return { ok: true } }, onClose() {}, t })
-  let html
+  pane = mountedPane({ task: chatTask(['sess-a']), chat, openSession: async (id) => { opened.push(id); return { ok: true } }, onClose() {}, t })
+  let tree
   const warnings = await withWarnings(() => {
-    html = deepRender(pane.render())
+    pane.update()
+    ended.add(references[0])
+    tree = pane.update()
   })
-  const text = textOf(html)
+  const text = textOf(tree)
   assert.match(text, /M2\.1/, 'the pane header (and so the board around it) still renders')
-  assert.match(text, new RegExp(t('chat.error.crashed').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-  assert.doesNotMatch(text, /binding read after release/, 'raw internal text is not shown')
-  assert.ok(warnings.some(args => args.some(arg => arg instanceof Error && /binding read/.test(arg.message))), 'the raw error is logged')
-  const nodes = walk(html)
-  assert.equal(nodes.some(node => node.props?.title !== undefined && /binding read/.test(String(node.props.title))), false)
-  const open = nodes.find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh'))
-  await open.props.onClick()
+  assert.match(text, CRASHED(t))
+  assert.doesNotMatch(text, /binding gone/, 'raw internal text is not shown')
+  assert.ok(warnings.some(args => args.some(arg => arg instanceof Error && /binding gone/.test(arg.message))), 'the raw error is logged')
+  assert.equal(walk(tree).some(node => node.props?.title !== undefined && /binding gone/.test(String(node.props.title))), false)
+  assert.ok(buttonIn(tree, t('retry')), 'Retry')
+  await buttonIn(tree, t('chat.openInDsh')).props.onClick()
   assert.deepEqual(opened, ['sess-a'])
-  // Retry resets the boundary (its reset key changes) and retains again.
-  const boundary = walk(pane.committed).find(node => node.type === hooks.chatBoundary)
-  const before = boundary.props.resetKey
-  nodes.find(node => node.type === 'button' && textOf(node) === t('retry')).props.onClick()
-  const after = walk(pane.render()).find(node => node.type === hooks.chatBoundary)
-  assert.notEqual(after.props.resetKey, before)
-  assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-a', 'sess-a'])
+  assert.deepEqual(providerAtRelease, [false], 'the crashed reference is released once, after its provider is gone')
+  assert.equal(held(sessions), 0, 'a crash holds no reference')
 })
 
-test('chat boundary: catches, then resets when its reset key changes', () => {
-  const Boundary = hooks.chatBoundary
-  const fallback = () => ({ type: 'p', props: { children: ['fell back'] } })
-  const boundary = new Boundary({ resetKey: 'a:0', fallback, children: 'body' })
-  assert.equal(boundary.render(), 'body')
-  boundary.state = { ...boundary.state, ...Boundary.getDerivedStateFromError(new Error('x')) }
-  assert.equal(textOf(boundary.render()), 'fell back')
-  boundary.componentDidUpdate({ resetKey: 'a:0' })
-  assert.equal(textOf(boundary.render()), 'fell back', 'same key: still failed')
-  const previous = boundary.props
-  boundary.props = { ...previous, resetKey: 'b:0' }
-  boundary.componentDidUpdate(previous)
-  assert.equal(boundary.render(), 'body', 'a new session or Retry renders the body again')
+test('chat pane: Retry after a crash renders the conversation under one new reference', async () => {
+  const t = translate(locales.en)
+  let pane
+  const { sessions, chat, ended, references, providerAtRelease } = crashingChat(() => pane)
+  pane = mountedPane({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  await withWarnings(() => {
+    assert.deepEqual(providersIn(pane.update()), [references[0]])
+    for (let press = 1; press <= 3; press += 1) {
+      ended.add(references.at(-1))
+      let tree = pane.update()
+      assert.match(textOf(tree), CRASHED(t), `crash ${press}: the pane error state`)
+      buttonIn(tree, t('retry')).props.onClick()
+      tree = pane.update()
+      assert.equal(references.length, press + 1, `Retry ${press}: exactly one new retain`)
+      assert.deepEqual(providersIn(tree), [references[press]], `Retry ${press}: the conversation renders under the new reference, no stuck fallback`)
+      assert.doesNotMatch(textOf(tree), CRASHED(t))
+      assert.deepEqual(references.map(reference => reference.released), [...Array(press).fill(1), 0], `Retry ${press}: every old reference released exactly once`)
+      assert.equal(held(sessions), 1, `Retry ${press}: held references do not accumulate`)
+    }
+  })
+  assert.ok(providerAtRelease.every(mounted => mounted === false), 'never released while its provider renders')
+  pane.harness.unmount()
+  assert.equal(held(sessions), 0)
+})
+
+test('chat pane: a stale crash from a previous selection does not affect the current one', async () => {
+  const t = translate(locales.en)
+  let pane
+  const { sessions, chat, references } = crashingChat(() => pane)
+  pane = mountedPane({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  let tree = pane.update()
+  const boundaryOfA = [...pane.host.instances.values()].find(instance => instance instanceof hooks.chatBoundary)
+  assert.ok(boundaryOfA, 'a mounted boundary around A')
+  walk(tree).find(node => node.type === 'select').props.onChange({ target: { value: 'sess-b' } })
+  tree = pane.update()
+  assert.deepEqual(providersIn(tree), [references[1]])
+  await withWarnings(() => {
+    boundaryOfA.componentDidCatch(new Error('late crash of A'), {})
+    tree = pane.update()
+  })
+  assert.deepEqual(providersIn(tree), [references[1]], 'B still renders')
+  assert.doesNotMatch(textOf(tree), CRASHED(t))
+  assert.deepEqual(references.map(reference => reference.released), [1, 0], 'B stays retained')
+  assert.equal(held(sessions), 1)
+})
+
+test('chat target: crashed(reference) moves the current open to the crashed error state; a stale one is ignored', async () => {
+  const sessions = fakeSessions()
+  const target = hooks.chatTarget(() => sessions, () => {})
+  target.open('sess-a')
+  const a = target.state.reference
+  target.open('sess-b')
+  const b = target.state.reference
+  target.crashed(a)
+  assert.equal(target.state.status, 'loading', 'a crash of a reference no longer current is ignored')
+  assert.equal(target.state.reference, b)
+  await withWarnings(() => target.crashed(b))
+  assert.deepEqual({ ...target.state }, { sessionId: 'sess-b', status: 'error', reference: null, code: 'crashed' })
+  assert.deepEqual(sessions.released, ['sess-a'], 'not released before the provider has unmounted')
+  sessions.resolve('sess-b')
+  await tick()
+  assert.equal(target.state.status, 'error', 'a late ready does not revive the crashed open')
+  target.releaseFailed()
+  assert.deepEqual(sessions.released, ['sess-a', 'sess-b'])
+})
+
+test('chat target: the loading state carries no message field', () => {
+  const target = hooks.chatTarget(() => fakeSessions(), () => {})
+  target.open('sess-a')
+  assert.equal('message' in target.state, false)
 })
 
 test('chat pane: a failed open shows localized text only and logs the raw error', async () => {

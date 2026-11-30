@@ -4774,7 +4774,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /** Session-scoped child slots: one per board entry (a slot has exactly one declarer). */
     const CHAT_SLOT_MAIN = 'roadmap.task.conversation'
     const CHAT_SLOT_SIDEBAR = 'roadmap.task.conversation.sidebar'
-    const IDLE_CHAT = Object.freeze({ sessionId: null, status: 'idle', reference: null, code: null, message: '' })
+    const IDLE_CHAT = Object.freeze({ sessionId: null, status: 'idle', reference: null, code: null })
 
     /** A task's linked chat sessions: index 0 is the default, then earlier ones. */
     function chatIdsOf(task) {
@@ -4840,7 +4840,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           return
         }
         held = { reference, abort }
-        set({ sessionId, status: 'loading', reference, code: null, message: '' })
+        set({ sessionId, status: 'loading', reference, code: null })
         Promise.resolve(reference?.ready).then(() => {
           if (mine !== generation) return
           set({ ...state, status: 'ready' })
@@ -4856,6 +4856,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
         get state() { return state },
         open,
         retry: () => open(state.sessionId),
+        /**
+         * The conversation under `reference` crashed: enter the `crashed`
+         * error state, which unmounts its provider; `releaseFailed()` then
+         * releases it. A crash of a reference no longer current is ignored.
+         */
+        crashed(reference) {
+          if (held === null || held.reference !== reference) return
+          generation += 1
+          set({ sessionId: state.sessionId, status: 'error', reference: null, code: 'crashed' })
+        },
         /** Release a reference whose open failed; call after the error state has rendered. */
         releaseFailed() {
           if (state.status === 'error') drop()
@@ -4899,7 +4909,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * Keeps a render error in the embedded conversation inside the pane. The
      * Session binding throws once its reference is released or its session
      * ends; without this the slot renderer's boundary would replace the whole
-     * board. Resets when `resetKey` (selected session + Retry count) changes.
+     * board. `onCrash` moves the pane to its error state, which unmounts
+     * this boundary; Retry mounts a new one, so it never resets itself.
      */
     class ChatBoundary extends (typeof React.Component === 'function' ? React.Component : class {}) {
       constructor(props) {
@@ -4914,10 +4925,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       componentDidCatch(error) {
         console.warn?.('[roadmap-board] task chat stopped rendering', error)
-      }
-
-      componentDidUpdate(previous) {
-        if (this.state.error !== null && previous?.resetKey !== this.props.resetKey) this.setState({ error: null })
+        this.props.onCrash?.(error)
       }
 
       render() {
@@ -4983,7 +4991,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       if (selected === null) {
         body = h('div', { className: 'rb-kb-chatstate' }, h('p', { className: 'rb-notice', role: 'status' }, t('chat.none')))
       } else if (live) {
-        body = h(ChatBoundary, { key: `chat:${selected}`, resetKey: `${selected}:${attempt}`, fallback: () => errorBox('crashed') },
+        const reference = state.reference
+        body = h(ChatBoundary, { key: `chat:${selected}`, onCrash: () => target.current.crashed(reference), fallback: () => errorBox('crashed') },
           h('div', { className: 'rb-kb-chatbody', 'data-chat-session': selected },
             h(chat.SessionProvider, { session: state.reference }, chat.renderSlot(chat.slot, {}))))
       } else if (failure !== null) {
