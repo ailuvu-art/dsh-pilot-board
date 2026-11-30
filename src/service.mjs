@@ -16,7 +16,8 @@
  * @typedef {import('./ledger.mjs').Claim} Claim
  * @typedef {'todo'|'in_progress'|'blocked'|'review'|'done'} Status
  * @typedef {{ id: string, title: string, description: string, doneWhen: string|null, depends: string[],
- *             status: Status, claim: Claim|null, lastSummary: string|null, blockerReason: string|null, timeline: LedgerEvent[],
+ *             status: Status, claim: Claim|null, chatSessionIds: string[], lastSummary: string|null,
+ *             blockerReason: string|null, timeline: LedgerEvent[],
  *             target: { branch: string, worktree: string|null }|null,
  *             integration: { outcome: string|null, text: string, at: number, commit?: string, detail?: string }|null,
  *             mergeable: boolean }} TaskView
@@ -271,6 +272,13 @@ function integrationOf(state) {
   }
 }
 
+/** Default first: the active owner, then distinct owners by most recent claim. */
+function chatLinksOf(state) {
+  const links = state?.chatSessionIds ?? []
+  const active = ACTIVE.has(state?.status) ? state?.claim?.sessionId : null
+  return isPlainString(active) ? [active, ...links.filter(id => id !== active)] : [...links]
+}
+
 /**
  * Derive a `BoardView` from a parsed roadmap and a project record. The only
  * input for status is `fold(record.events, record.checkpoints)` (SPEC §9).
@@ -293,6 +301,7 @@ function deriveView(parsed, record) {
       depends: [...(task.depends ?? [])],
       status: state?.status ?? 'todo',
       claim: state?.claim ? { ...state.claim } : null,
+      chatSessionIds: chatLinksOf(state),
       lastSummary: state?.lastSummary ?? null,
       blockerReason: state?.status === 'blocked' ? state.blockerReason ?? null : null,
       timeline: (state?.events ?? []).slice(-TIMELINE_LIMIT),
@@ -335,6 +344,7 @@ function deriveView(parsed, record) {
       depends: [],
       status: state?.status ?? 'todo',
       claim: state?.claim ? { ...state.claim } : null,
+      chatSessionIds: chatLinksOf(state),
       lastSummary: state?.lastSummary ?? null,
       blockerReason: state?.status === 'blocked' ? state.blockerReason ?? null : null,
       timeline: (state?.events ?? []).slice(-TIMELINE_LIMIT),
@@ -540,6 +550,29 @@ export function createRoadmapService({
     return { checkpoints: record.checkpoints, sequenceFloor: record.sequenceFloor }
   }
 
+  const legacyChatLinks = new WeakMap()
+
+  /** Recover legacy checkpoint links by replaying the archived prefix, not raw claim metadata. */
+  async function restoreChatLinks(record) {
+    if (!archive?.readTask || !record.checkpoints?.some(entry => entry.state.chatSessionIds === undefined)) return record
+    const checkpoints = []
+    for (const entry of record.checkpoints) {
+      if (entry.state.chatSessionIds !== undefined) {
+        checkpoints.push(entry)
+        continue
+      }
+      let recovered = legacyChatLinks.get(entry)
+      if (!recovered) {
+        const prefix = await archive.readTask(record.projectId, entry.taskId, entry.seq)
+        const replayed = fold(prefix.filter(event => event.taskId === entry.taskId && event.seq <= entry.seq)).get(entry.taskId)
+        recovered = replayed ? { ...entry, state: { ...entry.state, chatSessionIds: replayed.chatSessionIds ?? [] } } : entry
+        legacyChatLinks.set(entry, recovered)
+      }
+      checkpoints.push(recovered)
+    }
+    return { ...record, checkpoints }
+  }
+
   /**
    * Append events to the ledger and compact completed tasks, then recompute
    * the view (status is derived by the fold) and publish. Runs inside a
@@ -555,7 +588,7 @@ export function createRoadmapService({
    * @returns {Promise<BoardView>}
    */
   async function persist(projectId, appended, telemetry) {
-    const current = requireRecord(projectId)
+    const current = await restoreChatLinks(requireRecord(projectId))
     const events = [...current.events, ...appended]
     const checkpoints = new Map((current.checkpoints ?? []).map(entry => [entry.taskId, entry]))
     if (archive) {
@@ -722,7 +755,7 @@ export function createRoadmapService({
     // Throttled miss after a miss: keep the error without another file read.
     if (!force && head === null && state.view.errors.some((error) => error.code === 'roadmap-missing')) return state.view
 
-    return publish(projectId, viewOf(record, await readRoadmap(record)))
+    return publish(projectId, viewOf(await restoreChatLinks(record), await readRoadmap(record)))
   }
 
   /**
@@ -1028,7 +1061,7 @@ export function createRoadmapService({
     async readView(projectId) {
       const record = requireRecord(projectId)
       const telemetry = await readRoadmap(record)
-      return { ...viewOf(record, telemetry), feedbackMarkers: telemetry.missing ? [] : [...(telemetry.parsed.feedbackMarkers ?? [])] }
+      return { ...viewOf(await restoreChatLinks(record), telemetry), feedbackMarkers: telemetry.missing ? [] : [...(telemetry.parsed.feedbackMarkers ?? [])] }
     },
 
     /**

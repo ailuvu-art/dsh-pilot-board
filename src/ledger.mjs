@@ -17,7 +17,7 @@
  * @typedef {{ sessionId: string, worktree: string|null, branch: string|null, at: number }} Claim
  * @typedef {{ status: Status, claim: Claim|null, lastSummary: string|null,
  *             lastFeedback: string|null, lastClaimant: string|null, blockerReason?: string,
- *             updatedAt: number, events: LedgerEvent[] }} TaskState
+ *             updatedAt: number, events: LedgerEvent[], chatSessionIds?: string[] }} TaskState
  * A compact checkpoint (P2.2): the folded state of one task plus `seq`, the
  * high-water mark of events already archived (never replayed), and the
  * last raw claim metadata required by reopen. Other fields are legacy.
@@ -141,7 +141,8 @@ function step(prev, ev) {
     case 'claim': {
       if (prev.status !== 'todo' || prev.claim) return null
       if (typeof ev.sessionId !== 'string' || !ev.sessionId) return null
-      return applied(prev, ev, { status: 'in_progress', claim: claimFrom(ev), lastClaimant: ev.sessionId })
+      const chatSessionIds = [ev.sessionId, ...(prev.chatSessionIds ?? []).filter(id => id !== ev.sessionId)]
+      return applied(prev, ev, { status: 'in_progress', claim: claimFrom(ev), lastClaimant: ev.sessionId, chatSessionIds })
     }
     case 'note': {
       if (!ACTIVE.has(prev.status)) return null
@@ -173,8 +174,9 @@ function step(prev, ev) {
     }
     case 'reopen': {
       if (prev.status !== 'done') return null
-      if (typeof ev.sessionId === 'string' && ev.sessionId) {
-        return applied(prev, ev, { status: 'in_progress', claim: claimFrom(ev), lastClaimant: ev.sessionId })
+      if (ev.sessionId !== undefined) {
+        if (!isHolderEvent(ev, ev.taskId) || ev.sessionId !== prev.lastClaimant) return null
+        return applied(prev, ev, { status: 'in_progress', claim: claimFrom(ev) })
       }
       return applied(prev, ev, { status: 'todo', claim: null })
     }
@@ -205,7 +207,10 @@ export function fold(events, checkpoints = []) {
   if (Array.isArray(checkpoints)) {
     for (const checkpoint of checkpoints) {
       if (!checkpoint || typeof checkpoint.taskId !== 'string' || !checkpoint.taskId || !checkpoint.state) continue
-      states.set(checkpoint.taskId, { ...checkpoint.state, events: checkpoint.state.events ?? [] })
+      const { state } = checkpoint
+      // Older checkpoints attest only to the last legal claimant, not their raw claims metadata.
+      const chatSessionIds = state.chatSessionIds ?? (state.lastClaimant?.trim() ? [state.lastClaimant] : [])
+      states.set(checkpoint.taskId, { ...state, chatSessionIds, events: state.events ?? [] })
       marks.set(checkpoint.taskId, Number.isFinite(checkpoint.seq) ? checkpoint.seq : 0)
     }
   }

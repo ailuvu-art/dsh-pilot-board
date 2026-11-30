@@ -50,6 +50,7 @@ export function roadmapDomainSpec() {
     lastSummary: z.string().nullable(),
     lastFeedback: z.string().nullable(),
     lastClaimant: z.string().nullable(),
+    chatSessionIds: z.array(z.string()).optional(),
     updatedAt: z.number().int(),
   })
   const claimMetadata = z.object({ sessionId: z.string(), worktree: z.string().optional(), branch: z.string().optional() })

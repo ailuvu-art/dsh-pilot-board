@@ -201,6 +201,7 @@ test('refresh derives the view from parser + fold: title, milestones, progress, 
     depends: [],
     status: 'todo',
     claim: null,
+    chatSessionIds: [],
     lastSummary: null,
     blockerReason: null,
     timeline: [],
@@ -933,7 +934,72 @@ test('the current blocker reason survives more than 50 subsequent notes', async 
   assert.equal(task(service.view(projectId), op.taskId).blockerReason, null)
 })
 
+// ── task chat links ─────────────────────────────────────────────────────────
+
+test('task chat links follow claim recency across release, reassignment and completion', async () => {
+  const { service, projectId } = setup()
+  const human = { projectId, taskId: 'M1.1' }
+  const first = { ...A(), taskId: human.taskId }
+  const next = { ...B(), taskId: human.taskId }
+  const links = (taskId = human.taskId) => task(service.view(projectId), taskId).chatSessionIds
+  await service.claim(first)
+  assert.deepEqual(links(), ['sess-a'])
+  await service.release(human)
+  assert.deepEqual(links(), ['sess-a'])
+  await service.claim(next)
+  assert.deepEqual(links(), ['sess-b', 'sess-a'])
+  await service.release(human)
+  await service.claim(first)
+  await service.submit({ ...first, text: 'ready' })
+  await service.approve(human)
+  assert.deepEqual(links(), ['sess-a', 'sess-b'])
+  assert.deepEqual(links('M1.2'), [])
+})
+
+test('task chat links ignore invalid claim transitions and arbitrary reopen sessions', async () => {
+  const { service, table, projectId } = setup()
+  const taskId = 'M1.1'
+  const event = (seq, kind, actor, sessionId) => ({ seq, kind, actor, sessionId, taskId, at: seq })
+  await table.put(projectId, { ...table.get(projectId), events: [
+    event(1, 'claim', 'human', 'wrong-actor'),
+    event(2, 'claim', 'agent', 'owner'),
+    event(3, 'claim', 'agent', 'occupied'),
+    { ...event(4, 'submit', 'agent', 'owner'), text: 'ready' },
+    event(5, 'approve', 'human'),
+    event(6, 'reopen', 'human', 'forged-reopen'),
+  ] })
+  assert.deepEqual(task(await service.refresh(projectId), taskId).chatSessionIds, ['owner'])
+})
+
 // ── ledger compaction ──────────────────────────────────────────────────────
+test('task chat links recover distinct owners from a legacy compacted ledger', async () => {
+  const archives = archiveSpy()
+  const { service, table, projectId, git } = setup({ archives })
+  const human = { projectId, taskId: 'M1.1' }
+  const first = { ...A(), taskId: human.taskId }
+  const next = { ...B(), taskId: human.taskId }
+  await service.claim(first)
+  await service.release(human)
+  await service.claim(next)
+  for (let i = 0; i < 50; i++) await service.note({ ...next, text: 'progress' })
+  await service.submit({ ...next, text: 'ready' })
+  await service.approve(human)
+  const saved = table.get(projectId)
+  assert.ok(saved.checkpoints[0].seq >= 3, 'both claim events are archived')
+  service.close()
+  const restart = (storage) => setup({ table, git, archives: storage, registered: false }).service
+  const cold = restart()
+  assert.deepEqual(task(await cold.refresh(projectId), human.taskId).chatSessionIds, ['sess-b', 'sess-a'])
+  cold.close()
+
+  const legacy = structuredClone(saved)
+  delete legacy.checkpoints[0].state.chatSessionIds
+  await table.put(projectId, legacy)
+  const legacyReader = restart(archives)
+  assert.deepEqual(task(await legacyReader.refresh(projectId), human.taskId).chatSessionIds, ['sess-b', 'sess-a'])
+  legacyReader.close()
+})
+
 test('archive failure leaves the active record unchanged; retry preserves recent timeline and reopen metadata', async () => {
   const archives = archiveSpy()
   const git = fakeGit({ roadmap: COMPACT_ROADMAP })
@@ -983,7 +1049,7 @@ test('archive failure leaves the active record unchanged; retry preserves recent
   assert.equal(archives.reads, 1)
 })
 
-test('repeated completion cycles bound the checkpoint and claim feedback crosses the archive boundary once', async () => {
+test('repeated completion cycles bound checkpoint data apart from distinct chat IDs and preserve archived feedback', async () => {
   const archives = archiveSpy()
   const make = (storage) => setup({ git: fakeGit({ roadmap: COMPACT_ROADMAP }), archives: storage,
     sessionExists: () => true, deliverFeedback: async () => ({ ok: false, code: 'missing' }) })
@@ -1017,7 +1083,9 @@ test('repeated completion cycles bound the checkpoint and claim feedback crosses
     const saved = compact.table.get(projectId)
     assert.equal(saved.events.length, 50)
     assert.equal(saved.events[0].kind, 'release', 'first retained event is the boundary marker')
-    const bytes = JSON.stringify(saved.checkpoints[0]).length
+    const { chatSessionIds, ...state } = saved.checkpoints[0].state
+    assert.equal(new Set(chatSessionIds).size, chatSessionIds.length)
+    const bytes = JSON.stringify({ ...saved.checkpoints[0], state }).length
     checkpointBytes ??= bytes
     assert.ok(bytes <= checkpointBytes + 15, `checkpoint grew from ${checkpointBytes} to ${bytes} bytes`)
     const before = archives.reads
