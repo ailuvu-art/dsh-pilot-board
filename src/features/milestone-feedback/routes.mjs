@@ -1,6 +1,7 @@
 /** Milestone feedback inbox, conversion to tasks and verification sessions (SPEC §10.2, M6.4). */
 
-import { fail, RoadmapError } from '../../core/errors.mjs'
+import { RoadmapError } from '../../core/errors.mjs'
+import { fail } from './errors.mjs'
 import { BOARD_ACTOR, required } from '../../core/http.mjs'
 
 /**

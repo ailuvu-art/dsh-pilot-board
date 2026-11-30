@@ -21,7 +21,7 @@
  * @typedef {import('../../core/parser.mjs').FeedbackMarker} FeedbackMarker
  */
 
-import { fail } from '../../core/errors.mjs'
+import { fail } from './errors.mjs'
 import { parseRoadmap } from '../../core/parser.mjs'
 
 /** Text that could open, close or forge a marker; rejected in title and criteria. */

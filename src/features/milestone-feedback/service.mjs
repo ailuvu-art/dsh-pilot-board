@@ -27,7 +27,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { fail } from '../../core/errors.mjs'
+import { fail } from './errors.mjs'
 import { checkPublication, nextTaskId, normalizeDraft, renderTaskMarkdown, verifyTaskMarkdown } from './roadmap.mjs'
 
 /** The single source of the category and status vocabularies (the storage schema derives from these). */

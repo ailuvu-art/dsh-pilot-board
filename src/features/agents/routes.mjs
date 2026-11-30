@@ -1,6 +1,6 @@
 /** Project agents in `.agent/agents` and their model mappings (SPEC §10.7). */
 
-import { fail } from '../../core/errors.mjs'
+import { fail } from './errors.mjs'
 import { required } from '../../core/http.mjs'
 
 /**

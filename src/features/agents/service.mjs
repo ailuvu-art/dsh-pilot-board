@@ -10,7 +10,7 @@
  * @typedef {{ kind: 'default' } | ({ kind: 'route' } & Route)} Selection
  */
 import * as files from './directory.mjs'
-import { fail } from '../../core/errors.mjs'
+import { fail } from './errors.mjs'
 
 const text = value => (typeof value === 'string' ? value : '')
 const nonBlank = value => typeof value === 'string' && value.trim() !== ''

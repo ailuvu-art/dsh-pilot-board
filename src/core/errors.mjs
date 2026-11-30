@@ -13,6 +13,10 @@ export class RoadmapError extends Error {
   }
 }
 
+/**
+ * Codes shared by the kernel and more than one feature. A code only one
+ * feature uses belongs in that feature's `errors.mjs` (`defineErrors`).
+ */
 export const STATUS_BY_CODE = Object.freeze({
   'not-a-project': 400,
   'roadmap-invalid': 422,
@@ -30,27 +34,33 @@ export const STATUS_BY_CODE = Object.freeze({
   'unknown-session': 404,
   'start-failed': 500,
   'no-working-tree': 409,
-  'unknown-milestone': 404,
-  'invalid-feedback': 400,
-  'unknown-feedback': 404,
-  'feedback-conflict': 409,
-  'feedback-unavailable': 503,
   'roadmap-missing': 503,
+  // Lazily opened feature storage (src/core/store.mjs) and the feature's routes.
+  'feedback-unavailable': 503,
+  'agents-unavailable': 503,
   'integration-running': 409,
   'integration-confirmation-required': 409,
   'not-integrable': 409,
   'integration-unavailable': 503,
-  'invalid-agent': 400,
-  'agent-not-found': 404,
-  'agent-invalid': 422,
-  'agent-conflict': 409,
-  'link-conflict': 409,
-  'agents-unavailable': 503,
-  'invalid-model': 400,
-  'model-unavailable': 409,
-  'model-not-assigned': 409,
-  'models-unavailable': 503,
 })
 
 /** @param {keyof typeof STATUS_BY_CODE} code @param {string} message @param {Record<string, unknown>} [details] */
 export const fail = (code, message, details) => new RoadmapError(code, message, STATUS_BY_CODE[code] ?? 400, details)
+
+/**
+ * A feature's own error catalog: `code → HTTP status`. Returns a `fail`
+ * that knows these codes and the core codes, so a feature never edits this
+ * file to add one. Codes must be unique across core and every feature
+ * (tests/unit/architecture.test.mjs checks it).
+ * @template {Record<string, number>} T
+ * @param {T} statuses
+ * @returns {((code: keyof T | keyof typeof STATUS_BY_CODE, message: string, details?: Record<string, unknown>) => RoadmapError) & { codes: Readonly<T> }}
+ */
+export function defineErrors(statuses) {
+  const codes = Object.freeze({ ...statuses })
+  for (const code of Object.keys(codes)) {
+    if (code in STATUS_BY_CODE) throw new Error(`roadmap-board: error code ${code} is already a core code`)
+  }
+  const featureFail = (code, message, details) => new RoadmapError(code, message, codes[code] ?? STATUS_BY_CODE[code] ?? 400, details)
+  return Object.assign(featureFail, { codes })
+}

@@ -13,7 +13,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
-import { fail } from '../../core/errors.mjs'
+import { fail } from './errors.mjs'
 
 export const AGENTS_DIR = Object.freeze(['.agent', 'agents'])
 export const NAME_MAX = 64
