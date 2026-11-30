@@ -1,0 +1,19 @@
+{
+  "attention.title": "Needs your attention",
+  "attention.question": "Agent question",
+  "attention.blocker": "Blocker",
+  "attention.task": "{id} — {title}",
+  "attention.replyLabel": "Reply to {task}: {question}",
+  "attention.send": "Send reply",
+  "attention.sending": "Sending…",
+  "attention.retry": "Retry delivery",
+  "attention.check": "Check delivery",
+  "attention.saved": "Saved reply:",
+  "attention.unsent": "Unsent draft (copy to keep)",
+  "attention.acknowledgment": "Acknowledgment:",
+  "attention.in_progress": "Delivery in progress",
+  "attention.failed": "Delivery failed before reaching the agent’s inbox",
+  "attention.uncertain": "Delivery uncertain — the inbox could not be verified",
+  "attention.delivered": "Delivered to the agent’s inbox (not a read receipt)",
+  "attention.noReason": "No blocker reason recorded."
+}

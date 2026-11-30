@@ -1,10 +1,11 @@
 # CONTRACTS — module interfaces (binding for every agent)
 
 Plain ESM (`.mjs`), Node ≥ 22, no dependencies, tests with `node --test` + `node:assert/strict`.
-Errors: `import { fail, RoadmapError } from './errors.mjs'` → `throw fail('code', 'message')`.
+Errors: core code uses `import { fail, RoadmapError } from './errors.mjs'` → `throw fail('code', 'message')`; a feature defines its own codes in `src/features/<id>/errors.mjs` with `defineErrors` and throws its own `fail`.
+Structure and the rules for adding code: [ARCHITECTURE.md](ARCHITECTURE.md). New feature contracts go in `docs/features/<id>.md`, not in this file.
 SPEC.md is the source of truth for behaviour; this file fixes the function signatures.
 
-## src/parser.mjs  (owner: agent `parser`)
+## src/core/parser.mjs  (owner: agent `parser`)
 
 ```js
 /** @param {string} text  ROADMAP.md content */
@@ -26,7 +27,7 @@ export function taskIndex(parsed) → Map<taskId, task & { milestoneId }>
 - Non-blank lines right after a `- Done when:` bullet, indented ≥ 2 columns past the bullet's indent, continue `doneWhen` (trimmed, joined with `\n`).
 - Tests: `tests/unit/parser.test.mjs` (fixture `tests/fixtures/ROADMAP.md` + inline strings).
 
-## src/ledger.mjs  (owner: agent `ledger`)
+## src/core/ledger.mjs  (owner: agent `ledger`)
 
 Pure functions, no I/O, no clock (caller passes `at`).
 
@@ -51,7 +52,7 @@ export function activeClaimOf(state, sessionId) → taskId | null
 - `fold` must be the ONLY place encoding the state machine; `applyCommand` checks by folding then comparing.
 - Tests: `tests/unit/ledger.test.mjs` — every row of SPEC §5 table, every error code, cap behaviour.
 
-## src/git.mjs  (owner: agent `git`)
+## src/core/git.mjs  (owner: agent `git`)
 
 All functions async, take `{ timeoutMs }`, use `child_process.execFile('git', …)` (never a shell).
 
@@ -88,12 +89,12 @@ export async function deleteBranch(root, branch, opts) → { ok, message }   // 
 - `rebaseOnto` and `mergeNoFf` refuse without acting while a merge, rebase or cherry-pick is in progress; `mergeNoFf` also refuses a dirty tree. They abort only their own stopped operation, also when git throws.
 - Tests: `tests/host/git-integrate.test.mjs`.
 
-## src/store.mjs  (lead)
+## src/core/store.mjs  (lead)
 `memoryTable()` and `fromDomain(domain)` like dsh-working-note; table `projects`, key projectId, value `ProjectRecord` (SPEC §9).
 - `fromDomain(domain, archives?, feedbackDomain?)`: the archive (`dsh_roadmap_board_archive_v2`) and feedback (`dsh_roadmap_board_feedback_v1`, table `feedback`, key `feedbackKey(projectId, id)`) domains open lazily on first use.
 - `feedbackTable(kv)` → `{ list(projectId), get(projectId, id), put(row) }` (async) over a key/value table; `lazyFeedbackTable(opener)` adds lazy open. Every open or table failure becomes `feedback-unavailable` (503); a `closed` or `unknown-state` failure closes and drops the handle so the next call reopens.
 
-## src/feedback.mjs  (lead)
+## src/features/milestone-feedback/service.mjs  (lead)
 
 ```js
 export function createFeedbackService({ table, readView, now = Date.now, createId, knowsProject? }) → {
@@ -115,13 +116,13 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
 ```
 - Validation, codes and shapes: SPEC §6 (feedback codes), §9 `FeedbackRecord`, §10.2. Add and link need a readable roadmap (`roadmap-missing` otherwise); close does not.
 - Mutations run on a per-project promise chain and re-read the stored record inside it. Never writes the task ledger.
-- Conversion rules (SPEC §10.2): `src/feedback-roadmap.mjs` exports the pure helpers `normalizeDraft`, `nextTaskId`, `renderTaskMarkdown`, `verifyTaskMarkdown` and `markerLine(feedbackId)`, and `checkPublication(row, view)` → `{ state: 'published'|'awaiting-publication' } | { state: 'conflict', conflict: { kind: 'collision'|'duplicate-marker'|'misplaced-marker'|'duplicate-task', message, marker?, likelySame? } }` (a view's `duplicate-id` errors keep their `id`). `list` reconciles prepared items on the project queue and turns any per-item failure into `publication.state: 'error'`. Nothing here writes the repository or the task ledger.
+- Conversion rules (SPEC §10.2): `src/features/milestone-feedback/roadmap.mjs` exports the pure helpers `normalizeDraft`, `nextTaskId`, `renderTaskMarkdown`, `verifyTaskMarkdown` and `markerLine(feedbackId)`, and `checkPublication(row, view)` → `{ state: 'published'|'awaiting-publication' } | { state: 'conflict', conflict: { kind: 'collision'|'duplicate-marker'|'misplaced-marker'|'duplicate-task', message, marker?, likelySame? } }` (a view's `duplicate-id` errors keep their `id`). `list` reconciles prepared items on the project queue and turns any per-item failure into `publication.state: 'error'`. Nothing here writes the repository or the task ledger.
 - `FEEDBACK_CATEGORIES` / `FEEDBACK_STATUSES` are the single source; the domain schema in `src/domain.mjs` derives its enums from them.
 
-## src/agents.mjs + src/agent-service.mjs  (lead)
+## src/features/agents/directory.mjs + src/features/agents/service.mjs  (lead)
 
 ```js
-// src/agents.mjs — files under .agent/ (pure format + safe disk access)
+// src/features/agents/directory.mjs — files under .agent/ (pure format + safe disk access)
 export const AGENTS_DIR, NAME_MAX, DESCRIPTION_MAX, BODY_MAX_BYTES, FILE_MAX_BYTES
 export function nameError(name) → string|null ; fieldsError({ name, description, body }) → string|null
 export function normalizeBody(text) → string ; hashOf(text) → sha256 hex
@@ -132,7 +133,7 @@ export async function writeAgent(root, { name, description, body, hash }) → Ag
 export async function removeAgent(root, name, hash) → void
 export async function projectDir(root, parts, { create }) → string|null ; atomicWrite(dir, fileName, text) ; readRegular(file) → string|null
 
-// src/agent-service.mjs
+// src/features/agents/service.mjs
 export function createAgentService({ rootOf }) → {
   list(projectId) → AgentView[] ; create(projectId, { name, description, body }) → AgentView
   update(projectId, name, { description, body, hash }) → AgentView ; remove(projectId, name, { hash }) → { removed }
@@ -140,7 +141,7 @@ export function createAgentService({ rootOf }) → {
 ```
 - Shapes and codes: SPEC §10.7. `git.mainWorktreeRoot(commonDir)` → string|null.
 
-## src/service.mjs, tools.mjs, api.mjs, lifecycle.mjs, client.js
+## src/core/service.mjs, tools.mjs, api.mjs, lifecycle.mjs, client.js
 Built after build step S1 against the contracts above (see later briefs).
 
 ---
@@ -149,7 +150,9 @@ Built after build step S1 against the contracts above (see later briefs).
 
 Verified DSH API facts: `docs/DSH-API.md` (read the relevant section before using any DSH API).
 
-## src/service.mjs  (owner: agent `service`)
+## src/core/service.mjs  (owner: agent `service`)
+
+The kernel. The public factory is `createRoadmapService` in `src/service.mjs`: the kernel plus every feature's `extendService` (revision and question methods live in `src/features/revisions/service.mjs` and `src/features/questions/service.mjs`).
 
 ```js
 export function createRoadmapService({
@@ -219,12 +222,12 @@ Routes exactly SPEC §10 (including the §10.2 feedback routes) plus `PUT /proje
 ## client.js + locale/*.json + icon.svg  (owner: agent `ui`)
 Tab per SPEC §8 and docs/DSH-API.md §7. Talks only to the HTTP API above; renders BoardView. Opens claimant session via `ctx.uiWorkspace?.openSession?.(id)` (guarded).
 
-## src/lifecycle.mjs + index.mjs wiring  (lead)
+## src/core/lifecycle.mjs + index.mjs wiring  (lead)
 
 ```js
 /** Sessions with a running turn, from session/event `turn/start` / `turn/end`. */
 export function createTurnTracker() → { onEvent(session, event), isBusy(sessionId): boolean }
-/** The sessions port for src/start.mjs, built from DSH services. */
+/** The sessions port for src/features/start/service.mjs, built from DSH services. */
 export function createSessionsPort(ctx, { tracker, deliver, cwdOf }) → {
   available(): boolean,                        // sessionController.create + resolveAgent and workingDirectory.set
   create(root): Promise<sessionId>,            // in the workspace of `root` (workspaceRegistry.create), else { cwd: root }
@@ -235,7 +238,7 @@ export function createSessionsPort(ctx, { tracker, deliver, cwdOf }) → {
 ```
 - The tracker is best-effort: a turn still running across a Host restart counts as idle.
 
-## src/start.mjs  (lead)
+## src/features/start/service.mjs  (lead)
 
 ```js
 export function kickoffMessage(task, feedback = []) → string   // task id + title, description, done criteria, earlier review feedback (if any), the AGENTS.md gate
@@ -252,7 +255,7 @@ export function createStarter({ service, git, sessions, gitOptions }) → {
 - Kickoff delivery never throws: a failure becomes `kickoff: { ok: false, code }` and the claim stays.
 - `createApiHandler` also takes `starter` and `startAvailable()` for `GET /capabilities` and `POST /tasks/:taskId/start`; without `starter` the start route answers `start-unavailable`.
 
-## src/activity.mjs  (lead)
+## src/features/activity/service.mjs  (lead)
 
 ```js
 export function foldActivity(events, { ownFrom = 0 }) → { provider?, model?, effort?, preset?, label?, working: boolean }
@@ -273,7 +276,7 @@ export function withActivity(service, tracker, { intervalMs = 1000, now, setTime
 - Live facts win over the log per group (model+provider+effort, preset, label, working). An open turn in a log is working only when `isLive(id)`.
 - `withActivity` decorates every BoardView-returning method and `subscribe`; a tracker change re-sends `service.view(projectId)` at most once per `intervalMs`, only when the activity signature changed; every check (changed or not) opens the window. Only the HTTP/SSE layer gets the wrapped service; the tools keep the plain one.
 
-## src/integrate.mjs  (lead)
+## src/features/integration/service.mjs  (lead)
 
 ```js
 export function runCheck(command, cwd, { timeoutMs }) → Promise<{ ok: boolean, output: string }>   // never throws

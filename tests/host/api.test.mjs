@@ -15,12 +15,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, mock, test } from 'node:test'
 
-import { createAgentService } from '../../src/agent-service.mjs'
+import { createAgentService } from '../../src/features/agents/service.mjs'
 import { BASE_PATH, MAX_BODY_BYTES, createApiHandler } from '../../src/api.mjs'
-import { RoadmapError, fail } from '../../src/errors.mjs'
-import { createFeedbackService } from '../../src/feedback.mjs'
-import { createFeedbackSessions } from '../../src/feedback-session.mjs'
-import { agentTables, feedbackTable, memoryTable } from '../../src/store.mjs'
+import { RoadmapError, fail } from '../../src/core/errors.mjs'
+import { createFeedbackService } from '../../src/features/milestone-feedback/service.mjs'
+import { createFeedbackSessions } from '../../src/features/milestone-feedback/sessions.mjs'
+import { agentTables, feedbackTable, memoryTable } from '../../src/core/store.mjs'
 
 const view = (projectId, revision = 0) => ({
   v: 1,

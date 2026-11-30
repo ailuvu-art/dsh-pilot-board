@@ -1,0 +1,12 @@
+{
+  "event.claim": "claimed",
+  "event.note": "noted",
+  "event.submit": "submitted for review",
+  "event.block": "blocked",
+  "event.unblock": "unblocked",
+  "event.integrate": "merge",
+  "event.approve": "approved",
+  "event.feedback": "sent feedback",
+  "event.release": "released",
+  "event.reopen": "reopened"
+}

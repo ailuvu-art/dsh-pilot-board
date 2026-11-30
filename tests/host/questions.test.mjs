@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import * as lifecycle from '../../src/lifecycle.mjs'
+import * as lifecycle from '../../src/core/lifecycle.mjs'
 
 function fixture() {
   const session = { header: { id: 'session-a' } }

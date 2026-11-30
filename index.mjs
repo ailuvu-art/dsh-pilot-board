@@ -1,6 +1,6 @@
 /** Host entry for dsh-roadmap-board (SPEC.md). Plain ESM, no build step. */
 import { createRequire } from 'node:module'
-import { resolveConfig, DEFAULT_CONFIG } from './src/config.mjs'
+import { resolveConfig, DEFAULT_CONFIG } from './src/core/config.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -63,9 +63,9 @@ export function installHost(ctx, config, domainSpecs) {
   }, 'roadmap-board: service')
   host.ready = (async () => {
     const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createActivityTracker, withActivity }, { createIntegrator }, { createAgentService }, { createFeedbackSessions }, { createModelsPort }] = await Promise.all([
-      import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/lifecycle.mjs'),
-      import('./src/start.mjs'), import('./src/git.mjs'), import('./src/feedback.mjs'), import('./src/activity.mjs'),
-      import('./src/integrate.mjs'), import('./src/agent-service.mjs'), import('./src/feedback-session.mjs'), import('./src/agent-runtime.mjs'),
+      import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/core/lifecycle.mjs'),
+      import('./src/features/start/service.mjs'), import('./src/core/git.mjs'), import('./src/features/milestone-feedback/service.mjs'), import('./src/features/activity/service.mjs'),
+      import('./src/features/integration/service.mjs'), import('./src/features/agents/service.mjs'), import('./src/features/milestone-feedback/sessions.mjs'), import('./src/features/agents/models-port.mjs'),
     ])
     store = await openTable(ctx, domainSpecs)
     if (host.disposed) return
@@ -204,7 +204,7 @@ export async function cwdOfSession(ctx, sessionId) {
  * and agents domains open on first use.
  */
 async function openTable(ctx, domainSpecs) {
-  const { memoryTable, fromDomain, feedbackTable, agentTables } = await import('./src/store.mjs')
+  const { memoryTable, fromDomain, feedbackTable, agentTables } = await import('./src/core/store.mjs')
   const facility = ctx.get('storageDomain')
   if (facility === undefined) {
     const table = memoryTable()

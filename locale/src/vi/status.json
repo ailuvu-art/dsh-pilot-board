@@ -1,0 +1,7 @@
+{
+  "status.todo": "Cần làm",
+  "status.in_progress": "Đang làm",
+  "status.blocked": "Bị chặn",
+  "status.review": "Chờ duyệt",
+  "status.done": "Hoàn thành"
+}

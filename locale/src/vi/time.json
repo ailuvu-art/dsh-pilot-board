@@ -1,0 +1,7 @@
+{
+  "time.now": "vừa xong",
+  "time.minutes": "{count} phút trước",
+  "time.hours": "{count} giờ trước",
+  "time.days": "{count} ngày trước",
+  "time.date": "{date}"
+}

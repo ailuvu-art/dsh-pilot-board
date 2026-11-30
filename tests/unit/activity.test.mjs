@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createActivityTracker, decorateView, foldActivity, withActivity } from '../../src/activity.mjs'
+import { createActivityTracker, decorateView, foldActivity, withActivity } from '../../src/features/activity/service.mjs'
 
 /* ── fixtures ─────────────────────────────────────────────────────────────── */
 

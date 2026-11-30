@@ -1,0 +1,8 @@
+{
+  "milestones.empty": "No milestones in ROADMAP.md yet.",
+  "milestones.expand": "Expand milestone {id}",
+  "milestones.collapse": "Collapse milestone {id}",
+  "milestones.progress": "{done} of {total} done",
+  "milestones.tasks": "{count} tasks",
+  "milestones.noTasks": "No tasks in this milestone."
+}

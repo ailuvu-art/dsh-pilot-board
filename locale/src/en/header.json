@@ -1,0 +1,18 @@
+{
+  "header.project": "Project",
+  "header.untitled": "Untitled roadmap",
+  "header.baseBranch": "Base branch {branch}",
+  "header.commit": "Commit {commit}",
+  "header.noCommit": "No base commit",
+  "header.overall": "Overall progress",
+  "header.milestones": "{done} of {total} tasks done",
+  "header.settings": "Roadmap settings",
+  "header.settingsTitle": "Roadmap settings",
+  "header.settingsHint": "Where the board reads this project’s ROADMAP.md.",
+  "header.baseBranchLabel": "Base branch",
+  "header.roadmapPathLabel": "Roadmap path",
+  "header.settingsSave": "Save",
+  "header.settingsClose": "Close",
+  "header.projectOption": "{repo} · {id}",
+  "header.verifyCommandLabel": "Check command (runs before merging)"
+}

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { GENERATED_HEADER, renderCodexAgent, tomlString, fieldsError, hashOf, nameError, normalizeBody, parseAgentFile, serializeAgent } from '../../src/agents.mjs'
+import { GENERATED_HEADER, renderCodexAgent, tomlString, fieldsError, hashOf, nameError, normalizeBody, parseAgentFile, serializeAgent } from '../../src/features/agents/directory.mjs'
 
 const FILE = `---
 name: reviewer

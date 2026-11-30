@@ -10,9 +10,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { resolveConfig } from '../../src/config.mjs'
+import { resolveConfig } from '../../src/core/config.mjs'
 import { createRoadmapService } from '../../src/service.mjs'
-import { memoryTable, newProjectRecord } from '../../src/store.mjs'
+import { memoryTable, newProjectRecord } from '../../src/core/store.mjs'
 import { clampText, createTools, renderError } from '../../src/tools.mjs'
 
 const ROADMAP = `# Roadmap: Demo project
@@ -65,7 +65,8 @@ function setup({ config = {}, cwd = WT_A, deliverFeedback } = {}) {
 test('nine tools with the documented shape', () => {
   const { tools } = setup()
   assert.deepEqual(tools.map((tool) => tool.name), [
-    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_submit_revision', 'roadmap_attach_artifact', 'roadmap_block', 'roadmap_unblock', 'roadmap_ask', 'roadmap_acknowledge',
+    // Core tools first, then each feature's tools in registry order (src/features/index.mjs).
+    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock', 'roadmap_ask', 'roadmap_acknowledge', 'roadmap_submit_revision', 'roadmap_attach_artifact',
   ])
   for (const tool of tools) {
     assert.equal(typeof tool.description, 'string')

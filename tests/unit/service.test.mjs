@@ -10,10 +10,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { resolveConfig } from '../../src/config.mjs'
-import { RoadmapError } from '../../src/errors.mjs'
+import { resolveConfig } from '../../src/core/config.mjs'
+import { RoadmapError } from '../../src/core/errors.mjs'
 import { approvalMessage, collectFeedback, createRoadmapService, feedbackMessage } from '../../src/service.mjs'
-import { memoryTable, newProjectRecord } from '../../src/store.mjs'
+import { memoryTable, newProjectRecord } from '../../src/core/store.mjs'
 
 const ROADMAP = `# Roadmap: Demo project
 

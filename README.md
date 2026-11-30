@@ -216,9 +216,12 @@ Back up `dsh_roadmap_board_v2` and `dsh_roadmap_board_archive_v2` together befor
 ## Development
 
 ```bash
-npm run check   # syntax
-npm test        # node --test tests/unit tests/host
+npm run build   # regenerate client.js and locale/*.json from client/ and locale/src/
+npm run check   # generated files up to date + syntax
+npm test        # node --test tests/unit tests/host (includes the architecture contract)
 ```
+
+`client.js` and `locale/*.json` are generated: edit `client/*.js` and `locale/src/<lang>/*.json`, then run `npm run build`. Code structure and the rules for new features: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 For a cold-load measurement on the real DSH JSON backend, make the DSH storage packages and Zod available to Node (for example, via the profile's `node_modules` on `NODE_PATH`), then run:
 
@@ -228,7 +231,7 @@ ROADMAP_BENCHMARK_DSH=1 NODE_PATH="$HOME/.dsh/profiles/node_modules" node --test
 
 The test reports elapsed time without enforcing a CI timing threshold. Without `ROADMAP_BENCHMARK_DSH=1`, the test uses a dependency-free JSON adapter for correctness coverage, not a real DSH timing measurement.
 
-Design: [SPEC.md](SPEC.md) · module contracts: [CONTRACTS.md](CONTRACTS.md) · verified DSH APIs: [docs/DSH-API.md](docs/DSH-API.md).
+Design: [SPEC.md](SPEC.md) · architecture: [ARCHITECTURE.md](ARCHITECTURE.md) · module contracts: [CONTRACTS.md](CONTRACTS.md) · verified DSH APIs: [docs/DSH-API.md](docs/DSH-API.md).
 
 ## License
 

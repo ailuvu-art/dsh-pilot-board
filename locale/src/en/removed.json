@@ -1,0 +1,5 @@
+{
+  "removed.title": "Removed tasks",
+  "removed.hint": "Tasks the ledger still tracks but ROADMAP.md no longer lists.",
+  "removed.release": "Release task {id}"
+}

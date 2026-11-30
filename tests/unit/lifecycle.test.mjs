@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { releaseCauseForTurnEnd, feedbackMessage, createFeedbackDelivery, wireLifecycle, createSessionsPort, createTurnTracker } from '../../src/lifecycle.mjs'
+import { releaseCauseForTurnEnd, feedbackMessage, createFeedbackDelivery, wireLifecycle, createSessionsPort, createTurnTracker } from '../../src/core/lifecycle.mjs'
 
 const turnEnd = reason => ({ type: 'turn/end', data: { turn: 1, reason } })
 

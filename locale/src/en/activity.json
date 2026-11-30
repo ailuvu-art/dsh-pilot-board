@@ -1,0 +1,7 @@
+{
+  "activity.title": "Agents",
+  "activity.working": "working",
+  "activity.idle": "idle",
+  "activity.preset": "preset: {preset}",
+  "activity.open": "Open session {name}"
+}

@@ -4,7 +4,7 @@
  *
  * A temp repository on `main` with ROADMAP.md, a linked worktree on a feature
  * branch, and a commit on `main` after the board was first read — the three
- * facts the service gets from `src/git.mjs` and nowhere else.
+ * facts the service gets from `src/core/git.mjs` and nowhere else.
  */
 
 import assert from 'node:assert/strict'
@@ -14,9 +14,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 
-import { resolveConfig } from '../../src/config.mjs'
+import { resolveConfig } from '../../src/core/config.mjs'
 import { createRoadmapService } from '../../src/service.mjs'
-import { memoryTable } from '../../src/store.mjs'
+import { memoryTable } from '../../src/core/store.mjs'
 import { createTools } from '../../src/tools.mjs'
 
 const ROADMAP = `# Roadmap: Host fixture

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-import { parseRoadmap, taskIndex } from '../../src/parser.mjs'
+import { parseRoadmap, taskIndex } from '../../src/core/parser.mjs'
 
 const FIXTURE = readFileSync(fileURLToPath(new URL('../fixtures/ROADMAP.md', import.meta.url)), 'utf8')
 

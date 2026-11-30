@@ -158,7 +158,7 @@ All tools resolve the project from the calling session's working directory. They
 - The claim records `sessionId`, worktree path (repository toplevel of the caller), branch (`git branch --show-current`, or `HEAD@<sha7>` when detached), and time.
 - Results are plain text, bounded to `toolResultMaxChars` (config, default 6000), never raw JSON.
 - Errors use stable codes: `not-a-project`, `roadmap-invalid`, `unknown-task`, `already-claimed`, `dependencies-open`, `session-has-claim`, `not-claim-holder`, `invalid-transition`.
-- Start a task (§10.1) adds these codes (`STATUS_BY_CODE` in `src/errors.mjs`):
+- Start a task (§10.1) adds these codes (`STATUS_BY_CODE` in `src/core/errors.mjs`):
 
   | Code | HTTP | When |
   |---|---|---|
@@ -377,14 +377,14 @@ Post-acceptance feedback (docs/superpowers/specs/2026-11-28-milestone-feedback-d
 
 ### 10.1 Start a task
 
-`start` in `/capabilities` is true only when `sessionController` (`create` + `resolveAgent`) and `workingDirectory.set` are available. `POST /tasks/:taskId/start` (`src/start.mjs`) runs these steps in order:
+`start` in `/capabilities` is true only when `sessionController` (`create` + `resolveAgent`) and `workingDirectory.set` are available. `POST /tasks/:taskId/start` (`src/features/start/service.mjs`) runs these steps in order:
 
 | Mode | Steps |
 |---|---|
 | `new` | check the task is claimable → create the worktree → create a session in the workspace of the repository root → move it into the worktree (`workingDirectory.set`) → claim → send the kickoff |
 | `current` (needs `sessionId`) | check archived / busy → read the session's working directory → check it is in the same project (`not-a-project` otherwise) → check the task is claimable → claim → send the kickoff |
 
-- **Naming** (`worktreeTarget` in `src/git.mjs`): branch `task/<id>-<slug>` from the base branch; path `<parent of main worktree>/<repoName>-worktrees/<id>`.
+- **Naming** (`worktreeTarget` in `src/core/git.mjs`): branch `task/<id>-<slug>` from the base branch; path `<parent of main worktree>/<repoName>-worktrees/<id>`.
 - **Kickoff** (`kickoffMessage`): task id and title, description, done criteria, and the AGENTS.md gate. When the task has earlier review feedback, which `claim` returns, the kickoff lists every item, as `roadmap_claim` does.
 - **Never deletes.** A failure after the worktree exists keeps the worktree, and the session when one was created, and names them in the error message. A failed kickoff keeps the claim and returns `kickoff: { ok: false, code }`.
 - **Busy** comes from a best-effort turn tracker (`turn/start` / `turn/end`): a turn still running across a Host restart counts as idle.
@@ -411,14 +411,14 @@ M3.3 (docs/superpowers/specs/2026-11-28-revision-review-board-design.md). `Revis
 
 Every claimed task (`in_progress`, `blocked`, `review`) carries `activity`: the claimant session (`main`) and every sub-agent below it at any depth (`origin: 'subagent'` and a `parentSession` chain that reaches the claimant). Archived sessions are hidden. Clicking a row opens that session.
 
-- **Live** (`src/activity.mjs`, `createActivityTracker`): the global `session/event` feed. `turn/start` → working, `turn/end` → idle; `request/header` (the route a request used; an adapter-defaulted effort is dropped) and `model/selection` (latest wins) give the model (+effort); `agent-preset/selected` the preset; the session's own `subagent/descriptor` label the name (never an inherited one of a fork). A sub-agent first seen live is filled in from its log once.
+- **Live** (`src/features/activity/service.mjs`, `createActivityTracker`): the global `session/event` feed. `turn/start` → working, `turn/end` → idle; `request/header` (the route a request used; an adapter-defaulted effort is dropped) and `model/selection` (latest wins) give the model (+effort); `agent-preset/selected` the preset; the session's own `subagent/descriptor` label the name (never an inherited one of a fork). A sub-agent first seen live is filled in from its log once.
 - **Rebuild**: on the first view of a claimant (after a restart, too), `sessionQuery.filterSessions([])` lists the sessions; the claimant's subtree is folded from each session's log (`inspectSession`, else `readSession`). An open turn in the log counts as working only for a live session. Live facts win over the log. A failed rebuild is logged and retried after 30 s.
 - **Storage**: none. The tracker is in memory; the ledger and the storage schema are unchanged. The agent tools (`roadmap_status`) do not carry `activity`.
 - **Push**: an activity change re-sends the project's view on the existing SSE stream, at most once per second per project, and only when some task's `activity` changed.
 
 ### 10.6 Merge on approval
 
-Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`; code: `src/integrate.mjs`.
+Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`; code: `src/features/integration/service.mjs`.
 
 - **Approve** of a `review` task with an own branch and **Merge** of a `done` task with an own branch require the `confirmation` copied from that task's `integrationToken`. It binds the displayed task, checkout, base branch and verification command. The dialog keeps the snapshot it opened with. Missing or stale confirmation is rejected before integration Git with `integration-confirmation-required` (409); reopen the confirmation on the latest view. Accepted requests return 202. An approval with no own branch, or an explicit `merge: false`, returns 200 without integrating. Missing integration support cannot silently approve an own-branch task.
 - One integration per project (`integration-running`); `BoardView.integrating` shows its step. An in-memory `viewRevision` orders publications within the Host; a late HTTP answer cannot replace a newer SSE view.
@@ -496,26 +496,25 @@ All verified in S0; evidence in `docs/DSH-API.md`. Still to check in a browser: 
 
 ## 13. Package layout
 
-Plain ESM, no build step, the same layout as `dsh-working-note`:
+Plain ESM, no dependencies. Code is split into a **core** (kernel) and **feature modules**; see [ARCHITECTURE.md](ARCHITECTURE.md) for the rules every change follows.
 
 ```text
-index.mjs              Host entry: name, inject, Config, apply
-src/config.mjs         config resolve + validation
-src/git.mjs            project id, base commit, git show, branch, task worktree
-src/start.mjs          Start a task: worktree, session, claim, kickoff
-src/parser.mjs         ROADMAP.md → milestones/tasks + validation errors + feedback markers
-src/feedback.mjs       milestone feedback inbox: add, resolve, prepare/reconcile follow-up tasks
-src/feedback-roadmap.mjs  follow-up task draft: validation, id allocation, Markdown, publication check
-src/ledger.mjs         event fold (state machine), caps
-src/store.mjs          storageDomain adapter (memory fallback in tests)
-src/service.mjs        RoadmapService: view, subscribe, tool + human operations
-src/tools.mjs          roadmap_* tools
-src/api.mjs            HTTP + SSE
-src/lifecycle.mjs      auto-release, archive, feedback delivery
-client.js              board tab (React from the module table)
-locale/en.json, vi.json
+index.mjs                    Host entry: name, inject, Config, apply (wiring)
+src/core/                    kernel: never imports a feature
+  config, errors, ledger, parser, git, store, lifecycle
+  service.mjs                kernel RoadmapService: projects, views, ledger, task lifecycle, Kernel port
+  http.mjs, routes.mjs, sse.mjs     router + request helpers, core routes, live stream
+  tool-kit.mjs, tools.mjs           tool helpers, core roadmap_* tools
+src/features/<id>/           one folder per feature: index.mjs descriptor (+ routes, tools, service, errors)
+  activity, agents, integration, milestone-feedback, questions, revisions, start
+src/features/index.mjs       feature registry (sorted)
+src/service.mjs, api.mjs, tools.mjs, domain.mjs   composition roots
+client/NNN-*.js              board client fragments, concatenated in name order
+locale/src/<lang>/*.json     copy fragments
+client.js, locale/<lang>.json   GENERATED by `npm run build`; never edit by hand
+scripts/build.mjs            the build and its `--check`
 cordis.patch.yml, package.json, icon.svg, README.md
-tests/                 node --test: parser, ledger fold, service, tools, api
+tests/unit, tests/host       node --test; tests/unit/architecture.test.mjs guards the structure
 ```
 
 ## 14. Build steps

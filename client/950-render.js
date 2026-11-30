@@ -1,0 +1,223 @@
+    /* ── one-pass render (the unit test drives it; also usable from a console) ── */
+
+    /**
+     * Seed one Session's store with a BoardView (or a failure) and render the
+     * board for it, calling each function component once with its props (the
+     * hooks return their initial value). Every element reached must build
+     * without throwing.
+     * @param {object | null} view a BoardView as the HTTP API sends it
+     * @param {(key: string, params?: Record<string, unknown>) => string} t
+     * @param {string} [sessionId] whose store to seed
+     * @param {{ code: string, message: string } | null} [loadError]
+     * @param {(sessionId: string) => unknown} [openSession]
+     * @param {{ start: boolean }} [capabilities] seeds the page-load capabilities cache
+     * @returns {number} how many elements were rendered
+     */
+    function renderSnapshot(view, t, sessionId = 'render-session', loadError = null, openSession = (id) => id, capabilities = { start: true }) {
+      CAPABILITIES = capabilities?.start === true ? { start: true } : null
+      const store = storeFor(sessionId)
+      if (view === null) {
+        store.view = null
+        store.loadError = loadError
+        if (store.projectId === null && loadError === null) {
+          store.loadError = new BoardError('missing-session', 'This tab needs a Session to resolve its project.')
+        }
+      } else {
+        store.view = view
+        if (typeof view.project?.projectId === 'string') store.projectId = view.project.projectId
+        store.loadError = null
+      }
+      publish(store)
+      let count = 0
+      const seen = new Set()
+      const visit = (node, depth) => {
+        if (node === null || node === undefined || typeof node === 'boolean' || depth > 60) return
+        if (Array.isArray(node)) {
+          for (const child of node) visit(child, depth)
+          return
+        }
+        if (typeof node !== 'object') return
+        count += 1
+        if (typeof node.type === 'function') {
+          if (seen.has(node.type)) return
+          seen.add(node.type)
+          visit(node.type(node.props ?? {}), depth + 1)
+          return
+        }
+        visit(node.props?.children, depth + 1)
+      }
+      visit(RoadmapBoard({ sessionId, openSession, t }), 0)
+      return count
+    }
+
+    /**
+     * Let the tests see the in-flight work state a surface would render:
+     * every request start reports (store, start: boolean) to the current handler.
+     */
+    function watchWork(handler) {
+      workHandler = handler
+      return () => {
+        if (workHandler === handler) workHandler = null
+      }
+    }
+
+    /** Pieces the unit test drives through `face.testHooks`; `apply` stays the only entry the module system acts on. */
+    function testHooks() {
+      return {
+        /** The project agents section; `initial` seeds open/agents/models/draft. */
+        agentLinks: (props) => AgentLinks(props),
+        agentsPanel: (props) => AgentsPanel(props),
+        agentForm: (props) => AgentForm(props),
+        agentModelSelect: AgentModelSelect,
+        modelOptions,
+        selectionValue,
+        selectionFromValue,
+        agentRequests: {
+          models: loadModels,
+          setModel: setAgentModel,
+          list: (projectId) => loadAgents(projectId),
+          save: (projectId, draft) => saveAgent(projectId, draft),
+          remove: (projectId, name, hash) => removeAgentRequest(projectId, name, hash),
+        },
+        renderSnapshot: (view, t, sessionId, loadError, openSession, capabilities) => renderSnapshot(view, t, sessionId, loadError, openSession, capabilities),
+        /** Open a just-started session, retrying while the client does not list it; `wait` replaces the timer. */
+        openWithRetry: (openSession, sessionId, options) => openWithRetry(openSession, sessionId, options),
+        startNotice: (t, id, result) => startNotice(t, id, result),
+        attention: createAttention,
+        attentionContent: AttentionContent,
+        /** A milestone inbox controller: `(projectId, milestoneId, onChange, { onLinked, onChanged })`. */
+        feedbackInbox: createFeedbackInbox,
+        /** The inbox body for a controller state (props: milestone, milestones, index, baseBranch, state, controls, t). */
+        feedbackContent: (props) => FeedbackInboxContent(props),
+        emptyInbox: () => emptyInbox(),
+        /** Forget every unsent inbox draft and open inbox (a test's clean slate). */
+        clearFeedbackDrafts: () => {
+          FEEDBACK_DRAFTS.clear()
+          OPEN_INBOXES.clear()
+          LIVE_INBOXES.clear()
+        },
+        /** Call the mounted inbox component itself (for a hook harness). */
+        feedbackInboxComponent: (props) => FeedbackInbox(props),
+        /** Call the board component itself (for a hook harness). */
+        boardComponent: (props) => RoadmapBoard(props),
+        revisions: createRevisions,
+        emptyRevisions: (projectId) => emptyRevisions(projectId),
+        revisionGroups: (list, taskId) => revisionGroups(list, taskId),
+        revisionSection: RevisionSectionView,
+        revisionRow: RevisionRowView,
+        revisionAttachments: RevisionAttachments,
+        artifactItem: ArtifactItemView,
+        compareView: CompareView,
+        taskCard: TaskCard,
+        /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */
+        chatTarget: (getSessions, onChange) => createChatTarget(getSessions, onChange),
+        taskChatPane: TaskChatPane,
+        chatBoundary: ChatBoundary,
+        glyphs: GLYPHS,
+        taskConversation: TaskConversation,
+        settingsForm: SettingsForm,
+        integrationConfirmation: IntegrationConfirmation,
+        integrationStatus: IntegrationStatus,
+        lineDiff: (before, after) => lineDiff(before, after),
+        /** The board element itself; `initialProjectId` opens it on a picked project. */
+        board: (props) => h(RoadmapBoard, props),
+        /** Seed any store (a picked one too) with a BoardView and publish it. */
+        seedView: (store, view) => {
+          store.view = view
+          if (typeof view?.project?.projectId === 'string') store.projectId = view.project.projectId
+          store.loadError = null
+          publish(store)
+        },
+        plainText: (source) => plainText(source),
+        /** M9.1 Kanban: the column rule, the whole model, and the components. */
+        kanbanColumn: (task, index) => kanbanColumn(task, index),
+        kanbanKeyAction: (event, state) => kanbanKeyAction(event, state),
+        kanbanModel: (view, filters) => kanbanModel(view, filters),
+        kanbanColumns: () => [...KANBAN_COLUMNS],
+        pickProject: (projects, remembered) => pickProject(projects, remembered),
+        kanbanPanel: KanbanPanel,
+        kanbanBoard: KanbanBoard,
+        kanbanColumnView: KanbanColumn,
+        kanbanCard: KanbanCard,
+        kanbanDrawer: KanbanDrawer,
+        kanbanAttention: KanbanAttention,
+        kanbanIcon: KanbanIcon,
+        taskIndex: (view) => taskIndex(view),
+        overallProgress: (view) => overallProgress(view),
+        projectTimeline: (index, milestoneId) => projectTimeline(index, milestoneId),
+        actionsAllowed: (status) => actionsAllowed(status),
+        relativeTime: (at, now, t) => relativeTime(at, now, t),
+        timelineOfTask: (task) => timelineOfTask(task),
+        /** One Session's store, as the surfaces see it. */
+        store: (sessionId) => storeFor(sessionId),
+        /** The store a header pick creates (no Session). */
+        pickedStore: (projectId) => storeForProject(projectId),
+        attachStore: (store) => attach(store),
+        detachStore: (store) => detach(store),
+        snapshot: (sessionId = 's1') => storeFor(sessionId).snapshot,
+        /** Attach/detach like the mount effect (refcounted). */
+        attach: (sessionId) => attach(storeFor(sessionId)),
+        detach: (sessionId) => detach(storeFor(sessionId)),
+        /** The store's own request functions, so a test can assert the wire format. */
+        requests: {
+          retry: (sessionId = 's1') => retry(storeFor(sessionId)),
+          view: (projectId, sessionId = 's1') => selectProject(storeFor(sessionId), projectId),
+          reload: (sessionId = 's1') => reloadProject(storeFor(sessionId), storeFor(sessionId).projectId),
+          task: (taskId, action, body, sessionId = 's1') => {
+            const store = storeFor(sessionId)
+            return taskRequest(store, taskId, action, body ?? {}, store.projectId)
+          },
+          settings: (projectId, patch, sessionId = 's1') => saveSettings(storeFor(sessionId), projectId, patch),
+          start: (taskId, body, sessionId = 's1') => {
+            const store = storeFor(sessionId)
+            return startRequest(store, taskId, body ?? {}, store.projectId)
+          },
+          /** GET /projects/:projectId/feedback, cached for the next board render. */
+          feedbackCounts: (projectId) => loadFeedbackCounts(projectId),
+          /** GET /capabilities through the page-load cache; `{ refresh: true }` skips it. */
+          capabilities: (options) => loadCapabilities(options),
+        },
+        /** A store dropped entirely (a test's clean slate). */
+        reset: (sessionId = 's1') => {
+          const store = storeFor(sessionId)
+          store.generation += 1
+          closeStream(store)
+          store.attached = 0
+          store.mode = 'session'
+          store.projectId = null
+          store.view = null
+          store.loadError = null
+          store.streamError = null
+          store.connected = false
+          publish(store)
+        },
+        watchWork: (handler) => watchWork(handler),
+        /** Drop every store (a test's clean slate between applies). */
+        clear: () => {
+          for (const store of STORES.values()) {
+            store.generation += 1
+            closeStream(store)
+            store.listeners.clear()
+            store.attached = 0
+          }
+          STORES.clear()
+          workHandler = null
+          CAPABILITIES = null
+          FEEDBACK_COUNTS.clear()
+          FEEDBACK_DRAFTS.clear()
+          OPEN_INBOXES.clear()
+          LIVE_INBOXES.clear()
+        },
+        /** What the transport does after a browser "online" event. */
+        recover: () => recoverAll(),
+        /** Late frames of a closed stream must not land: the body keeps its own handler. */
+        framesOf: (store) => store.onFrame,
+      }
+    }
+
+    // Attached after the face exists (a module-level const cannot be read early).
+    face.testHooks = testHooks
+
+    return face
+  },
+})

@@ -1,5 +1,5 @@
 /**
- * Host tests for src/git.mjs against real repositories in a temp directory:
+ * Host tests for src/core/git.mjs against real repositories in a temp directory:
  * a main checkout, a linked worktree on another branch, and detached HEAD.
  *
  * Everything runs inside one `describe` so the fixture hooks run before the
@@ -14,7 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, describe, test } from 'node:test'
 
-import { addWorktree, baseHead, currentBranch, readBaseFile, resolveProject, worktreeTarget } from '../../src/git.mjs'
+import { addWorktree, baseHead, currentBranch, readBaseFile, resolveProject, worktreeTarget } from '../../src/core/git.mjs'
 
 const ROADMAP = '# Roadmap: Fixture\n\n## M1: Foundation\n### M1.1: CI setup\n- Depends: —\n'
 const OPTIONS = { timeoutMs: 10_000 }
@@ -44,7 +44,7 @@ async function commitFile(dir, rel, text, message) {
 }
 
 // concurrency: 1 — tests here share the fixture repos and some mutate them (detach, dirty file).
-describe('src/git.mjs', { concurrency: 1 }, () => {
+describe('src/core/git.mjs', { concurrency: 1 }, () => {
   /** @type {string} temp root, removed afterwards */
   let root
   /** @type {string} main checkout on `main` */
@@ -233,7 +233,7 @@ describe('src/git.mjs', { concurrency: 1 }, () => {
 
     test('git that cannot be started throws an unexpected-failure error', async () => {
       // Run in a child: a broken PATH must not leak into sibling tests.
-      const moduleUrl = new URL('../../src/git.mjs', import.meta.url).href
+      const moduleUrl = new URL('../../src/core/git.mjs', import.meta.url).href
       const script = `
         const { baseHead } = await import(${JSON.stringify(moduleUrl)})
         try {

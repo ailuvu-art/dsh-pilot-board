@@ -1,8 +1,8 @@
 /** Storage domain specs (SPEC §9, P2.2), built lazily so tests never need DSH packages. */
 import { createRequire } from 'node:module'
-import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC } from './store.mjs'
-import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './feedback.mjs'
-import { REPLY_STATES } from './questions.mjs'
+import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC } from './core/store.mjs'
+import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './features/milestone-feedback/service.mjs'
+import { REPLY_STATES } from './features/questions/model.mjs'
 
 const require = createRequire(import.meta.url)
 

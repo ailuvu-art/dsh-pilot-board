@@ -1,0 +1,18 @@
+{
+  "header.project": "Dự án",
+  "header.untitled": "Lộ trình chưa có tên",
+  "header.baseBranch": "Nhánh gốc {branch}",
+  "header.commit": "Commit {commit}",
+  "header.noCommit": "Chưa có commit gốc",
+  "header.overall": "Tiến độ tổng",
+  "header.milestones": "{done}/{total} nhiệm vụ đã xong",
+  "header.settings": "Cài đặt lộ trình",
+  "header.settingsTitle": "Cài đặt lộ trình",
+  "header.settingsHint": "Nơi bảng đọc ROADMAP.md của dự án này.",
+  "header.baseBranchLabel": "Nhánh gốc",
+  "header.roadmapPathLabel": "Đường dẫn lộ trình",
+  "header.settingsSave": "Lưu",
+  "header.settingsClose": "Đóng",
+  "header.projectOption": "{repo} · {id}",
+  "header.verifyCommandLabel": "Lệnh kiểm tra (chạy trước khi merge)"
+}
