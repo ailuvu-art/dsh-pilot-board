@@ -143,3 +143,27 @@ Design: `docs/superpowers/specs/2026-11-29-kanban-board-design.md`. Mockup: `doc
 ### M9.3: Compact Kanban in the right-sidebar tab
 - Done when: the existing Roadmap tab shows the same columns at sidebar width with horizontal snap scrolling, column chips with counts that jump to a column, and an "Open full board" button that opens the M9.1 panel on the same project; nothing scrolls the page sideways and focus stays visible. Evidence: GUI captures at 380 px and the jump and open flows.
 - Depends: M9.1
+
+## M10: Master agent
+
+Design: `docs/superpowers/specs/2026-12-01-master-agent-design.md`. Plan: `docs/superpowers/plans/2026-12-01-master-agent.md`. One project-level Master chat reports board status and proposes milestone and agent changes; a human Confirm on the board applies them.
+
+### M10.1: Dropped milestones
+- Done when: a `<!-- roadmap-dropped: YYYY-MM-DD | reason -->` line under a milestone heading marks it dropped; its todo tasks show `dropped` and a claim is refused with `milestone-dropped`; claimed, review and done tasks keep their status; the milestone leaves overall progress, Kanban columns and chips and shows in a collapsed Dropped group with date and reason. Evidence: unit tests and GUI captures.
+- Depends: —
+
+### M10.2: Master session and read tools
+- Done when: opening the Master creates one persistent session per project (reused after reload, New conversation replaces it, an unavailable session shows Retry / Start new and is never replaced silently); the `master` model mapping applies to new sessions; `master_board_status`, `master_activity` and `master_list_agents` answer in the Master session and every other session gets `not-master`. Evidence: host tests with session ids.
+- Depends: M7.2
+
+### M10.3: Roadmap proposals and confirmed commit
+- Done when: add, drop and restore proposals are validated by re-parsing and shown with their exact diff; Confirm commits exactly that diff to the base branch; a moved base, changed file, dirty tree or running merge refuses with nothing changed; proposals survive a restart and New conversation stales the old ones. Evidence: real-Git fixture tests and commit ids.
+- Depends: M10.1, M10.2, M8.1
+
+### M10.4: Agent and model proposals and supervision
+- Done when: agent upsert/remove and model mapping (including `master`) apply through the M7 services only after Confirm, and an outside edit marks the proposal stale; message and stop work only on sessions in the project's activity tree. Evidence: host tests and agent files before and after.
+- Depends: M10.2, M1.2
+
+### M10.5: Master pane on the board
+- Done when: the Master button opens the pane on full and compact boards with header, model, New conversation, proposal cards (Confirm / Reject with reason) and error states; the `master` row shows in Subagent configuration; independent QA runs the full flow in en and vi, light and dark, and after a reload. Evidence: recording with proposal, commit and session ids.
+- Depends: M10.3, M10.4
