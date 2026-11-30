@@ -59,6 +59,7 @@
     function usableMilestones(view) {
       return (Array.isArray(view?.milestones) ? view.milestones : []).filter(milestone => (
         milestone !== null && typeof milestone === 'object' && typeof milestone.id === 'string' && milestone.id !== ''
+        && (milestone.dropped === null || milestone.dropped === undefined)
       ))
     }
 
@@ -71,7 +72,7 @@
     function overallProgress(view) {
       let done = 0
       let total = 0
-      for (const milestone of Array.isArray(view?.milestones) ? view.milestones : []) {
+      for (const milestone of usableMilestones(view)) {
         done += Number(milestone?.progress?.done ?? 0)
         total += Number(milestone?.progress?.total ?? 0)
       }

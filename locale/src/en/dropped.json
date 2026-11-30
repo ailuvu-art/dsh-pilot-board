@@ -1,0 +1,4 @@
+{
+  "dropped.title": "Dropped milestones ({count})",
+  "dropped.meta": "dropped {date}: {reason}"
+}

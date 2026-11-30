@@ -3,5 +3,6 @@
   "status.in_progress": "Đang làm",
   "status.blocked": "Bị chặn",
   "status.review": "Chờ duyệt",
-  "status.done": "Hoàn thành"
+  "status.done": "Hoàn thành",
+  "status.dropped": "Đã bỏ"
 }

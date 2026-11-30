@@ -151,6 +151,8 @@
         kanbanIcon: KanbanIcon,
         taskIndex: (view) => taskIndex(view),
         overallProgress: (view) => overallProgress(view),
+        droppedMilestones,
+        droppedGroup: DroppedGroup,
         projectTimeline: (index, milestoneId) => projectTimeline(index, milestoneId),
         actionsAllowed: (status) => actionsAllowed(status),
         relativeTime: (at, now, t) => relativeTime(at, now, t),

@@ -159,6 +159,8 @@ window.__ModuleLoader__.load({
         "connection.live": "Live",
         "connection.reconnecting": "Reconnecting…",
         "connection.offline": "Offline",
+        "dropped.title": "Dropped milestones ({count})",
+        "dropped.meta": "dropped {date}: {reason}",
         "error.reply-conflict": "A different reply was already saved.",
         "error.integration-confirmation-required": "The merge details changed. Review the confirmation again.",
         "error.integration-running": "Another task is being merged; wait for it to finish.",
@@ -501,6 +503,7 @@ window.__ModuleLoader__.load({
         "status.blocked": "Blocked",
         "status.review": "In review",
         "status.done": "Done",
+        "status.dropped": "Dropped",
         "tab.title": "Roadmap",
         "tab.guide": "Roadmap board",
         "tab.guideDescription": "Milestones, tasks, claims, and review of this project’s ROADMAP.md",
@@ -648,6 +651,8 @@ window.__ModuleLoader__.load({
         "connection.live": "Trực tiếp",
         "connection.reconnecting": "Đang kết nối lại…",
         "connection.offline": "Mất kết nối",
+        "dropped.title": "Milestone đã bỏ ({count})",
+        "dropped.meta": "bỏ ngày {date}: {reason}",
         "error.reply-conflict": "Một câu trả lời khác đã được lưu.",
         "error.integration-confirmation-required": "Thông tin merge đã thay đổi. Hãy xem lại bước xác nhận.",
         "error.integration-running": "Đang merge một task khác; hãy chờ xong.",
@@ -990,6 +995,7 @@ window.__ModuleLoader__.load({
         "status.blocked": "Bị chặn",
         "status.review": "Chờ duyệt",
         "status.done": "Hoàn thành",
+        "status.dropped": "Đã bỏ",
         "tab.title": "Lộ trình",
         "tab.guide": "Bảng lộ trình",
         "tab.guideDescription": "Cột mốc, nhiệm vụ, lượt nhận việc và duyệt của ROADMAP.md dự án này",
@@ -1155,6 +1161,7 @@ window.__ModuleLoader__.load({
     function usableMilestones(view) {
       return (Array.isArray(view?.milestones) ? view.milestones : []).filter(milestone => (
         milestone !== null && typeof milestone === 'object' && typeof milestone.id === 'string' && milestone.id !== ''
+        && (milestone.dropped === null || milestone.dropped === undefined)
       ))
     }
 
@@ -1167,7 +1174,7 @@ window.__ModuleLoader__.load({
     function overallProgress(view) {
       let done = 0
       let total = 0
-      for (const milestone of Array.isArray(view?.milestones) ? view.milestones : []) {
+      for (const milestone of usableMilestones(view)) {
         done += Number(milestone?.progress?.done ?? 0)
         total += Number(milestone?.progress?.total ?? 0)
       }
@@ -2725,6 +2732,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-st-review{color:var(--dsw-alias-state-warn-primary)}
 .rb-st-blocked{color:var(--dsw-alias-state-error-primary)}
 .rb-st-done{color:var(--dsw-alias-state-success-primary)}
+.rb-st-dropped{color:var(--dsw-alias-label-tertiary)}
+.rb-dropped{margin:8px 12px}.rb-dropped-list{margin:6px 0 0;padding-left:18px}
 .rb-dot{display:inline-block;width:6px;height:6px;border-radius:999px;flex:none;background:currentColor}
 .rb-counts{display:inline-flex;gap:6px;flex-wrap:wrap;font-size:11px}
 .rb-count{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
@@ -2998,7 +3007,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     function StatusBadge({ status, t }) {
-      const known = ['todo', 'in_progress', 'blocked', 'review', 'done'].includes(status) ? status : 'todo'
+      const known = ['todo', 'in_progress', 'blocked', 'review', 'done', 'dropped'].includes(status) ? status : 'todo'
       return h('span', { className: `rb-badge rb-st-${known}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`status.${known}`))
     }
 
@@ -4702,6 +4711,27 @@ textarea.rb-input{min-height:54px;resize:vertical}
               sessionStore, sessionId, openSession, onOpenFull, compact: true, chat, t }))
     }
 
+    /* ── dropped milestones (spec 2026-12-01-master-agent §4) ───────────── */
+
+    /** Milestones archived with a `roadmap-dropped` marker, in file order. */
+    function droppedMilestones(view) {
+      return (Array.isArray(view?.milestones) ? view.milestones : []).filter(milestone => (
+        milestone !== null && typeof milestone === 'object' && typeof milestone.id === 'string' && milestone.id !== ''
+        && milestone.dropped !== null && typeof milestone.dropped === 'object'
+      ))
+    }
+
+    /** A collapsed group under the board: one line per dropped milestone with its date and reason. */
+    function DroppedGroup({ milestones, t }) {
+      const [open, setOpen] = useState(false)
+      if (!Array.isArray(milestones) || milestones.length === 0) return null
+      return h('section', { className: 'rb-card rb-dropped', 'data-roadmap-dropped': '' },
+        h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: () => setOpen(value => !value) },
+          h(Glyph, { name: 'chevron', size: 12 }), t('dropped.title', { count: milestones.length })),
+        !open ? null : h('ul', { className: 'rb-dropped-list' }, milestones.map(milestone => h('li', { key: milestone.id },
+          h('span', { className: 'rb-kb-tag' }, milestone.id), ' ', String(milestone.title ?? ''), ' ',
+          h('span', { className: 'rb-caption' }, t('dropped.meta', { date: milestone.dropped.date, reason: milestone.dropped.reason }))))))
+    }
     /* ── Shared main and compact Kanban board ─────────────────────────────── */
 
     /**
@@ -5145,31 +5175,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
         })))
     }
 
-    /* ── embedded task chat (spec 2026-11-30-embedded-task-chat) ──────────── */
+    /* ── retained chat target (shared by task chat and Master) ── */
 
     /** Reference-source label for `ctx.sessions.retain` (a free-form consumer id). */
     const CHAT_SOURCE = 'roadmap-task-chat'
-    /** Session-scoped child slots: one per board entry (a slot has exactly one declarer). */
-    const CHAT_SLOT_MAIN = 'roadmap.task.conversation'
-    const CHAT_SLOT_SIDEBAR = 'roadmap.task.conversation.sidebar'
     const IDLE_CHAT = Object.freeze({ sessionId: null, status: 'idle', reference: null, code: null })
-    /** The viewport below which the full-board chat pane covers the board (the `.rb-kb-chatopen` @media rule). */
-    const CHAT_NARROW_QUERY = '(max-width:900px)'
-
-    /** Whether an open chat pane hides the board: always in compact, on the full board only when narrow. */
-    function chatHidesBoard(compact) {
-      if (compact) return true
-      try {
-        return globalThis.matchMedia?.(CHAT_NARROW_QUERY)?.matches === true
-      } catch {
-        return false
-      }
-    }
-
-    /** A task's linked chat sessions: index 0 is the default, then earlier ones. */
-    function chatIdsOf(task) {
-      return Array.isArray(task?.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
-    }
 
     /**
      * One pane's retained target Session. `open(id)` releases any previous
@@ -5267,6 +5277,28 @@ textarea.rb-input{min-height:54px;resize:vertical}
           set(IDLE_CHAT, !quiet)
         },
       }
+    }
+    /* ── embedded task chat (spec 2026-11-30-embedded-task-chat) ──────────── */
+
+    /** Session-scoped child slots: one per board entry (a slot has exactly one declarer). */
+    const CHAT_SLOT_MAIN = 'roadmap.task.conversation'
+    const CHAT_SLOT_SIDEBAR = 'roadmap.task.conversation.sidebar'
+    /** The viewport below which the full-board chat pane covers the board (the `.rb-kb-chatopen` @media rule). */
+    const CHAT_NARROW_QUERY = '(max-width:900px)'
+
+    /** Whether an open chat pane hides the board: always in compact, on the full board only when narrow. */
+    function chatHidesBoard(compact) {
+      if (compact) return true
+      try {
+        return globalThis.matchMedia?.(CHAT_NARROW_QUERY)?.matches === true
+      } catch {
+        return false
+      }
+    }
+
+    /** A task's linked chat sessions: index 0 is the default, then earlier ones. */
+    function chatIdsOf(task) {
+      return Array.isArray(task?.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
     }
 
     /** The fixed Chat view an embedded conversation renders (no view switcher). */
@@ -6053,6 +6085,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
               onStart: typeof handlers.start === 'function' ? handlers.start : undefined,
               onChat: openChat,
             }))),
+        h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
           key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, attention, t,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
@@ -7025,6 +7058,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         kanbanIcon: KanbanIcon,
         taskIndex: (view) => taskIndex(view),
         overallProgress: (view) => overallProgress(view),
+        droppedMilestones,
+        droppedGroup: DroppedGroup,
         projectTimeline: (index, milestoneId) => projectTimeline(index, milestoneId),
         actionsAllowed: (status) => actionsAllowed(status),
         relativeTime: (at, now, t) => relativeTime(at, now, t),

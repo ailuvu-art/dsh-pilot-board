@@ -24,7 +24,7 @@
     }
 
     function StatusBadge({ status, t }) {
-      const known = ['todo', 'in_progress', 'blocked', 'review', 'done'].includes(status) ? status : 'todo'
+      const known = ['todo', 'in_progress', 'blocked', 'review', 'done', 'dropped'].includes(status) ? status : 'todo'
       return h('span', { className: `rb-badge rb-st-${known}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`status.${known}`))
     }
 
