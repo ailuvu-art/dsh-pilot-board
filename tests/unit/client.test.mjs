@@ -6294,13 +6294,15 @@ test('chat approve: a failed request is reported in the pane and the conversatio
   const before = providersOf(pane.committed, chat)
   assert.equal(before.length, 1)
   const reference = before[0]
-  answerWith(async () => { throw Object.assign(new Error('stale consent'), { code: 'integration-consent' }) })
+  // The server's real code for a stale or missing consent token (src/service.mjs, src/api.mjs).
+  answerWith(async () => { throw Object.assign(new Error('The confirmation is missing or outdated.'), { code: 'integration-confirmation-required' }) })
   approveButtonOf(pane.committed).props.onClick()
   buttonIn(pane.update(), 'Approve and merge').props.onClick()
   await tick()
   let tree = pane.update()
   const error = walk(tree).find(node => node.props?.role === 'alert' && node.props?.className?.includes('rb-notice-error'))
   assert.ok(error, 'the failure is shown in the pane')
+  assert.equal(textOf(error), 'The merge details changed. Review the confirmation again.', 'localized, not the unknown-error fallback')
   assert.deepEqual(providersOf(tree, chat), [reference], 'the same retained reference')
   props.integrating = { taskId: 'M2.1', step: 'check' }
   pane.update()
@@ -6314,6 +6316,149 @@ test('chat approve: a failed request is reported in the pane and the conversatio
   assert.deepEqual(providersOf(tree, chat), [reference])
   assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-a'], 'never a new retain')
   assert.deepEqual(sessions.released, [])
+})
+
+test('chat approve: the stale-confirmation code has copy in both dictionaries and locale files', () => {
+  const en = JSON.parse(readFileSync(new URL('../../locale/en.json', import.meta.url), 'utf8'))
+  const vi = JSON.parse(readFileSync(new URL('../../locale/vi.json', import.meta.url), 'utf8'))
+  const key = 'error.integration-confirmation-required'
+  assert.equal(locales.en[key], 'The merge details changed. Review the confirmation again.')
+  assert.equal(locales.vi[key], 'Thông tin merge đã thay đổi. Hãy xem lại bước xác nhận.')
+  assert.equal(en[key], locales.en[key])
+  assert.equal(vi[key], locales.vi[key])
+})
+
+test('chat approve: after a failed merge outcome the pane points to Approve without merging in the task details', async () => {
+  const opened = []
+  for (const outcome of ['conflict', 'check-failed', 'blocked']) {
+    const { pane } = await approvePane({
+      task: REVIEW_CHAT({ integration: { outcome, text: 'Not merged.', at: 1 } }),
+      onOpenTask: (id) => opened.push(id),
+    })
+    const tree = pane.committed
+    assert.match(textOf(tree), /Approve without merging is in the task details\./, outcome)
+    assert.equal(walk(tree).some(node => node.type === 'button' && textOf(node) === 'Approve without merging'), false, 'not offered in the pane itself')
+    buttonIn(tree, 'Open task details').props.onClick()
+  }
+  assert.deepEqual(opened, ['M2.1', 'M2.1', 'M2.1'])
+  // No hint without a failed outcome, after a merge, or while a run is going.
+  const plain = await approvePane({ onOpenTask() {} })
+  assert.doesNotMatch(textOf(plain.pane.committed), /task details/)
+  plain.props.integrating = { taskId: 'M2.1', step: 'rebase' }
+  plain.props.task = REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'x', at: 1 } })
+  assert.doesNotMatch(textOf(plain.pane.update()), /task details/)
+  const vi = await approvePane({ t: translate(locales.vi), task: REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'x', at: 1 } }), onOpenTask() {} })
+  assert.match(textOf(vi.pane.committed), /Phê duyệt mà không hợp nhất có trong chi tiết nhiệm vụ\./)
+  assert.ok(buttonIn(vi.pane.committed, 'Mở chi tiết nhiệm vụ'))
+})
+
+test('chat approve on the board: Open task details closes the chat and opens the task drawer', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  const view = { ...CHAT_VIEW, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: [REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'x', at: 1 } }), CHAT_VIEW.milestones[0].tasks[1]] }] }
+  hooks.seedView(store, view)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+  try {
+    walk(render()).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+    const pane = walk(render()).find(node => node.type === hooks.taskChatPane)
+    pane.props.onOpenTask('M2.1')
+    const tree = render()
+    assert.equal(walk(tree).some(node => node.type === hooks.taskChatPane), false, 'the chat closes')
+    assert.equal(walk(tree).find(node => node.type?.name === 'KanbanDrawer')?.props.card.task.id, 'M2.1', 'the drawer opens on the task')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('chat approve: while in flight the accessible name follows the visible Approving… label', async () => {
+  const { pane, answerWith } = await approvePane()
+  answerWith(() => new Promise(() => {}))
+  approveButtonOf(pane.committed).props.onClick()
+  buttonIn(pane.update(), 'Approve and merge').props.onClick()
+  const busy = approveButtonOf(pane.update())
+  assert.equal(textOf(busy), 'Approving…')
+  assert.equal(busy.props['aria-label'], 'Approving… M2.1', 'the name contains the visible text and the task id')
+  const vi = await approvePane({ t: translate(locales.vi), task: REVIEW_CHAT({ target: { branch: 'main', worktree: null } }) })
+  vi.answerWith(() => new Promise(() => {}))
+  approveButtonOf(vi.pane.committed).props.onClick()
+  const viBusy = approveButtonOf(vi.pane.update())
+  assert.ok(viBusy.props['aria-label'].startsWith(textOf(viBusy)), 'vi: the name starts with the visible label')
+  assert.match(viBusy.props['aria-label'], /M2\.1/)
+})
+
+test('chat approve: focus on Approve or Cancel moves to the pane close button when the task leaves review', async () => {
+  const saved = globalThis.document.activeElement
+  try {
+    for (const where of ['approve', 'cancel']) {
+      const { pane, props } = await approvePane()
+      const focused = []
+      const closeButton = walk(pane.committed).find(node => node.type === 'button' && node.props?.['aria-label'] === 'Close chat')
+      closeButton.props.ref.current = { focus: () => focused.push('close') }
+      const button = approveButtonOf(pane.committed)
+      const approveNode = { focus: () => focused.push('approve') }
+      button.props.ref.current = approveNode
+      if (where === 'approve') {
+        globalThis.document.activeElement = approveNode
+      } else {
+        button.props.onClick()
+        const tree = pane.update()
+        const holder = walk(tree).find(node => node.props?.className === 'rb-kb-chatapprove')
+        const cancelNode = { focus() {} }
+        holder.props.ref.current = { contains: node => node === cancelNode }
+        globalThis.document.activeElement = cancelNode
+      }
+      props.task = REVIEW_CHAT({ status: 'in_progress' })
+      pane.update()
+      assert.deepEqual(focused, ['close'], `${where}: focus goes to the close button, not <body>`)
+    }
+    // Focus elsewhere is left alone.
+    const { pane, props } = await approvePane()
+    const focused = []
+    walk(pane.committed).find(node => node.type === 'button' && node.props?.['aria-label'] === 'Close chat').props.ref.current = { focus: () => focused.push('close') }
+    approveButtonOf(pane.committed).props.ref.current = { focus() {} }
+    globalThis.document.activeElement = { focus() {} }
+    props.task = REVIEW_CHAT({ status: 'done' })
+    pane.update()
+    assert.deepEqual(focused, [])
+  } finally {
+    if (saved === undefined) delete globalThis.document.activeElement
+    else globalThis.document.activeElement = saved
+  }
+})
+
+test('chat approve: an old request error clears when the task leaves review or a new run or outcome arrives', async () => {
+  const failing = async () => { throw Object.assign(new Error('x'), { code: 'integration-running' }) }
+  const errorIn = tree => walk(tree).find(node => node.props?.role === 'alert' && node.props?.className?.includes('rb-notice-error'))
+  const fail = async (ctx) => {
+    ctx.answerWith(failing)
+    approveButtonOf(ctx.pane.committed).props.onClick()
+    buttonIn(ctx.pane.update(), 'Approve and merge').props.onClick()
+    await tick()
+    assert.ok(errorIn(ctx.pane.update()), 'the error shows first')
+  }
+  // A new run of this task.
+  let ctx = await approvePane()
+  await fail(ctx)
+  ctx.props.integrating = { taskId: 'M2.1', step: 'preflight' }
+  assert.equal(errorIn(ctx.pane.update()), undefined, 'a new run clears it')
+  // A new outcome.
+  ctx = await approvePane()
+  await fail(ctx)
+  ctx.props.task = REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'x', at: 5 } })
+  assert.equal(errorIn(ctx.pane.update()), undefined, 'a new outcome clears it')
+  // Leaving review.
+  ctx = await approvePane()
+  await fail(ctx)
+  ctx.props.task = REVIEW_CHAT({ status: 'in_progress' })
+  assert.equal(errorIn(ctx.pane.update()), undefined, 'leaving review clears it')
+  // An unrelated re-render keeps it.
+  ctx = await approvePane()
+  await fail(ctx)
+  ctx.props.task = REVIEW_CHAT({ title: 'Renamed' })
+  assert.ok(errorIn(ctx.pane.update()), 'an unrelated update keeps it')
 })
 
 test('chat approve: a confirmation open when the task leaves review closes with it', async () => {

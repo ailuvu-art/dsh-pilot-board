@@ -331,6 +331,7 @@ window.__ModuleLoader__.load({
         'integrate.outcome.check-failed': 'Check failed — not merged',
         'integrate.outcome.blocked': 'Not merged',
         'error.integration-running': 'Another task is being merged; wait for it to finish.',
+        'error.integration-confirmation-required': 'The merge details changed. Review the confirmation again.',
         'error.not-integrable': 'This task has no branch of its own to merge.',
         'integrate.mergeTitle': 'Merge the branch',
         'error.integration-unavailable': 'Merging is unavailable while the board shuts down.',
@@ -499,6 +500,9 @@ window.__ModuleLoader__.load({
         'chat.approveMerge': 'Approve & Merge',
         'chat.approveMergeLabel': 'Approve & Merge {id}',
         'chat.approveLabel': 'Approve {id}',
+        'chat.approvingLabel': 'Approving… {id}',
+        'chat.approveElsewhere': 'Approve without merging is in the task details.',
+        'chat.openTaskDetails': 'Open task details',
         'input.badge': 'Needs your input',
         'input.open': '{id} needs your input: open its chat',
         'input.noChat': 'no chat yet — open the task',
@@ -782,6 +786,7 @@ window.__ModuleLoader__.load({
         'integrate.outcome.check-failed': 'Kiểm tra lỗi — chưa merge',
         'integrate.outcome.blocked': 'Chưa merge',
         'error.integration-running': 'Đang merge một task khác; hãy chờ xong.',
+        'error.integration-confirmation-required': 'Thông tin merge đã thay đổi. Hãy xem lại bước xác nhận.',
         'error.not-integrable': 'Task này không có branch riêng để merge.',
         'integrate.mergeTitle': 'Merge branch',
         'error.integration-unavailable': 'Không thể merge khi bảng đang tắt.',
@@ -951,6 +956,9 @@ window.__ModuleLoader__.load({
         'chat.approveMerge': 'Duyệt & Merge',
         'chat.approveMergeLabel': 'Duyệt & Merge {id}',
         'chat.approveLabel': 'Duyệt {id}',
+        'chat.approvingLabel': 'Đang duyệt… {id}',
+        'chat.approveElsewhere': 'Phê duyệt mà không hợp nhất có trong chi tiết nhiệm vụ.',
+        'chat.openTaskDetails': 'Mở chi tiết nhiệm vụ',
         'input.badge': 'Cần bạn phản hồi',
         'input.open': '{id} cần bạn phản hồi: mở trò chuyện của nhiệm vụ',
         'input.noChat': 'chưa có trò chuyện — mở nhiệm vụ',
@@ -3045,6 +3053,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
     const INTEGRATION_OUTCOMES = ['merged', 'conflict', 'check-failed', 'blocked']
     const INTEGRATION_STEPS = ['preflight', 'rebase', 'check', 'merge', 'cleanup']
+    /** Not-merged outcomes after which the drawer also offers Approve without merging. */
+    const FALLBACK_OUTCOMES = ['blocked', 'conflict', 'check-failed']
 
     /** The running step, or the last outcome with its detail; null when there is neither. */
     function IntegrationStatus({ task, integrating, t }) {
@@ -3098,7 +3108,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h('div', { className: 'rb-row' },
           confirming ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming({ task, project }) : () => approve() },
             busy === 'approve' ? t('review.approving') : t('review.approve')),
-          !confirming && ownBranch && ['blocked', 'conflict', 'check-failed'].includes(task.integration?.outcome)
+          !confirming && ownBranch && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
             ? h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => approve({ merge: false }) }, t('integrate.approveWithoutMerge')) : null,
           notice === null || (notice === t('integrate.started') && integrating?.taskId !== task.id)
             ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
@@ -5239,7 +5249,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * surrounding Session: without a seat, a service or an open reference,
      * the pane says so and offers Retry and Open in DSH.
      */
-    function TaskChatPane({ task, chat, openSession, compact = false, onClose, t, project = null, integrating = null, onApprove, disabled = false }) {
+    function TaskChatPane({ task, chat, openSession, compact = false, onClose, t, project = null, integrating = null, onApprove, disabled = false, onOpenTask }) {
       const ids = chatIdsOf(task)
       const [picked, setPicked] = useState(null)
       const selected = picked !== null && ids.includes(picked) ? picked : (ids[0] ?? null)
@@ -5281,15 +5291,45 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const running = integrating !== null && integrating !== undefined
       const approveLocked = disabled === true || approving || running
       const showConfirm = confirming !== null && reviewable
+      const confirmRef = useRef(null)
+      const refocusClose = useRef(false)
+      const wasReviewable = useRef(reviewable)
+      // Leaving review removes Approve and the confirmation; if focus was on either, it is
+      // noted now, while the old nodes are still mounted, and moved to close/Back after commit.
+      if (wasReviewable.current && !reviewable) {
+        const active = globalThis.document?.activeElement
+        if (active !== null && active !== undefined
+          && ((approveRef.current !== null && active === approveRef.current)
+            || (confirmRef.current !== null && (active === confirmRef.current || confirmRef.current.contains?.(active) === true)))) {
+          refocusClose.current = true
+        }
+      }
       // A confirmation does not outlive the review it was opened for.
       useEffect(() => {
         if (confirming !== null && !reviewable) setConfirming(null)
       }, [reviewable, confirming])
       useEffect(() => {
+        wasReviewable.current = reviewable
+        if (refocusClose.current) {
+          refocusClose.current = false
+          refocusApprove.current = false
+          firstControl.current?.focus?.({ preventScroll: true })
+          return
+        }
         if (!refocusApprove.current || showConfirm) return
         refocusApprove.current = false
         approveRef.current?.focus?.({ preventScroll: true })
       })
+      // A request error belongs to the state it was made in: leaving review, a new run of
+      // this task or a new outcome supersedes it.
+      const runOf = integrating !== null && integrating !== undefined && integrating.taskId === task?.id ? 'run' : ''
+      const errorEpoch = `${reviewable}|${runOf}|${task?.integration?.outcome ?? ''}:${task?.integration?.at ?? ''}`
+      const lastEpoch = useRef(errorEpoch)
+      useEffect(() => {
+        if (lastEpoch.current === errorEpoch) return
+        lastEpoch.current = errorEpoch
+        setApproveError(null)
+      }, [errorEpoch])
       const approve = (body) => {
         refocusApprove.current = true
         setConfirming(null)
@@ -5365,7 +5405,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           t(position === 0 ? 'chat.sessionLatest' : 'chat.sessionEarlier', { id: shortSession(sessionId) })))) : null,
         !reviewable || showConfirm ? null : h('button', {
           type: 'button', className: 'rb-btn rb-btn-primary', ref: approveRef, 'data-chat-approve': id,
-          'aria-label': t(ownBranch ? 'chat.approveMergeLabel' : 'chat.approveLabel', { id }),
+          // The name follows the visible label, in flight too (WCAG 2.5.3).
+          'aria-label': t(approving ? 'chat.approvingLabel' : ownBranch ? 'chat.approveMergeLabel' : 'chat.approveLabel', { id }),
           // Busy stays focusable (aria-disabled) so focus and the Approving… label survive.
           disabled: false, 'aria-disabled': approveLocked ? 'true' : undefined, 'aria-busy': approving ? true : undefined,
           onClick: () => {
@@ -5380,7 +5421,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }, h(Glyph, { name: 'x', size: 14 }))),
       // Fixed slots: the conversation below keeps its position and key whatever shows here.
       !showConfirm ? null : h('div', {
-        className: 'rb-kb-chatapprove',
+        className: 'rb-kb-chatapprove', ref: confirmRef,
         // Escape cancels the confirmation only; the board's pane Escape never sees it.
         onKeyDown: (event) => {
           if (event?.key !== 'Escape' || event.isComposing === true) return
@@ -5398,7 +5439,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
       task === null || task === undefined ? null : h('div', { className: 'rb-kb-chatintegrate' },
         h(IntegrationStatus, { task, integrating: integrating ?? null, t }),
         h(ErrorLine, { error: approveError, t }),
-        approveNotice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, approveNotice)),
+        approveNotice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, approveNotice),
+        // After a failed merge the pane retries Approve & Merge only; approving without
+        // merging stays in the task details, which this opens.
+        reviewable && ownBranch && !running && !showConfirm && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
+          ? h('div', { className: 'rb-row rb-wrap' },
+            h('span', { className: 'rb-caption' }, t('chat.approveElsewhere')),
+            typeof onOpenTask !== 'function' ? null : h('button', { type: 'button', className: 'rb-btn', onClick: () => onOpenTask(task.id) }, t('chat.openTaskDetails')))
+          : null),
       body)
     }
 
@@ -5933,6 +5981,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         chatOpen ? h(TaskChatPane, {
           key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
           project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,
+          // Approve without merging lives in the drawer: open it as a card click does (closes the chat).
+          onOpenTask: open,
         }) : null)
     }
 
