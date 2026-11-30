@@ -761,7 +761,7 @@
           notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
         }),
-        chatOpen && masterOpen ? h(MasterPane, { key: `master:${projectId}`, projectId, chat, openSession, compact, onClose: closeChat, t, version: view }) : null,
+        chatOpen && masterOpen ? h(MasterPane, { key: `master:${projectId}`, projectId, projectName: String(view?.project?.repoName || projectId), chat, openSession, compact, onClose: closeChat, t, version: view }) : null,
         chatOpen && !masterOpen ? h(TaskChatPane, {
           key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
           project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,

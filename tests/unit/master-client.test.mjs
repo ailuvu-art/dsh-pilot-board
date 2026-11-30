@@ -132,10 +132,17 @@ globalThis.fetch = async (url, init = {}) => {
   const path = String(url).slice(BASE.length)
   calls.push({ method, path, body: init.body === undefined ? undefined : JSON.parse(init.body), type: init.headers?.['content-type'] })
   const answer = replies.get(`${method} ${path}`)
+  if (answer?.gate) await answer.gate
   if (answer?.failure) {
     return { ok: false, status: answer.failure.status, statusText: 'Failed', json: async () => ({ code: answer.failure.code, message: answer.failure.message ?? '' }) }
   }
   return { ok: true, status: 200, statusText: 'OK', json: async () => answer?.body ?? {} }
+}
+/** Answer `key` with `body` only when the returned function is called (a deferred fetch). */
+function hold(key, body) {
+  let release
+  replies.set(key, { body, failure: null, gate: new Promise((done) => { release = done }) })
+  return release
 }
 function reset() {
   calls.length = 0
@@ -429,6 +436,148 @@ for (const [status, label] of [['stale', 'Stale'], ['rejected', 'Rejected'], ['a
   })
 }
 
+test('every known kind shows a localized caption; an unknown kind shows as sent', () => {
+  const kinds = { 'milestone-add': 'Add milestone', 'milestone-drop': 'Drop milestone', 'milestone-restore': 'Restore milestone',
+    'agent-upsert': 'Create or edit agent', 'agent-remove': 'Remove agent', 'model-map': 'Change model' }
+  for (const [kind, caption] of Object.entries(kinds)) {
+    const tree = hooks.proposalCard({ proposal: { ...PENDING, kind }, projectId: 'p', onDone() {}, t })
+    assert.equal(textOf(walk(tree).find(node => node.props?.className === 'rb-caption rb-master-kind')), caption)
+  }
+  const vi = hooks.proposalCard({ proposal: { ...PENDING, kind: 'model-map' }, projectId: 'p', onDone() {}, t: translate(locales.vi) })
+  assert.match(textOf(vi), /Đổi model/)
+  const unknown = hooks.proposalCard({ proposal: { ...PENDING, kind: 'future-kind' }, projectId: 'p', onDone() {}, t })
+  assert.equal(textOf(walk(unknown).find(node => node.props?.className === 'rb-caption rb-master-kind')), 'future-kind')
+})
+
+test('an unknown proposal status shows its raw text, not Stale, and no actions', () => {
+  const tree = hooks.proposalCard({ proposal: { ...PENDING, status: 'archived' }, projectId: 'p', onDone() {}, t })
+  const text = textOf(tree)
+  assert.match(text, /archived/)
+  assert.doesNotMatch(text, /Stale/)
+  assert.equal(buttonByText(tree, 'Confirm'), undefined)
+})
+
+test('two clicks on Confirm in one tick send one request', async () => {
+  reset()
+  reply('POST /projects/p/master/proposals/x1/confirm', { proposal: { ...PENDING, status: 'applied' } })
+  const harness = hookHarness()
+  const tree = harness.render(() => hooks.proposalCard({ proposal: PENDING, projectId: 'p', onDone() {}, t }))
+  const confirm = buttonByText(tree, 'Confirm')
+  confirm.props.onClick()
+  confirm.props.onClick()
+  await settle()
+  assert.equal(calls.filter(c => c.path.endsWith('/confirm')).length, 1)
+})
+
+test('opening Reject focuses the reason input', () => {
+  const harness = hookHarness()
+  const render = () => harness.render(() => hooks.proposalCard({ proposal: PENDING, projectId: 'p', onDone() {}, t }))
+  render()
+  harness.flush()
+  buttonByText(render(), 'Reject').props.onClick()
+  const input = walk(render()).find(node => node.type === 'input')
+  let focused = 0
+  input.props.ref.current = { focus: () => { focused += 1 } }
+  harness.flush()
+  assert.equal(focused, 1)
+})
+
+/* ── pane: project, ordering, focus ───────────────────────────────────────── */
+
+/** Mount a pane through its open; returns the harness, a render function and the props. */
+async function mountPane(extra = {}) {
+  const harness = hookHarness()
+  const props = { projectId: 'p', chat: seatFor(fakeSessions()), compact: false, onClose() {}, t, version: 1, ...extra }
+  const render = () => harness.render(() => hooks.masterPane(props))
+  const cycle = async () => {
+    render()
+    harness.flush()
+    await settle()
+  }
+  await cycle()
+  await cycle()
+  return { harness, render, props, cycle }
+}
+
+test('the pane header and label name the project, falling back to its id', async () => {
+  reset()
+  reply('POST /projects/p/master/open', INFO)
+  const named = await mountPane({ projectName: 'repo' })
+  const tree = named.render()
+  const title = walk(tree).find(node => node.props?.className === 'rb-kb-chattitle')
+  assert.equal(textOf(title), 'Master · repo')
+  assert.equal(title.props.role, 'heading')
+  assert.match(tree.props['aria-label'], /repo/)
+  const bare = await mountPane()
+  assert.equal(textOf(walk(bare.render()).find(node => node.props?.className === 'rb-kb-chattitle')), 'Master · p')
+})
+
+test('a frame read sent before New conversation cannot overwrite its answer', async () => {
+  reset()
+  reply('POST /projects/p/master/open', INFO)
+  const sessions = fakeSessions()
+  const pane = await mountPane({ chat: seatFor(sessions) })
+  const release = hold('GET /projects/p/master', { ...INFO, sessionId: 'm1' })
+  pane.props.version = 2
+  await pane.cycle()
+  reply('POST /projects/p/master/new', { ...INFO, sessionId: 'm2', previous: ['m1'] })
+  buttonByText(pane.render(), 'New conversation').props.onClick()
+  await settle()
+  await pane.cycle()
+  assert.equal(sessions.retained.at(-1), 'm2')
+  release()
+  await settle()
+  await pane.cycle()
+  assert.equal(sessions.retained.at(-1), 'm2', 'the older read is dropped')
+  assert.ok(walk(pane.render()).find(node => node.props?.['data-chat-session'] === 'm2'))
+})
+
+test('after a card closes, older reads are dropped and focus moves to Earlier proposals', async () => {
+  reset()
+  const open = { ...INFO, proposals: [{ ...PENDING, id: 'a' }, { ...PENDING, id: 'b', status: 'rejected' }] }
+  reply('POST /projects/p/master/open', open)
+  const pane = await mountPane()
+  const release = hold('GET /projects/p/master', open)
+  pane.props.version = 2
+  await pane.cycle()
+  // Confirm answered; the card asks the pane to re-read.
+  reply('GET /projects/p/master', { ...INFO, proposals: [{ ...PENDING, id: 'a', status: 'applied' }, { ...PENDING, id: 'b', status: 'rejected' }] })
+  walk(pane.render()).find(node => node.type === hooks.proposalCard).props.onDone('a')
+  await settle()
+  const tree = pane.render()
+  let focused = 0
+  buttonByText(tree, 'Earlier proposals').props.ref.current = { focus: () => { focused += 1 } }
+  pane.harness.flush()
+  assert.equal(focused, 1, 'focus moves to the Earlier proposals toggle')
+  release()
+  await settle()
+  await pane.cycle()
+  const after = pane.render()
+  assert.deepEqual(walk(after).filter(node => node.type === hooks.proposalCard && node.props.proposal.status === 'pending'), [], 'the stale read is dropped')
+  assert.equal(walk(after).find(node => node.props?.role === 'list' && node.props['aria-label'] === 'Earlier proposals').type, 'div')
+})
+
+test('a failed re-read after a card closes shows the error', async () => {
+  reset()
+  reply('POST /projects/p/master/open', { ...INFO, proposals: [{ ...PENDING, id: 'a' }] })
+  const pane = await mountPane()
+  reply('GET /projects/p/master', null, { status: 503, code: 'master-unavailable' })
+  walk(pane.render()).find(node => node.type === hooks.proposalCard).props.onDone('a')
+  await settle()
+  assert.match(textOf(pane.render()), new RegExp(locales.en['error.master-unavailable'].slice(0, 20)))
+})
+
+test('Open in DSH shows an error when the session cannot be opened', async () => {
+  for (const [openSession, code] of [[async () => ({ ok: false, code: 'gone' }), 'gone'], [async () => { throw new Error('boom') }, 'open-failed']]) {
+    reset()
+    reply('POST /projects/p/master/open', INFO)
+    const pane = await mountPane({ chat: null, openSession })
+    buttonByText(pane.render(), 'Open in DSH').props.onClick()
+    await settle()
+    assert.match(textOf(pane.render()), new RegExp(`Could not open the session in DSH \\(${code}\\)`))
+  }
+})
+
 /* ── board seat ───────────────────────────────────────────────────────────── */
 
 const VIEW = {
@@ -459,6 +608,7 @@ for (const compact of [false, true]) {
     const pane = walk(opened).find(node => node.type === hooks.masterPane)
     assert.ok(pane, 'the Master pane takes the chat seat')
     assert.equal(pane.props.projectId, 'p')
+    assert.equal(pane.props.projectName, 'repo', 'the pane names the project')
     assert.equal(pane.props.compact, compact)
     assert.equal(pane.props.version, VIEW, 'every board frame is a new version')
     const pressed = walk(expand(opened).find(node => node.props?.className === 'rb-kb-tools'))

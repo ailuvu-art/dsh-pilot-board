@@ -147,7 +147,7 @@
       }
 
       componentDidCatch(error) {
-        console.warn?.('[roadmap-board] task chat stopped rendering', error)
+        console.warn?.('[roadmap-board] embedded chat stopped rendering', error)
         this.props.onCrash?.(error)
       }
 
