@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Roadmap board",
+    "description": "One board for this project’s roadmap: milestones and tasks read from ROADMAP.md on the base branch, live claims, notes, and submissions from agents in any git worktree. Approve a submitted task, send feedback that reaches the agent, release or reopen a claim, and follow the timeline of who did what, newest first. Project-wide every claim, note, and review is listed with its actor and time."
+  }
+}

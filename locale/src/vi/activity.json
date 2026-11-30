@@ -1,0 +1,7 @@
+{
+  "activity.title": "Tác tử",
+  "activity.working": "đang chạy",
+  "activity.idle": "rảnh",
+  "activity.preset": "preset: {preset}",
+  "activity.open": "Mở phiên {name}"
+}

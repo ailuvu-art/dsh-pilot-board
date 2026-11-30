@@ -1,0 +1,12 @@
+{
+  "event.claim": "đã nhận việc",
+  "event.note": "ghi chú",
+  "event.submit": "đã gửi duyệt",
+  "event.block": "đã chặn",
+  "event.unblock": "đã bỏ chặn",
+  "event.integrate": "merge",
+  "event.approve": "đã duyệt",
+  "event.feedback": "đã gửi phản hồi",
+  "event.release": "đã thu hồi",
+  "event.reopen": "đã mở lại"
+}

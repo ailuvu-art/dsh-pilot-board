@@ -1,0 +1,23 @@
+{
+  "chat.action": "Chat",
+  "chat.open": "Open chat for {id}",
+  "chat.pane": "Chat for {id}: {title}",
+  "chat.close": "Close chat",
+  "chat.back": "Back to board",
+  "chat.session": "Conversation",
+  "chat.sessionLatest": "Latest · {id}",
+  "chat.sessionEarlier": "Earlier · {id}",
+  "chat.loading": "Opening the task chat…",
+  "chat.none": "This task has no linked chat yet.",
+  "chat.error.unavailable": "Chat is not available in this DSH window.",
+  "chat.error.failed": "The task chat could not be opened ({code}).",
+  "chat.error.crashed": "The task chat stopped. Its session may have ended.",
+  "chat.openInDsh": "Open in DSH",
+  "chat.openFailed": "Could not open the session in DSH ({code}).",
+  "chat.approveMerge": "Approve & Merge",
+  "chat.approveMergeLabel": "Approve & Merge {id}",
+  "chat.approveLabel": "Approve {id}",
+  "chat.approvingLabel": "Approving… {id}",
+  "chat.approveElsewhere": "Approve without merging is in the task details.",
+  "chat.openTaskDetails": "Open task details"
+}
