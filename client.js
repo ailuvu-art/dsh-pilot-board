@@ -445,6 +445,7 @@ window.__ModuleLoader__.load({
         'chat.none': 'This task has no linked chat yet.',
         'chat.error.unavailable': 'Chat is not available in this DSH window.',
         'chat.error.failed': 'The task chat could not be opened ({code}).',
+        'chat.error.crashed': 'The task chat stopped. Its session may have ended.',
         'chat.openInDsh': 'Open in DSH',
         'chat.openFailed': 'Could not open the session in DSH ({code}).',
       }
@@ -841,6 +842,7 @@ window.__ModuleLoader__.load({
         'chat.none': 'Nhiệm vụ này chưa có trò chuyện liên kết.',
         'chat.error.unavailable': 'Trò chuyện không khả dụng trong cửa sổ DSH này.',
         'chat.error.failed': 'Không mở được trò chuyện của nhiệm vụ ({code}).',
+        'chat.error.crashed': 'Trò chuyện của nhiệm vụ đã dừng. Phiên có thể đã kết thúc.',
         'chat.openInDsh': 'Mở trong DSH',
         'chat.openFailed': 'Không mở được phiên trong DSH ({code}).',
       }
@@ -4547,6 +4549,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       eye: ['M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
       check: ['M20 6L9 17l-5-5'],
       msg: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
+      // A round speech bubble: the Chat action, distinct from `msg` (open questions).
+      chat: ['M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z'],
       doc: ['M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z', 'M14 3v6h6'],
       ban: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M5.7 5.7l12.6 12.6'],
       x: ['M18 6L6 18', 'M6 6l12 12'],
@@ -4635,7 +4639,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           onChat(task.id)
         },
         onKeyDown: stop,
-      }, h(Glyph, { name: 'msg', size: 11 }), t('chat.action'))
+      }, h(Glyph, { name: 'chat', size: 11 }), t('chat.action'))
       return h('article', {
         className: `rb-kb-card ${swatch}${column === 'done' ? ' rb-kb-card-done' : ''}`,
         tabIndex: 0,
@@ -4802,11 +4806,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
         try { abort?.abort() } catch { /* the waiter is gone either way */ }
         try { reference.release() } catch { /* already released or disposed */ }
       }
-      const failed = (sessionId, error, code) => set({
-        sessionId, status: 'error', reference: null,
-        code: code ?? (typeof error?.code === 'string' && error.code !== '' ? error.code : 'open-failed'),
-        message: String(error?.message ?? ''),
-      })
+      // The raw error is for the console only; the pane shows localized text.
+      const failed = (sessionId, error, code) => {
+        if (error !== null && error !== undefined) console.warn?.('[roadmap-board] task chat could not open', sessionId, error)
+        set({
+          sessionId, status: 'error', reference: null,
+          code: code ?? (typeof error?.code === 'string' && error.code !== '' ? error.code : 'open-failed'),
+        })
+      }
       function open(sessionId) {
         drop()
         const mine = ++generation
@@ -4839,7 +4846,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
           set({ ...state, status: 'ready' })
         }, (error) => {
           if (mine !== generation) return
-          drop()
+          // Error state first: the provider must unmount before its reference
+          // is released (reading a released binding throws). The pane calls
+          // `releaseFailed()` from an effect, after that commit.
           failed(sessionId, error)
         })
       }
@@ -4847,6 +4856,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
         get state() { return state },
         open,
         retry: () => open(state.sessionId),
+        /** Release a reference whose open failed; call after the error state has rendered. */
+        releaseFailed() {
+          if (state.status === 'error') drop()
+        },
         /** Release the reference; `quiet` skips the notification (an unmounting pane). */
         close({ quiet = false } = {}) {
           generation += 1
@@ -4883,6 +4896,36 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /**
+     * Keeps a render error in the embedded conversation inside the pane. The
+     * Session binding throws once its reference is released or its session
+     * ends; without this the slot renderer's boundary would replace the whole
+     * board. Resets when `resetKey` (selected session + Retry count) changes.
+     */
+    class ChatBoundary extends (typeof React.Component === 'function' ? React.Component : class {}) {
+      constructor(props) {
+        super(props)
+        this.props = props
+        this.state = { error: null }
+      }
+
+      static getDerivedStateFromError(error) {
+        return { error: error ?? new Error('chat render failed') }
+      }
+
+      componentDidCatch(error) {
+        console.warn?.('[roadmap-board] task chat stopped rendering', error)
+      }
+
+      componentDidUpdate(previous) {
+        if (this.state.error !== null && previous?.resetKey !== this.props.resetKey) this.setState({ error: null })
+      }
+
+      render() {
+        return this.state.error === null ? this.props.children : this.props.fallback()
+      }
+    }
+
+    /**
      * The task chat pane: header (id, title, live status, session selector,
      * close or Back) and the native conversation of the selected linked
      * Session, keyed by that session. Errors never fall back to the
@@ -4908,35 +4951,43 @@ textarea.rb-input{min-height:54px;resize:vertical}
         if (!seat || selected === null) target.current.close()
         else target.current.open(selected)
       }, [selected, attempt, seat])
+      // A failed open is released only after the commit that unmounted its provider.
+      useEffect(() => {
+        if (state.status === 'error') target.current.releaseFailed()
+      }, [state])
       const title = String(task?.title ?? '')
       const id = String(task?.id ?? '')
       const live = seat && state.reference !== null && state.sessionId === selected && (state.status === 'loading' || state.status === 'ready')
-      const failure = !seat ? { code: 'unavailable', message: '' } : state.status === 'error' && state.sessionId === selected ? state : null
+      const failure = !seat ? { code: 'unavailable' } : state.status === 'error' && state.sessionId === selected ? state : null
+      /** The explicit error UI: localized message, Retry, Open in DSH. */
+      const errorBox = (code) => h('div', { className: 'rb-kb-chatstate' },
+        h('p', { className: 'rb-notice rb-notice-error', role: 'alert' },
+          code === 'unavailable' ? t('chat.error.unavailable') : code === 'crashed' ? t('chat.error.crashed') : t('chat.error.failed', { code })),
+        h('div', { className: 'rb-row rb-wrap' },
+          h('button', { type: 'button', className: 'rb-btn', onClick: () => setAttempt(value => value + 1) }, t('retry')),
+          typeof openSession !== 'function' ? null : h('button', {
+            type: 'button', className: 'rb-btn',
+            onClick: async () => {
+              setOpenError(null)
+              try {
+                const result = await openSession(selected)
+                if (result?.ok === false) setOpenError(String(result.code ?? 'open-failed'))
+              } catch (error) {
+                console.warn?.('[roadmap-board] Open in DSH failed', selected, error)
+                setOpenError('open-failed')
+              }
+            },
+          }, t('chat.openInDsh'))),
+        openError === null ? null : h('p', { className: 'rb-notice rb-notice-error', role: 'alert' }, t('chat.openFailed', { code: openError })))
       let body
       if (selected === null) {
         body = h('div', { className: 'rb-kb-chatstate' }, h('p', { className: 'rb-notice', role: 'status' }, t('chat.none')))
       } else if (live) {
-        body = h('div', { key: `chat:${selected}`, className: 'rb-kb-chatbody', 'data-chat-session': selected },
-          h(chat.SessionProvider, { session: state.reference }, chat.renderSlot(chat.slot, {})))
+        body = h(ChatBoundary, { key: `chat:${selected}`, resetKey: `${selected}:${attempt}`, fallback: () => errorBox('crashed') },
+          h('div', { className: 'rb-kb-chatbody', 'data-chat-session': selected },
+            h(chat.SessionProvider, { session: state.reference }, chat.renderSlot(chat.slot, {}))))
       } else if (failure !== null) {
-        body = h('div', { className: 'rb-kb-chatstate' },
-          h('p', { className: 'rb-notice rb-notice-error', role: 'alert', title: failure.message ?? '' },
-            failure.code === 'unavailable' ? t('chat.error.unavailable') : t('chat.error.failed', { code: failure.code })),
-          h('div', { className: 'rb-row rb-wrap' },
-            h('button', { type: 'button', className: 'rb-btn', onClick: () => setAttempt(value => value + 1) }, t('retry')),
-            typeof openSession !== 'function' ? null : h('button', {
-              type: 'button', className: 'rb-btn',
-              onClick: async () => {
-                setOpenError(null)
-                try {
-                  const result = await openSession(selected)
-                  if (result?.ok === false) setOpenError(String(result.code ?? 'open-failed'))
-                } catch (error) {
-                  setOpenError(String(error?.message ?? 'open-failed'))
-                }
-              },
-            }, t('chat.openInDsh'))),
-          openError === null ? null : h('p', { className: 'rb-notice rb-notice-error', role: 'alert' }, t('chat.openFailed', { code: openError })))
+        body = errorBox(failure.code)
       } else {
         body = h('div', { className: 'rb-kb-chatstate' }, h('p', { className: 'rb-notice', role: 'status' }, t('chat.loading')))
       }
@@ -5058,6 +5109,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const open = useCallback((id) => {
         const active = globalThis.document?.activeElement
         returnFocus.current = { id, opener: active !== null && typeof active === 'object' ? active : null }
+        // A card clicked while a chat is open closes the chat (scroll restores) and opens its drawer instead.
+        if (chatReturn.current !== null) {
+          chatReturn.current.focus = false
+          setChatId(null)
+        }
         setFeedback(current => (current !== null && current.taskId !== id ? null : current))
         setSelectedId(id)
       }, [])
@@ -5067,6 +5123,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }, [])
       /** Open a task's chat, remembering what Back/close restores: scroll positions and the opener. */
       const openChat = useCallback((id) => {
+        // Switching chats keeps the snapshot of the first open until the pane finally closes.
+        if (chatReturn.current !== null) {
+          setChatId(id)
+          return
+        }
         const active = globalThis.document?.activeElement
         const scrolls = []
         const remember = (element) => {
@@ -5087,7 +5148,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // A closed chat restores the board's scroll, then focus on its Chat button (else the opener, else the board).
       useEffect(() => {
         if (chatId !== null || chatReturn.current === null) return
-        const { id, opener, scrolls } = chatReturn.current
+        const { id, opener, scrolls, focus = true } = chatReturn.current
         chatReturn.current = null
         for (const { element, top, left } of scrolls) {
           try {
@@ -5097,6 +5158,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
             // Scroll is a convenience.
           }
         }
+        // A drawer opened in its place takes focus itself.
+        if (!focus) return
         try {
           const root = rootRef.current
           const button = [...(root?.querySelectorAll?.('[data-kanban-chat]') ?? [])].find(element => element.getAttribute?.('data-kanban-chat') === id)
@@ -5110,10 +5173,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // A compact tab may stay mounted while hidden. Its shortcuts are local;
       // the full board's document listener also leaves compact events alone.
       const onBoardKey = (event) => {
-        // The embedded conversation owns its own keys (Escape, '/').
-        if (event?.target?.closest?.('.rb-kb-chat')) return
-        const action = kanbanKeyAction(event, { selected: keys.current.selected })
+        // The embedded conversation owns its own keys (Escape, '/'); the pane header does not.
+        if (event?.target?.closest?.('.rb-kb-chatbody')) return
+        let action = kanbanKeyAction(event, { selected: keys.current.selected })
         if (action === null) return
+        // The header has no text to lose: Escape on its selector closes the pane at once.
+        if (action === 'blur' && event?.target?.closest?.('.rb-kb-chat')) action = 'close'
         event.preventDefault?.()
         if (action === 'close') keys.current.close()
         else if (action === 'blur') event.target?.blur?.()
@@ -5863,6 +5928,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */
         chatTarget: (getSessions, onChange) => createChatTarget(getSessions, onChange),
         taskChatPane: TaskChatPane,
+        chatBoundary: ChatBoundary,
+        glyphs: GLYPHS,
         taskConversation: TaskConversation,
         lineDiff: (before, after) => lineDiff(before, after),
         /** The board element itself; `initialProjectId` opens it on a picked project. */

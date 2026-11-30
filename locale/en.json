@@ -390,6 +390,7 @@
   "chat.none": "This task has no linked chat yet.",
   "chat.error.unavailable": "Chat is not available in this DSH window.",
   "chat.error.failed": "The task chat could not be opened ({code}).",
+  "chat.error.crashed": "The task chat stopped. Its session may have ended.",
   "chat.openInDsh": "Open in DSH",
   "chat.openFailed": "Could not open the session in DSH ({code})."
 }

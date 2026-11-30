@@ -390,6 +390,7 @@
   "chat.none": "Nhiệm vụ này chưa có trò chuyện liên kết.",
   "chat.error.unavailable": "Trò chuyện không khả dụng trong cửa sổ DSH này.",
   "chat.error.failed": "Không mở được trò chuyện của nhiệm vụ ({code}).",
+  "chat.error.crashed": "Trò chuyện của nhiệm vụ đã dừng. Phiên có thể đã kết thúc.",
   "chat.openInDsh": "Mở trong DSH",
   "chat.openFailed": "Không mở được phiên trong DSH ({code})."
 }

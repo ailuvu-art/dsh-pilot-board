@@ -129,7 +129,19 @@ const hookNames = [
   'useCallback', 'useEffect', 'useMemo', 'useRef', 'useState', 'useSyncExternalStore',
   'useLayoutEffect', 'useId', 'useTransition', 'useDeferredValue', 'useContext', 'useReducer',
 ]
-const stubReact = { Fragment: Symbol('Fragment'), createElement }
+/** A class-component base: enough for an error boundary rendered by `deepRender`. */
+class StubComponent {
+  constructor(props) {
+    this.props = props
+    this.state = {}
+  }
+
+  setState(next) {
+    this.state = { ...this.state, ...(typeof next === 'function' ? next(this.state, this.props) : next) }
+  }
+}
+StubComponent.prototype.isReactComponent = {}
+const stubReact = { Fragment: Symbol('Fragment'), createElement, Component: StubComponent }
 /** The default hooks: every hook returns its initial value and no effect runs. */
 const STUB_HOOKS = {}
 /** What the bundle's hooks call right now; a test may swap in `hookHarness()` (the bundle destructures React once). */
@@ -202,6 +214,7 @@ function textOf(node, depth = 0) {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   if (Array.isArray(node)) return node.map(child => textOf(child, depth)).join('')
   if (typeof node !== 'object') return ''
+  if (typeof node.type === 'function' && node.type.prototype?.isReactComponent) return textOf(new node.type(node.props ?? {}).render(), depth + 1)
   if (typeof node.type === 'function') return textOf(node.type(node.props ?? {}), depth + 1)
   return textOf(node.props?.children, depth + 1)
 }
@@ -3813,7 +3826,11 @@ test('chat: unavailable service, a throwing retain and a failed open are explici
   sessions.reject('sess-a')
   await tick()
   assert.deepEqual([target.state.status, target.state.reference], ['error', null])
+  assert.deepEqual(sessions.released, [], 'release waits until the provider has unmounted')
+  target.releaseFailed()
   assert.deepEqual(sessions.released, ['sess-a'], 'a failed open releases its reference')
+  target.releaseFailed()
+  assert.deepEqual(sessions.released, ['sess-a'], 'once')
   target.retry()
   assert.equal(sessions.retained.at(-1).target, 'sess-a', 'Retry retains the same selection again')
   assert.equal(target.state.status, 'loading')
@@ -3866,13 +3883,43 @@ function chatHost(sessions, extra = {}) {
 function paneHarness(props) {
   const harness = hookHarness()
   let current = props
-  const render = (next = {}) => {
-    current = { ...current, ...next }
-    const tree = harness.render(() => hooks.taskChatPane(current))
-    harness.flush()
-    return harness.render(() => hooks.taskChatPane(current))
+  const pane = {
+    harness,
+    /** The tree of the last commit: effects flushed by `render` run after it. */
+    committed: null,
+    render(next = {}) {
+      current = { ...current, ...next }
+      pane.committed = harness.render(() => hooks.taskChatPane(current))
+      harness.flush()
+      pane.committed = harness.render(() => hooks.taskChatPane(current))
+      return pane.committed
+    },
   }
-  return { render, harness }
+  return pane
+}
+
+/**
+ * Render a tree to host elements: function components are called, class
+ * components instantiated, and a render error inside a class with
+ * `getDerivedStateFromError` is caught there, as React's boundary does.
+ */
+function deepRender(node) {
+  if (Array.isArray(node)) return node.map(deepRender)
+  if (node === null || typeof node !== 'object' || !('type' in node)) return node
+  const { type, props } = node
+  if (typeof type === 'function' && type.prototype?.isReactComponent) {
+    const instance = new type(props)
+    try {
+      return deepRender(instance.render())
+    } catch (error) {
+      if (typeof type.getDerivedStateFromError !== 'function') throw error
+      instance.state = { ...instance.state, ...type.getDerivedStateFromError(error) }
+      instance.componentDidCatch?.(error, {})
+      return deepRender(instance.render())
+    }
+  }
+  if (typeof type === 'function') return deepRender(type(props ?? {}))
+  return { type, props: { ...props, children: deepRender(props?.children) } }
 }
 
 test('chat pane: header, default session index 0, explicit SessionProvider target, switch releases', async () => {
@@ -4088,4 +4135,288 @@ test('chat on the compact board: the pane replaces the board in its own region',
     harness.unmount()
     hooks.clear()
   }
+})
+
+/* ── embedded task chat: review fixes ──────────────────────────────────────── */
+
+/** Capture console.warn while `fn` runs. */
+async function withWarnings(fn) {
+  const warnings = []
+  const original = console.warn
+  console.warn = (...args) => warnings.push(args)
+  try {
+    await fn(warnings)
+  } finally {
+    console.warn = original
+  }
+  return warnings
+}
+
+test('chat pane: a rejected open unmounts the provider before it releases the reference', async () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  const { chat } = chatHost(sessions)
+  const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  const mountedAtRelease = []
+  const original = sessions.retain
+  sessions.retain = (target, options) => {
+    const reference = original.call(sessions, target, options)
+    const release = reference.release
+    reference.release = () => {
+      mountedAtRelease.push(walk(pane.committed).some(node => node.type === chat.SessionProvider))
+      release()
+    }
+    return reference
+  }
+  assert.ok(walk(pane.render()).some(node => node.type === chat.SessionProvider), 'loading: the provider is mounted')
+  await withWarnings(async () => {
+    sessions.reject('sess-a')
+    await tick()
+    pane.render()
+  })
+  assert.deepEqual(sessions.released, ['sess-a'], 'the failed reference is released')
+  assert.deepEqual(mountedAtRelease, [false], 'never released while the provider still renders it')
+  assert.equal(walk(pane.committed).some(node => node.type === chat.SessionProvider), false)
+})
+
+test('chat pane: a throw inside the provider subtree shows the pane error UI, not a crash', async () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  function EndedProvider() { throw new Error('session binding read after release') }
+  const { chat } = chatHost(sessions, { SessionProvider: EndedProvider })
+  const opened = []
+  const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async (id) => { opened.push(id); return { ok: true } }, onClose() {}, t })
+  let html
+  const warnings = await withWarnings(() => {
+    html = deepRender(pane.render())
+  })
+  const text = textOf(html)
+  assert.match(text, /M2\.1/, 'the pane header (and so the board around it) still renders')
+  assert.match(text, new RegExp(t('chat.error.crashed').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  assert.doesNotMatch(text, /binding read after release/, 'raw internal text is not shown')
+  assert.ok(warnings.some(args => args.some(arg => arg instanceof Error && /binding read/.test(arg.message))), 'the raw error is logged')
+  const nodes = walk(html)
+  assert.equal(nodes.some(node => node.props?.title !== undefined && /binding read/.test(String(node.props.title))), false)
+  const open = nodes.find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh'))
+  await open.props.onClick()
+  assert.deepEqual(opened, ['sess-a'])
+  // Retry resets the boundary (its reset key changes) and retains again.
+  const boundary = walk(pane.committed).find(node => node.type === hooks.chatBoundary)
+  const before = boundary.props.resetKey
+  nodes.find(node => node.type === 'button' && textOf(node) === t('retry')).props.onClick()
+  const after = walk(pane.render()).find(node => node.type === hooks.chatBoundary)
+  assert.notEqual(after.props.resetKey, before)
+  assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-a', 'sess-a'])
+})
+
+test('chat boundary: catches, then resets when its reset key changes', () => {
+  const Boundary = hooks.chatBoundary
+  const fallback = () => ({ type: 'p', props: { children: ['fell back'] } })
+  const boundary = new Boundary({ resetKey: 'a:0', fallback, children: 'body' })
+  assert.equal(boundary.render(), 'body')
+  boundary.state = { ...boundary.state, ...Boundary.getDerivedStateFromError(new Error('x')) }
+  assert.equal(textOf(boundary.render()), 'fell back')
+  boundary.componentDidUpdate({ resetKey: 'a:0' })
+  assert.equal(textOf(boundary.render()), 'fell back', 'same key: still failed')
+  const previous = boundary.props
+  boundary.props = { ...previous, resetKey: 'b:0' }
+  boundary.componentDidUpdate(previous)
+  assert.equal(boundary.render(), 'body', 'a new session or Retry renders the body again')
+})
+
+test('chat pane: a failed open shows localized text only and logs the raw error', async () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  const { chat } = chatHost(sessions)
+  const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  pane.render()
+  const raw = new Error('internal: binding 0xdead not found')
+  const warnings = await withWarnings(async () => {
+    sessions.reject('sess-a', raw)
+    await tick()
+  })
+  const tree = pane.render()
+  assert.equal(walk(tree).some(node => /0xdead/.test(String(node.props?.title ?? ''))), false, 'no raw text in a title')
+  assert.doesNotMatch(textOf(tree), /0xdead/)
+  assert.ok(warnings.some(args => args.includes(raw)), 'the raw error goes to console.warn')
+})
+
+test('chat pane: a rapid A→B switch discards the late A result; only B renders and stays retained', async () => {
+  const t = translate(locales.en)
+  const sessions = fakeSessions()
+  const { chat } = chatHost(sessions)
+  const pane = paneHarness({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
+  let tree = pane.render()
+  walk(tree).find(node => node.type === 'select').props.onChange({ target: { value: 'sess-b' } })
+  tree = pane.render()
+  sessions.resolve('sess-a')
+  await tick()
+  tree = pane.render()
+  let providers = walk(tree).filter(node => node.type === chat.SessionProvider)
+  assert.deepEqual(providers.map(node => node.props.session.sessionId), ['sess-b'], 'a late A ready does not bring A back')
+  sessions.resolve('sess-b')
+  await tick()
+  tree = pane.render()
+  providers = walk(tree).filter(node => node.type === chat.SessionProvider)
+  assert.deepEqual(providers.map(node => node.props.session.sessionId), ['sess-b'])
+  assert.deepEqual(sessions.retained.map(entry => entry.target), ['sess-a', 'sess-b'])
+  assert.deepEqual(sessions.released, ['sess-a'], 'only B stays retained')
+  pane.harness.unmount()
+  assert.deepEqual(sessions.released, ['sess-a', 'sess-b'])
+})
+
+/** A fake keydown target: `inside` lists the selectors `closest` matches. */
+const keyTarget = (tagName, inside) => ({ tagName, closest: selector => (inside.includes(selector) ? {} : null) })
+const escape = target => ({ key: 'Escape', target, preventDefault() {} })
+
+test('chat keys: Escape on the pane header controls closes the pane; Escape in the conversation is left alone', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, CHAT_VIEW)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], compact: true, onOpenFull() {}, t, chat, openSession: async () => ({ ok: true }) })
+  const isOpen = tree => walk(tree).some(node => node.type === hooks.taskChatPane)
+  const openChat = () => {
+    walk(render()).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+    return render()
+  }
+  try {
+    let tree = openChat()
+    tree.props.onKeyDown(escape(keyTarget('TEXTAREA', ['.rb-kb-chat', '.rb-kb-chatbody'])))
+    tree = render()
+    assert.ok(isOpen(tree), 'Escape inside the native composer stays with the conversation')
+    tree.props.onKeyDown(escape(keyTarget('DIV', ['.rb-kb-chat', '.rb-kb-chatbody'])))
+    assert.ok(isOpen(render()), 'nor anywhere else in the conversation body')
+    for (const [tag, label] of [['BUTTON', 'Close/Back'], ['SELECT', 'session selector']]) {
+      tree = openChat()
+      tree.props.onKeyDown(escape(keyTarget(tag, ['.rb-kb-chat'])))
+      assert.equal(isOpen(render()), false, `Escape on ${label} closes the pane`)
+    }
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('chat on the board: the pane closes when its task leaves the roadmap and does not come back', () => {
+  const t = translate(locales.en)
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, CHAT_VIEW)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+  try {
+    walk(render()).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+    assert.ok(walk(render()).some(node => node.type === hooks.taskChatPane))
+    const without = { ...CHAT_VIEW, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: CHAT_VIEW.milestones[0].tasks.filter(task => task.id !== 'M2.1') }] }
+    hooks.seedView(store, without)
+    render()
+    let tree = render()
+    assert.equal(walk(tree).some(node => node.type === hooks.taskChatPane), false, 'chatGone closes the pane')
+    assert.doesNotMatch(tree.props.className, /rb-kb-chatopen/)
+    hooks.seedView(store, CHAT_VIEW)
+    tree = render()
+    assert.equal(walk(tree).some(node => node.type === hooks.taskChatPane), false, 'a returning task does not reopen it')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+/** A board with chat open on M2.1 and fake DOM for scroll and focus. */
+function chatBoardWithDom(t) {
+  hooks.clear()
+  const store = hooks.pickedStore('p1')
+  hooks.seedView(store, CHAT_VIEW)
+  const { chat } = chatHost(fakeSessions())
+  const { render, harness } = chatBoardHarness({ store, projects: [], onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
+  const tree = render()
+  const focused = []
+  const chatButton = { focus: () => focused.push('M2.1-chat'), isConnected: true, getAttribute: () => 'M2.1' }
+  const scroller = { scrollLeft: 120, scrollTop: 0 }
+  tree.props.ref.current = {
+    scrollTop: 40, scrollLeft: 0, parentElement: null,
+    querySelector: () => null,
+    querySelectorAll: selector => (selector === '[data-kanban-chat]' ? [chatButton] : []),
+    focus: () => focused.push('root'),
+  }
+  walk(tree).find(node => node.props?.className === 'rb-kb-board').props.ref.current = scroller
+  globalThis.document.activeElement = chatButton
+  walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+  return { render, harness, focused, scroller, root: tree.props.ref.current }
+}
+
+test('chat on the board: clicking another card closes the chat and opens that card’s drawer', () => {
+  const t = translate(locales.en)
+  const { render, harness, focused, scroller, root } = chatBoardWithDom(t)
+  try {
+    let tree = render()
+    assert.ok(walk(tree).some(node => node.type === hooks.taskChatPane))
+    root.scrollTop = 0
+    scroller.scrollLeft = 0
+    globalThis.document.activeElement = { isConnected: true, focus: () => focused.push('card') }
+    walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onOpen('M2.2')
+    tree = render()
+    assert.equal(walk(tree).some(node => node.type === hooks.taskChatPane), false, 'the chat closes')
+    const drawer = walk(tree).find(node => node.type?.name === 'KanbanDrawer')
+    assert.equal(drawer?.props.card.task.id, 'M2.2', 'the clicked card’s drawer opens')
+    assert.equal(root.scrollTop, 40, 'board scroll is restored as on a normal close')
+    assert.equal(scroller.scrollLeft, 120)
+    assert.deepEqual(focused, [], 'focus is not pulled back to the Chat button away from the drawer')
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('chat on the board: opening a second chat keeps the first open’s scroll and focus snapshot', () => {
+  const t = translate(locales.en)
+  const { render, harness, focused, scroller, root } = chatBoardWithDom(t)
+  try {
+    let tree = render()
+    // The pane narrowed the board; the user scrolls and opens another chat from there.
+    root.scrollTop = 0
+    scroller.scrollLeft = 0
+    globalThis.document.activeElement = { isConnected: true, focus: () => focused.push('second-opener') }
+    walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.2')
+    tree = render()
+    assert.equal(walk(tree).find(node => node.type === hooks.taskChatPane)?.props.task.id, 'M2.2')
+    walk(tree).find(node => node.type === hooks.taskChatPane).props.onClose()
+    render()
+    assert.equal(root.scrollTop, 40, 'the original scroll comes back')
+    assert.equal(scroller.scrollLeft, 120)
+    assert.deepEqual(focused, ['M2.1-chat'], 'focus returns to where the first chat was opened')
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('chat: the Chat action has its own glyph, distinct from the open-questions flag', () => {
+  const t = translate(locales.en)
+  const card = cardOf(chatTask(['sess-a']))
+  card.flags = { ...card.flags, questions: 2 }
+  const tree = hooks.kanbanCard({ card, t, onOpen() {}, onChat() {} })
+  const chat = walk(tree).find(node => node.type === 'button' && node.props['data-kanban-chat'] === 'M2.1')
+  const chatGlyph = walk(chat).find(node => typeof node.type === 'function' && node.type.name === 'Glyph')
+  assert.ok(chatGlyph, 'the Chat action shows a glyph')
+  const others = walk(tree).filter(node => node.type?.name === 'Glyph' && !walk(chat).includes(node))
+  assert.ok(others.some(node => node.props.name === 'msg'), 'the questions flag uses msg')
+  assert.notEqual(chatGlyph.props.name, 'msg')
+  assert.ok(hooks.glyphs[chatGlyph.props.name]?.length > 0, 'a glyph from the same outline family')
+})
+
+test('chat pane: a throwing Open in DSH shows a localized code, never the raw error text', async () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(undefined)
+  const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => { throw new Error('internal: socket 0xbeef closed') }, onClose() {}, t })
+  const open = walk(pane.render()).find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh'))
+  const warnings = await withWarnings(() => open.props.onClick())
+  const text = textOf(pane.render())
+  assert.doesNotMatch(text, /0xbeef/)
+  assert.match(text, new RegExp(t('chat.openFailed', { code: 'open-failed' }).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  assert.ok(warnings.some(args => args.some(arg => arg instanceof Error && /0xbeef/.test(arg.message))))
 })
