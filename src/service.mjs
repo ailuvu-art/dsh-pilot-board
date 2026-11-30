@@ -17,7 +17,7 @@
  * @typedef {'todo'|'in_progress'|'blocked'|'review'|'done'} Status
  * @typedef {{ id: string, title: string, description: string, doneWhen: string|null, depends: string[],
  *             status: Status, claim: Claim|null, chatSessionIds: string[], lastSummary: string|null,
- *             blockerReason: string|null, timeline: LedgerEvent[],
+ *             blockerReason: string|null, needsHumanInput: boolean, timeline: LedgerEvent[],
  *             target: { branch: string, worktree: string|null }|null,
  *             integration: { outcome: string|null, text: string, at: number, commit?: string, detail?: string }|null,
  *             mergeable: boolean }} TaskView
@@ -280,6 +280,15 @@ function chatLinksOf(state) {
 }
 
 /**
+ * True only while the task is blocked by a block its owner explicitly marked as
+ * waiting for a human decision. Never inferred from the reason text.
+ * @param {TaskState|undefined} state @returns {boolean}
+ */
+function needsHumanInputOf(state) {
+  return state?.status === 'blocked' && state.needsHumanInput === true
+}
+
+/**
  * Derive a `BoardView` from a parsed roadmap and a project record. The only
  * input for status is `fold(record.events, record.checkpoints)` (SPEC §9).
  * @param {ReturnType<import('./parser.mjs').parseRoadmap>} parsed
@@ -304,6 +313,7 @@ function deriveView(parsed, record) {
       chatSessionIds: chatLinksOf(state),
       lastSummary: state?.lastSummary ?? null,
       blockerReason: state?.status === 'blocked' ? state.blockerReason ?? null : null,
+      needsHumanInput: needsHumanInputOf(state),
       timeline: (state?.events ?? []).slice(-TIMELINE_LIMIT),
       target: targetOf(state, record.checkpoints?.find(entry => entry.taskId === task.id)),
       integration: integrationOf(state),
@@ -347,6 +357,7 @@ function deriveView(parsed, record) {
       chatSessionIds: chatLinksOf(state),
       lastSummary: state?.lastSummary ?? null,
       blockerReason: state?.status === 'blocked' ? state.blockerReason ?? null : null,
+      needsHumanInput: needsHumanInputOf(state),
       timeline: (state?.events ?? []).slice(-TIMELINE_LIMIT),
       target: targetOf(state, record.checkpoints?.find(entry => entry.taskId === taskId)),
       integration: integrationOf(state),
@@ -866,8 +877,9 @@ export function createRoadmapService({
   }
 
   /**
-   * One agent write (note/submit/block/unblock).
-   * @param {Caller & { taskId?: string, text?: string }} op
+   * One agent write (note/submit/block/unblock). A block may carry the
+   * explicit human-input marker; the ledger validates it.
+   * @param {Caller & { taskId?: string, text?: string, needsHumanInput?: boolean }} op
    * @param {'note'|'submit'|'block'|'unblock'} kind
    */
   async function agentWrite(op, kind) {
@@ -880,6 +892,7 @@ export function createRoadmapService({
     if (caller.worktree !== null) base.worktree = caller.worktree
     if (caller.branch !== null) base.branch = caller.branch
     if (typeof op.text === 'string') base.text = op.text
+    if (kind === 'block' && op.needsHumanInput !== undefined) base.needsHumanInput = op.needsHumanInput
     const next = await commit(projectId, [base])
     return { view: next, task: findTask(next, taskId).task }
   }
@@ -1688,7 +1701,7 @@ export function createRoadmapService({
  * @property {(op: Caller & { taskId: string }) => Promise<ClaimOpResult>} claim
  * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} note
  * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} submit
- * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} block
+ * @property {(op: Caller & { taskId: string, text: string, needsHumanInput?: boolean }) => Promise<WriteOpResult>} block
  * @property {(op: Caller & { taskId: string, text?: string }) => Promise<WriteOpResult>} unblock
  * @property {(op: Caller & { milestoneId?: string }) => Promise<StatusOpResult>} status
  * @property {(op: Caller, input: { type: unknown, content: unknown }) => Promise<Revision>} submitRevision

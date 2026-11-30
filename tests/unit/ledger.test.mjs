@@ -825,3 +825,74 @@ test('integrate: a human record in review or done that keeps the status', () => 
   refuse({ kind: 'integrate', actor: 'human', outcome: 'merged', text: 'x', commit: 'HEAD' }, /commit/)
   assert.throws(() => applyCommand([], { at: 1, kind: 'integrate', taskId: 'T2', actor: 'human', outcome: 'merged', text: 'x' }), /cannot integrate task T2 in state todo/)
 })
+
+// --- human-input marker (spec 2026-11-30-embedded-task-chat, increment 2) ---
+
+describe('block with needsHumanInput', () => {
+  const block = (extra = {}) => cmd('block', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'Which option?', ...extra })
+
+  test('a marked block records the marker on its event and in the folded state', () => {
+    const events = ledger([agentClaim('agent-1'), block({ needsHumanInput: true })])
+    assert.equal(events.at(-1).needsHumanInput, true)
+    const s = stateOf(events)
+    assert.equal(s.status, 'blocked')
+    assert.equal(s.needsHumanInput, true)
+    assert.equal(s.blockerReason, 'Which option?')
+  })
+
+  test('an unmarked block (absent or false) writes the same event and state as before', () => {
+    for (const extra of [{}, { needsHumanInput: false }]) {
+      const events = ledger([agentClaim('agent-1'), block(extra)])
+      assert.equal('needsHumanInput' in events.at(-1), false, `no marker on the event for ${JSON.stringify(extra)}`)
+      assert.equal('needsHumanInput' in stateOf(events), false, 'no marker key in the state')
+    }
+  })
+
+  test('a non-boolean marker is rejected', () => {
+    for (const value of ['true', 1, null, {}]) {
+      throwsCode(() => applyCommand(inProgress(), block({ needsHumanInput: value }), ctx()), 'invalid-transition')
+    }
+  })
+
+  test('unblock by the owner clears the marker; release clears it too', () => {
+    const marked = ledger([agentClaim('agent-1'), block({ needsHumanInput: true })])
+    const unblocked = [...marked, applyCommand(marked, cmd('unblock', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'answered' }), ctx())]
+    assert.equal(statusOf(unblocked), 'in_progress')
+    assert.equal('needsHumanInput' in stateOf(unblocked), false)
+    const released = [...marked, applyCommand(marked, cmd('release', 'human'), ctx())]
+    assert.equal('needsHumanInput' in stateOf(released), false)
+  })
+
+  test('a later unmarked block does not inherit an earlier marker', () => {
+    const events = ledger([
+      agentClaim('agent-1'), block({ needsHumanInput: true }),
+      cmd('unblock', 'agent', 'M1.1', { sessionId: 'agent-1' }),
+      block({ text: 'CI is down' }),
+    ])
+    assert.equal(stateOf(events).status, 'blocked')
+    assert.equal('needsHumanInput' in stateOf(events), false)
+  })
+
+  test('an old hand-written ledger without the field folds exactly as before', () => {
+    const old = [
+      { seq: 1, taskId: 'M1.1', kind: 'claim', actor: 'agent', sessionId: 'agent-1', at: 1 },
+      { seq: 2, taskId: 'M1.1', kind: 'block', actor: 'agent', sessionId: 'agent-1', text: 'stuck', at: 2 },
+    ]
+    assert.deepEqual(fold(old).get('M1.1'), {
+      status: 'blocked', claim: { sessionId: 'agent-1', worktree: null, branch: null, at: 1 },
+      lastSummary: null, lastFeedback: null, lastClaimant: 'agent-1', updatedAt: 2, events: old,
+      chatSessionIds: ['agent-1'], blockerReason: 'stuck',
+    })
+  })
+
+  test('only a literal true on a stored event marks the state (never the reason text)', () => {
+    const base = { taskId: 'M1.1', actor: 'agent', sessionId: 'agent-1' }
+    for (const value of ['true', 1]) {
+      const events = [
+        { ...base, seq: 1, kind: 'claim', at: 1 },
+        { ...base, seq: 2, kind: 'block', text: 'Needs your input: which DB?', needsHumanInput: value, at: 2 },
+      ]
+      assert.equal('needsHumanInput' in fold(events).get('M1.1'), false)
+    }
+  })
+})

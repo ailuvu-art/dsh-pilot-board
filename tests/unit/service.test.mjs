@@ -204,6 +204,7 @@ test('refresh derives the view from parser + fold: title, milestones, progress, 
     chatSessionIds: [],
     lastSummary: null,
     blockerReason: null,
+    needsHumanInput: false,
     timeline: [],
     target: null,
     integration: null,
@@ -932,6 +933,35 @@ test('the current blocker reason survives more than 50 subsequent notes', async 
   assert.equal(blocked.blockerReason, 'Awaiting approval')
   await service.unblock(op)
   assert.equal(task(service.view(projectId), op.taskId).blockerReason, null)
+})
+
+test('a block marked as needing human input is exposed on the TaskView only while blocked', async () => {
+  const { service, projectId } = setup()
+  const op = { ...A(), taskId: 'M1.1' }
+  await service.claim(op)
+  assert.equal(task(service.view(projectId), op.taskId).needsHumanInput, false)
+  // An ordinary technical blocker carries no marker, whatever its reason says.
+  await service.block({ ...op, text: 'Needs your input: the CI runner is down' })
+  assert.equal(task(service.view(projectId), op.taskId).needsHumanInput, false)
+  await service.unblock(op)
+  const marked = await service.block({ ...op, text: 'Postgres or SQLite?', needsHumanInput: true })
+  assert.equal(marked.task.needsHumanInput, true)
+  assert.equal(marked.task.blockerReason, 'Postgres or SQLite?')
+  // Notes (e.g. after the human answered in chat) do not clear it; only the owner's unblock does.
+  await service.note({ ...op, text: 'human replied in chat' })
+  assert.equal(task(service.view(projectId), op.taskId).needsHumanInput, true)
+  const resumed = await service.unblock({ ...op, text: 'Going with Postgres' })
+  assert.equal(resumed.task.needsHumanInput, false)
+  assert.equal(resumed.task.status, 'in_progress')
+})
+
+test('a human-input block is cleared when the task is released', async () => {
+  const { service, projectId } = setup()
+  const op = { ...A(), taskId: 'M1.1' }
+  await service.claim(op)
+  await service.block({ ...op, text: 'Which option?', needsHumanInput: true })
+  await service.release({ projectId, taskId: op.taskId })
+  assert.equal(task(service.view(projectId), op.taskId).needsHumanInput, false)
 })
 
 // ── task chat links ─────────────────────────────────────────────────────────
