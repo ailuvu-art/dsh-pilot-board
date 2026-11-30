@@ -27,6 +27,7 @@ const ACTIVITY = {
 
 const AGENTS = [
   { name: 'reviewer', description: 'Reviews code', error: null, model: { kind: 'route', provider: 'p', model: 'big' }, route: { provider: 'p', model: 'big' }, status: 'ready' },
+  { name: 'slow', description: 'Gone model', error: null, model: { kind: 'route', provider: 'p', model: 'old' }, route: { provider: 'p', model: 'old' }, status: 'model-unavailable', reason: 'p/old is not in the live model catalog' },
   { name: 'bad', description: '', error: 'missing description', model: null, status: 'invalid' },
 ]
 
@@ -56,6 +57,7 @@ test('agents list shows readiness and invalid files', async () => {
   const text = await master.agentsText('p1')
   assert.match(text, /reviewer .* ready/)
   assert.match(text, /bad .* invalid/)
+  assert.match(text, /slow .* — model-unavailable: p\/old is not in the live model catalog/)
 })
 
 test('empty inputs read as plain sentences', async () => {

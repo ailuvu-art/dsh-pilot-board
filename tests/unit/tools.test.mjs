@@ -62,7 +62,7 @@ function setup({ config = {}, cwd = WT_A, deliverFeedback } = {}) {
 
 // ── shape ──────────────────────────────────────────────────────────────────
 
-test('nine tools with the documented shape', () => {
+test('fourteen tools with the documented shape', () => {
   const { tools } = setup()
   assert.deepEqual(tools.map((tool) => tool.name), [
     // Core tools first, then each feature's tools in registry order (src/features/index.mjs).

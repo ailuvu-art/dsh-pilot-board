@@ -38,15 +38,27 @@ export function createSessionManager({ table, proposals, ports, port, now }) {
     }
   }
 
+  /** A session that exists in DSH but is not stored as the Master: name it so the human can find it. */
+  const orphaned = (sessionId, why, cause) => Object.assign(
+    fail('master-session-unavailable', `Master session ${sessionId} was created but could not be set up (${why}); it is not the Master and can be archived.`),
+    cause === undefined ? {} : { cause },
+  )
+
   async function create(projectId, current) {
     const s = sessions()
     const root = port.rootOf(projectId)
     if (root === null) throw fail('master-unavailable', 'The project has no main working tree.')
     const sessionId = await s.create(root)
-    const route = routeOf(current.model)
-    if (route !== null) await s.selectModel(sessionId, route)
-    const view = await port.readView(projectId)
-    await s.deliver(sessionId, masterKickoff({ repoName: view?.project?.repoName ?? projectId }))
+    let delivered
+    try {
+      const route = routeOf(current.model)
+      if (route !== null) await s.selectModel(sessionId, route)
+      const view = await port.readView(projectId)
+      delivered = await s.deliver(sessionId, masterKickoff({ repoName: view?.project?.repoName ?? projectId }))
+    } catch (error) {
+      throw orphaned(sessionId, String(error?.message ?? error), error)
+    }
+    if (delivered?.ok !== true) throw orphaned(sessionId, `rules not delivered: ${String(delivered?.code ?? 'unknown')}`)
     const previous = current.sessionId === null ? current.previous : [...current.previous, current.sessionId]
     await table.put(projectId, { ...current, sessionId, previous, sessionModel: current.model, updatedAt: now() })
     return sessionId
@@ -57,9 +69,15 @@ export function createSessionManager({ table, proposals, ports, port, now }) {
     if (selection?.kind !== 'route' || typeof selection.provider !== 'string' || typeof selection.model !== 'string') {
       throw fail('master-model-unavailable', 'A model selection is { kind: "default" } or { kind: "route", provider, model, reasoningEffort? }.')
     }
-    const catalog = await ports.agents?.models?.(projectId)
-    const listed = catalog?.choices?.some(choice => choice.provider === selection.provider && choice.model === selection.model) === true
-    const refused = listed ? await ports.modelsPort?.check?.(routeOf(selection)) : 'not in the live catalog'
+    if (ports.agents === undefined) throw fail('master-unavailable', 'The model catalog is not available on this Host yet; retry.')
+    const catalog = await ports.agents.models?.(projectId)
+    const choice = catalog?.choices?.find(entry => entry.provider === selection.provider && entry.model === selection.model)
+    const effort = selection.reasoningEffort
+    const refused = choice === undefined
+      ? 'not in the live catalog'
+      : effort !== undefined && (typeof effort !== 'string' || !(choice.efforts ?? []).some(e => e.id === effort))
+        ? `reasoning effort ${JSON.stringify(effort)} is not offered`
+        : await ports.modelsPort?.check?.(routeOf(selection))
     if (refused) throw fail('master-model-unavailable', `${selection.provider}/${selection.model} is unavailable: ${refused}`)
     return { kind: 'route', ...routeOf(selection) }
   }
@@ -68,13 +86,16 @@ export function createSessionManager({ table, proposals, ports, port, now }) {
     info,
     open: projectId => port.serialize(projectId, async () => {
       const current = row(projectId)
-      if (current.sessionId === null) await create(projectId, current)
+      if (current.sessionId === null) {
+        await create(projectId, current)
+        port.republish(projectId)
+      }
       return info(projectId)
     }),
     newConversation: projectId => port.serialize(projectId, async () => {
       const current = row(projectId)
-      if (current.sessionId !== null) await proposals.staleAllOf(projectId, current.sessionId, 'A new Master conversation started.')
       await create(projectId, current)
+      if (current.sessionId !== null) await proposals.staleAllOf(projectId, current.sessionId, 'A new Master conversation started.')
       port.republish(projectId)
       return info(projectId)
     }),

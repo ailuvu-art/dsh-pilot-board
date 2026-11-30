@@ -30,7 +30,7 @@ function resolveZod() {
 const z = resolveZod()
 
 let n = 0
-const fixture = () => createProposalStore({ table: memoryTable(), now: () => 1000, createId: () => `00000000-0000-4000-8000-00000000000${n++}` })
+const fixture = () => createProposalStore({ table: memoryTable(), now: () => 1000, createId: () => `00000000-0000-4000-8000-${String(n++).padStart(12, '0')}` })
 const input = { projectId: 'p', sessionId: 's1', kind: 'milestone-drop', payload: { milestoneId: 'M2', reason: 'x', date: '2026-12-01' },
   summary: 'Drop M2', diff: '--- a\n', baseCommit: 'abc', fileHash: 'h1', afterHash: 'h2', warnings: [] }
 
@@ -66,4 +66,13 @@ test('schemas accept stored rows unchanged', { skip: z ? false : 'zod not resolv
   assert.deepEqual(masterProposalSchema(z).parse(p), p)
   const session = { projectId: 'p', sessionId: 's1', previous: [], model: { kind: 'default' }, sessionModel: null, updatedAt: 1 }
   assert.deepEqual(masterSessionSchema(z).parse(session), session)
+})
+
+test('close accepts only applied, rejected or stale; create needs a payload', async () => {
+  const store = fixture()
+  const p = await store.create(input)
+  await assert.rejects(store.close('p', p.id, { status: 'pending' }), { code: 'proposal-invalid' })
+  await assert.rejects(store.close('p', p.id, { status: 'bogus' }), { code: 'proposal-invalid' })
+  assert.equal(store.get('p', p.id).status, 'pending')
+  await assert.rejects(store.create({ ...input, payload: undefined }), { code: 'proposal-invalid' })
 })

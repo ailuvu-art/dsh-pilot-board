@@ -32,7 +32,7 @@ export function agentsText(agents) {
   if (agents.length === 0) return 'No project agents in .agent/agents.'
   return agents.map(a => (a.error
     ? `${a.name} — invalid: ${a.error}`
-    : `${a.name} — ${a.description} — ${a.route ? `${a.route.provider}/${a.route.model}` : a.model?.kind === 'default' ? 'DSH default' : 'not assigned'} — ${a.status}`)).join('\n')
+    : `${a.name} — ${a.description} — ${a.route ? `${a.route.provider}/${a.route.model}` : a.model?.kind === 'default' ? 'DSH default' : 'not assigned'} — ${a.status}${a.reason ? `: ${a.reason}` : ''}`)).join('\n')
 }
 
 /** Every session id in the activity trees of the project's claimed tasks. */

@@ -2,6 +2,8 @@
 import { randomUUID } from 'node:crypto'
 import { fail } from './errors.mjs'
 
+const CLOSED = ['applied', 'rejected', 'stale']
+
 export function createProposalStore({ table, now = Date.now, createId = randomUUID }) {
   function get(projectId, id) {
     const row = table.get(id)
@@ -16,6 +18,7 @@ export function createProposalStore({ table, now = Date.now, createId = randomUU
       return rows.sort((a, b) => b.createdAt - a.createdAt)
     },
     async create({ projectId, sessionId, kind, payload, summary, diff, baseCommit = null, fileHash = null, afterHash = null, warnings = [] }) {
+      if (payload === undefined) throw fail('proposal-invalid', 'A proposal needs a payload.')
       const row = {
         id: createId(), projectId, sessionId, kind, payload: JSON.stringify(payload), summary, diff,
         baseCommit, fileHash, afterHash, warnings: [...warnings], status: 'pending', reason: null, commit: null,
@@ -25,6 +28,7 @@ export function createProposalStore({ table, now = Date.now, createId = randomUU
       return row
     },
     async close(projectId, id, { status, reason = null, commit = null }) {
+      if (!CLOSED.includes(status)) throw fail('proposal-invalid', `a proposal closes as ${CLOSED.join(', ')}; got ${String(status)}`)
       const row = get(projectId, id)
       if (row.status !== 'pending') throw fail('proposal-closed', `proposal ${id} is already ${row.status}`)
       const next = { ...row, status, reason, commit, closedAt: now() }
