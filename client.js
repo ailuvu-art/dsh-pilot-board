@@ -55,7 +55,7 @@ window.__ModuleLoader__.load({
 
     /* ── copy ─────────────────────────────────────────────────────────────── */
 
-    /** English copy: the `roadmapBoard` namespace (generated from locale/src/English/*.json; edit those, then npm run build). */
+    /** English copy: the `roadmapBoard` namespace (generated from locale/src/en/*.json; edit those, then npm run build). */
     function enDict() {
       return {
         "loading": "Loading the board…",
@@ -510,7 +510,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Vietnamese copy: the `roadmapBoard` namespace (generated from locale/src/Vietnamese/*.json; edit those, then npm run build). */
+    /** Vietnamese copy: the `roadmapBoard` namespace (generated from locale/src/vi/*.json; edit those, then npm run build). */
     function viDict() {
       return {
         "loading": "Đang tải bảng…",

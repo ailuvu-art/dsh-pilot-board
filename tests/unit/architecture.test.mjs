@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 
 import { STATUS_BY_CODE } from '../../src/core/errors.mjs'
 import { createApiRouter } from '../../src/api.mjs'
+import { createRouter } from '../../src/core/http.mjs'
 import { FEATURES } from '../../src/features/index.mjs'
 import { staleArtifacts } from '../../scripts/build.mjs'
 
@@ -30,17 +31,49 @@ function sources(dir) {
 }
 
 /**
- * Runtime imports of a file (static, re-export, and dynamic), resolved to
- * repo-relative paths. JSDoc `import('…')` types inside comments do not count.
+ * Source with comments blanked and strings kept: a small scanner that knows
+ * quotes, template literals and comments, so `/*` inside a string never hides code.
+ */
+function withoutComments(source) {
+  let out = ''
+  let i = 0
+  while (i < source.length) {
+    const char = source[i]
+    const next = source[i + 1]
+    if (char === '/' && next === '/') {
+      while (i < source.length && source[i] !== '\n') i += 1
+    } else if (char === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2)
+      const stop = end < 0 ? source.length : end + 2
+      out += source.slice(i, stop).replace(/[^\n]/g, ' ')
+      i = stop
+    } else if (char === '"' || char === "'" || char === '`') {
+      let j = i + 1
+      while (j < source.length && source[j] !== char) j += source[j] === '\\' ? 2 : 1
+      out += source.slice(i, j + 1)
+      i = j + 1
+    } else {
+      out += char
+      i += 1
+    }
+  }
+  return out
+}
+
+/**
+ * Runtime imports of a file (static, side-effect, re-export, and dynamic),
+ * resolved to repo-relative paths. JSDoc `import('…')` types in comments do not count.
  */
 function runtimeImports(file) {
-  const code = fs.readFileSync(path.join(root, file), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^\s*\/\/.*$/gm, '')
+  const code = withoutComments(fs.readFileSync(path.join(root, file), 'utf8'))
   const found = []
-  for (const match of code.matchAll(/(?:^|\s)(?:import|export)\s[^'"]*?from\s*['"](\.[^'"]+)['"]|import\(\s*['"](\.[^'"]+)['"]\s*\)|^import\s+['"](\.[^'"]+)['"]/gm)) {
-    const spec = match[1] ?? match[2] ?? match[3]
-    found.push(path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)))
+  const patterns = [
+    /(?:^|[\s;])(?:import|export)\s[^'"`;]*?\sfrom\s*(['"`])(\.[^'"`]+)\1/gm,
+    /(?:^|[\s;])import\s*(['"`])(\.[^'"`]+)\1/gm,
+    /\bimport\(\s*(['"`])(\.[^'"`]+)\1\s*\)/g,
+  ]
+  for (const pattern of patterns) {
+    for (const match of code.matchAll(pattern)) found.push(path.posix.normalize(path.posix.join(path.posix.dirname(file), match[2])))
   }
   return found
 }
@@ -89,6 +122,14 @@ test('error codes are unique across core and every feature', () => {
       owner.set(code, feature.id)
     }
   }
+})
+
+test('the router refuses a route that repeats or shadows another', () => {
+  const handler = () => {}
+  assert.throws(() => createRouter().get('/projects/:projectId/models', handler).get('/projects/:id/models', handler), /overlaps/)
+  assert.throws(() => createRouter().put('/projects/:projectId/agents/:name', handler).put('/projects/:projectId/agents/links', handler), /overlaps/)
+  // Same path, another method, or another shape: fine.
+  createRouter().get('/a/:id', handler).post('/a/:id', handler).get('/a/:id/b', handler).get('/a/b/c', handler)
 })
 
 test('every route is registered once by core or one feature', () => {

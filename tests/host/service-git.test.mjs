@@ -4,7 +4,7 @@
  *
  * A temp repository on `main` with ROADMAP.md, a linked worktree on a feature
  * branch, and a commit on `main` after the board was first read — the three
- * facts the service gets from `src/git.mjs` and nowhere else.
+ * facts the service gets from `src/core/git.mjs` and nowhere else.
  */
 
 import assert from 'node:assert/strict'

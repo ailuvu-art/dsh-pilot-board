@@ -8,7 +8,8 @@
  * - Request helpers (`readBody`, `requiredString`, …) with the board's error
  *   codes, so every route validates input the same way.
  *
- * Route handlers receive one `RouteContext` and either answer through
+ * Path parameters decode lazily: read `params.x` where the old order of checks
+ * wants a malformed parameter to fail. Route handlers receive one `RouteContext` and either answer through
  * `ctx.send(status, body)` or throw a `RoadmapError` (rendered by the API).
  */
 
@@ -76,16 +77,19 @@ export function decodeParam(raw) {
 export function createRouter() {
   /** @type {Route[]} */
   const routes = []
-  /** @type {Set<string>} */
-  const seen = new Set()
+  /** Two paths overlap when every segment is equal or either one is a parameter. @param {string} a @param {string} b */
+  const overlaps = (a, b) => {
+    const left = a.split('/')
+    const right = b.split('/')
+    return left.length === right.length && left.every((segment, index) => segment === right[index] || segment.startsWith(':') || right[index].startsWith(':'))
+  }
 
   /** @param {string} method @param {string} path @param {RouteHandler} handler */
   const add = (method, path, handler) => {
     if (typeof handler !== 'function') throw new TypeError(`route ${method} ${path} needs a handler`)
-    const key = `${method} ${path}`
-    // Two features claiming one endpoint is a wiring bug: fail at startup.
-    if (seen.has(key)) throw new Error(`roadmap-board: duplicate route ${key}`)
-    seen.add(key)
+    // Two features claiming one endpoint, or a route another one shadows, is a wiring bug: fail at startup.
+    const clash = routes.find(route => route.method === method && overlaps(route.path, path))
+    if (clash !== undefined) throw new Error(`roadmap-board: route ${method} ${path} overlaps ${clash.method} ${clash.path}`)
     routes.push({ method, path, handler, ...compile(path) })
     return router
   }
@@ -112,9 +116,14 @@ export function createRouter() {
           if (!allowed.includes(route.method)) allowed.push(route.method)
           continue
         }
+        // Decoded on first read, so a route decides when a malformed parameter fails (400)
+        // relative to its other checks (availability, body).
         /** @type {Record<string, string>} */
         const params = {}
-        route.keys.forEach((name, index) => { params[name] = decodeParam(found[index + 1]) })
+        route.keys.forEach((name, index) => {
+          let decoded
+          Object.defineProperty(params, name, { enumerable: true, get: () => (decoded ??= decodeParam(found[index + 1])) })
+        })
         return { route, params }
       }
       return allowed.length > 0 ? { allow: allowed.join(', ') } : null

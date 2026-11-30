@@ -40,11 +40,11 @@ Record each gate result with `roadmap_note` as it happens.
 Every change follows [ARCHITECTURE.md](ARCHITECTURE.md). `tests/unit/architecture.test.mjs` enforces most of it, and code review rejects the rest. A feature **adds files**; it does not grow shared ones.
 
 - **New feature = new folder** `src/features/<id>/` with an `index.mjs` descriptor (`id`, optional `routes`, `tools`, `extendService`, `errors`), plus one sorted entry in `src/features/index.mjs`.
-- **Layers:** `src/core/**` imports only core. A feature imports only core and its own folder; it never imports another feature. Wiring happens only in the composition roots (`index.mjs`, `src/api.mjs`, `src/tools.mjs`, `src/service.mjs`, `src/domain.mjs`).
+- **Layers:** `src/core/**` imports only core. A feature imports only core and its own folder; it never imports another feature. Wiring happens only in the composition roots (`index.mjs`, `src/api.mjs`, `src/tools.mjs`, `src/service.mjs`, `src/domain.mjs`, `src/features/index.mjs`).
 - **HTTP:** register routes with `router.get/post/put` in the feature's `routes.mjs`. Never add a branch to a dispatch chain.
 - **Tools:** in the feature's `tools.mjs`, built with the `ToolKit`.
 - **Service logic:** in the feature's `service.mjs` via `extendService(kernel, deps)`. Use only the `Kernel` port, and write inside `kernel.serialize`. Do not add feature methods to `src/core/service.mjs`.
-- **Error codes:** in the feature's `errors.mjs` with `defineErrors`. Add to core `STATUS_BY_CODE` only when the kernel itself throws the code.
+- **Error codes:** in the feature's `errors.mjs` with `defineErrors`. Add a code to core `STATUS_BY_CODE` only when the kernel throws it or more than one feature shares it.
 - **Client:** never edit `client.js` or `locale/*.json`; they are generated. Edit `client/NNN-*.js` (new UI goes in a new fragment) and `locale/src/{en,vi}/<id>.json` (both languages, same keys), then run `npm run build`.
 - **Docs:** feature specs go in `docs/features/<id>.md`. Add at most one link line to SPEC.md, CONTRACTS.md, or README.md.
 - **Tests:** new test files per feature (`tests/unit/<id>*.test.mjs`, `tests/host/<id>*.test.mjs`); do not append to the giant shared test files.

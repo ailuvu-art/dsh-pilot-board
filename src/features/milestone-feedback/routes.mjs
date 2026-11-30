@@ -29,14 +29,18 @@ export function routes(router, deps) {
     }
   }
 
-  router.get('/projects/:projectId/feedback', async ({ params, send }) => send(200, { counts: await feedback().counts(params.projectId) }))
+  router.get('/projects/:projectId/feedback', async ({ params, send }) => {
+    const { projectId } = params
+    send(200, { counts: await feedback().counts(projectId) })
+  })
 
   router.get('/projects/:projectId/milestones/:milestoneId/feedback', async ({ params, send }) => {
-    send(200, { feedback: await feedback().list(params.projectId, params.milestoneId) })
+    const { projectId, milestoneId } = params
+    send(200, { feedback: await feedback().list(projectId, milestoneId) })
   })
   router.post('/projects/:projectId/milestones/:milestoneId/feedback', async ({ params, body, send }) => {
-    const service = feedback()
     const { projectId, milestoneId } = params
+    const service = feedback()
     const { text, sourceTaskId, category, openSession } = await body()
     if (openSession !== undefined && openSession !== null && typeof openSession !== 'boolean') throw fail('invalid-feedback', 'openSession must be a boolean.')
     const created = await service.add(projectId, { milestoneId, text, sourceTaskId, category }, BOARD_ACTOR)
@@ -47,14 +51,15 @@ export function routes(router, deps) {
   })
 
   router.post('/projects/:projectId/feedback/:feedbackId/session', async ({ params, body, send }) => {
+    const { projectId, feedbackId } = params
     feedback()
     await body()
-    send(200, await openFeedbackSession(params.projectId, params.feedbackId, { strict: true }))
+    send(200, await openFeedbackSession(projectId, feedbackId, { strict: true }))
   })
 
   router.post('/projects/:projectId/feedback/:feedbackId/conversion', async ({ params, body, send }) => {
-    const service = feedback()
     const { projectId, feedbackId } = params
+    const service = feedback()
     const { version, destinationMilestoneId, title, criteria, regenerate, cancel } = await body()
     if (cancel !== undefined && cancel !== null) {
       if (typeof cancel !== 'boolean') throw fail('invalid-feedback', 'cancel must be a boolean.')
@@ -65,14 +70,16 @@ export function routes(router, deps) {
   })
 
   router.post('/projects/:projectId/feedback/:feedbackId/reconcile', async ({ params, body, send }) => {
+    const { projectId, feedbackId } = params
     const service = feedback()
     await body()
-    send(200, await service.reconcileConversion(params.projectId, params.feedbackId))
+    send(200, await service.reconcileConversion(projectId, feedbackId))
   })
 
   router.post('/projects/:projectId/feedback/:feedbackId/resolve', async ({ params, body, send }) => {
+    const { projectId, feedbackId } = params
     const service = feedback()
     const { version, targetTaskId, reason } = await body()
-    send(200, { feedback: await service.resolve(params.projectId, params.feedbackId, { version, targetTaskId, reason }, BOARD_ACTOR) })
+    send(200, { feedback: await service.resolve(projectId, feedbackId, { version, targetTaskId, reason }, BOARD_ACTOR) })
   })
 }

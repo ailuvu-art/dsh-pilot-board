@@ -26,9 +26,10 @@ export function routes(router, { service }) {
     send(200, service.getDecision({ projectId: params.projectId, revisionId: params.revisionId }))
   })
   router.post('/projects/:projectId/revisions/:revisionId/decision', async ({ params, body, send }) => {
+    const { projectId, revisionId } = params
     const input = await body()
     send(200, await service.decideRevision({
-      projectId: params.projectId, revisionId: params.revisionId, decision: input.decision, reason: input.reason, expectedVersion: input.expectedVersion,
+      projectId, revisionId, decision: input.decision, reason: input.reason, expectedVersion: input.expectedVersion,
     }, BOARD_ACTOR))
   })
 
@@ -37,8 +38,9 @@ export function routes(router, { service }) {
     send(200, service.listRevisionFeedback({ projectId: params.projectId, revisionId: params.revisionId }))
   })
   router.post('/projects/:projectId/revisions/:revisionId/feedback', async ({ params, body, send }) => {
+    const { projectId, revisionId } = params
     const input = await body()
-    send(201, { feedback: await service.addRevisionFeedback({ projectId: params.projectId, revisionId: params.revisionId, artifactId: input.artifactId, text: input.text }, BOARD_ACTOR) })
+    send(201, { feedback: await service.addRevisionFeedback({ projectId, revisionId, artifactId: input.artifactId, text: input.text }, BOARD_ACTOR) })
   })
 
   // M4.1: one artifact with its source.

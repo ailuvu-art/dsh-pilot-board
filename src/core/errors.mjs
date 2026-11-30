@@ -14,8 +14,8 @@ export class RoadmapError extends Error {
 }
 
 /**
- * Codes shared by the kernel and more than one feature. A code only one
- * feature uses belongs in that feature's `errors.mjs` (`defineErrors`).
+ * Codes the kernel throws or that more than one feature shares. A code only
+ * one feature uses belongs in that feature's `errors.mjs` (`defineErrors`).
  */
 export const STATUS_BY_CODE = Object.freeze({
   'not-a-project': 400,
@@ -35,6 +35,8 @@ export const STATUS_BY_CODE = Object.freeze({
   'start-failed': 500,
   'no-working-tree': 409,
   'roadmap-missing': 503,
+  // Shared by milestone feedback and revision feedback.
+  'invalid-feedback': 400,
   // Lazily opened feature storage (src/core/store.mjs) and the feature's routes.
   'feedback-unavailable': 503,
   'agents-unavailable': 503,

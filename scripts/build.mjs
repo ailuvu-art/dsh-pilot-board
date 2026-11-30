@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url'
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const LANGS = Object.freeze(['en', 'vi'])
+const LABELS = Object.freeze({ en: 'English', vi: 'Vietnamese' })
 const MARKER = /^ *\/\* @build:dictionaries\b.*\*\/\n/m
 
 /** Sorted `.json` / `.js` file names of a directory. @param {string} dir @param {string} ext */
@@ -44,7 +45,12 @@ export function buildLocale(lang, root = ROOT) {
   // `_meta.json` sorts first; keep it there explicitly in case a name sorts before it.
   files.sort((a, b) => (a === '_meta.json' ? -1 : b === '_meta.json' ? 1 : 0))
   for (const file of files) {
-    const fragment = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'))
+    const text = fs.readFileSync(path.join(dir, file), 'utf8')
+    // JSON.parse keeps the last of two equal keys silently; refuse them instead.
+    const keys = [...text.matchAll(/^ {2}("(?:[^"\\]|\\.)*")\s*:/gm)].map(match => JSON.parse(match[1]))
+    const twice = keys.find((key, index) => keys.indexOf(key) !== index)
+    if (twice !== undefined) throw new Error(`locale/src/${lang}/${file}: key "${twice}" appears twice`)
+    const fragment = JSON.parse(text)
     for (const [key, value] of Object.entries(fragment)) {
       if (owner.has(key)) throw new Error(`locale/src/${lang}: key "${key}" is defined in both ${owner.get(key)} and ${file}`)
       owner.set(key, file)
@@ -54,12 +60,12 @@ export function buildLocale(lang, root = ROOT) {
   return merged
 }
 
-/** One dictionary function, in the client's indentation. @param {string} name @param {Record<string, unknown>} dict */
-function dictFunction(name, lang, dict) {
+/** One dictionary function, in the client's indentation. @param {string} lang @param {string} label @param {Record<string, unknown>} dict */
+function dictFunction(lang, label, dict) {
   const body = Object.entries(dict).map(([key, value]) => `        ${JSON.stringify(key)}: ${JSON.stringify(value)},`).join('\n')
   return [
-    `    /** ${lang} copy: the \`roadmapBoard\` namespace (generated from locale/src/${lang}/*.json; edit those, then npm run build). */`,
-    `    function ${name}() {`,
+    `    /** ${label} copy: the \`roadmapBoard\` namespace (generated from locale/src/${lang}/*.json; edit those, then npm run build). */`,
+    `    function ${lang}Dict() {`,
     '      return {',
     body,
     '      }',
@@ -79,7 +85,7 @@ export function buildClient(locales, root = ROOT) {
   if (!MARKER.test(source)) throw new Error('client/: no @build:dictionaries marker')
   const dictionaries = LANGS.map((lang) => {
     const { meta: _meta, ...copy } = locales[lang]
-    return dictFunction(`${lang}Dict`, lang === 'en' ? 'English' : lang === 'vi' ? 'Vietnamese' : lang, copy)
+    return dictFunction(lang, LABELS[lang] ?? lang, copy)
   }).join('\n')
   return source.replace(MARKER, () => dictionaries)
 }

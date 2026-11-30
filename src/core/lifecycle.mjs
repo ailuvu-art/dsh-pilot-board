@@ -113,7 +113,7 @@ export function createTurnTracker() {
 }
 
 /**
- * The sessions port for src/start.mjs, built from DSH services (docs/DSH-API.md).
+ * The sessions port for src/features/start/service.mjs, built from DSH services (docs/DSH-API.md).
  * A new session joins the workspace of the repository root (created or reused,
  * so it is listed with the project), then moves into the task worktree.
  */

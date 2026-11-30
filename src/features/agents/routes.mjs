@@ -15,8 +15,9 @@ export function routes(router, deps) {
   router.get('/projects/:projectId/agent-links', async ({ params, send }) => send(200, { links: await agents().links(params.projectId) }))
   router.post('/projects/:projectId/agent-links', async ({ params, body, send }) => {
     const service = agents()
+    const { projectId } = params
     await body()
-    send(200, await service.applyLinks(params.projectId))
+    send(200, await service.applyLinks(projectId))
   })
 
   router.get('/projects/:projectId/agents', async ({ params, send }) => send(200, { agents: await agents().list(params.projectId) }))

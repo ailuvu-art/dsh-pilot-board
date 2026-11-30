@@ -88,12 +88,13 @@ export function createApiHandler(options = {}) {
       if (rest === '' || rest === '/') {
         throw new RoadmapError('not-found', `No route ${method} ${rest}.`, 404)
       }
-      rest = rest.replace(/\/+$/, '') || '/'
-      const found = router.match(method, rest)
-      if (found === null) return sendJson(res, 404, { code: 'not-found', message: `No route ${method} ${rest}.` })
+      // Routes match without a trailing slash; a 405 names the path as requested.
+      const route = rest.replace(/\/+$/, '') || '/'
+      const found = router.match(method, route)
+      if (found === null) return sendJson(res, 404, { code: 'not-found', message: `No route ${method} ${route}.` })
       if ('allow' in found) return methodNotAllowed(found.allow)
       await found.route.handler({
-        method, rest, url, req, res, params: found.params,
+        method, rest: route, url, req, res, params: found.params,
         body: () => readBody(req),
         send: (status, body) => sendJson(res, status, body),
         methodNotAllowed,

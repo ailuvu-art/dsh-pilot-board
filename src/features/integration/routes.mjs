@@ -39,11 +39,12 @@ export function routes(router, { service, integrator }) {
   })
 
   router.post('/tasks/:taskId/merge', async ({ params, body, send }) => {
+    const { taskId } = params
     const input = await body()
     const projectId = requiredString(input, 'projectId')
     checkConfirmation(input)
     if (integrator === undefined || integrator === null) throw fail('not-integrable', 'Merging is not available on this Host.')
-    await integrator.merge({ projectId, taskId: params.taskId, confirmation: input.confirmation })
+    await integrator.merge({ projectId, taskId, confirmation: input.confirmation })
     send(202, service.view(projectId))
   })
 }

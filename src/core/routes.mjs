@@ -42,6 +42,7 @@ export function routes(router, { service, cwdOfSession, streams }) {
   // A settings write needs a project id: the bare collection path only allows PUT on a project.
   router.put('/projects/settings', ({ methodNotAllowed }) => methodNotAllowed('PUT'))
   router.put('/projects/:projectId/settings', async ({ params, body, send }) => {
+    const { projectId } = params
     const input = await body()
     const patch = {
       baseBranch: optionalString(input, 'baseBranch'),
@@ -54,24 +55,27 @@ export function routes(router, { service, cwdOfSession, streams }) {
     for (const field of ['baseBranch', 'roadmapPath']) {
       if (patch[field] !== undefined && patch[field].trim() === '') throw badRequest(`"${field}" must not be empty.`)
     }
-    send(200, await service.setProjectSettings(params.projectId, patch))
+    send(200, await service.setProjectSettings(projectId, patch))
   })
 
   router.post('/tasks/:taskId/feedback', async ({ params, body, send }) => {
+    const { taskId } = params
     const input = await body()
     const projectId = requiredString(input, 'projectId')
-    send(200, await service.feedback({ projectId, taskId: params.taskId, text: requiredString(input, 'text') }))
+    send(200, await service.feedback({ projectId, taskId, text: requiredString(input, 'text') }))
   })
 
   router.post('/tasks/:taskId/release', async ({ params, body, send }) => {
+    const { taskId } = params
     const input = await body()
     const projectId = requiredString(input, 'projectId')
-    send(200, await service.release({ projectId, taskId: params.taskId, text: optionalString(input, 'reason') }))
+    send(200, await service.release({ projectId, taskId, text: optionalString(input, 'reason') }))
   })
 
   router.post('/tasks/:taskId/reopen', async ({ params, body, send }) => {
+    const { taskId } = params
     const input = await body()
     const projectId = requiredString(input, 'projectId')
-    send(200, await service.reopen({ projectId, taskId: params.taskId }))
+    send(200, await service.reopen({ projectId, taskId }))
   })
 }

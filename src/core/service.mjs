@@ -1251,7 +1251,7 @@ export function createRoadmapService({
       live.clear()
       // Outstanding slots retire themselves; closing one service must not
       // unlock another service's writes on the shared table.
-      await Promise.allSettled(closers.map(close => close()))
+      await Promise.allSettled(closers.map(async close => close()))
     },
   }
 

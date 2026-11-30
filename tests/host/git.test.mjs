@@ -1,5 +1,5 @@
 /**
- * Host tests for src/git.mjs against real repositories in a temp directory:
+ * Host tests for src/core/git.mjs against real repositories in a temp directory:
  * a main checkout, a linked worktree on another branch, and detached HEAD.
  *
  * Everything runs inside one `describe` so the fixture hooks run before the
@@ -44,7 +44,7 @@ async function commitFile(dir, rel, text, message) {
 }
 
 // concurrency: 1 — tests here share the fixture repos and some mutate them (detach, dirty file).
-describe('src/git.mjs', { concurrency: 1 }, () => {
+describe('src/core/git.mjs', { concurrency: 1 }, () => {
   /** @type {string} temp root, removed afterwards */
   let root
   /** @type {string} main checkout on `main` */

@@ -50,7 +50,7 @@ flowchart TD
 - Features **write only inside `kernel.serialize(projectId, …)`**, so a project's writes stay ordered.
 - `http.mjs` is the router plus request helpers (`readBody`, `requiredString`, `optionalString`, `requiredQuery`, `required`, `BOARD_ACTOR`). `routes.mjs` holds the core routes. `sse.mjs` holds the live stream.
 - `tool-kit.mjs` is the shared tool wrapper (`run`, `requireString`, `output`, `clampText`, `renderError`). `tools.mjs` holds the core `roadmap_*` tools.
-- `errors.mjs` defines `RoadmapError`, `STATUS_BY_CODE` (only codes shared by the kernel and more than one feature), and `defineErrors`.
+- `errors.mjs` defines `RoadmapError`, `STATUS_BY_CODE` (only codes the kernel throws or that more than one feature shares), and `defineErrors`.
 
 ## Feature modules (`src/features/<id>/`)
 
@@ -71,6 +71,8 @@ export { errors } from './errors.mjs'                 // { 'code': httpStatus }
 | `tools(kit)` | `src/tools.mjs` | Return tool definitions built with `kit.run`, `kit.requireString`, `kit.output`. 🔒 unique names |
 | `extendService(kernel, deps)` | `src/service.mjs` | Return the methods this feature adds to the `RoadmapService` facade. `deps` is the options object, so read only the tables you own. Return `close()` to drain work on unload. Duplicate method names fail at startup |
 | `errors` | architecture test, `fail` | `export const fail = defineErrors({ 'my-code': 409 })`. Throw this `fail` inside the feature. 🔒 codes are unique across core and features |
+
+Route path parameters decode lazily: a malformed `%` escape fails (400) when the handler first reads `params.x`, so read them where that failure belongs relative to your other checks (availability, body).
 
 Conventional file names inside a feature: `model.mjs` (pure domain logic, no I/O), `service.mjs`, `routes.mjs`, `tools.mjs`, `errors.mjs`. Add more files freely (for example `sessions.mjs` or `directory.mjs`).
 
@@ -118,6 +120,7 @@ No file in `src/`, `client/`, or `index.mjs` may exceed **600 lines**. The legac
 | Area | Today | Target |
 |---|---|---|
 | `index.mjs` host wiring | Builds each feature service by hand | A per-feature `setup(host)` hook in the descriptor |
+| Kernel `table` port | `kernel.table` lets a feature write a whole project record (questions use it) | A narrow `updateRecord(projectId, fn)` inside `serialize`; move `withQuestion` into the questions feature |
 | `src/core/service.mjs` (1,366 lines) | Integration consent and the human ops still live in the kernel | Move integration state into `features/integration` behind a kernel hook |
 | Client components | `600-components.js`, `630-task-chat.js`, and `610-milestone-feedback-ui.js` are large | UI slot registry (card actions, panels) so features register UI the way they register routes |
 | Big test files | `tests/unit/client.test.mjs`, `tests/host/api.test.mjs` | One test file per feature |

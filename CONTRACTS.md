@@ -152,6 +152,8 @@ Verified DSH API facts: `docs/DSH-API.md` (read the relevant section before usin
 
 ## src/core/service.mjs  (owner: agent `service`)
 
+The kernel. The public factory is `createRoadmapService` in `src/service.mjs`: the kernel plus every feature's `extendService` (revision and question methods live in `src/features/revisions/service.mjs` and `src/features/questions/service.mjs`).
+
 ```js
 export function createRoadmapService({
   table,                 // store table (memoryTable() in tests): get/entries sync, put async
