@@ -42,7 +42,7 @@ const REVISION_TERMS = new Map([
   ['SPEC.md', new Set([
     '| `roadmap_submit_revision` | `type` (`spec`\\|`plan`), `content` | New revision ID, type, task, author, content length and its read route; never the content |',
   ])],
-  ['src/tools.mjs', new Set([
+  ['src/features/revisions/tools.mjs', new Set([
     "'Submit an immutable spec or plan revision for the task this session holds in progress. Each call stores a new revision with its own ID; '",
     "type: { type: 'string', enum: ['spec', 'plan'], description: 'Revision type.' },",
   ])],
