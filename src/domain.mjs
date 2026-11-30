@@ -12,8 +12,13 @@ function zodModule() {
   return zod.z ?? zod
 }
 
-/** The LedgerEvent shape, shared by the active record and the archive table. */
-function ledgerEventSchema(z) {
+/**
+ * The LedgerEvent shape, shared by the active record and the archive table.
+ * The schema builders take `z` so a test can run the real schema without DSH.
+ * Storage re-parses every record through these on open and zod strips unknown
+ * keys, so every field the ledger persists must be listed here.
+ */
+export function ledgerEventSchema(z) {
   return z.object({
     seq: z.number().int(),
     taskId: z.string(),
@@ -26,6 +31,8 @@ function ledgerEventSchema(z) {
     outcome: z.enum(['merged', 'conflict', 'check-failed', 'blocked']).optional(),
     commit: z.string().optional(),
     detail: z.string().optional(),
+    // A block that waits for a human answer; optional, so older events validate unchanged.
+    needsHumanInput: z.literal(true).optional(),
     at: z.number().int(),
   })
 }
@@ -35,9 +42,7 @@ function ledgerEventSchema(z) {
  * a record written before them opens and validates unchanged (still version
  * 1: no format break, so no version bump and no restamp on load).
  */
-export function roadmapDomainSpec() {
-  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
-  const z = zodModule()
+export function projectRecordSchema(z) {
   const ledgerEvent = ledgerEventSchema(z)
   const taskState = z.object({
     status: z.enum(['todo', 'in_progress', 'blocked', 'review', 'done']),
@@ -51,6 +56,9 @@ export function roadmapDomainSpec() {
     lastFeedback: z.string().nullable(),
     lastClaimant: z.string().nullable(),
     chatSessionIds: z.array(z.string()).optional(),
+    // Folded block state a checkpoint can carry; optional, so older checkpoints validate unchanged.
+    blockerReason: z.string().optional(),
+    needsHumanInput: z.literal(true).optional(),
     updatedAt: z.number().int(),
   })
   const claimMetadata = z.object({ sessionId: z.string(), worktree: z.string().optional(), branch: z.string().optional() })
@@ -61,7 +69,7 @@ export function roadmapDomainSpec() {
     feedback: z.array(z.string()).optional(),
     lastEvent: z.object({ kind: z.string(), text: z.string().optional() }).optional(),
   })
-  const projectRecord = z.object({
+  return z.object({
     projectId: z.string(),
     commonDir: z.string(),
     repoName: z.string(),
@@ -87,6 +95,13 @@ export function roadmapDomainSpec() {
       acknowledgment: z.object({ text: z.string(), at: z.number().int() }).optional(),
     })).optional(),
   })
+}
+
+/** The active domain spec built on `projectRecordSchema`. */
+export function roadmapDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  const z = zodModule()
+  const projectRecord = projectRecordSchema(z)
   const revision = z.object({
     id: z.string().uuid(),
     projectId: z.string(),
