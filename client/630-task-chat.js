@@ -443,7 +443,7 @@
       const view = state.view
       const viewProject = view !== null && view?.project?.projectId === projectId ? projectId : null
       const attention = useAttention(viewProject, view)
-      const revisions = useRevisions(viewProject, view)
+      const revisions = useRevisions(viewProject, view), qaReports = useQaReports(viewProject, view)
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState(null)
       const [actionError, setActionError] = useState(null)
@@ -687,7 +687,7 @@
       }, [projectId, view?.updatedAt])
       const { handlers, begin } = taskHandlers({
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-        startingId, setStartingId, startRun, revisions,
+        startingId, setStartingId, startRun, revisions, qaReports,
         openFeedback: (milestoneId, taskId) => setFeedback({ milestoneId, taskId: taskId ?? null, nonce: ++captureRequests }),
       })
       if (compact && begin !== null) {

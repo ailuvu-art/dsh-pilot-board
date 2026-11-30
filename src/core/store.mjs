@@ -23,7 +23,7 @@
  * Real handles come from `ctx.storageDomain.open`; tests use `memoryTable()`.
  */
 
-import { fail } from './errors.mjs'
+import { fail, RoadmapError } from './errors.mjs'
 
 /**
  * Active domain identity. `_v2` since the Milestone/Task rename (P3.1): records
@@ -39,6 +39,9 @@ export const FEEDBACK_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_fee
 
 /** Agent model mappings and the delegation registry (M7.2, M7.3). */
 export const AGENTS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_agents_v1', version: 1 })
+
+/** QA evidence content domain identity (M5.1): large, so opened only when evidence is written or read. */
+export const QA_BLOB_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_qa_blobs_v1', version: 1 })
 
 /** Physical key of a JSON tuple, valid on every backend (see {@link archiveKey}). */
 const tupleKey = (prefix, tuple) => `${prefix}_${Buffer.from(JSON.stringify(tuple), 'utf8').toString('base64url')}`
@@ -192,6 +195,76 @@ export function lazyFeedbackTable(opener) {
 }
 
 /**
+ * The QA evidence content table (M5.1) over a domain that opens on first use,
+ * so a normal board load never reads (or holds in memory) any evidence. Rows
+ * are keyed by the content's sha256, so identical captures are stored once.
+ * Every storage failure is a retryable `unavailable` (503). A failed open is
+ * not cached; a dead handle is dropped and reopened on the next call.
+ * @param {ArchiveOpener} opener
+ */
+export function lazyBlobTable(opener) {
+  /** @type {Promise<any> | null} */
+  let pending = null
+  let opened = null
+  let disposed = false
+  const ensure = () => {
+    if (disposed) return Promise.reject(new Error('QA evidence storage is closed'))
+    pending ??= Promise.resolve()
+      .then(() => opener.open(opener.spec()))
+      .then((handle) => {
+        opened = handle
+        return handle.table('blobs')
+      }, (error) => {
+        pending = null
+        throw error
+      })
+    return pending
+  }
+  const unavailable = error => new RoadmapError('unavailable', `QA evidence storage is unavailable; retry. (${String(error?.code ?? error?.message ?? error)})`, 503)
+  /** @template T @param {(rows: any) => Promise<T>|T} fn @returns {Promise<T>} */
+  async function call(fn) {
+    let rows
+    const current = ensure()
+    try {
+      rows = await current
+    } catch (error) {
+      throw unavailable(error)
+    }
+    try {
+      return await fn(rows)
+    } catch (error) {
+      if (DEAD_HANDLE_CODES.has(error?.code) && pending === current && opened !== null) {
+        const dead = opened
+        pending = null
+        opened = null
+        await Promise.resolve().then(() => dead.close?.()).catch(() => {})
+      }
+      throw unavailable(error)
+    }
+  }
+  return {
+    /** @param {string} key @returns {Promise<any>} */
+    get: key => call(rows => rows.get(key)),
+    /** @param {string} key @param {any} value */
+    put: (key, value) => call(rows => rows.put(key, value)),
+    isOpen: () => opened !== null,
+    close: async () => {
+      disposed = true
+      await pending?.catch(() => {})
+      const handle = opened
+      opened = null
+      pending = null
+      await handle?.close?.()
+    },
+  }
+}
+
+/** A memory blob table with the lazy table's async API (tests, no storage facility). */
+export function memoryBlobTable(kv = memoryTable()) {
+  return { get: async key => kv.get(key), put: async (key, value) => { await kv.put(key, value) }, isOpen: () => true, close: async () => {}, kv }
+}
+
+/**
  * Physical storage key of one archived event: a deterministic, reversible
  * encoding of the JSON tuple `[projectId, taskId, seq]`.
  *
@@ -254,9 +327,11 @@ export function archiveTable(domain) {
  * @param {ArchiveOpener} [archives] how to open the archive domain; omit for none
  * @param {ArchiveOpener} [feedbackDomain] how to open the feedback domain; omit for none
  * @param {ArchiveOpener} [agentsDomain] how to open the agents domain; omit for none
+ * @param {ArchiveOpener} [qaBlobDomain] how to open the QA evidence content domain (M5.1); omit for none
  */
-export function fromDomain(domain, archives, feedbackDomain, agentsDomain) {
+export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlobDomain) {
   const active = domain.table('projects')
+  const qaBlobs = qaBlobDomain === undefined ? undefined : lazyBlobTable(qaBlobDomain)
   const feedback = feedbackDomain === undefined ? undefined : lazyFeedbackTable(feedbackDomain)
   const agents = agentsDomain === undefined ? undefined : lazyAgentTables(agentsDomain)
   /** @type {Promise<any> | null} */
@@ -287,6 +362,9 @@ export function fromDomain(domain, archives, feedbackDomain, agentsDomain) {
     decisions: domain.table('decisions'),
     artifacts: domain.table('artifacts'),
     revisionFeedback: domain.table('revision_feedback'),
+    qaReports: domain.table('qa_reports'),
+    qaEvidence: domain.table('qa_evidence'),
+    qaBlobs,
     archives: {
       /** @param {string} key @param {any} value */
       put: async (key, value) => (await ensureArchive()).put(key, value),
@@ -300,6 +378,7 @@ export function fromDomain(domain, archives, feedbackDomain, agentsDomain) {
     feedback,
     agents,
     close: async () => {
+      await qaBlobs?.close()
       await agents?.close()
       await feedback?.close()
       await pending?.catch(() => {})

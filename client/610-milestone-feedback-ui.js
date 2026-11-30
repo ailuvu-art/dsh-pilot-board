@@ -539,7 +539,7 @@
      */
     function taskHandlers({
       store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-      startingId, setStartingId, startRun, revisions, openFeedback,
+      startingId, setStartingId, startRun, revisions, qaReports, openFeedback,
     }) {
       const canOpen = typeof openSession === 'function'
       const handlers = {
@@ -560,8 +560,8 @@
         ownTaskId: null,
         startingId,
         openFeedback,
-        revisions: projectId !== null && view?.project?.projectId === projectId && revisions?.state?.projectId === projectId
-          ? { state: revisions.state, controls: revisions.controls } : undefined,
+        revisions: revisionsHandle(projectId, view, revisions),
+        qaReports: qaHandle(projectId, view, qaReports), // M5.1: client/650-qa-reports.js
       }
       if (capabilities?.start !== true) return { handlers, begin: null }
       /** Start (new session) or Claim here (this session); errors render from actionError. */
@@ -628,7 +628,7 @@
 
       // M3.3: the project's revisions, re-read on every BoardView
       // (the Host republishes after a submission or a decision).
-      const revisions = useRevisions(projectId, state.view)
+      const revisions = useRevisions(projectId, state.view), qaReports = useQaReports(projectId, state.view)
 
       // Whether this Host can start sessions: asked once per mount, cached per page load.
       useCapabilities(setCapabilities)
@@ -686,7 +686,7 @@
       const milestones = usableMilestones(view)
       const { handlers, begin } = taskHandlers({
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-        startingId, setStartingId, startRun, revisions,
+        startingId, setStartingId, startRun, revisions, qaReports,
         openFeedback: (milestoneId, taskId) => updateInboxes(current => ({
           ...current, [milestoneId]: { nonce: ++captureRequests, sourceTaskId: taskId ?? null },
         })),

@@ -737,9 +737,8 @@
 
       const revisions = handlers?.revisions
       const groups = revisions === undefined ? [] : revisionGroups(revisions.state.list, task.id)
-      if (groups.length > 0) {
-        children.push(h(RevisionSection, { key: 'revisions', groups, state: revisions.state, controls: revisions.controls, t }))
-      }
+      if (groups.length > 0) children.push(h(RevisionSection, { key: 'revisions', groups, state: revisions.state, controls: revisions.controls, t }))
+      children.push(...qaCardChildren(handlers, task, t)) // M5.1: client/650-qa-reports.js
 
       if (task.status === 'review') {
         children.push(h(ReviewBox, {
