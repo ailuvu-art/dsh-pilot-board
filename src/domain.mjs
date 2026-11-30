@@ -1,8 +1,9 @@
 /** Storage domain specs (SPEC §9, P2.2), built lazily so tests never need DSH packages. */
 import { createRequire } from 'node:module'
-import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC } from './core/store.mjs'
+import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC, QA_BLOB_DOMAIN_SPEC } from './core/store.mjs'
 import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './features/milestone-feedback/service.mjs'
 import { REPLY_STATES } from './features/questions/model.mjs'
+import { qaBlobSchema, qaEvidenceSchema, qaReportSchema } from './features/qa-reports/schema.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -162,6 +163,9 @@ export function roadmapDomainSpec() {
       decisions: storageDomain.domainTable(decision),
       artifacts: storageDomain.domainTable(artifact),
       revision_feedback: storageDomain.domainTable(revisionFeedback),
+      // M5.1: immutable QA reports and evidence metadata (new tables; existing rows unchanged).
+      qa_reports: storageDomain.domainTable(qaReportSchema(z)),
+      qa_evidence: storageDomain.domainTable(qaEvidenceSchema(z)),
     },
   })
 }
@@ -273,5 +277,20 @@ export function roadmapAgentsDomainSpec() {
     version: AGENTS_DOMAIN_SPEC.version,
     layout: 'per-record',
     tables: { mappings: storageDomain.domainTable(agentMappingSchema(z)), delegations: storageDomain.domainTable(agentDelegationSchema(z)) },
+  })
+}
+
+/**
+ * The QA evidence content domain (M5.1): one record per distinct content,
+ * keyed by `sha256-<hex>`. Opened lazily on the first evidence write or read,
+ * so a normal board load never holds evidence in memory.
+ */
+export function roadmapQaBlobDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  return storageDomain.defineDomain({
+    name: QA_BLOB_DOMAIN_SPEC.name,
+    version: QA_BLOB_DOMAIN_SPEC.version,
+    layout: 'per-record',
+    tables: { blobs: storageDomain.domainTable(qaBlobSchema(zodModule())) },
   })
 }

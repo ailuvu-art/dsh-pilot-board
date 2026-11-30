@@ -11,6 +11,7 @@ import * as activity from './activity/index.mjs'
 import * as agents from './agents/index.mjs'
 import * as integration from './integration/index.mjs'
 import * as milestoneFeedback from './milestone-feedback/index.mjs'
+import * as qaReports from './qa-reports/index.mjs'
 import * as questions from './questions/index.mjs'
 import * as revisions from './revisions/index.mjs'
 import * as start from './start/index.mjs'
@@ -21,6 +22,7 @@ export const FEATURES = Object.freeze([
   agents,
   integration,
   milestoneFeedback,
+  qaReports,
   questions,
   revisions,
   start,

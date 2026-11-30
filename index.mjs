@@ -77,6 +77,14 @@ export function installHost(ctx, config, domainSpecs) {
       decisions: store.decisions,
       artifacts: store.artifacts,
       revisionFeedback: store.revisionFeedback,
+      // M5.1 QA reports: tables, and the session a live sub-agent was delegated from.
+      qaReports: store.qaReports,
+      qaEvidence: store.qaEvidence,
+      qaBlobs: store.qaBlobs,
+      sessionParent: (id) => {
+        const header = ctx.get('sessions')?.get?.(id)?.header
+        return header?.origin === 'subagent' && typeof header.parentSession === 'string' ? header.parentSession : undefined
+      },
       config,
       // Live sessions only: reopen hands a task back to a session that can act now.
       sessionExists: (id) => sessions?.get?.(id) !== undefined,
@@ -204,7 +212,7 @@ export async function cwdOfSession(ctx, sessionId) {
  * and agents domains open on first use.
  */
 async function openTable(ctx, domainSpecs) {
-  const { memoryTable, fromDomain, feedbackTable, agentTables } = await import('./src/core/store.mjs')
+  const { memoryTable, memoryBlobTable, fromDomain, feedbackTable, agentTables } = await import('./src/core/store.mjs')
   const facility = ctx.get('storageDomain')
   if (facility === undefined) {
     const table = memoryTable()
@@ -216,6 +224,9 @@ async function openTable(ctx, domainSpecs) {
       decisions: memoryTable(),
       artifacts: memoryTable(),
       revisionFeedback: memoryTable(),
+      qaReports: memoryTable(),
+      qaEvidence: memoryTable(),
+      qaBlobs: memoryBlobTable(),
       agents: agentTables({ mappings: memoryTable(), delegations: memoryTable() }),
     }
   }
@@ -229,6 +240,9 @@ async function openTable(ctx, domainSpecs) {
     open,
   }, {
     spec: specs.roadmapAgentsDomainSpec,
+    open,
+  }, {
+    spec: specs.roadmapQaBlobDomainSpec,
     open,
   })
 }

@@ -458,6 +458,10 @@ M4.1 (docs/superpowers/specs/2026-11-29-revision-artifacts-design.md). Both name
 - `RevisionSummary` (§10.4) also carries `artifacts` (each without `content`, plus `length`) and `feedback`, each oldest first; `[]` without their storage. Attaching or posting feedback republishes the BoardView.
 - Board: an opened revision lists its artifacts (kind, title, full ID, author, time; **Show source** as plain text — previews are M4.2/M4.3) and its feedback (newest first, with the artifact it is about) and a feedback form with a target select (the revision or one of its artifacts). The collapsed row shows the artifact and feedback counts.
 
+### 10.9 QA reports per criterion and tested commit
+
+See [docs/features/qa-reports.md](docs/features/qa-reports.md) (M5.1: `roadmap_report_qa`, `GET /projects/:projectId/qa-reports`, `/qa-evidence/:evidenceId`).
+
 ## 11. Configuration (`cordis.patch.yml`)
 
 | Key | Default | Meaning |
