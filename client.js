@@ -5399,7 +5399,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
         event.stopPropagation?.()
         closeFilter(true)
       }
-      const clearButton = () => h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: clearFilters }, t('kanban.clearFilters'))
+      // The board's Clear filters (status row, no-results line) unmounts itself: hand focus to the Filter button, which stays.
+      const clearOnBoard = () => {
+        clearFilters()
+        filterButtonRef.current?.focus?.()
+      }
+      const clearButton = () => h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: clearOnBoard }, t('kanban.clearFilters'))
       // The popover's Clear filters unmounts itself: hand focus to a chip that stays, so Escape still closes the popover.
       const clearInPopover = () => {
         clearFilters()

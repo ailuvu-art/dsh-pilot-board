@@ -5189,6 +5189,57 @@ test('toolbar Filter: Clear filters inside the popover moves focus to its first 
   }
 })
 
+test('toolbar Filter: Clear filters in the board status row moves focus to the Filter button, not <body>', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    const focus = []
+    toolNamed(tree, /^Filters/).props.ref.current = { focus: () => focus.push('filter'), contains: () => false }
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    searchInput(tree).props.onChange({ target: { value: 'docs' } })
+    tree = render()
+    focus.length = 0
+    const row = walk(tree).find(node => node.props?.className === 'rb-kb-filters')
+    const status = walk(row).find(node => node.props?.role === 'status' && /Showing/.test(textOf(node)))
+    assert.ok(status, 'the board status row is shown')
+    const clear = walk(row).find(node => node.type === 'button' && textOf(node) === 'Clear filters')
+    assert.ok(clear, 'Clear filters sits in the board status row')
+    assert.equal(popoverOf(tree), undefined, 'not the popover button')
+    clear.props.onClick()
+    tree = render()
+    assert.equal(toolNamed(tree, /^Filters/).props['aria-label'], 'Filters', 'filters are cleared')
+    assert.deepEqual(focus, ['filter'], 'focus moves to the Filter button, not <body>')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Filter: Clear filters in the no-results line moves focus to the Filter button, not <body>', () => {
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    const focus = []
+    toolNamed(tree, /^Filters/).props.ref.current = { focus: () => focus.push('filter'), contains: () => false }
+    toolNamed(tree, /^Search tasks$/).props.onClick()
+    tree = render()
+    searchInput(tree).props.onChange({ target: { value: 'zzz-nothing' } })
+    tree = render()
+    focus.length = 0
+    const empty = walk(tree).find(node => /rb-kb-noresults/.test(node.props?.className ?? ''))
+    assert.ok(empty, 'the no-results line is shown')
+    walk(empty).find(node => node.type === 'button' && textOf(node) === 'Clear filters').props.onClick()
+    tree = render()
+    assert.equal(toolNamed(tree, /^Filters/).props['aria-label'], 'Filters', 'filters are cleared')
+    assert.equal(isGone(tree, 'rb-kb-board'), false, 'the board is back')
+    assert.deepEqual(focus, ['filter'], 'focus moves to the Filter button, not <body>')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
 test('toolbar Filter: focus leaving the popover and its button closes it without moving focus; chip clicks keep it open', () => {
   const { render, harness } = toolbarBoard()
   try {
