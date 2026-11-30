@@ -259,6 +259,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-chatbody{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .rb-kb-chatstate{padding:12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .rb-kb-chat .rb-btn:focus-visible,.rb-kb-chat .rb-select:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
+.rb-master-cards{flex:none;display:flex;flex-direction:column;gap:8px;max-height:45%;overflow:auto;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}.rb-master-card{display:flex;flex-direction:column;gap:6px;padding:8px 10px}.rb-master-pending{border-color:var(--dsw-alias-state-warn-secondary)}.rb-master-state-applied{color:var(--dsw-alias-state-success-primary)}.rb-master-state-stale,.rb-master-state-rejected{color:var(--dsw-alias-label-tertiary)}
+.rb-master-warn{margin:0;padding-left:18px;color:var(--dsw-alias-state-warn-primary)}.rb-master-closed{flex:none;padding:4px 12px;max-height:35%;overflow:auto}.rb-master-closed .rb-master-cards{max-height:none;padding:4px 0;border-bottom:0}
+.rb-master-diff{margin:0;max-height:240px;overflow:auto;padding:4px 6px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;white-space:pre}.rb-master-diff span{display:block}.rb-master-diff .rb-diff-del{text-decoration:none}
 .rb-kb-compact.rb-kb-chatopen{flex:1 1 auto;min-height:0;overflow:hidden}
 .rb-kb-compact.rb-kb-chatopen>:not(.rb-kb-chat):not(dialog){display:none}
 .rb-kb-compact .rb-kb-chat{position:relative;top:auto;right:auto;bottom:auto;width:100%;flex:1 1 auto;min-height:360px;border-left:0}

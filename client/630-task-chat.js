@@ -21,60 +21,6 @@
       return Array.isArray(task?.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
     }
 
-    /** The fixed Chat view an embedded conversation renders (no view switcher). */
-    function FixedChatView(props) {
-      return props.renderSlot('conversation.session', { view: 'chat' })
-    }
-
-    /**
-     * Child-slot body under the explicit SessionProvider: the native embedded
-     * conversation, its shell state and hero derived from the embedded
-     * Session as DSH ui-subagent's ConversationSlotPanel does.
-     */
-    function TaskConversation({ sessionId, useSession, useConversation, useSessions, renderFactorySlot }) {
-      const session = useSession(value => value)
-      const conversation = useConversation(value => value)
-      const active = (conversation?.activeTargets?.size ?? 0) > 0
-        || (session?.blank !== true && session?.awaitingFirstTurn !== true)
-        || session?.running === true
-      const shell = active ? 'active' : session?.promptAttempted === true ? 'engaging' : 'blank'
-      const summaryBlank = useSessions(state => state?.byId?.[sessionId]?.blank)
-      const settling = shell === 'blank' && session?.openState === 'loading' && summaryBlank !== true
-      const hero = shell === 'blank' && (session?.openState === 'open' || summaryBlank === true)
-      const mode = settling ? 'settling' : hero ? 'hero' : 'active'
-      // DSH's `conversation.content` factory names this prop; it is not board terminology.
-      const props = { variant: 'embedded', phase: mode, hero }
-      return renderFactorySlot('conversation.content', props, { slots: { views: FixedChatView } })
-    }
-
-    /**
-     * Keeps a render error in the embedded conversation inside the pane. The
-     * Session binding throws once its reference is released or its session
-     * ends; without this the slot renderer's boundary would replace the whole
-     * board. `onCrash` moves the pane to its error state, which unmounts
-     * this boundary; Retry mounts a new one, so it never resets itself.
-     */
-    class ChatBoundary extends (typeof React.Component === 'function' ? React.Component : class {}) {
-      constructor(props) {
-        super(props)
-        this.props = props
-        this.state = { error: null }
-      }
-
-      static getDerivedStateFromError(error) {
-        return { error: error ?? new Error('chat render failed') }
-      }
-
-      componentDidCatch(error) {
-        console.warn?.('[roadmap-board] task chat stopped rendering', error)
-        this.props.onCrash?.(error)
-      }
-
-      render() {
-        return this.state.error === null ? this.props.children : this.props.fallback()
-      }
-    }
-
     /**
      * The task chat pane: header (id, title, live status, session selector,
      * close or Back) and the native conversation of the selected linked
@@ -575,8 +521,9 @@
       useEffect(() => {
         if (selectionGone) close()
       }, [selectionGone])
-      const chatTask = chatId === null ? undefined : model.index.get(chatId)
-      const chatGone = chatId !== null && view !== null && chatTask === undefined
+      const masterOpen = chatId === MASTER_CHAT
+      const chatTask = chatId === null || masterOpen ? undefined : model.index.get(chatId)
+      const chatGone = chatId !== null && !masterOpen && view !== null && chatTask === undefined
       useEffect(() => {
         if (chatGone) closeChat()
       }, [chatGone])
@@ -718,6 +665,8 @@
           'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
           onClick: () => setAgentsProjectId(projectId),
         }, h(Glyph, { name: 'agents', size: 16 })),
+        h('button', { type: 'button', className: `rb-btn rb-kb-tool${masterOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
+          'aria-label': t('master.open'), title: t('master.open'), 'aria-pressed': masterOpen, onClick: () => openChat(MASTER_CHAT) }, h(Glyph, { name: 'chat', size: 16 })),
         compact ? h('button', {
           type: 'button', className: 'rb-btn rb-kb-tool rb-kb-full', disabled: projectId === null,
           'aria-label': t('kanban.openFull'), title: t('kanban.openFull'),
@@ -753,7 +702,7 @@
             clearButton())),
         view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, onChat: openChat, t }))
 
-      const chatOpen = view !== null && chatTask !== undefined
+      const chatOpen = view !== null && (chatTask !== undefined || masterOpen)
       const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
         'data-roadmap-kanban': '', onKeyDown: compact ? onBoardKey : undefined }
       if (view === null) {
@@ -812,7 +761,8 @@
           notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
         }),
-        chatOpen ? h(TaskChatPane, {
+        chatOpen && masterOpen ? h(MasterPane, { key: `master:${projectId}`, projectId, chat, openSession, compact, onClose: closeChat, t, version: view }) : null,
+        chatOpen && !masterOpen ? h(TaskChatPane, {
           key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
           project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,
           // Approve without merging lives in the drawer: open it as a card click does (closes the chat).

@@ -399,6 +399,44 @@ window.__ModuleLoader__.load({
         "kanban.close": "Close task details",
         "kanban.attentionQuestions": "{count} open questions",
         "kanban.attentionBlockers": "{count} blocked",
+        "master.open": "Master agent",
+        "master.title": "Master",
+        "master.pane": "Master agent chat",
+        "master.loading": "Opening the Master…",
+        "master.none": "No Master conversation yet.",
+        "master.newConversation": "New conversation",
+        "master.modelDefault": "DSH default",
+        "master.modelPending": "applies after New conversation",
+        "master.modelPendingRow": "The running Master keeps its model until New conversation.",
+        "master.unavailable": "The Master session is unavailable: {reason}",
+        "master.startNew": "Start new",
+        "master.error.failed": "The Master chat could not be opened ({code}).",
+        "master.error.crashed": "The Master chat stopped. Its session may have ended.",
+        "master.pending": "{count} proposal(s) waiting for you",
+        "master.history": "Earlier proposals ({count})",
+        "master.confirm": "Confirm",
+        "master.reject": "Reject",
+        "master.cancel": "Cancel",
+        "master.rejectReason": "Reason (optional)",
+        "master.warnings": "Warnings",
+        "master.diff": "Proposed change",
+        "master.commit": "Committed as {commit}",
+        "master.builtin": "built-in",
+        "master.builtinHint": "The Master agent of this board. Only its model can be changed.",
+        "master.state.pending": "Waiting for you",
+        "master.state.applied": "Applied",
+        "master.state.rejected": "Rejected",
+        "master.state.stale": "Stale",
+        "error.not-master": "Only this project's Master session can do that.",
+        "error.invalid-master-model": "That is not a valid model selection for the Master.",
+        "error.master-model-unavailable": "That model is not available now; pick another.",
+        "error.master-unavailable": "The Master agent is not available on this DSH yet.",
+        "error.master-session-unavailable": "The Master session could not be set up; archive it in DSH and try again.",
+        "error.proposal-invalid": "The proposal is not valid.",
+        "error.proposal-stale": "The board changed since this was proposed, so nothing was applied. Ask the Master to redraft it.",
+        "error.proposal-closed": "This proposal was already applied, rejected or marked stale.",
+        "error.unknown-proposal": "This proposal no longer exists.",
+        "error.base-busy": "The main checkout is busy (uncommitted changes, a merge or rebase, or another commit). Nothing was applied; try again when it is clean.",
         "milestones.empty": "No milestones in ROADMAP.md yet.",
         "milestones.expand": "Expand milestone {id}",
         "milestones.collapse": "Collapse milestone {id}",
@@ -893,6 +931,44 @@ window.__ModuleLoader__.load({
         "kanban.close": "Đóng chi tiết nhiệm vụ",
         "kanban.attentionQuestions": "{count} câu hỏi chưa trả lời",
         "kanban.attentionBlockers": "{count} bị chặn",
+        "master.open": "Master agent",
+        "master.title": "Master",
+        "master.pane": "Trò chuyện với Master agent",
+        "master.loading": "Đang mở Master…",
+        "master.none": "Chưa có cuộc trò chuyện Master.",
+        "master.newConversation": "Cuộc trò chuyện mới",
+        "master.modelDefault": "Mặc định của DSH",
+        "master.modelPending": "áp dụng sau Cuộc trò chuyện mới",
+        "master.modelPendingRow": "Master đang chạy giữ mô hình cũ cho đến Cuộc trò chuyện mới.",
+        "master.unavailable": "Phiên Master không khả dụng: {reason}",
+        "master.startNew": "Bắt đầu mới",
+        "master.error.failed": "Không mở được cuộc trò chuyện Master ({code}).",
+        "master.error.crashed": "Cuộc trò chuyện Master đã dừng. Phiên của nó có thể đã kết thúc.",
+        "master.pending": "{count} đề xuất đang chờ bạn",
+        "master.history": "Đề xuất trước ({count})",
+        "master.confirm": "Xác nhận",
+        "master.reject": "Từ chối",
+        "master.cancel": "Huỷ",
+        "master.rejectReason": "Lý do (không bắt buộc)",
+        "master.warnings": "Cảnh báo",
+        "master.diff": "Thay đổi đề xuất",
+        "master.commit": "Đã commit {commit}",
+        "master.builtin": "tích hợp sẵn",
+        "master.builtinHint": "Master agent của bảng này. Chỉ có thể đổi mô hình của nó.",
+        "master.state.pending": "Đang chờ bạn",
+        "master.state.applied": "Đã áp dụng",
+        "master.state.rejected": "Đã từ chối",
+        "master.state.stale": "Hết hiệu lực",
+        "error.not-master": "Chỉ phiên Master của dự án này mới làm được việc đó.",
+        "error.invalid-master-model": "Lựa chọn mô hình cho Master không hợp lệ.",
+        "error.master-model-unavailable": "Mô hình đó hiện không khả dụng; hãy chọn mô hình khác.",
+        "error.master-unavailable": "Master agent chưa khả dụng trên DSH này.",
+        "error.master-session-unavailable": "Không thiết lập được phiên Master; hãy lưu trữ nó trong DSH rồi thử lại.",
+        "error.proposal-invalid": "Đề xuất không hợp lệ.",
+        "error.proposal-stale": "Bảng đã thay đổi kể từ khi đề xuất, nên không có gì được áp dụng. Hãy nhờ Master soạn lại.",
+        "error.proposal-closed": "Đề xuất này đã được áp dụng, từ chối hoặc đánh dấu hết hiệu lực.",
+        "error.unknown-proposal": "Đề xuất này không còn tồn tại.",
+        "error.base-busy": "Bản checkout chính đang bận (thay đổi chưa commit, đang merge hoặc rebase, hoặc ở commit khác). Không có gì được áp dụng; hãy thử lại khi nó sạch.",
         "milestones.empty": "ROADMAP.md chưa có cột mốc nào.",
         "milestones.expand": "Mở rộng cột mốc {id}",
         "milestones.collapse": "Thu gọn cột mốc {id}",
@@ -2955,6 +3031,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-chatbody{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .rb-kb-chatstate{padding:12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .rb-kb-chat .rb-btn:focus-visible,.rb-kb-chat .rb-select:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
+.rb-master-cards{flex:none;display:flex;flex-direction:column;gap:8px;max-height:45%;overflow:auto;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}.rb-master-card{display:flex;flex-direction:column;gap:6px;padding:8px 10px}.rb-master-pending{border-color:var(--dsw-alias-state-warn-secondary)}.rb-master-state-applied{color:var(--dsw-alias-state-success-primary)}.rb-master-state-stale,.rb-master-state-rejected{color:var(--dsw-alias-label-tertiary)}
+.rb-master-warn{margin:0;padding-left:18px;color:var(--dsw-alias-state-warn-primary)}.rb-master-closed{flex:none;padding:4px 12px;max-height:35%;overflow:auto}.rb-master-closed .rb-master-cards{max-height:none;padding:4px 0;border-bottom:0}
+.rb-master-diff{margin:0;max-height:240px;overflow:auto;padding:4px 6px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;white-space:pre}.rb-master-diff span{display:block}.rb-master-diff .rb-diff-del{text-decoration:none}
 .rb-kb-compact.rb-kb-chatopen{flex:1 1 auto;min-height:0;overflow:hidden}
 .rb-kb-compact.rb-kb-chatopen>:not(.rb-kb-chat):not(dialog){display:none}
 .rb-kb-compact .rb-kb-chat{position:relative;top:auto;right:auto;bottom:auto;width:100%;flex:1 1 auto;min-height:360px;border-left:0}
@@ -5301,28 +5380,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         },
       }
     }
-    /* ── embedded task chat (spec 2026-11-30-embedded-task-chat) ──────────── */
-
-    /** Session-scoped child slots: one per board entry (a slot has exactly one declarer). */
-    const CHAT_SLOT_MAIN = 'roadmap.task.conversation'
-    const CHAT_SLOT_SIDEBAR = 'roadmap.task.conversation.sidebar'
-    /** The viewport below which the full-board chat pane covers the board (the `.rb-kb-chatopen` @media rule). */
-    const CHAT_NARROW_QUERY = '(max-width:900px)'
-
-    /** Whether an open chat pane hides the board: always in compact, on the full board only when narrow. */
-    function chatHidesBoard(compact) {
-      if (compact) return true
-      try {
-        return globalThis.matchMedia?.(CHAT_NARROW_QUERY)?.matches === true
-      } catch {
-        return false
-      }
-    }
-
-    /** A task's linked chat sessions: index 0 is the default, then earlier ones. */
-    function chatIdsOf(task) {
-      return Array.isArray(task?.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
-    }
 
     /** The fixed Chat view an embedded conversation renders (no view switcher). */
     function FixedChatView(props) {
@@ -5376,6 +5433,28 @@ textarea.rb-input{min-height:54px;resize:vertical}
       render() {
         return this.state.error === null ? this.props.children : this.props.fallback()
       }
+    }
+    /* ── embedded task chat (spec 2026-11-30-embedded-task-chat) ──────────── */
+
+    /** Session-scoped child slots: one per board entry (a slot has exactly one declarer). */
+    const CHAT_SLOT_MAIN = 'roadmap.task.conversation'
+    const CHAT_SLOT_SIDEBAR = 'roadmap.task.conversation.sidebar'
+    /** The viewport below which the full-board chat pane covers the board (the `.rb-kb-chatopen` @media rule). */
+    const CHAT_NARROW_QUERY = '(max-width:900px)'
+
+    /** Whether an open chat pane hides the board: always in compact, on the full board only when narrow. */
+    function chatHidesBoard(compact) {
+      if (compact) return true
+      try {
+        return globalThis.matchMedia?.(CHAT_NARROW_QUERY)?.matches === true
+      } catch {
+        return false
+      }
+    }
+
+    /** A task's linked chat sessions: index 0 is the default, then earlier ones. */
+    function chatIdsOf(task) {
+      return Array.isArray(task?.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
     }
 
     /**
@@ -5878,8 +5957,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         if (selectionGone) close()
       }, [selectionGone])
-      const chatTask = chatId === null ? undefined : model.index.get(chatId)
-      const chatGone = chatId !== null && view !== null && chatTask === undefined
+      const masterOpen = chatId === MASTER_CHAT
+      const chatTask = chatId === null || masterOpen ? undefined : model.index.get(chatId)
+      const chatGone = chatId !== null && !masterOpen && view !== null && chatTask === undefined
       useEffect(() => {
         if (chatGone) closeChat()
       }, [chatGone])
@@ -6021,6 +6101,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
           onClick: () => setAgentsProjectId(projectId),
         }, h(Glyph, { name: 'agents', size: 16 })),
+        h('button', { type: 'button', className: `rb-btn rb-kb-tool${masterOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
+          'aria-label': t('master.open'), title: t('master.open'), 'aria-pressed': masterOpen, onClick: () => openChat(MASTER_CHAT) }, h(Glyph, { name: 'chat', size: 16 })),
         compact ? h('button', {
           type: 'button', className: 'rb-btn rb-kb-tool rb-kb-full', disabled: projectId === null,
           'aria-label': t('kanban.openFull'), title: t('kanban.openFull'),
@@ -6056,7 +6138,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
             clearButton())),
         view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, onChat: openChat, t }))
 
-      const chatOpen = view !== null && chatTask !== undefined
+      const chatOpen = view !== null && (chatTask !== undefined || masterOpen)
       const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
         'data-roadmap-kanban': '', onKeyDown: compact ? onBoardKey : undefined }
       if (view === null) {
@@ -6115,7 +6197,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
         }),
-        chatOpen ? h(TaskChatPane, {
+        chatOpen && masterOpen ? h(MasterPane, { key: `master:${projectId}`, projectId, chat, openSession, compact, onClose: closeChat, t, version: view }) : null,
+        chatOpen && !masterOpen ? h(TaskChatPane, {
           key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
           project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,
           // Approve without merging lives in the drawer: open it as a card click does (closes the chat).
@@ -6503,8 +6586,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
           : null,
         !open ? null
           : agents === null ? h('p', { className: 'rb-notice', role: 'status' }, t('agents.loading'))
-            : list.length === 0 ? h('p', { className: 'rb-notice' }, t('agents.empty'))
-              : h('ul', { className: 'rb-agent-dir', 'aria-label': t('agents.title') }, rows),
+            : [
+                h('ul', { key: 'dir', className: 'rb-agent-dir', 'aria-label': t('agents.title') },
+                  h(MasterModelRow, { key: 'master', projectId, models, t }), rows),
+                list.length === 0 ? h('p', { key: 'empty', className: 'rb-notice' }, t('agents.empty')) : null,
+              ],
         open ? h(AgentLinks, { key: `links:${projectId}`, projectId, t }) : null)
     }
 
@@ -6739,6 +6825,238 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const qa = handlers?.qaReports
       const reports = qa === undefined ? [] : qaReportsOf(qa.state.list, task.id)
       return reports.length === 0 ? [] : [h(QaSection, { key: 'qa', reports, state: qa.state, controls: qa.controls, t })]
+    }
+    /* ── Master agent pane (spec 2026-12-01-master-agent §5, docs/features/master.md) ── */
+
+    /** Pseudo chat id: the board's chat seat shows the Master instead of a task chat. */
+    const MASTER_CHAT = '@master'
+
+    const masterPath = (projectId, rest = '') => `/projects/${encodeURIComponent(projectId)}/master${rest}`
+    const proposalPath = (projectId, id, action) => masterPath(projectId, `/proposals/${encodeURIComponent(id)}/${action}`)
+
+    /** The Master routes; every mutation sends a JSON object body (the API is JSON-only). */
+    const masterRequests = {
+      info: projectId => request(masterPath(projectId)),
+      open: projectId => request(masterPath(projectId, '/open'), { method: 'POST', body: {} }),
+      fresh: projectId => request(masterPath(projectId, '/new'), { method: 'POST', body: {} }),
+      setModel: (projectId, selection) => request(masterPath(projectId, '/model'), { method: 'PUT', body: { selection } }),
+      confirm: (projectId, id) => request(proposalPath(projectId, id, 'confirm'), { method: 'POST', body: {} }),
+      reject: (projectId, id, reason) => request(proposalPath(projectId, id, 'reject'), { method: 'POST', body: reason ? { reason } : {} }),
+    }
+
+    const PROPOSAL_STATES = ['pending', 'applied', 'rejected', 'stale']
+
+    /** The Master's model as the header says it. */
+    const masterModelLabel = (model, t) => (model?.kind === 'route' ? routeLabel(model) : t('master.modelDefault'))
+
+    /** A diff line's class: added and removed lines, not the `+++`/`---` file headers. */
+    function diffLineClass(line) {
+      if (line.startsWith('+') && !line.startsWith('+++')) return 'rb-diff-add'
+      if (line.startsWith('-') && !line.startsWith('---')) return 'rb-diff-del'
+      return undefined
+    }
+
+    /** One proposal: summary, state, warnings, diff; Confirm / Reject (optional reason) only while pending. */
+    function ProposalCard({ proposal, projectId, onDone, t }) {
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const [rejecting, setRejecting] = useState(false)
+      const [reason, setReason] = useState('')
+      const act = (call) => {
+        if (busy) return
+        setBusy(true)
+        setError(null)
+        Promise.resolve().then(call).then(() => {
+          setBusy(false)
+          setRejecting(false)
+          onDone?.()
+        }, (failure) => {
+          setBusy(false)
+          setError(failure ?? new Error('proposal action failed'))
+          // A stale or closed proposal has moved on: show it where it went.
+          if (failure?.code === 'proposal-stale' || failure?.code === 'proposal-closed') onDone?.()
+        })
+      }
+      const status = PROPOSAL_STATES.includes(proposal?.status) ? proposal.status : 'stale'
+      const pending = status === 'pending'
+      const warnings = Array.isArray(proposal?.warnings) ? proposal.warnings : []
+      const diff = typeof proposal?.diff === 'string' ? proposal.diff.replace(/\n$/, '') : ''
+      const commit = typeof proposal?.commit === 'string' && proposal.commit !== '' ? proposal.commit : null
+      return h('article', { className: `rb-card rb-master-card rb-master-${status}`, role: 'listitem', 'data-master-proposal': String(proposal?.id ?? '') },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('strong', { className: 'rb-grow' }, String(proposal?.summary ?? '')),
+          h('span', { className: `rb-caption rb-master-state-${status}` }, t(`master.state.${status}`))),
+        warnings.length === 0 ? null : h('ul', { className: 'rb-master-warn', 'aria-label': t('master.warnings') },
+          warnings.map((warning, index) => h('li', { key: index }, String(warning)))),
+        diff === '' ? null : h('pre', { className: 'rb-master-diff', tabIndex: 0, 'aria-label': t('master.diff') },
+          diff.split('\n').map((line, index) => h('span', { key: index, className: diffLineClass(line) }, `${line}\n`))),
+        !pending && typeof proposal?.reason === 'string' && proposal.reason !== '' ? h('p', { className: 'rb-caption' }, proposal.reason) : null,
+        !pending && commit !== null ? h('p', { className: 'rb-caption rb-mono', title: commit }, t('master.commit', { commit: commit.slice(0, 7) })) : null,
+        h(ErrorLine, { error, t }),
+        !pending ? null : rejecting
+          ? h('div', { className: 'rb-row rb-wrap' },
+            h('input', {
+              className: 'rb-input rb-grow', value: reason, maxLength: 500, disabled: busy,
+              'aria-label': t('master.rejectReason'), placeholder: t('master.rejectReason'),
+              onChange: event => setReason(String(event?.target?.value ?? '')),
+              // Escape cancels the reason only; the board's pane Escape never sees it.
+              onKeyDown: (event) => {
+                if (event?.key !== 'Escape' || event.isComposing === true) return
+                event.preventDefault?.()
+                event.stopPropagation?.()
+                setRejecting(false)
+              },
+            }),
+            h('button', { type: 'button', className: 'rb-btn rb-btn-danger', disabled: busy, 'aria-busy': busy || undefined,
+              onClick: () => act(() => masterRequests.reject(projectId, proposal.id, reason.trim())) }, t('master.reject')),
+            h('button', { type: 'button', className: 'rb-btn', disabled: busy, onClick: () => setRejecting(false) }, t('master.cancel')))
+          : h('div', { className: 'rb-row rb-wrap' },
+            h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy, 'aria-busy': busy || undefined,
+              onClick: () => act(() => masterRequests.confirm(projectId, proposal.id)) }, t('master.confirm')),
+            h('button', { type: 'button', className: 'rb-btn', disabled: busy, onClick: () => setRejecting(true) }, t('master.reject'))))
+    }
+
+    /**
+     * The Master pane in the board's chat seat: header (title, model, New
+     * conversation, close or Back), pending proposal cards, earlier proposals
+     * folded, then the native conversation of the Master session. Mounting
+     * opens the Master (the Host creates it only when none is stored); every
+     * board frame (`version`) re-reads it, so cards follow the Host.
+     */
+    function MasterPane({ projectId, chat, openSession, compact = false, onClose, t, version }) {
+      const [info, setInfo] = useState(null)
+      const [error, setError] = useState(null)
+      const [attempt, setAttempt] = useState(0)
+      const [starting, setStarting] = useState(false)
+      const [state, setState] = useState(IDLE_CHAT)
+      const [showClosed, setShowClosed] = useState(false)
+      const target = useRef(null)
+      const firstControl = useRef(null)
+      const seat = typeof chat?.SessionProvider === 'function' && typeof chat?.renderSlot === 'function' && typeof chat?.slot === 'string'
+      if (target.current === null) target.current = createChatTarget(() => chat?.getSessions?.(), setState)
+      useEffect(() => () => target.current?.close({ quiet: true }), [])
+      useEffect(() => {
+        firstControl.current?.focus?.({ preventScroll: true })
+      }, [])
+      // Open on mount and on Retry; later frames only re-read.
+      useEffect(() => {
+        let cancelled = false
+        setError(null)
+        masterRequests.open(projectId).then((next) => { if (!cancelled) setInfo(next) }, (failure) => { if (!cancelled) setError(failure) })
+        return () => { cancelled = true }
+      }, [projectId, attempt])
+      const loaded = info !== null
+      useEffect(() => {
+        if (!loaded) return undefined
+        let cancelled = false
+        masterRequests.info(projectId).then((next) => { if (!cancelled) setInfo(next) }, () => {})
+        return () => { cancelled = true }
+      }, [version])
+      const sessionId = info?.state === 'ready' && typeof info.sessionId === 'string' ? info.sessionId : null
+      useEffect(() => {
+        if (!seat || sessionId === null) target.current.close()
+        else target.current.open(sessionId)
+      }, [sessionId, attempt, seat])
+      // A failed open is released only after the commit that unmounted its provider.
+      useEffect(() => {
+        if (state.status === 'error') target.current.releaseFailed()
+      }, [state])
+      const retry = () => setAttempt(value => value + 1)
+      const startNew = () => {
+        if (starting) return
+        setStarting(true)
+        setError(null)
+        masterRequests.fresh(projectId).then(setInfo, setError).finally(() => setStarting(false))
+      }
+      // A card that closed (or turned out closed) shows its outcome among the earlier proposals.
+      const refresh = () => {
+        setShowClosed(true)
+        return masterRequests.info(projectId).then(setInfo, () => {})
+      }
+      const proposals = Array.isArray(info?.proposals) ? info.proposals : []
+      const pending = proposals.filter(proposal => proposal?.status === 'pending')
+      const closed = proposals.filter(proposal => proposal?.status !== 'pending').slice(0, 10)
+      const notice = (text, alert = false) => h('p', { className: alert ? 'rb-notice rb-notice-error' : 'rb-notice', role: alert ? 'alert' : 'status' }, text)
+      const retryButton = () => h('button', { type: 'button', className: 'rb-btn', onClick: retry }, t('retry'))
+      let body
+      if (error !== null) {
+        body = h('div', { className: 'rb-kb-chatstate' }, h(ErrorLine, { error, t }), retryButton())
+      } else if (info === null) {
+        body = h('div', { className: 'rb-kb-chatstate' }, notice(t('master.loading')))
+      } else if (info.state === 'unavailable') {
+        body = h('div', { className: 'rb-kb-chatstate' },
+          notice(t('master.unavailable', { reason: String(info.reason ?? '') }), true),
+          h('div', { className: 'rb-row rb-wrap' }, retryButton(),
+            h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: starting, onClick: startNew }, t('master.startNew'))))
+      } else if (sessionId === null) {
+        body = h('div', { className: 'rb-kb-chatstate' }, notice(t('master.none')), retryButton())
+      } else if (seat && state.reference !== null && state.sessionId === sessionId && (state.status === 'loading' || state.status === 'ready')) {
+        const reference = state.reference
+        body = h(ChatBoundary, {
+          key: `master:${sessionId}`, onCrash: () => target.current.crashed(reference),
+          fallback: () => h('div', { className: 'rb-kb-chatstate' }, notice(t('master.error.crashed'), true)),
+        }, h('div', { className: 'rb-kb-chatbody', 'data-chat-session': sessionId },
+          h(chat.SessionProvider, { session: reference }, chat.renderSlot(chat.slot, {}))))
+      } else if (!seat || state.status === 'error') {
+        const code = !seat ? 'unavailable' : String(state.code ?? 'open-failed')
+        body = h('div', { className: 'rb-kb-chatstate' },
+          notice(code === 'unavailable' ? t('chat.error.unavailable') : code === 'crashed' ? t('master.error.crashed') : t('master.error.failed', { code }), true),
+          h('div', { className: 'rb-row rb-wrap' }, retryButton(),
+            typeof openSession !== 'function' ? null : h('button', {
+              type: 'button', className: 'rb-btn',
+              onClick: () => { Promise.resolve().then(() => openSession(sessionId)).catch(() => {}) },
+            }, t('chat.openInDsh'))))
+      } else {
+        body = h('div', { className: 'rb-kb-chatstate' }, notice(t('master.loading')))
+      }
+      return h('section', { className: 'rb-kb-chat rb-master', role: 'region', 'aria-label': t('master.pane'), 'data-kanban-chat-pane': MASTER_CHAT },
+        h('header', { className: 'rb-kb-chathead' },
+          compact ? h('button', { type: 'button', className: 'rb-btn', ref: firstControl, onClick: onClose },
+            h('span', { style: { display: 'inline-flex', transform: 'scaleX(-1)' } }, h(Glyph, { name: 'chevron', size: 12 })), t('chat.back')) : null,
+          h('span', { className: 'rb-kb-chattitle' }, t('master.title')),
+          info === null ? null : h('span', { className: 'rb-caption', title: info.modelPending ? t('master.modelPending') : undefined },
+            masterModelLabel(info.model, t), info.modelPending ? ` · ${t('master.modelPending')}` : ''),
+          h('button', { type: 'button', className: 'rb-btn', disabled: info === null || starting, 'aria-busy': starting || undefined, onClick: startNew },
+            t('master.newConversation')),
+          compact ? null : h('button', {
+            type: 'button', className: 'rb-btn rb-btn-icon', ref: firstControl, 'aria-label': t('chat.close'), title: t('chat.close'), onClick: onClose,
+          }, h(Glyph, { name: 'x', size: 14 }))),
+        pending.length === 0 ? null : h('div', { className: 'rb-master-cards', role: 'list', 'aria-label': t('master.pending', { count: pending.length }) },
+          pending.map(proposal => h(ProposalCard, { key: proposal.id, proposal, projectId, onDone: refresh, t }))),
+        closed.length === 0 ? null : h('div', { className: 'rb-master-closed' },
+          h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': showClosed, onClick: () => setShowClosed(value => !value) },
+            t('master.history', { count: closed.length })),
+          !showClosed ? null : h('div', { className: 'rb-master-cards', role: 'list' },
+            closed.map(proposal => h(ProposalCard, { key: proposal.id, proposal, projectId, onDone: refresh, t })))),
+        body)
+    }
+
+    /** The built-in `master` row in Subagent configuration: its model only, no Edit or Remove. */
+    function MasterModelRow({ projectId, models, t }) {
+      const [info, setInfo] = useState(null)
+      const [error, setError] = useState(null)
+      const [busy, setBusy] = useState(false)
+      useEffect(() => {
+        if (typeof projectId !== 'string' || projectId === '') return undefined
+        let cancelled = false
+        masterRequests.info(projectId).then((next) => { if (!cancelled) setInfo(next) }, (failure) => { if (!cancelled) setError(failure) })
+        return () => { cancelled = true }
+      }, [projectId])
+      if (info === null) return error === null ? null : h('li', { className: 'rb-agent-dir-row', 'data-agent-row': 'master' }, h(ErrorLine, { error, t }))
+      // The Master has no "not assigned": clearing it means the DSH default.
+      const change = (selection) => {
+        setBusy(true)
+        setError(null)
+        masterRequests.setModel(projectId, selection ?? { kind: 'default' }).then(setInfo, setError).finally(() => setBusy(false))
+      }
+      return h('li', { className: 'rb-agent-dir-row', 'data-agent-row': 'master' },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('span', { className: 'rb-mono' }, 'master'),
+          h('span', { className: 'rb-agent-status' }, t('master.builtin'))),
+        h('p', { className: 'rb-caption' }, t('master.builtinHint')),
+        h(AgentModelSelect, { agent: { name: 'master', model: info.model ?? { kind: 'default' } }, models, busy, t, onChange: change }),
+        info.modelPending ? h('p', { className: 'rb-caption' }, t('master.modelPendingRow')) : null,
+        h(ErrorLine, { error, t }))
     }
     /* ── registration ─────────────────────────────────────────────────────── */
 
@@ -7049,6 +7367,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */
         chatTarget: (getSessions, onChange) => createChatTarget(getSessions, onChange),
         taskChatPane: TaskChatPane,
+        /** M10.5 Master pane: requests, the pane, a proposal card, the built-in master model row. */
+        masterRequests, MASTER_CHAT, masterPane: MasterPane, proposalCard: ProposalCard, masterModelRow: MasterModelRow,
         chatBoundary: ChatBoundary,
         glyphs: GLYPHS,
         taskConversation: TaskConversation,
