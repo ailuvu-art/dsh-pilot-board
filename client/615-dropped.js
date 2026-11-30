@@ -13,7 +13,7 @@
       const [open, setOpen] = useState(false)
       if (!Array.isArray(milestones) || milestones.length === 0) return null
       return h('section', { className: 'rb-card rb-dropped', 'data-roadmap-dropped': '' },
-        h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: () => setOpen(value => !value) },
+        h('button', { type: 'button', className: `rb-btn rb-btn-link${open ? ' rb-dropped-open' : ''}`, 'aria-expanded': open, onClick: () => setOpen(value => !value) },
           h(Glyph, { name: 'chevron', size: 12 }), t('dropped.title', { count: milestones.length })),
         !open ? null : h('ul', { className: 'rb-dropped-list' }, milestones.map(milestone => h('li', { key: milestone.id },
           h('span', { className: 'rb-kb-tag' }, milestone.id), ' ', String(milestone.title ?? ''), ' ',

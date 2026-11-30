@@ -81,11 +81,14 @@
       const cards = new Map()
       let shown = 0
       let total = 0
-      usableMilestones(view).forEach((milestone, position) => {
+      // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
+      validMilestones(view).forEach((milestone, position) => {
+        const dropped = milestone.dropped !== null && milestone.dropped !== undefined
         const tasks = (Array.isArray(milestone.tasks) ? milestone.tasks : [])
           .filter(task => task !== null && typeof task === 'object' && typeof task.id === 'string' && task.id !== '')
+          .filter(task => !dropped || task.status !== 'dropped')
         const swatch = milestoneSwatch(position)
-        chips.push({
+        if (!dropped) chips.push({
           id: milestone.id, title: String(milestone.title ?? ''), swatch,
           done: tasks.filter(task => task.status === 'done').length, total: tasks.length,
           hidden: hiddenSet.has(milestone.id),
@@ -104,7 +107,7 @@
             },
           }
           cards.set(task.id, card)
-          if (hiddenSet.has(milestone.id) || !matchesQuery(task, needle)) continue
+          if ((!dropped && hiddenSet.has(milestone.id)) || !matchesQuery(task, needle)) continue
           shown += 1
           columns[column].push(card)
         }
@@ -409,8 +412,9 @@
       useEffect(() => {
         if (typeof closeRef.current?.focus === 'function') closeRef.current.focus()
       }, [task.id])
+      // Feedback destinations exclude dropped milestones; the card's own milestone is found among all.
       const milestones = usableMilestones(view)
-      const milestone = milestones.find(item => item.id === card.milestoneId)
+      const milestone = validMilestones(view).find(item => item.id === card.milestoneId)
       const own = new Map([[task.id, model.index.get(task.id) ?? task]])
       const attentionState = { ...attention.state, questions: attention.state.questions.filter(question => question?.taskId === task.id) }
       const title = String(task.title ?? '')

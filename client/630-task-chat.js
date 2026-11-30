@@ -784,7 +784,7 @@
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
         h(ErrorsBlock, { errors: view.errors, t }),
-        !compact || model.chips.length === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
+        !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
           KANBAN_COLUMNS.map(id => {
             const name = t(`kanban.column.${id}`)
             const count = model.columns[id].length
@@ -793,7 +793,7 @@
               'aria-label': t('kanban.columnLabel', { name, count }), onClick: () => jumpToColumn(scrollerRef.current, id),
             }, h(Glyph, { name: COLUMN_GLYPH[id], size: 12 }), h('span', null, name), h('span', { className: 'rb-kb-count' }, count))
           })),
-        model.chips.length === 0
+        model.chips.length + model.total === 0
           ? h('p', { className: 'rb-notice rb-kb-notice' }, t('milestones.empty'))
           : noResults
             ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())

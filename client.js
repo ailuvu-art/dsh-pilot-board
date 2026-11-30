@@ -1128,7 +1128,7 @@ window.__ModuleLoader__.load({
      */
     function ownTaskOf(view, sessionId) {
       if (typeof sessionId !== 'string' || sessionId === '') return null
-      for (const milestone of usableMilestones(view)) {
+      for (const milestone of validMilestones(view)) {
         for (const task of Array.isArray(milestone.tasks) ? milestone.tasks : []) {
           if (task?.claim?.sessionId === sessionId && ['in_progress', 'blocked', 'review'].includes(task.status)) return String(task.id)
         }
@@ -1157,12 +1157,16 @@ window.__ModuleLoader__.load({
       return t('task.started', { id, session: shortSession(typeof result?.sessionId === 'string' ? result.sessionId : '') })
     }
 
-    /** Milestones that can be rendered: an object with a string id. */
-    function usableMilestones(view) {
+    /** Well-formed milestones, dropped ones included: an object with a string id. For claim and task lookups. */
+    function validMilestones(view) {
       return (Array.isArray(view?.milestones) ? view.milestones : []).filter(milestone => (
         milestone !== null && typeof milestone === 'object' && typeof milestone.id === 'string' && milestone.id !== ''
-        && (milestone.dropped === null || milestone.dropped === undefined)
       ))
+    }
+
+    /** Valid milestones that are not dropped: chips, progress and the milestone filter. */
+    function usableMilestones(view) {
+      return validMilestones(view).filter(milestone => milestone.dropped === null || milestone.dropped === undefined)
     }
 
     /** Milestone id + title in file order, for the timeline filter. */
@@ -2733,7 +2737,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-st-blocked{color:var(--dsw-alias-state-error-primary)}
 .rb-st-done{color:var(--dsw-alias-state-success-primary)}
 .rb-st-dropped{color:var(--dsw-alias-label-tertiary)}
-.rb-dropped{margin:8px 12px}.rb-dropped-list{margin:6px 0 0;padding-left:18px}
+.rb-dropped{margin:8px 12px;flex:none}.rb-dropped-list{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}.rb-dropped-open .rb-kb-glyph{transform:rotate(90deg)}
 .rb-dot{display:inline-block;width:6px;height:6px;border-radius:999px;flex:none;background:currentColor}
 .rb-counts{display:inline-flex;gap:6px;flex-wrap:wrap;font-size:11px}
 .rb-count{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
@@ -4726,7 +4730,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [open, setOpen] = useState(false)
       if (!Array.isArray(milestones) || milestones.length === 0) return null
       return h('section', { className: 'rb-card rb-dropped', 'data-roadmap-dropped': '' },
-        h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: () => setOpen(value => !value) },
+        h('button', { type: 'button', className: `rb-btn rb-btn-link${open ? ' rb-dropped-open' : ''}`, 'aria-expanded': open, onClick: () => setOpen(value => !value) },
           h(Glyph, { name: 'chevron', size: 12 }), t('dropped.title', { count: milestones.length })),
         !open ? null : h('ul', { className: 'rb-dropped-list' }, milestones.map(milestone => h('li', { key: milestone.id },
           h('span', { className: 'rb-kb-tag' }, milestone.id), ' ', String(milestone.title ?? ''), ' ',
@@ -4815,11 +4819,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const cards = new Map()
       let shown = 0
       let total = 0
-      usableMilestones(view).forEach((milestone, position) => {
+      // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
+      validMilestones(view).forEach((milestone, position) => {
+        const dropped = milestone.dropped !== null && milestone.dropped !== undefined
         const tasks = (Array.isArray(milestone.tasks) ? milestone.tasks : [])
           .filter(task => task !== null && typeof task === 'object' && typeof task.id === 'string' && task.id !== '')
+          .filter(task => !dropped || task.status !== 'dropped')
         const swatch = milestoneSwatch(position)
-        chips.push({
+        if (!dropped) chips.push({
           id: milestone.id, title: String(milestone.title ?? ''), swatch,
           done: tasks.filter(task => task.status === 'done').length, total: tasks.length,
           hidden: hiddenSet.has(milestone.id),
@@ -4838,7 +4845,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
             },
           }
           cards.set(task.id, card)
-          if (hiddenSet.has(milestone.id) || !matchesQuery(task, needle)) continue
+          if ((!dropped && hiddenSet.has(milestone.id)) || !matchesQuery(task, needle)) continue
           shown += 1
           columns[column].push(card)
         }
@@ -5143,8 +5150,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         if (typeof closeRef.current?.focus === 'function') closeRef.current.focus()
       }, [task.id])
+      // Feedback destinations exclude dropped milestones; the card's own milestone is found among all.
       const milestones = usableMilestones(view)
-      const milestone = milestones.find(item => item.id === card.milestoneId)
+      const milestone = validMilestones(view).find(item => item.id === card.milestoneId)
       const own = new Map([[task.id, model.index.get(task.id) ?? task]])
       const attentionState = { ...attention.state, questions: attention.state.questions.filter(question => question?.taskId === task.id) }
       const title = String(task.title ?? '')
@@ -6064,7 +6072,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
         h(ErrorsBlock, { errors: view.errors, t }),
-        !compact || model.chips.length === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
+        !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
           KANBAN_COLUMNS.map(id => {
             const name = t(`kanban.column.${id}`)
             const count = model.columns[id].length
@@ -6073,7 +6081,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
               'aria-label': t('kanban.columnLabel', { name, count }), onClick: () => jumpToColumn(scrollerRef.current, id),
             }, h(Glyph, { name: COLUMN_GLYPH[id], size: 12 }), h('span', null, name), h('span', { className: 'rb-kb-count' }, count))
           })),
-        model.chips.length === 0
+        model.chips.length + model.total === 0
           ? h('p', { className: 'rb-notice rb-kb-notice' }, t('milestones.empty'))
           : noResults
             ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
@@ -7060,6 +7068,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         overallProgress: (view) => overallProgress(view),
         droppedMilestones,
         droppedGroup: DroppedGroup,
+        claimScope: (sessionStore, store, sessionId) => claimScope(sessionStore, store, sessionId),
         projectTimeline: (index, milestoneId) => projectTimeline(index, milestoneId),
         actionsAllowed: (status) => actionsAllowed(status),
         relativeTime: (at, now, t) => relativeTime(at, now, t),

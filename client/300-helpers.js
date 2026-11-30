@@ -26,7 +26,7 @@
      */
     function ownTaskOf(view, sessionId) {
       if (typeof sessionId !== 'string' || sessionId === '') return null
-      for (const milestone of usableMilestones(view)) {
+      for (const milestone of validMilestones(view)) {
         for (const task of Array.isArray(milestone.tasks) ? milestone.tasks : []) {
           if (task?.claim?.sessionId === sessionId && ['in_progress', 'blocked', 'review'].includes(task.status)) return String(task.id)
         }
@@ -55,12 +55,16 @@
       return t('task.started', { id, session: shortSession(typeof result?.sessionId === 'string' ? result.sessionId : '') })
     }
 
-    /** Milestones that can be rendered: an object with a string id. */
-    function usableMilestones(view) {
+    /** Well-formed milestones, dropped ones included: an object with a string id. For claim and task lookups. */
+    function validMilestones(view) {
       return (Array.isArray(view?.milestones) ? view.milestones : []).filter(milestone => (
         milestone !== null && typeof milestone === 'object' && typeof milestone.id === 'string' && milestone.id !== ''
-        && (milestone.dropped === null || milestone.dropped === undefined)
       ))
+    }
+
+    /** Valid milestones that are not dropped: chips, progress and the milestone filter. */
+    function usableMilestones(view) {
+      return validMilestones(view).filter(milestone => milestone.dropped === null || milestone.dropped === undefined)
     }
 
     /** Milestone id + title in file order, for the timeline filter. */

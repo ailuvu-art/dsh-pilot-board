@@ -153,6 +153,7 @@
         overallProgress: (view) => overallProgress(view),
         droppedMilestones,
         droppedGroup: DroppedGroup,
+        claimScope: (sessionStore, store, sessionId) => claimScope(sessionStore, store, sessionId),
         projectTimeline: (index, milestoneId) => projectTimeline(index, milestoneId),
         actionsAllowed: (status) => actionsAllowed(status),
         relativeTime: (at, now, t) => relativeTime(at, now, t),
