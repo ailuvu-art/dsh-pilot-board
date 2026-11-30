@@ -2520,13 +2520,13 @@ window.__ModuleLoader__.load({
 .rb-title{margin:0;font-size:14px;font-weight:600;line-height:1.3}
 .rb-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
 .rb-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:24px;padding:0 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
-.rb-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.rb-btn:hover:not(:disabled):not([aria-disabled=true]){background:var(--dsw-alias-interactive-bg-hover)}
 .rb-btn:disabled{cursor:not-allowed;opacity:.45}
 .rb-btn:focus-visible,.rb-milestone-head:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
 .rb-btn-primary{background:var(--dsw-alias-button-primary-fill);border-color:transparent;color:var(--dsw-alias-label-primary-foreground);padding:0 10px}
-.rb-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover)}
+.rb-btn-primary:hover:not(:disabled):not([aria-disabled=true]){background:var(--dsw-alias-button-primary-hover)}
 .rb-btn-link{height:auto;padding:0;border:0;background:transparent;color:var(--dsw-alias-link);max-width:100%;overflow:hidden;text-overflow:ellipsis;justify-content:flex-start}
-.rb-btn-link:hover:not(:disabled){background:transparent;text-decoration:underline}
+.rb-btn-link:hover:not(:disabled):not([aria-disabled=true]){background:transparent;text-decoration:underline}
 .rb-btn-icon{width:24px;padding:0}
 .rb-input{box-sizing:border-box;width:100%;min-height:26px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);padding:4px 8px;font:inherit;font-size:12px}
 .rb-input:focus{outline:none;border-color:var(--dsw-alias-border-l2)}
@@ -5272,7 +5272,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }, [])
       const closeChat = useCallback(() => setChatId(null), [])
       useEffect(() => {
-        keys.current = chatId !== null ? { selected: chatId, close: closeChat } : { selected: selectedId, close }
+        keys.current = chatId !== null ? { selected: chatId, close: closeChat, chat: true } : { selected: selectedId, close }
       })
       // A closed chat restores the board's scroll, then focus on its Chat button (else the opener, else the board).
       useEffect(() => {
@@ -5306,8 +5306,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         if (event?.target?.closest?.('.rb-kb-chatbody')) return
         let action = kanbanKeyAction(event, { selected: keys.current.selected })
         if (action === null) return
-        // The board sits behind the chat pane: '/' there must not open its hidden search.
-        if (action === 'search' && event?.target?.closest?.('.rb-kb-chat')) return
+        // The board sits behind the chat pane: while it is open, '/' (from anywhere) must not open its hidden search.
+        if (action === 'search' && (keys.current.chat === true || event?.target?.closest?.('.rb-kb-chat'))) return
         // The header has no text to lose: Escape on its selector closes the pane at once.
         if (action === 'blur' && event?.target?.closest?.('.rb-kb-chat')) action = 'close'
         event.preventDefault?.()
@@ -5414,10 +5414,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }
       // Focus that leaves both the popover and its button (Tab onto a card) closes it, and stays where it went.
       // A null relatedTarget (a click that focuses nothing) is not a departure; outside presses close it anyway.
+      // Nor is focus falling back to an ancestor: a click on popover padding (or, in Safari, on a chip) focuses the board root.
       const onFilterBlur = (event) => {
         const next = event?.relatedTarget
         if (next === null || next === undefined) return
         if (popoverRef.current?.contains?.(next) || filterButtonRef.current?.contains?.(next)) return
+        if (popoverRef.current != null && next.contains?.(popoverRef.current)) return
         setFilterOpen(false)
       }
       const tools = h('div', { className: 'rb-kb-tools' },

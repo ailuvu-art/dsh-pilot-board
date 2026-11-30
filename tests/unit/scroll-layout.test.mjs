@@ -69,7 +69,7 @@ const PROBE = `(() => {
 const wait = (ms) => new Promise(done => setTimeout(done, ms))
 
 /** Launch Chromium with a fresh profile, open one page and read the Probe. */
-async function measure(chrome, page, { probe = PROBE, width = 1200, height = 400 } = {}) {
+async function measure(chrome, page, { probe = PROBE, width = 1200, height = 400, act = null } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'rb-layout-'))
   const pageFile = join(profile, 'page.html')
   writeFileSync(pageFile, page)
@@ -117,6 +117,7 @@ async function measure(chrome, page, { probe = PROBE, width = 1200, height = 400
     // Headless pages lack OS focus, so :focus styles never match without this.
     await call('Emulation.setFocusEmulationEnabled', { enabled: true })
     await wait(200)
+    if (act !== null) await act(call)
     const result = await call('Runtime.evaluate', { expression: probe, returnByValue: true, awaitPromise: true, userGesture: true })
     assert.equal(result.exceptionDetails, undefined, result.exceptionDetails?.text)
     return JSON.parse(result.result.value)
@@ -246,4 +247,66 @@ test('full Kanban with a drawer open: the toolbar stays beside the drawer, not u
   const reserved = await measure(chrome, drawerPage(true), { probe: DRAWER_PROBE, width: 1200, height: 600 })
   assert.equal(reserved.clear, true, 'every toolbar button ends left of the drawer')
   assert.deepEqual(reserved.reachable, [true, true, true], 'Search, Filter and Reload take clicks with the drawer open')
+})
+
+/** The real Filter focusout handler, lifted from client.js so the browser runs shipped code. */
+const FILTER_BLUR_SOURCE = read('client.js').match(/const onFilterBlur = \(event\) => \{[\s\S]*?\n      \}\n/)[0]
+
+/** The full board's root (tabindex -1, as rendered), its Filter button, an open popover with padding, and a card. */
+const FILTER_PAGE = `<!doctype html><meta charset="utf-8"><title>filter popover focus</title>
+<style>${HOST_CSS}${ROADMAP_CSS}.frame{height:600px;display:flex}</style>
+<div class="frame"><div class="rb-kb" tabindex="-1" data-roadmap-kanban="">
+<header class="rb-kb-head"><div class="rb-kb-top"><h2 class="rb-kb-title">Demo roadmap</h2><span class="rb-grow"></span>
+<div class="rb-kb-tools"><button type="button" id="filter" class="rb-btn rb-kb-tool" aria-label="Filters"><svg width="16" height="16"></svg></button>
+<div id="pop" class="rb-kb-pop" role="dialog" aria-label="Filters"><div class="rb-kb-chips" role="group">
+<button type="button" id="chip" class="rb-kb-chip"><span class="rb-kb-swatch"></span><span>M1</span></button>
+<button type="button" class="rb-kb-chip"><span class="rb-kb-swatch"></span><span>M2</span></button></div></div>
+</div></div></header>
+<div class="rb-kb-board"><section class="rb-kb-col"><button type="button" id="card" class="rb-kb-card">card</button></section></div>
+</div></div>
+<script>
+  const popoverRef = { current: document.getElementById('pop') }
+  const filterButtonRef = { current: document.getElementById('filter') }
+  window.rbClosed = false
+  const setFilterOpen = (open) => { if (!open) window.rbClosed = true }
+  ${FILTER_BLUR_SOURCE}
+  for (const node of [popoverRef.current, filterButtonRef.current]) node.addEventListener('focusout', onFilterBlur)
+</script>`
+
+/** Real mouse clicks through CDP, at a point the page names. */
+const clickAt = async (call, expression) => {
+  const result = await call('Runtime.evaluate', { expression, returnByValue: true })
+  const [x, y] = JSON.parse(result.result.value)
+  for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+  await wait(50)
+}
+const centerOf = id => `JSON.stringify((r => [r.left + r.width / 2, r.top + r.height / 2])(document.getElementById('${id}').getBoundingClientRect()))`
+const paddingOf = id => `JSON.stringify((r => [r.right - 3, r.bottom - 3])(document.getElementById('${id}').getBoundingClientRect()))`
+const FILTER_PROBE = `JSON.stringify({ closed: window.rbClosed, active: document.activeElement.id || document.activeElement.className })`
+
+test('full Kanban Filter popover: real clicks on its padding and on a chip keep it open; a click on a card closes it', async (t) => {
+  const chrome = findChrome()
+  if (chrome === null) {
+    t.skip('no Chromium build found; set RB_CHROME to run this layout test')
+    return
+  }
+  const inside = await measure(chrome, FILTER_PAGE, {
+    probe: FILTER_PROBE, width: 1200, height: 600,
+    act: async (call) => {
+      await clickAt(call, centerOf('filter'))
+      await clickAt(call, centerOf('chip'))
+      await clickAt(call, paddingOf('pop'))
+    },
+  })
+  assert.equal(inside.active, 'rb-kb', 'the padding click moved focus to the board root (the case under test)')
+  assert.equal(inside.closed, false, 'clicks on a chip and on the popover padding keep it open')
+  const outside = await measure(chrome, FILTER_PAGE, {
+    probe: FILTER_PROBE, width: 1200, height: 600,
+    act: async (call) => {
+      await clickAt(call, centerOf('chip'))
+      await clickAt(call, centerOf('card'))
+    },
+  })
+  assert.equal(outside.active, 'card')
+  assert.equal(outside.closed, true, 'focus moving to a card closes it')
 })

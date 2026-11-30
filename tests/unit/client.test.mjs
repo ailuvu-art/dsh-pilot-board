@@ -5275,6 +5275,99 @@ test('toolbar Filter: focus leaving the popover and its button closes it without
   }
 })
 
+test('toolbar Filter: focus falling back to an ancestor (the board root) keeps the popover open; a sibling card closes it', () => {
+  // Real browsers: a click on non-focusable popover padding (and, in Safari/Firefox on macOS, on a chip
+  // button) focuses the nearest focusable ancestor — the board root, tabIndex -1 — not null.
+  const { render, harness } = toolbarBoard()
+  try {
+    let tree = render()
+    const focus = []
+    const filterNode = { filter: true, contains: target => target === filterNode }
+    toolNamed(tree, /^Filters/).props.ref.current = { focus: () => focus.push('filter'), contains: target => target === filterNode }
+    toolNamed(tree, /^Filters/).props.onClick()
+    tree = render()
+    const popoverNode = { contains: () => false, querySelector: () => null }
+    popoverOf(tree).props.ref.current = popoverNode
+    const boardRoot = { contains: target => target === popoverNode || target === filterNode }
+    const card = { contains: () => false }
+    popoverOf(tree).props.onBlur({ relatedTarget: boardRoot })
+    tree = render()
+    assert.ok(popoverOf(tree), 'a padding click (focus to the board root) keeps the popover open')
+    chipsOf(tree)[0].props.onClick()
+    popoverOf(tree).props.onBlur({ relatedTarget: boardRoot })
+    tree = render()
+    assert.ok(popoverOf(tree), 'a chip click that focuses the board root (Safari) keeps it open')
+    assert.equal(chipsOf(tree)[0].props['aria-pressed'], false, 'and the chip toggled')
+    toolNamed(tree, /^Filters/).props.onBlur({ relatedTarget: boardRoot })
+    tree = render()
+    assert.ok(popoverOf(tree), 'focus leaving Filter for the board root keeps it open')
+    popoverOf(tree).props.onBlur({ relatedTarget: filterNode })
+    tree = render()
+    assert.ok(popoverOf(tree), 'focus to the Filter button keeps it open')
+    popoverOf(tree).props.onBlur({ relatedTarget: card })
+    tree = render()
+    assert.equal(popoverOf(tree), undefined, 'Tab onto a sibling card closes it')
+    assert.deepEqual(focus, [], 'focus is not moved')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+/** The toolbar board with the M2.1 chat pane open (and the M2.1 drawer selected underneath). */
+function toolbarChat() {
+  const board = toolbarBoard({ chat: chatHost(fakeSessions()).chat, openSession: async () => ({ ok: true }) })
+  let tree = board.render()
+  tree.props.ref.current = { isConnected: true, scrollTop: 0, scrollLeft: 0, parentElement: null, querySelector: () => null, querySelectorAll: () => [], focus() {} }
+  openDrawer(tree)
+  tree = board.render()
+  walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
+  tree = board.render()
+  assert.match(tree.props.className, /\brb-kb-chatopen\b/, 'the chat pane is open')
+  return { ...board, tree }
+}
+
+test('toolbar Search: / with the chat pane open never opens the hidden board search, wherever focus is', () => {
+  const doc = documentListeners()
+  const { render, harness } = toolbarChat()
+  try {
+    for (const target of [{ tagName: 'DIV', closest: () => null }, { tagName: 'BODY', closest: () => null }]) {
+      const event = keyEvent('/', target)
+      doc.listeners.get('keydown')(event)
+      const tree = render()
+      assert.equal(event.defaultPrevented, false, `${target.tagName}: the key is left alone`)
+      assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], false, `${target.tagName}: search stays hidden`)
+    }
+  } finally {
+    harness.unmount()
+    doc.restore()
+    hooks.clear()
+  }
+})
+
+test('toolbar: the drawer header reserve is off while chat is open and returns when it closes with the drawer selected', () => {
+  const { render, harness, tree: open } = toolbarChat()
+  try {
+    assert.doesNotMatch(open.props.className, /rb-kb-draweropen/, 'no reserve while the chat pane is open')
+    walk(open).find(node => node.type === hooks.taskChatPane).props.onClose()
+    const tree = render()
+    assert.doesNotMatch(tree.props.className, /rb-kb-chatopen/)
+    assert.ok(drawerOf(tree), 'the drawer is still selected')
+    assert.match(tree.props.className, /\brb-kb-draweropen\b/, 'the reserve returns')
+  } finally {
+    harness.unmount()
+    hooks.clear()
+  }
+})
+
+test('toolbar Reload: a busy (aria-disabled) button gets no hover style', () => {
+  for (const name of ['rb-btn', 'rb-btn-primary', 'rb-btn-link']) {
+    const rules = [...clientSource.matchAll(new RegExp(`\\.${name}:(?:hover|active)([^{,]*)\\{`, 'g'))]
+    assert.ok(rules.length > 0, `${name} has a hover rule`)
+    for (const [rule, rest] of rules) assert.match(rest, /:not\(\[aria-disabled=true\]\)/, `${rule} excludes aria-disabled`)
+  }
+})
+
 test('toolbar Search: / inside the chat pane does not open the hidden board search', () => {
   const { render, harness } = toolbarBoard({ compact: true, onOpenFull() {} })
   try {
