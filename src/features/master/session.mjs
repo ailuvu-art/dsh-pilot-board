@@ -1,0 +1,102 @@
+/**
+ * One persistent Master session per project (spec 2026-12-01-master-agent §1–2):
+ * created on first open at the project root, reused, replaced by New
+ * conversation; the `master` model selection applies to new sessions only.
+ */
+import { fail } from './errors.mjs'
+import { masterKickoff } from './prompt.mjs'
+
+const DEFAULT = Object.freeze({ kind: 'default' })
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
+export function createSessionManager({ table, proposals, ports, port, now }) {
+  const sessions = () => {
+    const s = ports.sessions
+    if (s === undefined || s.available?.() !== true) throw fail('master-unavailable', 'DSH sessions are not available on this Host yet; retry.')
+    return s
+  }
+  const row = projectId => table.get(projectId) ?? { projectId, sessionId: null, previous: [], model: DEFAULT, sessionModel: null, updatedAt: 0 }
+  const routeOf = selection => (selection.kind === 'route'
+    ? { provider: selection.provider, model: selection.model, ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) }
+    : null)
+
+  async function info(projectId) {
+    const current = row(projectId)
+    let state = 'none'
+    let reason = null
+    if (current.sessionId !== null) {
+      const s = ports.sessions
+      if (s === undefined) [state, reason] = ['unavailable', 'DSH sessions are not available on this Host yet.']
+      else if (s.isArchived(current.sessionId)) [state, reason] = ['unavailable', 'The Master session is archived.']
+      else if (!(await s.exists(current.sessionId))) [state, reason] = ['unavailable', 'The Master session no longer exists.']
+      else state = 'ready'
+    }
+    return {
+      sessionId: current.sessionId, previous: [...current.previous], state, reason, model: current.model,
+      modelPending: current.sessionId !== null && !same(current.model, current.sessionModel ?? DEFAULT),
+      proposals: proposals.list(projectId),
+    }
+  }
+
+  async function create(projectId, current) {
+    const s = sessions()
+    const root = port.rootOf(projectId)
+    if (root === null) throw fail('master-unavailable', 'The project has no main working tree.')
+    const sessionId = await s.create(root)
+    const route = routeOf(current.model)
+    if (route !== null) await s.selectModel(sessionId, route)
+    const view = await port.readView(projectId)
+    await s.deliver(sessionId, masterKickoff({ repoName: view?.project?.repoName ?? projectId }))
+    const previous = current.sessionId === null ? current.previous : [...current.previous, current.sessionId]
+    await table.put(projectId, { ...current, sessionId, previous, sessionModel: current.model, updatedAt: now() })
+    return sessionId
+  }
+
+  async function validSelection(projectId, selection) {
+    if (selection?.kind === 'default') return DEFAULT
+    if (selection?.kind !== 'route' || typeof selection.provider !== 'string' || typeof selection.model !== 'string') {
+      throw fail('master-model-unavailable', 'A model selection is { kind: "default" } or { kind: "route", provider, model, reasoningEffort? }.')
+    }
+    const catalog = await ports.agents?.models?.(projectId)
+    const listed = catalog?.choices?.some(choice => choice.provider === selection.provider && choice.model === selection.model) === true
+    const refused = listed ? await ports.modelsPort?.check?.(routeOf(selection)) : 'not in the live catalog'
+    if (refused) throw fail('master-model-unavailable', `${selection.provider}/${selection.model} is unavailable: ${refused}`)
+    return { kind: 'route', ...routeOf(selection) }
+  }
+
+  return {
+    info,
+    open: projectId => port.serialize(projectId, async () => {
+      const current = row(projectId)
+      if (current.sessionId === null) await create(projectId, current)
+      return info(projectId)
+    }),
+    newConversation: projectId => port.serialize(projectId, async () => {
+      const current = row(projectId)
+      if (current.sessionId !== null) await proposals.staleAllOf(projectId, current.sessionId, 'A new Master conversation started.')
+      await create(projectId, current)
+      port.republish(projectId)
+      return info(projectId)
+    }),
+    setModel: (projectId, selection) => port.serialize(projectId, async () => {
+      const model = await validSelection(projectId, selection)
+      await table.put(projectId, { ...row(projectId), model, updatedAt: now() })
+      return info(projectId)
+    }),
+    /** The caller's project, when the caller is that project's Master session; otherwise not-master. */
+    async gate(caller) {
+      let projectId
+      try {
+        projectId = await port.projectForCwd(caller?.cwd)
+      } catch (error) {
+        if (error?.code !== 'not-a-project') throw error
+        projectId = null
+      }
+      const current = projectId === null || projectId === undefined ? undefined : table.get(projectId)
+      if (typeof current?.sessionId !== 'string' || current.sessionId !== caller?.sessionId) {
+        throw fail('not-master', 'Only the Master session of this project can use master_* tools. Open the Master chat on the board.')
+      }
+      return { projectId, sessionId: caller.sessionId }
+    },
+  }
+}

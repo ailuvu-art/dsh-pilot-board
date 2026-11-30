@@ -10,5 +10,6 @@ export const fail = defineErrors({
   'session-not-supervisable': 403,
   'master-unavailable': 503,
   'master-session-unavailable': 409,
+  'master-model-unavailable': 409,
 })
 export const errors = fail.codes
