@@ -18,7 +18,7 @@ import { resolveConfig } from '../../src/core/config.mjs'
 import { RoadmapError } from '../../src/core/errors.mjs'
 import { createFeedbackService } from '../../src/features/milestone-feedback/service.mjs'
 import { parseRoadmap } from '../../src/core/parser.mjs'
-import { createRoadmapService } from '../../src/core/service.mjs'
+import { createRoadmapService } from '../../src/service.mjs'
 import { feedbackTable, memoryTable } from '../../src/core/store.mjs'
 
 const ROADMAP = `# Roadmap: Feedback fixture

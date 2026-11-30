@@ -63,7 +63,7 @@ export function installHost(ctx, config, domainSpecs) {
   }, 'roadmap-board: service')
   host.ready = (async () => {
     const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createActivityTracker, withActivity }, { createIntegrator }, { createAgentService }, { createFeedbackSessions }, { createModelsPort }] = await Promise.all([
-      import('./src/core/service.mjs'), import('./src/tools.mjs'), import('./src/core/lifecycle.mjs'),
+      import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/core/lifecycle.mjs'),
       import('./src/features/start/service.mjs'), import('./src/core/git.mjs'), import('./src/features/milestone-feedback/service.mjs'), import('./src/features/activity/service.mjs'),
       import('./src/features/integration/service.mjs'), import('./src/features/agents/service.mjs'), import('./src/features/milestone-feedback/sessions.mjs'), import('./src/features/agents/models-port.mjs'),
     ])

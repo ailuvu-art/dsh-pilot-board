@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { resolveConfig } from '../../src/core/config.mjs'
-import { createRoadmapService } from '../../src/core/service.mjs'
+import { createRoadmapService } from '../../src/service.mjs'
 import { memoryTable } from '../../src/core/store.mjs'
 
 const agent = { cwd: '/one', sessionId: 'session-a', taskId: 'M1.1' }

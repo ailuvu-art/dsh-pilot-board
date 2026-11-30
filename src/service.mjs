@@ -1,0 +1,24 @@
+/**
+ * The RoadmapService the host and the tests use. Composition root.
+ *
+ * The kernel (`src/core/service.mjs`) owns projects, the ledger, views and the
+ * task lifecycle; every feature with `extendService(kernel, deps)` in
+ * `src/features/index.mjs` adds its own methods. `options` is passed to each
+ * feature as its deps, so a feature reads only the tables it owns.
+ */
+
+import { createRoadmapService as createKernelService } from './core/service.mjs'
+import { FEATURES } from './features/index.mjs'
+
+export * from './core/service.mjs'
+
+/**
+ * @param {Parameters<typeof createKernelService>[0] & Record<string, unknown>} options
+ * @returns {import('./core/service.mjs').RoadmapService}
+ */
+export function createRoadmapService(options = {}) {
+  const extensions = FEATURES
+    .filter(feature => typeof feature.extendService === 'function')
+    .map(feature => kernel => feature.extendService(kernel, options))
+  return createKernelService({ ...options, extensions: [...extensions, ...(options.extensions ?? [])] })
+}

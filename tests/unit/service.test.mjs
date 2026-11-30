@@ -12,7 +12,7 @@ import { test } from 'node:test'
 
 import { resolveConfig } from '../../src/core/config.mjs'
 import { RoadmapError } from '../../src/core/errors.mjs'
-import { approvalMessage, collectFeedback, createRoadmapService, feedbackMessage } from '../../src/core/service.mjs'
+import { approvalMessage, collectFeedback, createRoadmapService, feedbackMessage } from '../../src/service.mjs'
 import { memoryTable, newProjectRecord } from '../../src/core/store.mjs'
 
 const ROADMAP = `# Roadmap: Demo project
@@ -141,13 +141,13 @@ function archiveSpy(options = {}) {
 const A = (sessionId = 'sess-a') => ({ sessionId, cwd: '/worktrees/demo-a' })
 const B = (sessionId = 'sess-b') => ({ sessionId, cwd: '/worktrees/demo-b' })
 
-/** @param {import('../../src/core/service.mjs').BoardView} view @param {string} taskId */
+/** @param {import('../../src/service.mjs').BoardView} view @param {string} taskId */
 function task(view, taskId) {
   for (const milestone of view.milestones) for (const p of milestone.tasks) if (p.id === taskId) return p
   throw new Error(`no task ${taskId}`)
 }
 
-/** @param {import('../../src/core/service.mjs').BoardView} view @param {string} branch */
+/** @param {import('../../src/service.mjs').BoardView} view @param {string} branch */
 function taskByBranch(view, branch) {
   for (const milestone of view.milestones) for (const p of milestone.tasks) if (p.claim?.branch === branch) return p
   return null
@@ -659,7 +659,7 @@ test('refresh never throws when git itself fails; the board reports missing', as
 test('subscribe is notified after every mutation and force refresh; unsubscribe stops it', async () => {
   const { service, projectId } = setup()
   await service.refresh(projectId, { force: true })
-  /** @type {import('../../src/core/service.mjs').BoardView[]} */
+  /** @type {import('../../src/service.mjs').BoardView[]} */
   const seen = []
   const stop = service.subscribe(projectId, (view) => seen.push(view))
 

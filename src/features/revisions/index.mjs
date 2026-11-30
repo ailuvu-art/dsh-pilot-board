@@ -2,3 +2,4 @@
 export const id = 'revisions'
 export { routes } from './routes.mjs'
 export { tools } from './tools.mjs'
+export { extendService } from './service.mjs'

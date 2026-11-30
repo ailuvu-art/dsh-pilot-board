@@ -15,7 +15,7 @@ import path from 'node:path'
 import { after, before, test } from 'node:test'
 
 import { resolveConfig } from '../../src/core/config.mjs'
-import { createRoadmapService } from '../../src/core/service.mjs'
+import { createRoadmapService } from '../../src/service.mjs'
 import { memoryTable } from '../../src/core/store.mjs'
 import { createTools } from '../../src/tools.mjs'
 

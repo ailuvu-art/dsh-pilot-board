@@ -7,7 +7,7 @@ import { performance } from 'node:perf_hooks'
 import test from 'node:test'
 import { resolveConfig } from '../../src/core/config.mjs'
 import { roadmapDomainSpec, roadmapArchiveDomainSpec } from '../../src/domain.mjs'
-import { createRoadmapService } from '../../src/core/service.mjs'
+import { createRoadmapService } from '../../src/service.mjs'
 import { archiveKey, fromDomain, DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC } from '../../src/core/store.mjs'
 
 const require = createRequire(import.meta.url)

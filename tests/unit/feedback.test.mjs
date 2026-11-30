@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { resolveConfig } from '../../src/core/config.mjs'
 import { RoadmapError } from '../../src/core/errors.mjs'
 import { createFeedbackService } from '../../src/features/milestone-feedback/service.mjs'
-import { createRoadmapService } from '../../src/core/service.mjs'
+import { createRoadmapService } from '../../src/service.mjs'
 import { feedbackTable, memoryTable, newProjectRecord } from '../../src/core/store.mjs'
 
 const ROADMAP = `# Roadmap: Demo
