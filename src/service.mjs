@@ -612,6 +612,11 @@ export function createRoadmapService({
    * then writes the record with its checkpoint. If an archive write fails, the
    * record is left exactly as it was and the same transition can be retried.
    *
+   * Fails with `unavailable` (503) and writes nothing when the write would
+   * recompact a task whose legacy checkpoint chat links could not be recovered
+   * from the archive (`restoreChatLinks` marked it incomplete); folding the
+   * fallback links into a new checkpoint would lose them for good.
+   *
    * @param {string} projectId @param {LedgerEvent[]} appended @param {Telemetry} telemetry
    * @returns {Promise<BoardView>}
    */

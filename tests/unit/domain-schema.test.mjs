@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { ledgerEventSchema, projectRecordSchema } from '../../src/domain.mjs'
 import { fold } from '../../src/ledger.mjs'
 
@@ -23,7 +24,7 @@ function resolveZod() {
     const zod = local('zod')
     return { z: zod.z ?? zod, from: local.resolve('zod') }
   } catch { tried.push('local') }
-  const here = path.dirname(new URL(import.meta.url).pathname)
+  const here = path.dirname(fileURLToPath(import.meta.url))
   const candidates = [
     process.env.DSH_CHECKOUT,
     path.resolve(here, '../../../deepseek-harness'),

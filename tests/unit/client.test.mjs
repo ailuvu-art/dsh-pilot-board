@@ -4163,7 +4163,7 @@ const CHAT_VIEW = {
   }],
 }
 
-test('chat on the board: Chat opens a side pane, keeps selection, and Close restores focus and scroll', () => {
+test('chat on the board: Chat opens a side pane, keeps selection, and Close (narrow layout) restores scroll and leaves focus with the drawer', () => withMedia(true, () => {
   const t = translate(locales.en)
   hooks.clear()
   const store = hooks.pickedStore('p1')
@@ -4207,7 +4207,7 @@ test('chat on the board: Chat opens a side pane, keeps selection, and Close rest
   assert.doesNotMatch(tree.props.className, /rb-kb-chatopen/)
   const drawer = walk(tree).find(node => node.type?.name === 'KanbanDrawer')
   assert.equal(drawer?.props.card.task.id, 'M2.2', 'task selection is restored')
-  assert.deepEqual(focused, ['chat-button'], 'focus returns to the Chat button')
+  assert.deepEqual(focused, [], 'the reopened drawer keeps focus; it is not pulled to the Chat button')
   assert.equal(root.props.ref.current.scrollTop, 40)
   assert.equal(scroller.scrollLeft, 120)
   } finally {
@@ -4215,7 +4215,7 @@ test('chat on the board: Chat opens a side pane, keeps selection, and Close rest
     delete globalThis.document.activeElement
     hooks.clear()
   }
-})
+}))
 
 test('chat on the compact board: the pane replaces the board in its own region', () => {
   const t = translate(locales.en)
@@ -4479,13 +4479,18 @@ test('chat on the board: the pane closes when its task leaves the roadmap and do
 })
 
 /** A board with chat open on M2.1 and fake DOM for scroll and focus. */
-function chatBoardWithDom(t) {
+function chatBoardWithDom(t, { drawer = null, compact = false } = {}) {
   hooks.clear()
   const store = hooks.pickedStore('p1')
   hooks.seedView(store, CHAT_VIEW)
   const { chat } = chatHost(fakeSessions())
-  const { render, harness } = chatBoardHarness({ store, projects: [], onSelectProject() {}, t, chat, openSession: async () => ({ ok: true }) })
-  const tree = render()
+  const layout = compact ? { compact: true, onOpenFull() {} } : { onSelectProject() {} }
+  const { render, harness } = chatBoardHarness({ store, projects: [], ...layout, t, chat, openSession: async () => ({ ok: true }) })
+  let tree = render()
+  if (drawer !== null) {
+    walk(tree).find(node => node.type?.name === 'KanbanColumn').props.onOpen(drawer)
+    tree = render()
+  }
   const focused = []
   const chatButton = { focus: () => focused.push('M2.1-chat'), isConnected: true, getAttribute: () => 'M2.1' }
   const scroller = { scrollLeft: 120, scrollTop: 0 }
@@ -4501,7 +4506,20 @@ function chatBoardWithDom(t) {
   return { render, harness, focused, scroller, root: tree.props.ref.current }
 }
 
-test('chat on the board: clicking another card closes the chat and opens that card’s drawer', () => {
+/** Run `fn` with `matchMedia` answering `matches` for every query (the narrow-layout check). */
+function withMedia(matches, fn) {
+  const had = Object.prototype.hasOwnProperty.call(globalThis, 'matchMedia')
+  const original = globalThis.matchMedia
+  globalThis.matchMedia = query => ({ matches, media: query })
+  try {
+    return fn()
+  } finally {
+    if (had) globalThis.matchMedia = original
+    else delete globalThis.matchMedia
+  }
+}
+
+test('chat on the board: clicking another card closes the chat and opens that card’s drawer (narrow layout)', () => withMedia(true, () => {
   const t = translate(locales.en)
   const { render, harness, focused, scroller, root } = chatBoardWithDom(t)
   try {
@@ -4523,9 +4541,9 @@ test('chat on the board: clicking another card closes the chat and opens that ca
     delete globalThis.document.activeElement
     hooks.clear()
   }
-})
+}))
 
-test('chat on the board: opening a second chat keeps the first open’s scroll and focus snapshot', () => {
+test('chat on the board: opening a second chat keeps the first open’s scroll and focus snapshot (narrow layout)', () => withMedia(true, () => {
   const t = translate(locales.en)
   const { render, harness, focused, scroller, root } = chatBoardWithDom(t)
   try {
@@ -4547,6 +4565,145 @@ test('chat on the board: opening a second chat keeps the first open’s scroll a
     delete globalThis.document.activeElement
     hooks.clear()
   }
+}))
+
+test('chat on the board: closing chat with a drawer selected leaves focus with the drawer, not the Chat button', () => {
+  const t = translate(locales.en)
+  const { render, harness, focused } = chatBoardWithDom(t, { drawer: 'M2.2' })
+  try {
+    let tree = render()
+    globalThis.document.activeElement = null
+    walk(tree).find(node => node.type === hooks.taskChatPane).props.onClose()
+    tree = render()
+    assert.equal(walk(tree).find(node => node.type?.name === 'KanbanDrawer')?.props.card.task.id, 'M2.2', 'the drawer is back')
+    assert.deepEqual(focused, [], 'the drawer’s own focus is not overridden')
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('chat on the board: closing chat without a drawer still returns focus to the Chat button', () => {
+  const t = translate(locales.en)
+  const { render, harness, focused } = chatBoardWithDom(t)
+  try {
+    const tree = render()
+    globalThis.document.activeElement = null
+    walk(tree).find(node => node.type === hooks.taskChatPane).props.onClose()
+    render()
+    assert.deepEqual(focused, ['M2.1-chat'])
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('chat on the wide full board: closing chat keeps the scroll the user made beside the pane', () => {
+  const t = translate(locales.en)
+  const { render, harness, scroller, root } = chatBoardWithDom(t)
+  try {
+    const tree = render()
+    root.scrollTop = 10
+    scroller.scrollLeft = 5
+    walk(tree).find(node => node.type === hooks.taskChatPane).props.onClose()
+    render()
+    assert.equal(root.scrollTop, 10, 'the visible board was not hidden, so its scroll is the user’s')
+    assert.equal(scroller.scrollLeft, 5)
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('chat on a narrow full board: the pane hid the board, so closing chat restores its scroll', () => withMedia(true, () => {
+  const t = translate(locales.en)
+  const { render, harness, scroller, root } = chatBoardWithDom(t)
+  try {
+    const tree = render()
+    root.scrollTop = 0
+    scroller.scrollLeft = 0
+    walk(tree).find(node => node.type === hooks.taskChatPane).props.onClose()
+    render()
+    assert.equal(root.scrollTop, 40)
+    assert.equal(scroller.scrollLeft, 120)
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+}))
+
+test('chat on the compact board: the pane hid the board, so Back restores its scroll', () => {
+  const t = translate(locales.en)
+  const { render, harness, scroller, root } = chatBoardWithDom(t, { compact: true })
+  try {
+    const tree = render()
+    root.scrollTop = 0
+    scroller.scrollLeft = 0
+    walk(tree).find(node => node.type === hooks.taskChatPane).props.onClose()
+    render()
+    assert.equal(root.scrollTop, 40)
+    assert.equal(scroller.scrollLeft, 120)
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('chat pane: an Open in DSH error clears when the selected session changes', async () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(undefined)
+  const pane = paneHarness({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: async () => ({ ok: false, code: 'gone' }), onClose() {}, t })
+  const failed = t('chat.openFailed', { code: 'gone' })
+  await walk(pane.render()).find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh')).props.onClick()
+  let tree = pane.render()
+  assert.ok(textOf(tree).includes(failed), 'the error shows for sess-a')
+  walk(tree).find(node => node.type === 'select').props.onChange({ target: { value: 'sess-b' } })
+  tree = pane.render()
+  assert.equal(textOf(tree).includes(failed), false, 'sess-b does not inherit sess-a’s Open in DSH error')
+})
+
+test('chat pane: switching away and back does not bring an old Open in DSH error back', async () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(undefined)
+  const pane = paneHarness({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: async () => ({ ok: false, code: 'gone' }), onClose() {}, t })
+  const failed = t('chat.openFailed', { code: 'gone' })
+  await walk(pane.render()).find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh')).props.onClick()
+  assert.ok(textOf(pane.render()).includes(failed))
+  walk(pane.render()).find(node => node.type === 'select').props.onChange({ target: { value: 'sess-b' } })
+  pane.render()
+  walk(pane.render()).find(node => node.type === 'select').props.onChange({ target: { value: 'sess-a' } })
+  assert.equal(textOf(pane.render()).includes(failed), false)
+})
+
+test('chat pane: an Open in DSH error clears on Retry', async () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(undefined)
+  const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: false, code: 'gone' }), onClose() {}, t })
+  const failed = t('chat.openFailed', { code: 'gone' })
+  await walk(pane.render()).find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh')).props.onClick()
+  let tree = pane.render()
+  assert.ok(textOf(tree).includes(failed))
+  walk(tree).find(node => node.type === 'button' && textOf(node) === t('retry')).props.onClick()
+  tree = pane.render()
+  assert.equal(textOf(tree).includes(failed), false, 'a new attempt starts without the old error')
+})
+
+test('chat pane: a late Open in DSH failure for an earlier session does not show on the current one', async () => {
+  const t = translate(locales.en)
+  const { chat } = chatHost(undefined)
+  let finish
+  const pane = paneHarness({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: () => new Promise(resolve => { finish = resolve }), onClose() {}, t })
+  const click = walk(pane.render()).find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh')).props.onClick()
+  walk(pane.render()).find(node => node.type === 'select').props.onChange({ target: { value: 'sess-b' } })
+  pane.render()
+  finish({ ok: false, code: 'gone' })
+  await click
+  assert.equal(textOf(pane.render()).includes(t('chat.openFailed', { code: 'gone' })), false)
 })
 
 test('chat: the Chat action has its own glyph, distinct from the open-questions flag', () => {
@@ -5327,7 +5484,41 @@ function toolbarChat() {
   return { ...board, tree }
 }
 
-test('toolbar Search: / with the chat pane open never opens the hidden board search, wherever focus is', () => {
+test('toolbar Search: / on the wide full board with chat open reveals the still-visible search', () => {
+  const doc = documentListeners()
+  const { render, harness } = toolbarChat()
+  try {
+    const event = keyEvent('/', { tagName: 'DIV', closest: () => null })
+    doc.listeners.get('keydown')(event)
+    const tree = render()
+    assert.equal(event.defaultPrevented, true)
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], true, 'the search beside the pane opens')
+    assert.ok(walk(tree).some(node => node.type === hooks.taskChatPane), 'the chat stays open')
+  } finally {
+    harness.unmount()
+    doc.restore()
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: / on the compact board with chat open (board hidden) does not open search', () => {
+  const t = translate(locales.en)
+  const { render, harness } = chatBoardWithDom(t, { compact: true })
+  try {
+    let tree = render()
+    const event = keyEvent('/', { tagName: 'DIV', closest: () => null })
+    tree.props.onKeyDown(event)
+    tree = render()
+    assert.equal(event.defaultPrevented, false)
+    assert.equal(toolNamed(tree, /^Search tasks$/).props['aria-expanded'], false)
+  } finally {
+    harness.unmount()
+    delete globalThis.document.activeElement
+    hooks.clear()
+  }
+})
+
+test('toolbar Search: / with the chat pane hiding a narrow board never opens its search, wherever focus is', () => withMedia(true, () => {
   const doc = documentListeners()
   const { render, harness } = toolbarChat()
   try {
@@ -5343,7 +5534,7 @@ test('toolbar Search: / with the chat pane open never opens the hidden board sea
     doc.restore()
     hooks.clear()
   }
-})
+}))
 
 test('toolbar: the drawer header reserve is off while chat is open and returns when it closes with the drawer selected', () => {
   const { render, harness, tree: open } = toolbarChat()

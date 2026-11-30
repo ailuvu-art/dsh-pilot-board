@@ -4855,6 +4855,18 @@ textarea.rb-input{min-height:54px;resize:vertical}
     const CHAT_SLOT_MAIN = 'roadmap.task.conversation'
     const CHAT_SLOT_SIDEBAR = 'roadmap.task.conversation.sidebar'
     const IDLE_CHAT = Object.freeze({ sessionId: null, status: 'idle', reference: null, code: null })
+    /** The viewport below which the full-board chat pane covers the board (the `.rb-kb-chatopen` @media rule). */
+    const CHAT_NARROW_QUERY = '(max-width:900px)'
+
+    /** Whether an open chat pane hides the board: always in compact, on the full board only when narrow. */
+    function chatHidesBoard(compact) {
+      if (compact) return true
+      try {
+        return globalThis.matchMedia?.(CHAT_NARROW_QUERY)?.matches === true
+      } catch {
+        return false
+      }
+    }
 
     /** A task's linked chat sessions: index 0 is the default, then earlier ones. */
     function chatIdsOf(task) {
@@ -5026,7 +5038,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const selected = picked !== null && ids.includes(picked) ? picked : (ids[0] ?? null)
       const [state, setState] = useState(IDLE_CHAT)
       const [attempt, setAttempt] = useState(0)
-      const [openError, setOpenError] = useState(null)
+      // An Open in DSH failure belongs to one session and attempt; a switch or Retry clears it.
+      const [openFailure, setOpenFailure] = useState(null)
+      const openKey = `${attempt}:${selected ?? ''}`
+      const openError = openFailure !== null && openFailure.key === openKey ? openFailure.code : null
+      useEffect(() => {
+        setOpenFailure(current => (current === null || current.key === openKey ? current : null))
+      }, [openKey])
       const target = useRef(null)
       const firstControl = useRef(null)
       const seat = typeof chat?.SessionProvider === 'function' && typeof chat?.renderSlot === 'function' && typeof chat?.slot === 'string'
@@ -5056,13 +5074,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
           typeof openSession !== 'function' ? null : h('button', {
             type: 'button', className: 'rb-btn',
             onClick: async () => {
-              setOpenError(null)
+              const key = openKey
+              setOpenFailure(null)
               try {
                 const result = await openSession(selected)
-                if (result?.ok === false) setOpenError(String(result.code ?? 'open-failed'))
+                if (result?.ok === false) setOpenFailure({ key, code: String(result.code ?? 'open-failed') })
               } catch (error) {
                 console.warn?.('[roadmap-board] Open in DSH failed', selected, error)
-                setOpenError('open-failed')
+                setOpenFailure({ key, code: 'open-failed' })
               }
             },
           }, t('chat.openInDsh'))),
@@ -5274,21 +5293,25 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         keys.current = chatId !== null ? { selected: chatId, close: closeChat, chat: true } : { selected: selectedId, close }
       })
-      // A closed chat restores the board's scroll, then focus on its Chat button (else the opener, else the board).
+      // A closed chat restores the board's scroll if the pane hid the board (compact, narrow);
+      // beside a wide pane the board stayed visible, so the user's own scrolling is kept.
+      // Focus then goes to its Chat button (else the opener, else the board).
       useEffect(() => {
         if (chatId !== null || chatReturn.current === null) return
         const { id, opener, scrolls, focus = true } = chatReturn.current
         chatReturn.current = null
-        for (const { element, top, left } of scrolls) {
-          try {
-            element.scrollTop = top
-            element.scrollLeft = left
-          } catch {
-            // Scroll is a convenience.
+        if (chatHidesBoard(compact)) {
+          for (const { element, top, left } of scrolls) {
+            try {
+              element.scrollTop = top
+              element.scrollLeft = left
+            } catch {
+              // Scroll is a convenience.
+            }
           }
         }
-        // A drawer opened in its place takes focus itself.
-        if (!focus) return
+        // A drawer shown in its place (newly opened, or selected underneath and back now) takes focus itself.
+        if (!focus || selectedId !== null) return
         try {
           const root = rootRef.current
           const button = [...(root?.querySelectorAll?.('[data-kanban-chat]') ?? [])].find(element => element.getAttribute?.('data-kanban-chat') === id)
@@ -5306,8 +5329,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
         if (event?.target?.closest?.('.rb-kb-chatbody')) return
         let action = kanbanKeyAction(event, { selected: keys.current.selected })
         if (action === null) return
-        // The board sits behind the chat pane: while it is open, '/' (from anywhere) must not open its hidden search.
-        if (action === 'search' && (keys.current.chat === true || event?.target?.closest?.('.rb-kb-chat'))) return
+        // '/' typed in the pane is the pane's. While the pane hides the board (compact, narrow),
+        // its search is hidden too, so '/' is left alone; beside a wide pane the search stays visible.
+        if (action === 'search' && (event?.target?.closest?.('.rb-kb-chat') || (keys.current.chat === true && chatHidesBoard(compact)))) return
         // The header has no text to lose: Escape on its selector closes the pane at once.
         if (action === 'blur' && event?.target?.closest?.('.rb-kb-chat')) action = 'close'
         event.preventDefault?.()
