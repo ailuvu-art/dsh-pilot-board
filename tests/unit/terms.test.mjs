@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const files = [
   'index.mjs', 'client.js', 'cordis.patch.yml', 'README.md', 'SPEC.md', 'CONTRACTS.md',
-  'locale/en.json', 'locale/vi.json',
   ...readdirSync(`${root}src`, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => relative(root, join(entry.parentPath ?? entry.path, entry.name))),
@@ -50,7 +49,7 @@ const REVISION_TERMS = new Map([
   ])],
 ])
 
-test('no legacy phase/plan terminology in shipped code, locales, or docs', () => {
+test('no legacy phase/plan terminology in shipped code or docs', () => {
   const hits = []
   for (const file of files) {
     readFileSync(`${root}${file}`, 'utf8').split('\n').forEach((line, index) => {

@@ -1,7 +1,0 @@
-{
-  "time.now": "just now",
-  "time.minutes": "{count}m ago",
-  "time.hours": "{count}h ago",
-  "time.days": "{count}d ago",
-  "time.date": "{date}"
-}

@@ -6,14 +6,14 @@
      * hooks return their initial value). Every element reached must build
      * without throwing.
      * @param {object | null} view a BoardView as the HTTP API sends it
-     * @param {(key: string, params?: Record<string, unknown>) => string} t
+     * @param {(key: string, params?: Record<string, unknown>) => string} [customT]
      * @param {string} [sessionId] whose store to seed
      * @param {{ code: string, message: string } | null} [loadError]
      * @param {(sessionId: string) => unknown} [openSession]
      * @param {{ start: boolean }} [capabilities] seeds the page-load capabilities cache
      * @returns {number} how many elements were rendered
      */
-    function renderSnapshot(view, t, sessionId = 'render-session', loadError = null, openSession = (id) => id, capabilities = { start: true }) {
+    function renderSnapshot(view, customT = t, sessionId = 'render-session', loadError = null, openSession = (id) => id, capabilities = { start: true }) {
       CAPABILITIES = capabilities?.start === true ? { start: true } : null
       const store = storeFor(sessionId)
       if (view === null) {
@@ -46,7 +46,7 @@
         }
         visit(node.props?.children, depth + 1)
       }
-      visit(RoadmapBoard({ sessionId, openSession, t }), 0)
+      visit(RoadmapBoard({ sessionId, openSession, t: customT }), 0)
       return count
     }
 
@@ -64,6 +64,8 @@
     /** Pieces the unit test drives through `face.testHooks`; `apply` stays the only entry the module system acts on. */
     function testHooks() {
       return {
+        copy: COPY,
+        t,
         /** The project agents section; `initial` seeds open/agents/models/draft. */
         agentLinks: (props) => AgentLinks(props),
         agentsPanel: (props) => AgentsPanel(props),
@@ -79,7 +81,7 @@
           save: (projectId, draft) => saveAgent(projectId, draft),
           remove: (projectId, name, hash) => removeAgentRequest(projectId, name, hash),
         },
-        renderSnapshot: (view, t, sessionId, loadError, openSession, capabilities) => renderSnapshot(view, t, sessionId, loadError, openSession, capabilities),
+        renderSnapshot: (view, customT, sessionId, loadError, openSession, capabilities) => renderSnapshot(view, customT, sessionId, loadError, openSession, capabilities),
         /** Open a just-started session, retrying while the client does not list it; `wait` replaces the timer. */
         openWithRetry: (openSession, sessionId, options) => openWithRetry(openSession, sessionId, options),
         startNotice: (t, id, result) => startNotice(t, id, result),

@@ -2,7 +2,7 @@
  * Unit tests for M10.5, the Master pane on the board client (client.js): the
  * HTTP requests it builds, the pane per Master state, proposal cards per
  * status, the toolbar button that puts the Master in the chat seat, the
- * built-in `master` row of Subagent configuration, and the en/vi copy.
+ * built-in `master` row of Subagent configuration, and the English copy.
  *
  * The bundle loads through a stub module loader and a stub `react`; a test may
  * swap in `hookHarness()` (state, refs and effects that persist across renders)
@@ -17,10 +17,6 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const source = readFileSync(resolve(root, 'client.js'), 'utf8')
-const locales = {
-  en: JSON.parse(readFileSync(resolve(root, 'locale/en.json'), 'utf8')),
-  vi: JSON.parse(readFileSync(resolve(root, 'locale/vi.json'), 'utf8')),
-}
 
 /* ── stub react with swappable hooks ──────────────────────────────────────── */
 
@@ -186,14 +182,7 @@ function textOf(node) {
 }
 const buttonByText = (tree, text) => expand(tree).find(node => node.type === 'button' && textOf(node).includes(text))
 
-function translate(dict) {
-  return (key, params) => {
-    const template = dict[key]
-    assert.notEqual(template, undefined, `missing copy key ${key}`)
-    return params === undefined ? template : template.replace(/\{(\w+)\}/g, (m, name) => (name in params ? String(params[name]) : m))
-  }
-}
-const t = translate(locales.en)
+const t = hooks.t
 /** A `t` that answers keys (and their params) as text, so assertions do not depend on copy. */
 const keyT = (key, params) => (params === undefined ? key : `${key}${JSON.stringify(params)}`)
 
@@ -303,7 +292,7 @@ test('a failed open shows the error with Retry, which opens again', async () => 
   harness.flush()
   await settle()
   const tree = render()
-  assert.match(textOf(tree), new RegExp(locales.en['error.master-unavailable'].slice(0, 20)))
+  assert.match(textOf(tree), new RegExp(hooks.copy['error.master-unavailable'].slice(0, 20)))
   buttonByText(tree, 'Try again').props.onClick()
   render()
   harness.flush()
@@ -418,7 +407,7 @@ test('a failed Confirm shows the localized error and keeps the card actionable',
   buttonByText(render(), 'Confirm').props.onClick()
   await settle()
   const tree = render()
-  assert.match(textOf(tree), new RegExp(locales.en['error.base-busy'].slice(0, 20)))
+  assert.match(textOf(tree), new RegExp(hooks.copy['error.base-busy'].slice(0, 20)))
   assert.equal(done, 0)
   assert.equal(buttonByText(tree, 'Confirm').props.disabled, false)
 })
@@ -436,15 +425,13 @@ for (const [status, label] of [['stale', 'Stale'], ['rejected', 'Rejected'], ['a
   })
 }
 
-test('every known kind shows a localized caption; an unknown kind shows as sent', () => {
+test('every known kind shows an English caption; an unknown kind shows as sent', () => {
   const kinds = { 'milestone-add': 'Add milestone', 'milestone-drop': 'Drop milestone', 'milestone-restore': 'Restore milestone',
     'agent-upsert': 'Create or edit agent', 'agent-remove': 'Remove agent', 'model-map': 'Change model' }
   for (const [kind, caption] of Object.entries(kinds)) {
     const tree = hooks.proposalCard({ proposal: { ...PENDING, kind }, projectId: 'p', onDone() {}, t })
     assert.equal(textOf(walk(tree).find(node => node.props?.className === 'rb-caption rb-master-kind')), caption)
   }
-  const vi = hooks.proposalCard({ proposal: { ...PENDING, kind: 'model-map' }, projectId: 'p', onDone() {}, t: translate(locales.vi) })
-  assert.match(textOf(vi), /Đổi model/)
   const unknown = hooks.proposalCard({ proposal: { ...PENDING, kind: 'future-kind' }, projectId: 'p', onDone() {}, t })
   assert.equal(textOf(walk(unknown).find(node => node.props?.className === 'rb-caption rb-master-kind')), 'future-kind')
 })
@@ -564,7 +551,7 @@ test('a failed re-read after a card closes shows the error', async () => {
   reply('GET /projects/p/master', null, { status: 503, code: 'master-unavailable' })
   walk(pane.render()).find(node => node.type === hooks.proposalCard).props.onDone('a')
   await settle()
-  assert.match(textOf(pane.render()), new RegExp(locales.en['error.master-unavailable'].slice(0, 20)))
+  assert.match(textOf(pane.render()), new RegExp(hooks.copy['error.master-unavailable'].slice(0, 20)))
 })
 
 test('Open in DSH shows an error when the session cannot be opened', async () => {
@@ -647,7 +634,7 @@ test('the built-in master row loads the Master model and maps "not assigned" to 
   assert.deepEqual(calls.at(-1).body, { selection: { kind: 'route', provider: 'ds', model: 'v4' } })
 })
 
-test('a refused master model shows the localized error', async () => {
+test('a refused master model shows the error message', async () => {
   reset()
   reply('GET /projects/p/master', INFO)
   reply('PUT /projects/p/master/model', null, { status: 409, code: 'master-model-unavailable' })
@@ -658,7 +645,7 @@ test('a refused master model shows the localized error', async () => {
   await settle()
   walk(render()).find(node => node.type === hooks.agentModelSelect).props.onChange({ kind: 'route', provider: 'x', model: 'y' })
   await settle()
-  assert.match(textOf(render()), new RegExp(locales.en['error.master-model-unavailable'].slice(0, 20)))
+  assert.match(textOf(render()), new RegExp(hooks.copy['error.master-model-unavailable'].slice(0, 20)))
 })
 
 test('Subagent configuration lists the master row first, even with no project agents', () => {
@@ -666,17 +653,17 @@ test('Subagent configuration lists the master row first, even with no project ag
   const list = walk(panel).find(node => node.type === 'ul')
   assert.ok(list, 'the list renders for the master row')
   assert.equal(list.props.children[0].type, hooks.masterModelRow)
-  assert.match(textOf(panel), new RegExp(locales.en['agents.empty']))
+  assert.match(textOf(panel), new RegExp(hooks.copy['agents.empty']))
 })
 
 /* ── copy ─────────────────────────────────────────────────────────────────── */
 
-test('the master copy exists in en and vi with the same keys, including every master error code', () => {
-  const keys = lang => Object.keys(locales[lang]).filter(key => key.startsWith('master.')).sort()
-  assert.ok(keys('en').length > 10)
-  assert.deepEqual(keys('vi'), keys('en'))
+test('the master copy exists in English copy, including every master error code', () => {
+  const keys = Object.keys(hooks.copy).filter(key => key.startsWith('master.')).sort()
+  assert.ok(keys.length > 10)
+  for (const key of keys) assert.equal(typeof hooks.copy[key], 'string', key)
   for (const code of ['proposal-stale', 'base-busy', 'not-master', 'invalid-master-model', 'master-model-unavailable',
     'master-session-unavailable', 'master-unavailable', 'proposal-closed', 'proposal-invalid', 'unknown-proposal']) {
-    for (const lang of ['en', 'vi']) assert.equal(typeof locales[lang][`error.${code}`], 'string', `${lang} error.${code}`)
+    assert.equal(typeof hooks.copy[`error.${code}`], 'string', `error.${code}`)
   }
 })

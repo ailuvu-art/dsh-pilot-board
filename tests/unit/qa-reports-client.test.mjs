@@ -1,9 +1,8 @@
 /**
  * Unit tests for the M5.1 QA reports UI (client/650-qa-reports.js): the
- * controller, report and evidence rendering in en and vi, superseded
- * evidence, and the task card section. The bundle loads through a stub module
- * loader and a stub `react` whose hooks return their initial value, as in
- * kanban.test.mjs.
+ * controller, report and evidence rendering, superseded evidence, and the task
+ * card section. The bundle loads through a stub module loader and a stub
+ * `react` whose hooks return their initial value, as in kanban.test.mjs.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -13,10 +12,6 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const source = readFileSync(resolve(root, 'client.js'), 'utf8')
-const locales = {
-  en: JSON.parse(readFileSync(resolve(root, 'locale/en.json'), 'utf8')),
-  vi: JSON.parse(readFileSync(resolve(root, 'locale/vi.json'), 'utf8')),
-}
 
 function createElement(type, props, ...children) {
   const flat = children.flat(Infinity).filter(child => child !== null && child !== undefined && typeof child !== 'boolean')
@@ -41,15 +36,6 @@ const face = registered.factory((specifier) => {
   throw new Error(`unexpected module request: ${specifier}`)
 })
 const hooks = face.testHooks()
-
-/** `t` over a dictionary, with `{name}` interpolation; a missing key fails. */
-function translate(dict) {
-  return (key, params) => {
-    const template = dict[key]
-    assert.notEqual(template, undefined, `missing copy key ${key}`)
-    return params === undefined ? template : template.replace(/\{(\w+)\}/g, (m, name) => (name in params ? String(params[name]) : m))
-  }
-}
 
 function walk(node, out = []) {
   if (Array.isArray(node)) {
@@ -134,29 +120,29 @@ test('the QA controller lists reports and loads each evidence item once', async 
   } finally { globalThis.fetch = oldFetch }
 })
 
-test('a report shows its verdict, standing, commit and build, and each result with its evidence (en and vi)', () => {
-  for (const locale of ['en', 'vi']) {
-    const t = translate(locales[locale])
-    const state = { ...hooks.emptyQaReports('p'), list: [reportB(), reportA()] }
-    const old = deep(hooks.qaReport({ report: reportA(), state, controls: {}, reports: state.list, t }))
-    const text = textOf(old)
-    assert.ok(text.includes(QA_A) && text.includes(SHA_A), 'report ID and full commit')
-    assert.match(text, locale === 'en' ? /Failed.*Superseded by bbbbbbb.*Commit aaaaaaa.*Build build A/s : /Không đạt.*Đã được thay bằng bbbbbbb.*Commit aaaaaaa.*Bản build build A/s)
-    assert.match(text, locale === 'en' ? /Pass.*login works.*Fail.*errors are shown.*No message.*Not checked.*works offline/s : /Đạt.*login works.*Không đạt.*errors are shown.*Chưa kiểm tra.*works offline/s)
-    const open = buttonsOf(old).map(node => textOf(node))
-    assert.deepEqual(open, locale === 'en'
-      ? ['Open evidence: npm test log', 'Open evidence: Error state capture', 'Open evidence: Why not checked']
-      : ['Mở bằng chứng: npm test log', 'Mở bằng chứng: Error state capture', 'Mở bằng chứng: Why not checked'], 'every result opens its evidence')
-    const latest = textOf(deep(hooks.qaReport({ report: reportB(), state, controls: {}, reports: state.list, t })))
-    assert.match(latest, locale === 'en' ? /Passed.*Latest/s : /Đạt.*Mới nhất/s)
-    assert.equal(/Superseded|thay bằng/.test(latest), false)
-    const section = hooks.qaSection({ reports: state.list, open: false, onToggle() {}, state, controls: {}, t })
-    assert.match(textOf(section), locale === 'en' ? /QA reports \(2\)/ : /Báo cáo QA \(2\)/)
-  }
+test('a report shows its verdict, standing, commit and build, and each result with its evidence', () => {
+  const t = hooks.t
+  const state = { ...hooks.emptyQaReports('p'), list: [reportB(), reportA()] }
+  const old = deep(hooks.qaReport({ report: reportA(), state, controls: {}, reports: state.list, t }))
+  const text = textOf(old)
+  assert.ok(text.includes(QA_A) && text.includes(SHA_A), 'report ID and full commit')
+  assert.match(text, /Failed.*Superseded by bbbbbbb.*Commit aaaaaaa.*Build build A/s)
+  assert.match(text, /Pass.*login works.*Fail.*errors are shown.*No message.*Not checked.*works offline/s)
+  const open = buttonsOf(old).map(node => textOf(node))
+  assert.deepEqual(open, [
+    'Open evidence: npm test log',
+    'Open evidence: Error state capture',
+    'Open evidence: Why not checked',
+  ], 'every result opens its evidence')
+  const latest = textOf(deep(hooks.qaReport({ report: reportB(), state, controls: {}, reports: state.list, t })))
+  assert.match(latest, /Passed.*Latest/s)
+  assert.equal(/Superseded/.test(latest), false)
+  const section = hooks.qaSection({ reports: state.list, open: false, onToggle() {}, state, controls: {}, t })
+  assert.match(textOf(section), /QA reports \(2\)/)
 })
 
 test('opened evidence names its own report and commit, and an older report says it is superseded', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const list = [reportB(), reportA()]
   const item = ref(EV_LOG, 'npm test log')
   const stateWith = entry => ({ ...hooks.emptyQaReports('p'), list, evidence: new Map([[item.id, entry]]) })
@@ -194,7 +180,7 @@ test('opened evidence names its own report and commit, and an older report says 
 })
 
 test('a task card lists only its own QA reports', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const qa = { state: { ...hooks.emptyQaReports('p'), list: [reportB(), reportA(), { ...reportB(), id: 'other', taskId: 'M1.2' }] }, controls: {} }
   const task = { id: 'M1.1', title: 'Login', description: '', doneWhen: 'login works', depends: [], status: 'in_progress', claim: null, lastSummary: null, timeline: [] }
   const card = hooks.taskCard({ task, handlers: { qaReports: qa }, now: 1, t })

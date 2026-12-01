@@ -1,5 +1,0 @@
-{
-  "removed.title": "Nhiệm vụ đã gỡ",
-  "removed.hint": "Các nhiệm vụ mà sổ vẫn theo dõi nhưng ROADMAP.md không còn liệt kê.",
-  "removed.release": "Thu hồi nhiệm vụ {id}"
-}

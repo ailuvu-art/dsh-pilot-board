@@ -2,7 +2,7 @@
  * Unit tests for the M9.1 Kanban board (client.js): the column rules from
  * docs/superpowers/specs/2026-11-29-kanban-board-design.md, the filters
  * (search, milestone chips, collapsed Done), the card flags, the drawer's
- * reuse of the existing task controls, and the en/vi copy.
+ * reuse of the existing task controls, and the English copy.
  *
  * The bundle loads through a stub module loader and a stub `react` whose
  * hooks return their initial value, as in client.test.mjs.
@@ -15,10 +15,6 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const source = readFileSync(resolve(root, 'client.js'), 'utf8')
-const locales = {
-  en: JSON.parse(readFileSync(resolve(root, 'locale/en.json'), 'utf8')),
-  vi: JSON.parse(readFileSync(resolve(root, 'locale/vi.json'), 'utf8')),
-}
 
 function createElement(type, props, ...children) {
   const flat = children.flat(Infinity).filter(child => child !== null && child !== undefined && typeof child !== 'boolean')
@@ -43,16 +39,7 @@ const face = registered.factory((specifier) => {
   throw new Error(`unexpected module request: ${specifier}`)
 })
 const hooks = face.testHooks()
-
-/** `t` over the English copy, with `{name}` interpolation; a missing key fails. */
-function translate(dict) {
-  return (key, params) => {
-    const template = dict[key]
-    assert.notEqual(template, undefined, `missing copy key ${key}`)
-    return params === undefined ? template : template.replace(/\{(\w+)\}/g, (m, name) => (name in params ? String(params[name]) : m))
-  }
-}
-const t = translate(locales.en)
+const t = hooks.t
 
 function walk(node, out = []) {
   if (Array.isArray(node)) {
@@ -420,8 +407,7 @@ test('compact Open full board: a refused selectPanel is reported, never thrown',
     onOpenFull: () => { throw new Error('layout.selectPanel: main panel "dsh-roadmap-board" is not registered') } })
   const open = expand(board).find(node => node.type === 'button' && node.props['aria-label'] === 'Open full board')
   assert.doesNotThrow(() => open.props.onClick())
-  assert.equal(locales.en['error.open-board-failed'], 'Could not open the full board.')
-  assert.equal(typeof locales.vi['error.open-board-failed'], 'string')
+  assert.equal(hooks.copy['error.open-board-failed'], 'Could not open the full board.')
   hooks.clear()
 })
 
@@ -487,17 +473,16 @@ test('the attention strip counts only questions on tasks the board shows', () =>
 
 /* ── copy and colours ─────────────────────────────────────────────────────── */
 
-test('every kanban string exists in en and vi with the same placeholders', () => {
-  const keys = Object.keys(locales.en).filter(key => key.startsWith('kanban.'))
+test('every kanban string exists in English copy', () => {
+  const keys = Object.keys(hooks.copy).filter(key => key.startsWith('kanban.'))
   assert.ok(keys.length >= 30)
-  const placeholders = value => [...String(value).matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort()
   for (const key of keys) {
-    assert.equal(typeof locales.vi[key], 'string', `vi ${key}`)
-    assert.deepEqual(placeholders(locales.vi[key]), placeholders(locales.en[key]), key)
+    assert.equal(typeof hooks.copy[key], 'string', key)
+    assert.notEqual(hooks.copy[key].trim(), '', key)
   }
-  for (const key of source.matchAll(/t\('(kanban\.[\w.]+)'/g)) assert.ok(key[1] in locales.en, `${key[1]} in en`)
+  for (const key of source.matchAll(/t\('(kanban\.[\w.]+)'/g)) assert.ok(key[1] in hooks.copy, `${key[1]} in copy`)
   for (const column of hooks.kanbanColumns()) {
-    assert.ok(`kanban.column.${column}` in locales.vi && `kanban.hint.${column}` in locales.vi, column)
+    assert.ok(`kanban.column.${column}` in hooks.copy && `kanban.hint.${column}` in hooks.copy, column)
   }
 })
 

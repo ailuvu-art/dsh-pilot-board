@@ -1,12 +1,10 @@
 /**
  * Unit tests: the browser half loads through the module loader, registers the
- * `roadmap-board` tab, its body/title slots and the `roadmapBoard` locale, and
- * keeps the bundle within the SPEC §8 rules (tokens only, en/vi parity).
+ * `roadmap-board` tab and its body/title/main slots with inline English copy,
+ * and keeps the bundle within the SPEC §8 rules (tokens only, no HTML sinks).
  *
- * The bundle is a plain script for the module loader (not an ES module), and it
- * reads its English and Vietnamese dictionaries out of its own source
- * (a client cannot load JSON assets). Loading it here the same way the page
- * does makes the dictionary extraction part of the test.
+ * The bundle is a plain script for the module loader (not an ES module) with
+ * inline English copy.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -186,10 +184,8 @@ const face = registered.factory((specifier) => {
 /* ── helpers over the rendered element tree ───────────────────────────────── */
 
 const CSS = read('client.js')
-const locales = {
-  en: JSON.parse(read('locale/en.json')),
-  vi: JSON.parse(read('locale/vi.json')),
-}
+const hooks = face.testHooks()
+const t = hooks.t
 
 /** Every element of a tree, depth first. */
 function walk(node, out = []) {
@@ -219,23 +215,6 @@ function textOf(node, depth = 0) {
   return textOf(node.props?.children, depth + 1)
 }
 
-/** The dictionary a registered locale answers with. */
-function dictFor(registrations, locale) {
-  const entry = registrations.find(call => call.ns === 'roadmapBoard')
-  assert.ok(entry !== undefined, 'roadmapBoard copy is registered')
-  return entry.dicts[locale]
-}
-
-/** A `t` bound to one locale (the locale service's `{name}` interpolation). */
-function translate(dict) {
-  return (key, params) => {
-    const template = dict[key]
-    assert.notEqual(template, undefined, `missing copy key ${key}`)
-    if (params === undefined) return template
-    return template.replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match))
-  }
-}
-
 /* ── the face ─────────────────────────────────────────────────────────────── */
 
 test('the face exports apply, inject, and the test hooks, at module level', () => {
@@ -244,13 +223,12 @@ test('the face exports apply, inject, and the test hooks, at module level', () =
   assert.equal(typeof face.apply, 'function')
   assert.equal(typeof face.testHooks().renderSnapshot, 'function')
   // uiWorkspace is NOT injected: a missing service would hold activation.
-  assert.deepEqual(face.inject, ['slots', 'locale', 'sidebarRightTabs', 'layout'])
+  assert.deepEqual(face.inject, ['slots', 'sidebarRightTabs', 'layout'])
 })
 
-test('apply registers the tab type, both slots, and the locale', () => {
+test('apply registers the tab type and slots with inline English copy', () => {
   const tabs = []
   const slots = []
-  const locales = []
   const effects = []
   const opened = []
   const ctx = {
@@ -258,15 +236,6 @@ test('apply registers the tab type, both slots, and the locale', () => {
       effects.push(label)
       const dispose = fn()
       return typeof dispose === 'function' ? dispose : () => {}
-    },
-    locale: {
-      register(ns, dicts) {
-        locales.push({ ns, dicts })
-        return () => {}
-      },
-      bind(ns) {
-        return (key) => `${ns}:${key}`
-      },
     },
     sidebarRightTabs: { register: (definition) => { tabs.push(definition); return () => {} } },
     slots: {
@@ -282,46 +251,37 @@ test('apply registers the tab type, both slots, and the locale', () => {
   }
   face.apply(ctx)
 
-  // Tab type: unique id, the road map kind, a guide entry, a translated title.
+  // Tab type: unique id, the road map kind, a guide entry, an English title.
   assert.equal(tabs.length, 1)
   const tab = tabs[0]
   assert.equal(tab.id, 'dsh-roadmap-board')
   assert.equal(tab.kind, 'roadmap-board')
   assert.equal(tab.priority, 'extension')
   assert.equal(tab.keepMounted, true)
-  assert.equal(tab.title(''), 'roadmapBoard:tab.title')
+  assert.equal(tab.title(''), 'Roadmap')
   assert.equal(tab.guide.length, 1)
-  assert.equal(tab.guide[0].title(), 'roadmapBoard:tab.guide')
-  assert.equal(tab.guide[0].description(), 'roadmapBoard:tab.guideDescription')
+  assert.equal(tab.guide[0].title(), 'Roadmap board')
+  assert.equal(tab.guide[0].description(), hooks.copy['tab.guideDescription'])
 
-  // Locale: one namespace, en + vi only, the same key sets.
-  assert.equal(locales.length, 1)
-  assert.equal(locales[0].ns, 'roadmapBoard')
-  assert.deepEqual(Object.keys(locales[0].dicts).sort(), ['en', 'vi'])
-  assert.deepEqual(Object.keys(locales[0].dicts.en).sort(), Object.keys(locales[0].dicts.vi).sort())
-  assert.equal(locales[0].dicts.en['tab.title'], 'Roadmap')
-  assert.equal(locales[0].dicts.vi['tab.title'], 'Lộ trình')
-
-  // Slots: the body and the live title, both keyed by the tab id.
+  // Slots: the body and the live title, both keyed by the tab id, without a locale namespace.
   assert.deepEqual(slots.map(slot => slot.name), [
     'sidebar.right.pane.tab', 'roadmap.task.conversation.sidebar', 'sidebar.right.pane.tab.title',
     'main', 'roadmap.task.conversation', 'sidebar.panellist',
   ])
   for (const slot of slots.filter(slot => ['sidebar.right.pane.tab', 'sidebar.right.pane.tab.title', 'main'].includes(slot.name))) {
     assert.equal(slot.key, 'dsh-roadmap-board')
-    assert.equal(slot.locale, 'roadmapBoard')
+    assert.equal('locale' in slot, false)
     assert.equal(typeof slot.component, 'function')
   }
   // M9.1: the Kanban panel's left-sidebar entry addresses the `main` key by the same id.
   const entry = slots.find(slot => slot.name === 'sidebar.panellist')
   assert.equal(entry.id, 'dsh-roadmap-board')
-  assert.equal(entry.locale, 'roadmapBoard')
-  assert.equal(entry.label(), 'roadmapBoard:kanban.panel')
+  assert.equal('locale' in entry, false)
+  assert.equal(entry.label(), 'Roadmap board')
   assert.equal(typeof entry.component, 'function')
 
   // Every registration rides an effect so an unload removes it.
   assert.ok(effects.includes('roadmap-board: tab type'))
-  assert.ok(effects.includes('roadmap-board: copy'))
 
   // A stylesheet is injected once, token-coloured only.
   assert.equal(created.length, 1)
@@ -333,12 +293,12 @@ test('apply registers the tab type, both slots, and the locale', () => {
   // The body renders while the first frame is pending (no Host round-trip yet).
   const body = slots[0].component({ sessionId: 's1' })
   const bodyText = textOf(body)
-  assert.match(bodyText, /roadmapBoard:tab.title|roadmapBoard:loading/)
+  assert.match(bodyText, /Roadmap|Loading the board/)
   assert.equal(streams.length, 0, 'no stream before the mount effect runs')
 
-  // The title follows the 't' binding the locale gave apply().
+  // The title uses the inline English `t` directly.
   const title = slots.find(slot => slot.name === 'sidebar.right.pane.tab.title').component({ sessionId: 's1' })
-  assert.match(textOf(title), /roadmapBoard:tab.title/)
+  assert.match(textOf(title), /Roadmap/)
 
   // Claimant navigation is only called through the lazily resolved service.
   assert.deepEqual(opened, [])
@@ -394,7 +354,6 @@ function applyWith(ctx) {
   const slots = []
   const services = {
     effect: (fn) => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
-    locale: { register: () => () => {}, bind: () => (key) => key },
     sidebarRightTabs: { register: () => () => {} },
     slots: {
       inject: (name, callback) => { callback(); return () => {} },
@@ -512,7 +471,6 @@ test('a shell without uiWorkspace or sidebarRightTabs still activates', () => {
   const slots = []
   const ctx = {
     effect: (fn) => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
-    locale: { register: () => () => {}, bind: () => (key) => key },
     slots: {
       inject: (name, callback) => { callback(); return () => {} },
       register: (options, component) => { slots.push({ ...options, component }); return () => {} },
@@ -525,63 +483,19 @@ test('a shell without uiWorkspace or sidebarRightTabs still activates', () => {
 
 /* ── copy ─────────────────────────────────────────────────────────────────── */
 
-test('locale/en.json and locale/vi.json carry identical key sets', () => {
-  const enKeys = Object.keys(locales.en).sort()
-  const viKeys = Object.keys(locales.vi).sort()
-  assert.deepEqual(viKeys, enKeys)
-  for (const key of enKeys) {
-    if (key === 'meta') continue // directory metadata, checked below
-    assert.equal(typeof locales.en[key], 'string', `en.${key}`)
-    assert.equal(typeof locales.vi[key], 'string', `vi.${key}`)
-    assert.notEqual(locales.en[key].trim(), '', `en.${key} is empty`)
-    assert.notEqual(locales.vi[key].trim(), '', `vi.${key} is empty`)
+test('COPY is a frozen table of non-empty English strings and t interpolates {name} placeholders', () => {
+  assert.equal(Object.isFrozen(hooks.copy), true)
+  const keys = Object.keys(hooks.copy)
+  assert.ok(keys.length > 300)
+  for (const key of keys) {
+    assert.equal(typeof hooks.copy[key], 'string', key)
+    assert.notEqual(hooks.copy[key].trim(), '', `${key} is empty`)
   }
-  // Directory metadata for the plugin manager, not a runtime key.
-  for (const locale of ['en', 'vi']) {
-    assert.equal(typeof locales[locale].meta?.title, 'string')
-    assert.ok(String(locales[locale].meta?.title).length > 0)
-  }
+  assert.equal(hooks.t('kanban.inboxCount', { count: 3 }), 'Inbox (3)')
+  assert.equal(hooks.t('kanban.inboxCount', { count: null }), 'Inbox ()')
+  assert.equal(hooks.t('integrate.qaCounts', { passed: 4, total: 5 }), '4/5 criteria passed')
+  assert.equal(hooks.t('unknown.key'), 'unknown.key')
 })
-
-test('the en/vi placeholders match key by key', () => {
-  const placeholders = (value) => [...String(value).matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort()
-  for (const key of Object.keys(locales.en)) {
-    if (key.startsWith('meta.')) continue
-    assert.deepEqual(placeholders(locales.vi[key]), placeholders(locales.en[key]), key)
-  }
-})
-
-test('locale files match the dictionaries the bundle ships', () => {
-  // Inline dictionaries (dsh-working-note shape) vs the JSON copies: the test
-  // imports the bundle's own `enDict`/`viDict` through its loader stub.
-  const registeredCopy = []
-  const ctx = {
-    effect: (fn) => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
-    locale: {
-      register: (ns, dicts) => { registeredCopy.push(dicts); return () => {} },
-      bind: () => (key) => key,
-    },
-    sidebarRightTabs: { register: () => () => {} },
-    slots: { inject: (name, callback) => { callback(); return () => {} }, register: () => () => {} },
-  }
-  loadFresh().apply(ctx)
-  assert.equal(registeredCopy.length, 1)
-  for (const locale of ['en', 'vi']) {
-    const fromJson = Object.fromEntries(Object.entries(locales[locale]).filter(([key]) => key !== 'meta'))
-    assert.deepEqual(registeredCopy[0][locale], fromJson, locale)
-  }
-})
-
-/** Load another copy of the bundle (same global stubs) and return its face. */
-function loadFresh() {
-  let entry
-  globalThis.window = { __ModuleLoader__: { load: (value) => { entry = value } } }
-  new Function(clientSource)()
-  return entry.factory((specifier) => {
-    if (specifier === 'react') return stubReact
-    throw new Error(`unexpected module request: ${specifier}`)
-  })
-}
 
 /* ── colours and strings ──────────────────────────────────────────────────── */
 
@@ -604,8 +518,7 @@ test('client.js uses no colour literals outside the alias tokens', () => {
 })
 
 test('the copy is inline; the bundle never reads its own <script> tag', () => {
-  // dsh-working-note shape: `const DICT = { en: enDict(), vi: viDict() }`.
-  assert.match(clientSource, /const DICT = \{ en: enDict\(\)/, 'inline dictionaries')
+  assert.match(clientSource, /const COPY = Object\.freeze\(\{/, 'inline English copy')
   assert.equal(clientSource.includes('currentScript'), false, 'no document.currentScript')
   assert.equal(clientSource.includes('new Function'), false, 'no source evaluation at runtime')
 })
@@ -705,7 +618,7 @@ test('a 415 is reported by code, so the UI can label it', async () => {
     assert.equal(outcome.error.status, 415)
     assert.equal(outcome.error.code, 'unsupported-media-type')
     // The UI has copy for unknown codes too: it never renders a raw stack.
-    assert.equal(translate(locales.en)('error.unknown', { code: outcome.error.code }), 'Something went wrong (unsupported-media-type).')
+    assert.equal(hooks.t('error.unknown', { code: outcome.error.code }), 'Something went wrong (unsupported-media-type).')
   } finally {
     globalThis.fetch = defaultFetch
   }
@@ -713,9 +626,6 @@ test('a 415 is reported by code, so the UI can label it', async () => {
 })
 
 /* ── helpers and the rendered board ───────────────────────────────────────── */
-
-const t = translate(locales.en)
-const hooks = face.testHooks()
 
 /** A BoardView with every shape the UI branches on (SPEC §9). */
 const VIEW = {
@@ -825,11 +735,9 @@ test('pure helpers describe the board', () => {
   assert.deepEqual(hooks.timelineOfTask(VIEW.milestones[0].tasks[0]).map(event => event.seq), [3, 2, 1])
 })
 
-test('the board renders a full BoardView without throwing, in every locale', () => {
-  for (const locale of ['en', 'vi']) {
-    const count = hooks.renderSnapshot(VIEW, translate(locales[locale]))
-    assert.ok(count > 40, `${locale}: rendered ${count} elements`)
-  }
+test('the board renders a full BoardView without throwing', () => {
+  const count = hooks.renderSnapshot(VIEW)
+  assert.ok(count > 40, `rendered ${count} elements`)
   assert.equal(hooks.snapshot('render-session').view.title, 'Demo project')
 })
 
@@ -941,7 +849,6 @@ function mountHarness({ get } = {}) {
       }
       return () => {}
     },
-    locale: { register: () => () => {}, bind: () => (key) => key },
     sidebarRightTabs: { register: () => () => {} },
     slots: {
       inject: (name, callback) => { callback(); return () => {} },
@@ -1131,34 +1038,6 @@ test('uiWorkspace is only found through ctx.get, never rejects', async () => {
   const result = await card.props.handlers.openSession('sess-claimant-1')
   assert.deepEqual(result, { ok: false, code: 'no-workspace' })
   face.testHooks().reset('s-get')
-})
-
-/* ── 5. locale collision still translates ─────────────────────────────────── */
-
-test('a locale collision still yields bound translations', () => {
-  const slots = []
-  const registered = []
-  const ctx = {
-    effect: (fn) => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
-    locale: {
-      register: () => { throw new Error('locale namespace "roadmapBoard" already has locale "en"') },
-      bind: (ns) => {
-        registered.push(ns)
-        return (key) => `bound:${key}`
-      },
-    },
-    sidebarRightTabs: { register: () => () => {} },
-    slots: {
-      inject: (name, callback) => { callback(); return () => {} },
-      register: (options, component) => { slots.push({ ...options, component }); return () => {} },
-    },
-  }
-  face.apply(ctx)
-  // The collision is swallowed, but the binding is real (not a key echo).
-  assert.deepEqual(registered, ['roadmapBoard'], 'bind() is called even after the collision')
-  const title = slots.find(slot => slot.name === 'sidebar.right.pane.tab.title').component({ sessionId: 's-locale' })
-  assert.match(textOf(title), /bound:tab\.title/)
-  face.testHooks().reset('s-locale')
 })
 
 /* ── 6. retry keeps the resolution mode ───────────────────────────────────── */
@@ -1366,11 +1245,11 @@ function startView(claimSessionId = 'sess-other') {
  * through renderSnapshot with `capabilities`, in `dict`'s language.
  */
 function startCard(taskId, {
-  capabilities = { start: true }, claimSessionId, dict = locales.en, sessionId = 'render-session',
+  capabilities = { start: true }, claimSessionId, sessionId = 'render-session',
   view = startView(claimSessionId), picked = null,
 } = {}) {
-  const tr = translate(dict)
-  const slots = applyWith({ locale: { register: () => () => {}, bind: () => tr } })
+  const tr = hooks.t
+  const slots = applyWith({})
   hooks.renderSnapshot(view, tr, sessionId, null, undefined, capabilities)
   let board = projectTools(slots[0].component({ sessionId }))
   if (picked !== null) {
@@ -1465,7 +1344,7 @@ test('a removed task does not count as the Session\'s claim', () => {
 })
 
 test('the start notice names the task and session, or the kickoff failure code', () => {
-  const tr = translate(locales.en)
+  const tr = hooks.t
   const params = []
   hooks.startNotice((key, value) => { params.push([key, value]); return '' }, 'M1.1', { sessionId: 's-new', kickoff: { ok: true } })
   assert.equal(params[0][0], 'task.started')
@@ -1475,12 +1354,6 @@ test('the start notice names the task and session, or the kickoff failure code',
     'Claimed, but the kickoff message was not delivered (session-busy)')
   assert.equal(hooks.startNotice(tr, 'M1.1', { sessionId: 's-new', kickoff: { ok: false } }),
     'Claimed, but the kickoff message was not delivered (error)')
-})
-
-test('the vi board labels the controls in Vietnamese', () => {
-  const tree = startCard('M1.1', { dict: locales.vi })
-  assert.ok(buttonNamed(tree, 'Bắt đầu') !== undefined)
-  assert.ok(buttonNamed(tree, 'Nhận tại đây') !== undefined)
 })
 
 test('start POSTs { projectId, mode } to /tasks/:id/start', async () => {
@@ -1543,10 +1416,9 @@ test('a start error keeps the Host code, and every start code has copy', async (
     globalThis.fetch = defaultFetch
   }
   for (const code of ['worktree-exists', 'session-busy', 'session-archived', 'start-unavailable', 'unknown-session', 'start-failed', 'not-a-project']) {
-    for (const locale of ['en', 'vi']) assert.equal(typeof locales[locale][`error.${code}`], 'string', `${locale} error.${code}`)
+    assert.equal(typeof hooks.copy[`error.${code}`], 'string', `error.${code}`)
   }
-  assert.equal(locales.en['error.start-failed'], 'Starting failed; any created worktree or session was kept.')
-  assert.equal(locales.vi['error.start-failed'], 'Bắt đầu thất bại; worktree hoặc phiên đã tạo vẫn được giữ.')
+  assert.equal(hooks.copy['error.start-failed'], 'Starting failed; any created worktree or session was kept.')
   hooksNow.reset()
 })
 
@@ -1633,9 +1505,8 @@ test('opening the started session retries while the client does not list it yet'
 
 test('Start opens the new session; Claim here claims in this session without navigating', async () => {
   const opened = []
-  const tr = translate(locales.en)
+  const tr = hooks.t
   const slots = applyWith({
-    locale: { register: () => () => {}, bind: () => tr },
     get: (name) => (name === 'uiWorkspace' ? { openSession: (target) => { opened.push(target) } } : undefined),
   })
   hooks.renderSnapshot(startView(), tr, 'render-session', null, undefined, { start: true })
@@ -1672,7 +1543,7 @@ const savedQuestion = (status, acknowledgment) => ({
 const jsonResponse = (body) => ({ ok: true, json: async () => body })
 
 function attentionTree(questions, index = new Map()) {
-  const t = translate(locales.en)
+  const t = hooks.t
   const board = hooks.board({ sessionId: 's-attention-render', t })
   hooks.seedView(hooks.store('s-attention-render'), startView())
   const section = findComponent(board, 'AttentionSection')
@@ -1907,7 +1778,7 @@ test('a different concurrently saved reply preserves a recoverable unsent draft 
     assert.equal(state.drafts.get(openQuestion.id), 'My different answer')
     assert.equal(state.errors.get(openQuestion.id)?.code, 'reply-conflict')
     await controls.submit(openQuestion.id, 'retry')
-    const tree = hooks.attentionContent({ index: new Map(), t: translate(locales.en), state, controls })
+    const tree = hooks.attentionContent({ index: new Map(), t: hooks.t, state, controls })
     const preserved = walk(tree).find(node => node.type === 'textarea' && node.props.readOnly)
     assert.equal(preserved?.props.value, 'My different answer')
     assert.match(textOf(tree), /Saved reply: Option A/)
@@ -2024,7 +1895,7 @@ test('a stale decision keeps the reason, shows the conflict, and re-reads the ne
     assert.equal(state.drafts.get(PLAN2), 'Old view reason')
     assert.equal(state.list[0].decision.version, 1, 'the newer decision is shown')
     assert.equal(state.pending, null)
-    const t = translate(locales.en)
+    const t = hooks.t
     const tree = hooks.revisionRow({ row: state.list[0], expanded: true, onToggle() {}, state, controls, t })
     assert.match(textOf(tree), /The decision changed since you loaded it/)
     controls.dispose()
@@ -2032,7 +1903,7 @@ test('a stale decision keeps the reason, shows the conflict, and re-reads the ne
 })
 
 test('an open revision shows its ID, content, decision history with reasons, and the decision form', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const history = [
     { version: 1, decision: 'request-changes', reason: 'Split step 2.', actor: 'human', at: 1 },
     { version: 2, decision: 'approve', reason: null, actor: 'human', at: 2 },
@@ -2057,7 +1928,7 @@ test('an open revision shows its ID, content, decision history with reasons, and
 })
 
 test('the revision section counts revisions awaiting a decision and offers Compare for two of a type', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const list = [summary(SPEC1, 'spec', 1, decidedView(SPEC1, [{ version: 1, decision: 'approve', reason: null, actor: 'human', at: 1 }])), summary(PLAN1, 'plan', 1), summary(PLAN2, 'plan', 2)]
   const groups = hooks.revisionGroups(list, 'M1.1')
   const state = revisionState({ list })
@@ -2070,7 +1941,7 @@ test('the revision section counts revisions awaiting a decision and offers Compa
 })
 
 test('Compare defaults to the previous and latest revision and shows the line diff', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const rows = [summary(PLAN1, 'plan', 1), summary(PLAN2, 'plan', 2)]
   const contents = new Map([[PLAN1, { content: '# Steps\n- a' }], [PLAN2, { content: '# Steps\n- a\n- b' }]])
   const picks = []
@@ -2090,20 +1961,17 @@ test('Compare defaults to the previous and latest revision and shows the line di
   assert.match(textOf(same), /Pick two different revisions/)
 })
 
-test('a task card shows its revisions only when the board has some for it, in every locale', () => {
-  for (const locale of ['en', 'vi']) {
-    const t = translate(locales[locale])
-    const task = { id: 'M1.1', title: 'One', status: 'in_progress', depends: [], timeline: [] }
-    const state = revisionState({ list: [summary(SPEC1, 'spec', 1), summary(PLAN1, 'plan', 1)] })
-    const card = hooks.taskCard({ task, index: new Map(), now: 0, handlers: { revisions: { state, controls: {} } }, t })
-    const section = walk(card).find(node => node.type?.name === 'RevisionSection')
-    assert.ok(section, locale)
-    assert.equal(section.props.groups.length, 2)
-    const view = hooks.revisionSection({ ...section.props, open: true, onToggle() {} })
-    assert.match(textOf(view), locale === 'en' ? /Spec.*Plan/s : /Đặc tả.*Kế hoạch/s)
-    const none = hooks.taskCard({ task: { ...task, id: 'M1.2' }, index: new Map(), now: 0, handlers: { revisions: { state, controls: {} } }, t })
-    assert.equal(walk(none).some(node => node.type?.name === 'RevisionSection'), false)
-  }
+test('a task card shows its revisions only when the board has some for it', () => {
+  const task = { id: 'M1.1', title: 'One', status: 'in_progress', depends: [], timeline: [] }
+  const state = revisionState({ list: [summary(SPEC1, 'spec', 1), summary(PLAN1, 'plan', 1)] })
+  const card = hooks.taskCard({ task, index: new Map(), now: 0, handlers: { revisions: { state, controls: {} } }, t: hooks.t })
+  const section = walk(card).find(node => node.type?.name === 'RevisionSection')
+  assert.ok(section)
+  assert.equal(section.props.groups.length, 2)
+  const view = hooks.revisionSection({ ...section.props, open: true, onToggle() {} })
+  assert.match(textOf(view), /Spec.*Plan/s)
+  const none = hooks.taskCard({ task: { ...task, id: 'M1.2' }, index: new Map(), now: 0, handlers: { revisions: { state, controls: {} } }, t: hooks.t })
+  assert.equal(walk(none).some(node => node.type?.name === 'RevisionSection'), false)
 })
 
 test('a refresh asked for during a list read reads once more afterwards', async () => {
@@ -2130,7 +1998,7 @@ test('a refresh asked for during a list read reads once more afterwards', async 
 })
 
 test('without decision storage a revision shows no usable decision form', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const row = summary(PLAN1, 'plan', 1, null)
   const tree = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: revisionState({ list: [row], drafts: new Map([[PLAN1, 'why']]) }), controls: {}, t })
   assert.equal(buttonNamed(tree, 'Approve Plan v1').props.disabled, true)
@@ -2138,7 +2006,7 @@ test('without decision storage a revision shows no usable decision form', () => 
 })
 
 test('only the pending decision button reads Saving…', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const row = summary(PLAN1, 'plan', 1)
   const tree = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: revisionState({ list: [row], pending: PLAN1, pendingDecision: 'request-changes' }), controls: {}, t })
   assert.ok(buttonNamed(tree, 'Approve Plan v1'))
@@ -2223,7 +2091,7 @@ test('a refused feedback keeps the draft and shows the error', async () => {
     assert.equal(state.feedbackErrors.get(PLAN1).code, 'unknown-artifact')
     assert.equal(state.feedbackDrafts.get(PLAN1), 'About the mockup')
     assert.equal(state.pendingFeedback, null)
-    const t = translate(locales.en)
+    const t = hooks.t
     const tree = hooks.revisionAttachments({ row: state.list[0], label: 'Spec v2', state, controls, t })
     assert.match(textOf(tree), /That artifact is not on this revision\./)
     controls.dispose()
@@ -2231,41 +2099,38 @@ test('a refused feedback keeps the draft and shows the error', async () => {
 })
 
 test('an open revision shows its own artifacts and feedback; the next revision shows none', () => {
-  for (const locale of ['en', 'vi']) {
-    const t = translate(locales[locale])
-    const v1 = {
-      ...summary(SPEC1, 'spec', 1),
-      artifacts: [artifactSummary(ART1, SPEC1)],
-      feedback: [feedbackEntry(FB1, SPEC1, { artifactId: ART1, text: 'Move the button.' }), feedbackEntry('66666666-6666-4666-8666-666666666666', SPEC1, { at: 1_700_000_000_300 })],
-    }
-    const v2 = { ...summary(PLAN1, 'spec', 2), artifacts: [], feedback: [] }
-    const state = revisionState({ list: [v1, v2], artifacts: new Map([[ART1, { content: '<b>raw</b>' }]]) })
-    const open1 = deep(hooks.revisionRow({ row: v1, expanded: true, onToggle() {}, state, controls: {}, t }))
-    const text1 = textOf(open1)
-    assert.ok(text1.includes(ART1), 'the full artifact ID is shown')
-    assert.match(text1, locale === 'en' ? /HTML mockup/ : /Mockup HTML/)
-    assert.match(text1, /Login mockup/)
-    assert.ok(text1.indexOf('Needs an error state.') < text1.indexOf('Move the button.'), 'newest feedback first')
-    assert.match(text1, locale === 'en' ? /On Login mockup/ : /Về Login mockup/)
-    assert.ok(walk(open1).some(node => node.props?.['data-feedback-id'] === FB1))
-    const select = walk(open1).find(node => node.type === 'select')
-    assert.deepEqual(walk(select).filter(node => node.type === 'option').map(node => node.props.value), ['', ART1])
-    const closed1 = hooks.revisionRow({ row: v1, expanded: false, onToggle() {}, state, controls: {}, t })
-    assert.match(textOf(closed1), locale === 'en' ? /Artifacts: 1.*Feedback: 2/s : /Bản thiết kế: 1.*Góp ý: 2/s)
-
-    const open2 = deep(hooks.revisionRow({ row: v2, expanded: true, onToggle() {}, state, controls: {}, t }))
-    const text2 = textOf(open2)
-    assert.equal(text2.includes(ART1), false, 'v1 artifact is not on v2')
-    assert.equal(text2.includes('Move the button.'), false, 'v1 feedback is not on v2')
-    assert.match(text2, locale === 'en' ? /No artifacts on this revision\..*No feedback on this revision yet\./s : /chưa có bản thiết kế.*Chưa có góp ý/s)
-    assert.equal(walk(open2).some(node => node.type === 'select'), false, 'no artifact to point at')
-    const closed2 = hooks.revisionRow({ row: v2, expanded: false, onToggle() {}, state, controls: {}, t })
-    assert.equal(/Artifacts:|Bản thiết kế:/.test(textOf(closed2)), false)
+  const v1 = {
+    ...summary(SPEC1, 'spec', 1),
+    artifacts: [artifactSummary(ART1, SPEC1)],
+    feedback: [feedbackEntry(FB1, SPEC1, { artifactId: ART1, text: 'Move the button.' }), feedbackEntry('66666666-6666-4666-8666-666666666666', SPEC1, { at: 1_700_000_000_300 })],
   }
+  const v2 = { ...summary(PLAN1, 'spec', 2), artifacts: [], feedback: [] }
+  const state = revisionState({ list: [v1, v2], artifacts: new Map([[ART1, { content: '<b>raw</b>' }]]) })
+  const open1 = deep(hooks.revisionRow({ row: v1, expanded: true, onToggle() {}, state, controls: {}, t: hooks.t }))
+  const text1 = textOf(open1)
+  assert.ok(text1.includes(ART1), 'the full artifact ID is shown')
+  assert.match(text1, /HTML mockup/)
+  assert.match(text1, /Login mockup/)
+  assert.ok(text1.indexOf('Needs an error state.') < text1.indexOf('Move the button.'), 'newest feedback first')
+  assert.match(text1, /On Login mockup/)
+  assert.ok(walk(open1).some(node => node.props?.['data-feedback-id'] === FB1))
+  const select = walk(open1).find(node => node.type === 'select')
+  assert.deepEqual(walk(select).filter(node => node.type === 'option').map(node => node.props.value), ['', ART1])
+  const closed1 = hooks.revisionRow({ row: v1, expanded: false, onToggle() {}, state, controls: {}, t: hooks.t })
+  assert.match(textOf(closed1), /Artifacts: 1.*Feedback: 2/s)
+
+  const open2 = deep(hooks.revisionRow({ row: v2, expanded: true, onToggle() {}, state, controls: {}, t: hooks.t }))
+  const text2 = textOf(open2)
+  assert.equal(text2.includes(ART1), false, 'v1 artifact is not on v2')
+  assert.equal(text2.includes('Move the button.'), false, 'v1 feedback is not on v2')
+  assert.match(text2, /No artifacts on this revision\..*No feedback on this revision yet\./s)
+  assert.equal(walk(open2).some(node => node.type === 'select'), false, 'no artifact to point at')
+  const closed2 = hooks.revisionRow({ row: v2, expanded: false, onToggle() {}, state, controls: {}, t: hooks.t })
+  assert.equal(/Artifacts:/.test(textOf(closed2)), false)
 })
 
 test('an artifact source opens as plain text, and Send waits for nonblank feedback', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const artifact = artifactSummary(ART1, SPEC1)
   const opened = deep(hooks.artifactItem({ artifact, open: true, onToggle() {}, state: revisionState({ artifacts: new Map([[ART1, { content: '<b>raw</b>' }]]) }), t }))
   assert.ok(walk(opened).some(node => node.type === 'pre' && textOf(node) === '<b>raw</b>'), 'source is plain text')
@@ -2384,11 +2249,11 @@ function expand(node, depth = 0) {
   return { ...node, props: { ...node.props, children: expand(node.props?.children, depth + 1) } }
 }
 
-function inboxTree(state, { milestoneId = 'M1', controls = {}, dict = locales.en, view = feedbackView() } = {}) {
+function inboxTree(state, { milestoneId = 'M1', controls = {}, view = feedbackView() } = {}) {
   const milestone = view.milestones.find(entry => entry.id === milestoneId)
   return expand(hooks.feedbackContent({
     milestone, milestones: view.milestones, index: hooks.taskIndex(view), baseBranch: view.project.baseBranch,
-    state, controls, t: translate(dict),
+    state, controls, t: hooks.t,
   }))
 }
 
@@ -2402,7 +2267,7 @@ test('feedback counts come from one project-wide request and show on a 100% mile
 
   await withFetch(scriptedFetch(() => ({ counts: { M1: { pending: 2, linked: 1, closed: 0, prepared: 1 } } })).fetchImpl,
     () => hooks.requests.feedbackCounts('p1'))
-  const tr = translate(locales.en)
+  const tr = hooks.t
   hooks.renderSnapshot(feedbackView(), tr, 'fb-render')
   const board = hooks.board({ sessionId: 'fb-render', t: tr })
   const row = findComponent(board, 'MilestoneRow')
@@ -2418,7 +2283,7 @@ test('feedback counts come from one project-wide request and show on a 100% mile
 })
 
 test('a done task offers Give feedback with its task id; other tasks do not', () => {
-  const tr = translate(locales.en)
+  const tr = hooks.t
   const opened = []
   hooks.renderSnapshot(feedbackView(), tr, 'fb-card')
   const board = hooks.board({ sessionId: 'fb-card', t: tr })
@@ -2477,7 +2342,7 @@ test('M6.4: with sessions available, Send and open session posts openSession and
     box.controls.draft('capture', { text: 'Counts drift' })
     const tree = expand(hooks.feedbackContent({
       milestone: feedbackView().milestones[0], milestones: feedbackView().milestones, index: hooks.taskIndex(feedbackView()),
-      baseBranch: 'main', state: box.state, controls: box.controls, sessions: true, t: translate(locales.en),
+      baseBranch: 'main', state: box.state, controls: box.controls, sessions: true, t: hooks.t,
     }))
     const box2 = walk(tree).find(node => node.type === 'input' && node.props.name === 'openSession')
     assert.equal(box2.props.checked, true, 'Open an agent session is on by default')
@@ -2487,7 +2352,7 @@ test('M6.4: with sessions available, Send and open session posts openSession and
     assert.equal(box.state.notices.get('session:fb-5').key, 'sessionOpened')
     const after = expand(hooks.feedbackContent({
       milestone: feedbackView().milestones[0], milestones: feedbackView().milestones, index: hooks.taskIndex(feedbackView()),
-      baseBranch: 'main', state: box.state, controls: box.controls, sessions: true, openSession: () => {}, t: translate(locales.en),
+      baseBranch: 'main', state: box.state, controls: box.controls, sessions: true, openSession: () => {}, t: hooks.t,
     }))
     assert.match(textOf(after), /Opened session session-…9abc with this feedback\./)
     assert.ok(walk(after).some(node => node.props?.['data-feedback-session'] === 'session-abcdefgh-1234-5678-9abc'), 'the item lists its session')
@@ -2913,7 +2778,7 @@ test('feedback text, reasons and Markdown render as text, never as HTML', () => 
 test('multi-line done-when criteria keep their line breaks on every task card', () => {
   const view = feedbackView()
   view.milestones[1].tasks[0].doneWhen = 'first line\nsecond line\nthird line'
-  const tr = translate(locales.en)
+  const tr = hooks.t
   hooks.renderSnapshot(view, tr, 'fb-criteria')
   const board = hooks.board({ sessionId: 'fb-criteria', t: tr })
   const row = findComponent(board, 'MilestoneRow')
@@ -2921,12 +2786,6 @@ test('multi-line done-when criteria keep their line breaks on every task card', 
   const tree = card.type(card.props)
   const lines = walk(tree).filter(node => node.props?.className === 'rb-criteria-line').map(node => textOf(node))
   assert.deepEqual(lines, ['first line', 'second line', 'third line'])
-})
-
-test('the inbox renders in Vietnamese', () => {
-  const tree = inboxTree({ ...hooks.emptyInbox(), loaded: true, items: [fbItem('fb-1')] }, { dict: locales.vi })
-  assert.ok(buttonNamed(tree, 'Tạo nhiệm vụ tiếp theo'))
-  assert.ok(buttonsOf(tree).find(node => /Đang chờ \(1\)/.test(textOf(node))))
 })
 
 /* ── review fixes: hook harness for one component at a time ─────────────── */
@@ -3058,21 +2917,19 @@ test('closing an inbox mid-request still reloads the board and recounts', async 
   })
 })
 
-test('conflict kinds have localized labels', () => {
-  for (const [dict, label] of [[locales.en, /Duplicate marker/], [locales.vi, /Dòng đánh dấu bị trùng/]]) {
-    const item = preparedItem('fb-1', { state: 'conflict', conflict: { kind: 'duplicate-marker', message: 'two markers' } })
-    const text = textOf(inboxTree({ ...hooks.emptyInbox(), loaded: true, items: [item] }, { dict }))
-    assert.match(text, label)
-    assert.doesNotMatch(text, /\(duplicate-marker\)/)
-  }
+test('conflict kinds have English labels', () => {
+  const item = preparedItem('fb-1', { state: 'conflict', conflict: { kind: 'duplicate-marker', message: 'two markers' } })
+  const text = textOf(inboxTree({ ...hooks.emptyInbox(), loaded: true, items: [item] }))
+  assert.match(text, /Duplicate marker/)
+  assert.doesNotMatch(text, /\(duplicate-marker\)/)
   for (const kind of ['collision', 'duplicate-marker', 'misplaced-marker', 'duplicate-task']) {
-    for (const locale of ['en', 'vi']) assert.equal(typeof locales[locale][`feedback.kind.${kind}`], 'string', `${locale} ${kind}`)
+    assert.equal(typeof hooks.copy[`feedback.kind.${kind}`], 'string', kind)
   }
 })
 
 test('a single-line Done when keeps the row layout; only multi-line criteria stack', () => {
   const view = feedbackView()
-  const tr = translate(locales.en)
+  const tr = hooks.t
   const cardFor = (doneWhen) => {
     view.milestones[1].tasks[0].doneWhen = doneWhen
     hooks.renderSnapshot(view, tr, 'fb-criteria-row')
@@ -3093,7 +2950,7 @@ test('Give feedback focuses the capture field and scrolls it into view', async (
     const view = feedbackView()
     const props = (nonce) => ({
       projectId: 'p1', milestone: view.milestones[0], milestones: view.milestones, index: hooks.taskIndex(view),
-      baseBranch: 'main', roadmapPath: 'ROADMAP.md', capture: { nonce, sourceTaskId: 'M1.1' }, t: translate(locales.en),
+      baseBranch: 'main', roadmapPath: 'ROADMAP.md', capture: { nonce, sourceTaskId: 'M1.1' }, t: hooks.t,
     })
     harness.render(() => hooks.feedbackInboxComponent(props(0)))
     harness.flush()
@@ -3118,7 +2975,7 @@ test('Give feedback focuses the capture field and scrolls it into view', async (
 /** Board-level wiring with real state: render RoadmapBoard through the harness. */
 function boardHarness(sessionId, view = feedbackView(), { keepDrafts = false } = {}) {
   if (!keepDrafts) hooks.clearFeedbackDrafts()
-  const tr = translate(locales.en)
+  const tr = hooks.t
   hooks.renderSnapshot(view, tr, sessionId)
   const harness = hookHarness()
   const render = () => harness.render(() => hooks.boardComponent({ sessionId, t: tr }))
@@ -3306,7 +3163,7 @@ test('a remounted inbox does not replay an old Give feedback over a cancelled ca
   const { fetchImpl } = scriptedFetch(() => ({ feedback: [] }))
   await withFetch(fetchImpl, async () => {
     const view = feedbackView()
-    const props = { projectId: 'p1', milestone: view.milestones[0], milestones: view.milestones, index: hooks.taskIndex(view), baseBranch: 'main', roadmapPath: 'ROADMAP.md', capture: { nonce: 1, sourceTaskId: 'M1.1' }, t: translate(locales.en) }
+    const props = { projectId: 'p1', milestone: view.milestones[0], milestones: view.milestones, index: hooks.taskIndex(view), baseBranch: 'main', roadmapPath: 'ROADMAP.md', capture: { nonce: 1, sourceTaskId: 'M1.1' }, t: hooks.t }
     const one = hookHarness()
     one.render(() => hooks.feedbackInboxComponent(props))
     one.flush()
@@ -3324,9 +3181,8 @@ test('a remounted inbox does not replay an old Give feedback over a cancelled ca
   })
 })
 
-test('the kept-drafts note has Vietnamese copy', () => {
-  assert.match(locales.vi['feedback.keptDrafts'], /\{milestones\}/)
-  assert.match(locales.en['feedback.keptDrafts'], /\{milestones\}/)
+test('the kept-drafts note carries the milestones placeholder', () => {
+  assert.match(hooks.copy['feedback.keptDrafts'], /\{milestones\}/)
 })
 
 /* ── review of 45893e1 ──────────────────────────────────────────────────── */
@@ -3442,9 +3298,9 @@ function activityView(activity = {
 }
 
 /** The rendered M1.2 card with `openSession` recorded into `opened`. */
-function activityCard({ dict = locales.en, view = activityView(), opened = [] } = {}) {
-  const tr = translate(dict)
-  const slots = applyWith({ locale: { register: () => () => {}, bind: () => tr } })
+function activityCard({ view = activityView(), opened = [] } = {}) {
+  const tr = hooks.t
+  const slots = applyWith({})
   hooks.renderSnapshot(view, tr, 'render-session', null, undefined, { start: true })
   const row = findComponent(projectTools(slots[0].component({ sessionId: 'render-session' })), 'MilestoneRow')
   const card = walk(row.type({ ...row.props, open: true })).find(node => node.type?.name === 'TaskCard' && node.props.task.id === 'M1.2')
@@ -3497,16 +3353,6 @@ test('clicking an agent row opens that session', () => {
   assert.equal(link(rows[1]).props.title, 'Open session impl-3')
 })
 
-test('the agent tree renders in Vietnamese', () => {
-  const tree = activityCard({ dict: locales.vi })
-  const rows = agentRows(tree)
-  assert.match(textOf(tree), /Tác tử/)
-  assert.match(textOf(rows[0]), /đang chạy/)
-  assert.match(textOf(rows[0]), /preset: default/)
-  assert.match(textOf(rows[2]), /rảnh/)
-  assert.equal(walk(rows[1]).find(node => node.type === 'button').props.title, 'Mở phiên impl-3')
-})
-
 test('no tree renders without activity, and a malformed tree degrades to what is readable', () => {
   assert.equal(agentRows(activityCard({ view: activityView(null) })).length, 0)
   const odd = { sessionId: 'sess-main', state: 'weird', children: [null, { name: 'no-id' }, { sessionId: 'c', children: 'x' }] }
@@ -3523,8 +3369,7 @@ const AGENT_ROWS = [
 ]
 
 test('the agents section is collapsed by default and lists agents with their status when open', () => {
-  const t = translate(locales.en)
-  const hooks = face.testHooks()
+  const t = hooks.t
   const collapsed = textOf(hooks.agentsPanel({ projectId: 'p1', t }))
   assert.match(collapsed, /Project agents/)
   assert.doesNotMatch(collapsed, /New agent/)
@@ -3536,15 +3381,8 @@ test('the agents section is collapsed by default and lists agents with their sta
   assert.match(open, /Invalid file: name is missing/)
 })
 
-test('the agents section renders in Vietnamese', () => {
-  const t = translate(locales.vi)
-  const open = textOf(face.testHooks().agentsPanel({ projectId: 'p1', t, initial: { open: true, agents: AGENT_ROWS } }))
-  assert.match(open, /Tác tử của dự án/)
-  assert.match(open, /chưa gán model/)
-})
-
 test('the agent form locks the name of an existing agent', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const form = face.testHooks().agentForm({ draft: { name: 'reviewer', description: 'Reviews.', body: 'x', hash: 'h1' }, busy: false, t, onCancel() {}, onSave() {} })
   const name = walk(form).find(node => node.type === 'input' && node.props.name === 'name')
   assert.equal(name.props.disabled, true)
@@ -3609,7 +3447,7 @@ function expandTree(node, out = []) {
 }
 
 test('a remove refused with agent-conflict reloads the list, so the next try uses the current file', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const harness = hookHarness()
   const calls = []
   const fresh = { ...AGENT_ROWS[0], description: 'Edited outside.', hash: 'h9' }
@@ -3646,8 +3484,7 @@ const MODELS = {
 }
 
 test('only DSH default and live catalog entries are selectable', () => {
-  const t = translate(locales.en)
-  const hooks = face.testHooks()
+  const t = hooks.t
   const options = hooks.modelOptions(MODELS, null, t)
   assert.deepEqual(options.map(option => option.label), ['Not assigned', 'DSH default (omni/codex)', 'Omni · Codex', 'Omni · Claude · High'])
   assert.deepEqual(options.filter(option => !option.disabled).map(option => option.label), ['DSH default (omni/codex)', 'Omni · Codex', 'Omni · Claude · High'])
@@ -3661,7 +3498,7 @@ test('only DSH default and live catalog entries are selectable', () => {
 })
 
 test('the model select shows the current mapping and is disabled without a catalog', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const agent = { name: 'qa', model: { kind: 'default' }, status: 'ready' }
   const select = walk(face.testHooks().agentModelSelect({ agent, models: MODELS, busy: false, t, onChange() {} })).find(node => node.type === 'select')
   assert.equal(select.props.value, 'default')
@@ -3691,7 +3528,7 @@ test('model requests use the documented routes', async () => {
 })
 
 test('the agents panel offers model selection only on valid rows and displays the saved mapping', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const harness = hookHarness()
   const calls = []
   const mapped = { ...AGENT_ROWS[0], model: { kind: 'default' }, status: 'ready' }
@@ -3727,7 +3564,7 @@ test('the agents panel offers model selection only on valid rows and displays th
 })
 
 test('the links preview lists every path with its state, and Create is enabled only without conflicts', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const links = [
     { path: '.claude/agents', target: '../.agent/agents', state: 'missing' },
     { path: '.codex/agents', target: '../.agent/targets/codex/agents', state: 'linked' },
@@ -3743,7 +3580,7 @@ test('the links preview lists every path with its state, and Create is enabled o
 })
 
 test('the open agents section offers the link action; the collapsed one does not', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const harness = hookHarness()
   const label = (tree) => tree.some(node => node.type === 'button' && textOf(node) === 'Link for Codex and Claude Code')
   assert.equal(label(harness.render(() => expandTree(face.testHooks().agentsPanel({ projectId: 'p1', t })))), false)
@@ -3752,7 +3589,7 @@ test('the open agents section offers the link action; the collapsed one does not
 })
 
 test('the link action previews, then a link-conflict shows the conflicting path and blocks Create', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const harness = hookHarness()
   const calls = []
   const missing = [{ path: '.claude/agents', target: '../.agent/agents', state: 'missing' }]
@@ -3822,52 +3659,47 @@ for (const staleFailure of [false, true]) {
   })
 }
 
-for (const [locale, reload, label, close] of [
-  ['en', 'Reload', 'Subagent configuration', 'Close'],
-  ['vi', 'Tải lại', 'Cấu hình tác tử phụ', 'Đóng'],
-]) {
-  test(`the Kanban board opens project subagent configuration beside Reload and returns to the board (${locale})`, () => {
-    const harness = hookHarness()
-    const tr = translate(locales[locale])
-    const view = { ...VIEW, project: { ...VIEW.project, projectId: 'p2' } }
-    const store = { snapshot: { projectId: 'p2', view, connected: true, streamError: null, loadError: null } }
-    const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t: tr })))
-    const dialogIn = tree => tree.find(node => node.type === 'dialog')
-    const first = render()
-    const toolbar = first.find(node => node.props?.className === 'rb-kb-top')
-    const buttons = walk(toolbar).filter(node => node.type === 'button')
-    // An icon button in the full-board toolbar (not the compact sidebar), right after Reload; its name is its aria-label and tooltip.
-    const trigger = buttons[buttons.findIndex(node => node.props['aria-label'] === reload) + 1]
-    assert.equal(trigger.props['aria-label'], label)
-    assert.equal(trigger.props.title, label)
-    assert.equal(trigger.props['aria-haspopup'], 'dialog')
-    assert.equal(dialogIn(first), undefined)
+test('the Kanban board opens project subagent configuration beside Reload and returns to the board', () => {
+  const harness = hookHarness()
+  const tr = hooks.t
+  const view = { ...VIEW, project: { ...VIEW.project, projectId: 'p2' } }
+  const store = { snapshot: { projectId: 'p2', view, connected: true, streamError: null, loadError: null } }
+  const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t: tr })))
+  const dialogIn = tree => tree.find(node => node.type === 'dialog')
+  const first = render()
+  const toolbar = first.find(node => node.props?.className === 'rb-kb-top')
+  const buttons = walk(toolbar).filter(node => node.type === 'button')
+  // An icon button in the full-board toolbar (not the compact sidebar), right after Reload; its name is its aria-label and tooltip.
+  const trigger = buttons[buttons.findIndex(node => node.props['aria-label'] === 'Reload') + 1]
+  assert.equal(trigger.props['aria-label'], 'Subagent configuration')
+  assert.equal(trigger.props.title, 'Subagent configuration')
+  assert.equal(trigger.props['aria-haspopup'], 'dialog')
+  assert.equal(dialogIn(first), undefined)
 
-    let focusRestored = false
-    trigger.props.ref.current = { focus: () => { focusRestored = true } }
-    trigger.props.onClick()
-    const opened = render()
-    const dialog = dialogIn(opened)
-    assert.equal(dialog.props['aria-labelledby'], 'rb-kb-agents-title')
-    assert.equal(walk(dialog).find(node => node.props?.id === 'rb-kb-agents-title') !== undefined, true)
-    const panel = walk(dialog).find(node => typeof node.type === 'function' && node.props?.projectId === 'p2')
-    assert.equal(panel?.props.projectId, 'p2')
-    assert.match(textOf(dialog), locale === 'en' ? /Loading agents/ : /Đang tải tác tử/)
-    const closeButton = walk(dialog).find(node => node.type === 'button' && node.props['aria-label'] === close)
-    assert.ok(closeButton)
-    let closed = false
-    let shown = false
-    dialog.props.ref({
-      open: false, showModal: () => { shown = true },
-      close: () => { closed = true; dialog.props.onClose() },
-    })
-    assert.equal(shown, true)
-    closeButton.props.onClick()
-    assert.equal(closed, true)
-    assert.equal(focusRestored, true)
-    assert.equal(dialogIn(render()), undefined)
+  let focusRestored = false
+  trigger.props.ref.current = { focus: () => { focusRestored = true } }
+  trigger.props.onClick()
+  const opened = render()
+  const dialog = dialogIn(opened)
+  assert.equal(dialog.props['aria-labelledby'], 'rb-kb-agents-title')
+  assert.equal(walk(dialog).find(node => node.props?.id === 'rb-kb-agents-title') !== undefined, true)
+  const panel = walk(dialog).find(node => typeof node.type === 'function' && node.props?.projectId === 'p2')
+  assert.equal(panel?.props.projectId, 'p2')
+  assert.match(textOf(dialog), /Loading agents/)
+  const closeButton = walk(dialog).find(node => node.type === 'button' && node.props['aria-label'] === 'Close')
+  assert.ok(closeButton)
+  let closed = false
+  let shown = false
+  dialog.props.ref({
+    open: false, showModal: () => { shown = true },
+    close: () => { closed = true; dialog.props.onClose() },
   })
-}
+  assert.equal(shown, true)
+  closeButton.props.onClick()
+  assert.equal(closed, true)
+  assert.equal(focusRestored, true)
+  assert.equal(dialogIn(render()), undefined)
+})
 
 test('an open Kanban subagent panel is never rendered for a different project', () => {
   const harness = hookHarness()
@@ -3952,7 +3784,7 @@ test('a forced close of the Kanban subagent dialog reopens it while an agent for
 })
 
 test('Create links shows the Host warning about a hand-written Codex copy', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const harness = hookHarness()
   const missing = [{ path: '.codex/agents', target: '../.agent/targets/codex/agents', state: 'missing' }]
   globalThis.fetch = async (url, init = {}) => init.method === 'POST'
@@ -4105,7 +3937,7 @@ const chatTask = (ids, extra = {}) => ({
 const cardOf = (task) => ({ task, column: 'running', flags: { questions: 0, revisions: 0, blocked: false, waiting: [] }, swatch: 'rb-kb-m0', milestoneId: 'M2', milestoneTitle: 'Second' })
 
 test('chat: a card with linked sessions offers Chat, named with its task id; none without', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const chats = []
   const opened = []
   const card = hooks.kanbanCard({ card: cardOf(chatTask(['sess-a'])), t, onOpen: id => opened.push(id), onChat: id => chats.push(id) })
@@ -4283,7 +4115,7 @@ const providersIn = tree => walk(tree).filter(node => node.type === 'x-provider'
 const buttonIn = (tree, label) => walk(tree).find(node => node.type === 'button' && textOf(node) === label)
 
 test('chat pane: header, default session index 0, explicit SessionProvider target, switch releases', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const sessions = fakeSessions()
   const { chat, rendered } = chatHost(sessions)
   const { render, harness } = paneHarness({ task: chatTask(['sess-new', 'sess-old']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
@@ -4317,14 +4149,14 @@ test('chat pane: header, default session index 0, explicit SessionProvider targe
 })
 
 test('chat pane: a single linked session shows no selector', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { chat } = chatHost(fakeSessions())
   const { render } = paneHarness({ task: chatTask(['only']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
   assert.equal(walk(render()).some(node => node.type === 'select'), false)
 })
 
 test('chat pane: unavailable chat offers Retry and Open in DSH and never an un-scoped provider', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { chat, rendered } = chatHost(undefined)
   const opened = []
   const { render } = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async (id) => { opened.push(id); return { ok: true } }, onClose() {}, t })
@@ -4342,7 +4174,7 @@ test('chat pane: unavailable chat offers Retry and Open in DSH and never an un-s
 })
 
 test('chat pane: a failed open shows Retry, which retains the same session again', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const sessions = fakeSessions()
   const { chat } = chatHost(sessions)
   const { render } = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
@@ -4358,7 +4190,7 @@ test('chat pane: a failed open shows Retry, which retains the same session again
 })
 
 test('chat pane: no renderer seat (no SessionProvider) is an error, not the surrounding session', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const sessions = fakeSessions()
   const { chat } = chatHost(sessions, { SessionProvider: undefined, renderSlot: undefined })
   const { render } = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
@@ -4368,7 +4200,7 @@ test('chat pane: no renderer seat (no SessionProvider) is an error, not the surr
 })
 
 test('chat pane: compact form offers Back; full form offers Close', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { chat } = chatHost(fakeSessions())
   const closes = []
   const compact = paneHarness({ task: chatTask(['a']), chat, compact: true, openSession: async () => ({ ok: true }), onClose: () => closes.push('back'), t }).render()
@@ -4424,7 +4256,7 @@ const CHAT_VIEW = {
 }
 
 test('chat on the board: Chat opens a side pane, keeps selection, and Close (narrow layout) restores scroll and leaves focus with the drawer', () => withMedia(true, () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   hooks.clear()
   const store = hooks.pickedStore('p1')
   hooks.seedView(store, CHAT_VIEW)
@@ -4478,7 +4310,7 @@ test('chat on the board: Chat opens a side pane, keeps selection, and Close (nar
 }))
 
 test('chat on the compact board: the pane replaces the board in its own region', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   hooks.clear()
   const store = hooks.pickedStore('p1')
   hooks.seedView(store, CHAT_VIEW)
@@ -4513,7 +4345,7 @@ async function withWarnings(fn) {
 }
 
 test('chat pane: a rejected open unmounts the provider before it releases the reference', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const sessions = fakeSessions()
   const { chat } = chatHost(sessions)
   const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
@@ -4542,7 +4374,7 @@ test('chat pane: a rejected open unmounts the provider before it releases the re
 const CRASHED = t => new RegExp(t('chat.error.crashed').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
 
 test('chat pane: a throw inside the provider subtree shows the pane error UI, not a crash', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   let pane
   const { sessions, chat, ended, references, providerAtRelease } = crashingChat(() => pane)
   const opened = []
@@ -4567,7 +4399,7 @@ test('chat pane: a throw inside the provider subtree shows the pane error UI, no
 })
 
 test('chat pane: Retry after a crash renders the conversation under one new reference', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   let pane
   const { sessions, chat, ended, references, providerAtRelease } = crashingChat(() => pane)
   pane = mountedPane({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
@@ -4592,7 +4424,7 @@ test('chat pane: Retry after a crash renders the conversation under one new refe
 })
 
 test('chat pane: a stale crash from a previous selection does not affect the current one', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   let pane
   const { sessions, chat, references } = crashingChat(() => pane)
   pane = mountedPane({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
@@ -4639,7 +4471,7 @@ test('chat target: the loading state carries no message field', () => {
 })
 
 test('chat pane: a failed open shows localized text only and logs the raw error', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const sessions = fakeSessions()
   const { chat } = chatHost(sessions)
   const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
@@ -4656,7 +4488,7 @@ test('chat pane: a failed open shows localized text only and logs the raw error'
 })
 
 test('chat pane: a rapid A→B switch discards the late A result; only B renders and stays retained', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const sessions = fakeSessions()
   const { chat } = chatHost(sessions)
   const pane = paneHarness({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: async () => ({ ok: true }), onClose() {}, t })
@@ -4684,7 +4516,7 @@ const keyTarget = (tagName, inside) => ({ tagName, closest: selector => (inside.
 const escape = target => ({ key: 'Escape', target, preventDefault() {} })
 
 test('chat keys: Escape on the pane header controls closes the pane; Escape in the conversation is left alone', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   hooks.clear()
   const store = hooks.pickedStore('p1')
   hooks.seedView(store, CHAT_VIEW)
@@ -4714,7 +4546,7 @@ test('chat keys: Escape on the pane header controls closes the pane; Escape in t
 })
 
 test('chat on the board: the pane closes when its task leaves the roadmap and does not come back', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   hooks.clear()
   const store = hooks.pickedStore('p1')
   hooks.seedView(store, CHAT_VIEW)
@@ -4780,7 +4612,7 @@ function withMedia(matches, fn) {
 }
 
 test('chat on the board: clicking another card closes the chat and opens that card’s drawer (narrow layout)', () => withMedia(true, () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { render, harness, focused, scroller, root } = chatBoardWithDom(t)
   try {
     let tree = render()
@@ -4804,7 +4636,7 @@ test('chat on the board: clicking another card closes the chat and opens that ca
 }))
 
 test('chat on the board: opening a second chat keeps the first open’s scroll and focus snapshot (narrow layout)', () => withMedia(true, () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { render, harness, focused, scroller, root } = chatBoardWithDom(t)
   try {
     let tree = render()
@@ -4828,7 +4660,7 @@ test('chat on the board: opening a second chat keeps the first open’s scroll a
 }))
 
 test('chat on the board: closing chat with a drawer selected leaves focus with the drawer, not the Chat button', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { render, harness, focused } = chatBoardWithDom(t, { drawer: 'M2.2' })
   try {
     let tree = render()
@@ -4845,7 +4677,7 @@ test('chat on the board: closing chat with a drawer selected leaves focus with t
 })
 
 test('chat on the board: closing chat without a drawer still returns focus to the Chat button', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { render, harness, focused } = chatBoardWithDom(t)
   try {
     const tree = render()
@@ -4861,7 +4693,7 @@ test('chat on the board: closing chat without a drawer still returns focus to th
 })
 
 test('chat on the wide full board: closing chat keeps the scroll the user made beside the pane', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { render, harness, scroller, root } = chatBoardWithDom(t)
   try {
     const tree = render()
@@ -4879,7 +4711,7 @@ test('chat on the wide full board: closing chat keeps the scroll the user made b
 })
 
 test('chat on a narrow full board: the pane hid the board, so closing chat restores its scroll', () => withMedia(true, () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { render, harness, scroller, root } = chatBoardWithDom(t)
   try {
     const tree = render()
@@ -4897,7 +4729,7 @@ test('chat on a narrow full board: the pane hid the board, so closing chat resto
 }))
 
 test('chat on the compact board: the pane hid the board, so Back restores its scroll', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { render, harness, scroller, root } = chatBoardWithDom(t, { compact: true })
   try {
     const tree = render()
@@ -4915,7 +4747,7 @@ test('chat on the compact board: the pane hid the board, so Back restores its sc
 })
 
 test('chat pane: an Open in DSH error clears when the selected session changes', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { chat } = chatHost(undefined)
   const pane = paneHarness({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: async () => ({ ok: false, code: 'gone' }), onClose() {}, t })
   const failed = t('chat.openFailed', { code: 'gone' })
@@ -4928,7 +4760,7 @@ test('chat pane: an Open in DSH error clears when the selected session changes',
 })
 
 test('chat pane: switching away and back does not bring an old Open in DSH error back', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { chat } = chatHost(undefined)
   const pane = paneHarness({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: async () => ({ ok: false, code: 'gone' }), onClose() {}, t })
   const failed = t('chat.openFailed', { code: 'gone' })
@@ -4941,7 +4773,7 @@ test('chat pane: switching away and back does not bring an old Open in DSH error
 })
 
 test('chat pane: an Open in DSH error clears on Retry', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { chat } = chatHost(undefined)
   const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => ({ ok: false, code: 'gone' }), onClose() {}, t })
   const failed = t('chat.openFailed', { code: 'gone' })
@@ -4954,7 +4786,7 @@ test('chat pane: an Open in DSH error clears on Retry', async () => {
 })
 
 test('chat pane: a late Open in DSH failure for an earlier session does not show on the current one', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { chat } = chatHost(undefined)
   let finish
   const pane = paneHarness({ task: chatTask(['sess-a', 'sess-b']), chat, openSession: () => new Promise(resolve => { finish = resolve }), onClose() {}, t })
@@ -4967,7 +4799,7 @@ test('chat pane: a late Open in DSH failure for an earlier session does not show
 })
 
 test('chat: the Chat action has its own glyph, distinct from the open-questions flag', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const card = cardOf(chatTask(['sess-a']))
   card.flags = { ...card.flags, questions: 2 }
   const tree = hooks.kanbanCard({ card, t, onOpen() {}, onChat() {} })
@@ -4981,7 +4813,7 @@ test('chat: the Chat action has its own glyph, distinct from the open-questions 
 })
 
 test('chat pane: a throwing Open in DSH shows a localized code, never the raw error text', async () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { chat } = chatHost(undefined)
   const pane = paneHarness({ task: chatTask(['sess-a']), chat, openSession: async () => { throw new Error('internal: socket 0xbeef closed') }, onClose() {}, t })
   const open = walk(pane.render()).find(node => node.type === 'button' && textOf(node) === t('chat.openInDsh'))
@@ -4998,17 +4830,15 @@ const inputTask = (ids, extra = {}) => chatTask(ids, { status: 'blocked', blocke
 const blockedCardOf = (task) => ({ ...cardOf(task), flags: { questions: 0, revisions: 0, blocked: true, waiting: [] } })
 const inputBadges = (tree) => walk(tree).filter(node => node.props?.['data-kanban-input'] !== undefined)
 
-test('human input: copy exists in every dictionary, Vietnamese included', () => {
-  assert.equal(locales.en['input.badge'], 'Needs your input')
-  assert.equal(locales.vi['input.badge'], 'Cần bạn phản hồi')
+test('human input: copy exists in English copy', () => {
+  assert.equal(hooks.copy['input.badge'], 'Needs your input')
   for (const key of ['input.badge', 'input.open', 'input.noChat', 'input.noChatHere', 'kanban.cardLabelInput']) {
-    assert.equal(typeof locales.en[key], 'string', key)
-    assert.equal(typeof locales.vi[key], 'string', key)
+    assert.equal(typeof hooks.copy[key], 'string', key)
   }
 })
 
 test('human input: a marked card shows a text badge that opens that task’s chat', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const chats = []
   const opened = []
   const tree = hooks.kanbanCard({ card: blockedCardOf(inputTask(['sess-new', 'sess-old'])), t, onOpen: id => opened.push(id), onChat: id => chats.push(id) })
@@ -5026,13 +4856,8 @@ test('human input: a marked card shows a text badge that opens that task’s cha
   assert.equal(stopped, 1)
 })
 
-test('human input: the Vietnamese badge reads “Cần bạn phản hồi”', () => {
-  const tree = hooks.kanbanCard({ card: blockedCardOf(inputTask(['s'])), t: translate(locales.vi), onOpen() {}, onChat() {} })
-  assert.match(textOf(inputBadges(tree)[0]), /Cần bạn phản hồi/)
-})
-
 test('human input: a plain technical blocker has no badge; neither does a stale marker on a non-blocked task', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   for (const task of [
     chatTask(['s'], { status: 'blocked', blockerReason: 'Needs your input: CI is down' }),
     chatTask(['s'], { status: 'blocked', needsHumanInput: false }),
@@ -5045,7 +4870,7 @@ test('human input: a plain technical blocker has no badge; neither does a stale 
 })
 
 test('human input: without a linked chat the badge still shows, explains there is no chat, and never opens one', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const chats = []
   const opened = []
   const tree = hooks.kanbanCard({ card: blockedCardOf(inputTask([], { chatSessionIds: [] })), t, onOpen: id => opened.push(id), onChat: id => chats.push(id) })
@@ -5077,7 +4902,7 @@ function inputModel() {
 }
 
 test('human input: the attention strip names marked tasks with a badge that opens their chat', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const chats = []
   const opened = []
   const tree = hooks.kanbanAttention({ questions: [], model: inputModel(), onOpen: id => opened.push(id), onChat: id => chats.push(id), t })
@@ -5101,7 +4926,7 @@ test('human input: the attention strip names marked tasks with a badge that open
 })
 
 test('human input: the drawer’s attention row shows the badge; a plain blocker row stays reason-only', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const chats = []
   const state = { questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }
   const marked = inputTask(['sess-new'])
@@ -5119,39 +4944,34 @@ test('human input: the drawer’s attention row shows the badge; a plain blocker
 })
 
 test('human input: the card’s accessible label names the input state only when the task needs input', () => {
-  for (const [lang, phrase] of [['en', 'needs your input'], ['vi', 'cần bạn phản hồi']]) {
-    const t = translate(locales[lang])
-    const marked = hooks.kanbanCard({ card: blockedCardOf(inputTask(['s'])), t, onOpen() {}, onChat() {} })
-    assert.match(marked.props['aria-label'], new RegExp(`^M2\\.1: .*${phrase}`), lang)
-    for (const task of [
-      chatTask(['s'], { status: 'blocked', blockerReason: 'runner down' }),
-      chatTask(['s'], { status: 'in_progress', needsHumanInput: true }),
-    ]) {
-      const plain = hooks.kanbanCard({ card: blockedCardOf(task), t, onOpen() {}, onChat() {} })
-      assert.doesNotMatch(plain.props['aria-label'], new RegExp(phrase), `${lang} ${JSON.stringify(task)}`)
-    }
+  const phrase = 'needs your input'
+  const marked = hooks.kanbanCard({ card: blockedCardOf(inputTask(['s'])), t: hooks.t, onOpen() {}, onChat() {} })
+  assert.match(marked.props['aria-label'], new RegExp(`^M2\\.1: .*${phrase}`))
+  for (const task of [
+    chatTask(['s'], { status: 'blocked', blockerReason: 'runner down' }),
+    chatTask(['s'], { status: 'in_progress', needsHumanInput: true }),
+  ]) {
+    const plain = hooks.kanbanCard({ card: blockedCardOf(task), t: hooks.t, onOpen() {}, onChat() {} })
+    assert.doesNotMatch(plain.props['aria-label'], new RegExp(phrase), JSON.stringify(task))
   }
 })
 
 test('human input: inside the task drawer the no-chat note does not tell the user to open the task', () => {
   const state = { questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }
   const marked = inputTask([], { chatSessionIds: [] })
-  for (const lang of ['en', 'vi']) {
-    const t = translate(locales[lang])
-    const inDrawer = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat() {}, inTask: true })
-    const [badge] = inputBadges(inDrawer)
-    assert.match(textOf(badge), new RegExp(t('input.noChatHere')), lang)
-    assert.doesNotMatch(textOf(badge), new RegExp(t('input.noChat')), lang)
-    const elsewhere = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat() {} })
-    assert.match(textOf(inputBadges(elsewhere)[0]), new RegExp(t('input.noChat')), lang)
-  }
-  assert.doesNotMatch(locales.en['input.noChatHere'], /open the task/)
+  const inDrawer = hooks.attentionContent({ t: hooks.t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat() {}, inTask: true })
+  const [badge] = inputBadges(inDrawer)
+  assert.match(textOf(badge), new RegExp(hooks.t('input.noChatHere')))
+  assert.doesNotMatch(textOf(badge), new RegExp(hooks.t('input.noChat')))
+  const elsewhere = hooks.attentionContent({ t: hooks.t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat() {} })
+  assert.match(textOf(inputBadges(elsewhere)[0]), new RegExp(hooks.t('input.noChat')))
+  assert.doesNotMatch(hooks.copy['input.noChatHere'], /open the task/)
   // The drawer renders its attention row in the in-task mode.
   assert.match(clientSource, /h\(AttentionContent, \{ index: own,[^)]*inTask: true \}\)/)
 })
 
 test('human input: a legacy pending question beside a marked task is still answered through its own form', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const marked = inputTask(['sess-new'], { id: 'M1.1' })
   const submitted = []
   const state = { questions: [openQuestion], drafts: new Map([[openQuestion.id, 'Use A']]), pending: new Set(), errors: new Map(), loadError: null }
@@ -5164,7 +4984,7 @@ test('human input: a legacy pending question beside a marked task is still answe
 })
 
 test('human input on the board: the strip badge opens the chat pane for that task', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   hooks.clear()
   const store = hooks.pickedStore('p1')
   hooks.seedView(store, { ...CHAT_VIEW, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: [inputTask(['sess-new', 'sess-old']), CHAT_VIEW.milestones[0].tasks[1]] }] })
@@ -5190,7 +5010,7 @@ test('human input on the board: the strip badge opens the chat pane for that tas
 })
 
 test('human input on the board: the drawer forwards onChat to its attention row', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   hooks.clear()
   const store = hooks.pickedStore('p1')
   hooks.seedView(store, { ...CHAT_VIEW, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: [inputTask(['sess-new']), CHAT_VIEW.milestones[0].tasks[1]] }] })
@@ -5226,7 +5046,7 @@ const TOOLBAR_VIEW = {
 
 /** A KanbanBoard on TOOLBAR_VIEW through the hook harness. */
 function toolbarBoard(extra = {}) {
-  const t = translate(locales.en)
+  const t = hooks.t
   hooks.clear()
   const store = hooks.pickedStore('p1')
   hooks.seedView(store, TOOLBAR_VIEW)
@@ -5282,7 +5102,7 @@ test('toolbar Search: the toggle reveals and focuses the input; Escape clears, t
     let input = searchInput(tree)
     assert.ok(input, 'the input is revealed')
     assert.equal(input.props['aria-label'], 'Search tasks')
-    assert.equal(input.props.placeholder, locales.en['kanban.searchPlaceholder'])
+    assert.equal(input.props.placeholder, hooks.copy['kanban.searchPlaceholder'])
     const region = walk(tree).find(node => node.props?.id === search.props['aria-controls'])
     assert.ok(region && walk(region).includes(input), 'aria-controls names the search field')
     const focused = []
@@ -5763,7 +5583,7 @@ test('toolbar Search: / on the wide full board with chat open reveals the still-
 })
 
 test('toolbar Search: / on the compact board with chat open (board hidden) does not open search', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const { render, harness } = chatBoardWithDom(t, { compact: true })
   try {
     let tree = render()
@@ -5996,7 +5816,7 @@ const REVIEW_TASK = {
 }
 
 test('the merge plan names the branch, base, check, worktree and branch to delete', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   const text = textOf(face.testHooks().integrationConfirmation({ task: REVIEW_TASK, project: PROJECT, mode: 'approve', busy: false, t, onConfirm() {}, onCancel() {} }))
   assert.match(text, /Rebase task\/m1-1-ci onto main, then merge it with a merge commit\./)
   assert.match(text, /npm test/)
@@ -6009,8 +5829,7 @@ test('the merge plan names the branch, base, check, worktree and branch to delet
 })
 
 test('the integration status shows progress, then the outcome', () => {
-  const t = translate(locales.en)
-  const hooks = face.testHooks()
+  const t = hooks.t
   assert.match(textOf(hooks.integrationStatus({ task: REVIEW_TASK, integrating: { taskId: 'M1.1', step: 'rebase' }, t })), /Merging: rebasing…/)
   const conflict = { ...REVIEW_TASK, integration: { outcome: 'conflict', text: 'Rebasing stopped.', detail: 'conflict: a.txt', at: 1 } }
   const text = textOf(hooks.integrationStatus({ task: conflict, integrating: null, t }))
@@ -6019,11 +5838,6 @@ test('the integration status shows progress, then the outcome', () => {
   const merged = { ...REVIEW_TASK, status: 'done', integration: { outcome: 'merged', text: 'Merged.', commit: 'abcdef1234', detail: 'Removed worktree /w.', at: 2 } }
   assert.match(textOf(hooks.integrationStatus({ task: merged, integrating: null, t })), /Merged as abcdef1/)
   assert.equal(hooks.integrationStatus({ task: { ...REVIEW_TASK }, integrating: null, t }), null)
-})
-
-test('the integration copy renders in Vietnamese', () => {
-  const t = translate(locales.vi)
-  assert.match(textOf(face.testHooks().integrationStatus({ task: REVIEW_TASK, integrating: { taskId: 'M1.1', step: 'check' }, t })), /Đang merge: chạy lệnh kiểm tra…/)
 })
 
 test('merge posts to /tasks/:id/merge', async () => {
@@ -6066,7 +5880,7 @@ test('approve of a task branch waits for confirmation; cancel sends nothing', ()
 })
 
 function deepCardComponent(hooks, task, handlers, name) {
-  return walk(hooks.taskCard({ task, handlers, now: 1, t: translate(locales.en) })).find(node => node.type?.name === name)
+  return walk(hooks.taskCard({ task, handlers, now: 1, t: hooks.t })).find(node => node.type?.name === name)
 }
 
 test('done mergeable tasks require confirmation before Merge', () => {
@@ -6086,7 +5900,7 @@ test('done mergeable tasks require confirmation before Merge', () => {
 test('settings send an empty check command when cleared', () => {
   const { hooks, render } = componentHarness()
   const patches = []
-  const props = { view: { project: PROJECT }, t: translate(locales.en), onClose() {}, onSave: async patch => { patches.push(patch) } }
+  const props = { view: { project: PROJECT }, t: hooks.t, onClose() {}, onSave: async patch => { patches.push(patch) } }
   const draw = () => render(hooks.settingsForm, props)
   const input = walk(draw()).find(node => node.props?.name === 'verifyCommand')
   assert.equal(input.props.value, 'npm test')
@@ -6129,7 +5943,7 @@ const REVIEW_CHAT = (extra = {}) => chatTask(['sess-a'], {
 const CHAT_PROJECT = { projectId: 'p1', repoName: 'repo', baseBranch: 'main', roadmapPath: 'ROADMAP.md', baseCommit: 'abc', verifyCommand: 'npm test' }
 /** A mounted pane with a ready conversation and an approve spy. */
 async function approvePane(extra = {}) {
-  const t = extra.t ?? translate(locales.en)
+  const t = extra.t ?? hooks.t
   const sessions = fakeSessions()
   const Provider = ({ session, children }) => ({ type: 'x-provider', props: { session, children } })
   const { chat } = chatHost(sessions, { SessionProvider: Provider })
@@ -6171,8 +5985,6 @@ test('chat approve: only a review task offers it; Approve & Merge with its own b
     props.task = REVIEW_CHAT({ status })
     assert.equal(approveButtonOf(pane.update()), undefined, `no approval for ${status}`)
   }
-  const vi = await approvePane({ t: translate(locales.vi) })
-  assert.equal(textOf(approveButtonOf(vi.pane.committed)), 'Duyệt & Merge')
 })
 
 test('chat approve: the confirmation opens in the pane before the conversation; Cancel sends nothing and restores focus', async () => {
@@ -6318,14 +6130,9 @@ test('chat approve: a failed request is reported in the pane and the conversatio
   assert.deepEqual(sessions.released, [])
 })
 
-test('chat approve: the stale-confirmation code has copy in both dictionaries and locale files', () => {
-  const en = JSON.parse(readFileSync(new URL('../../locale/en.json', import.meta.url), 'utf8'))
-  const vi = JSON.parse(readFileSync(new URL('../../locale/vi.json', import.meta.url), 'utf8'))
+test('chat approve: the stale-confirmation code has English copy', () => {
   const key = 'error.integration-confirmation-required'
-  assert.equal(locales.en[key], 'The merge details changed. Review the confirmation again.')
-  assert.equal(locales.vi[key], 'Thông tin merge đã thay đổi. Hãy xem lại bước xác nhận.')
-  assert.equal(en[key], locales.en[key])
-  assert.equal(vi[key], locales.vi[key])
+  assert.equal(hooks.copy[key], 'The merge details changed. Review the confirmation again.')
 })
 
 test('chat approve: after a failed merge outcome the pane points to Approve without merging in the task details', async () => {
@@ -6347,13 +6154,10 @@ test('chat approve: after a failed merge outcome the pane points to Approve with
   plain.props.integrating = { taskId: 'M2.1', step: 'rebase' }
   plain.props.task = REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'x', at: 1 } })
   assert.doesNotMatch(textOf(plain.pane.update()), /task details/)
-  const vi = await approvePane({ t: translate(locales.vi), task: REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'x', at: 1 } }), onOpenTask() {} })
-  assert.match(textOf(vi.pane.committed), /Phê duyệt mà không hợp nhất có trong chi tiết nhiệm vụ\./)
-  assert.ok(buttonIn(vi.pane.committed, 'Mở chi tiết nhiệm vụ'))
 })
 
 test('chat approve on the board: Open task details closes the chat and opens the task drawer', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   hooks.clear()
   const store = hooks.pickedStore('p1')
   const view = { ...CHAT_VIEW, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: [REVIEW_CHAT({ integration: { outcome: 'conflict', text: 'x', at: 1 } }), CHAT_VIEW.milestones[0].tasks[1]] }] }
@@ -6381,12 +6185,6 @@ test('chat approve: while in flight the accessible name follows the visible Appr
   const busy = approveButtonOf(pane.update())
   assert.equal(textOf(busy), 'Approving…')
   assert.equal(busy.props['aria-label'], 'Approving… M2.1', 'the name contains the visible text and the task id')
-  const vi = await approvePane({ t: translate(locales.vi), task: REVIEW_CHAT({ target: { branch: 'main', worktree: null } }) })
-  vi.answerWith(() => new Promise(() => {}))
-  approveButtonOf(vi.pane.committed).props.onClick()
-  const viBusy = approveButtonOf(vi.pane.update())
-  assert.ok(viBusy.props['aria-label'].startsWith(textOf(viBusy)), 'vi: the name starts with the visible label')
-  assert.match(viBusy.props['aria-label'], /M2\.1/)
 })
 
 test('chat approve: focus on Approve or Cancel moves to the pane close button when the task leaves review', async () => {
@@ -6482,7 +6280,7 @@ test('chat approve: the pane offers no feedback box or revision UI', async () =>
 })
 
 test('chat approve on the board: the pane gets the drawer’s approve handler, project and integration', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   hooks.clear()
   const store = hooks.pickedStore('p1')
   const view = { ...CHAT_VIEW, integrating: { taskId: 'M9.9', step: 'merge' }, milestones: [{ ...CHAT_VIEW.milestones[0], tasks: [REVIEW_CHAT(), CHAT_VIEW.milestones[0].tasks[1]] }] }
@@ -6503,11 +6301,9 @@ test('chat approve on the board: the pane gets the drawer’s approve handler, p
   hooks.clear()
 })
 
-test('chat approve: copy exists in both dictionaries and locale files', () => {
-  const en = JSON.parse(readFileSync(new URL('../../locale/en.json', import.meta.url), 'utf8'))
-  const vi = JSON.parse(readFileSync(new URL('../../locale/vi.json', import.meta.url), 'utf8'))
+test('chat approve: copy exists in English copy', () => {
   for (const key of ['chat.approveMerge', 'chat.approveMergeLabel', 'chat.approveLabel']) {
-    for (const dict of [locales.en, locales.vi, en, vi]) assert.equal(typeof dict[key], 'string', key)
+    assert.equal(typeof hooks.copy[key], 'string', key)
   }
 })
 
@@ -6551,7 +6347,7 @@ test('chat reserve CSS: the full-board pane rules skip the Subagent configuratio
 })
 
 test('chat reserve: with the chat open, the opened agents dialog gets neither the reserve nor the narrow hiding', () => {
-  const t = translate(locales.en)
+  const t = hooks.t
   hooks.clear()
   const store = hooks.pickedStore('p1')
   hooks.seedView(store, CHAT_VIEW)

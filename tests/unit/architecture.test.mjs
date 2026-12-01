@@ -5,7 +5,7 @@
  *  - the feature registry lists every feature folder once, sorted,
  *  - error codes, routes, and tools are unique across core and features,
  *  - generated files match their sources,
- *  - en and vi locale fragments carry the same keys,
+ *  - the board ships English-only inline copy with no locale directory,
  *  - no source file grows into a new monolith.
  */
 import { test } from 'node:test'
@@ -143,15 +143,13 @@ test('generated files match their sources (run `npm run build`)', () => {
   assert.deepEqual(staleArtifacts(), [])
 })
 
-test('every locale fragment exists in en and vi with the same keys', () => {
-  const dir = (lang) => path.join(root, 'locale/src', lang)
-  const files = fs.readdirSync(dir('en')).sort()
-  assert.deepEqual(fs.readdirSync(dir('vi')).sort(), files)
-  for (const file of files) {
-    const en = Object.keys(JSON.parse(fs.readFileSync(path.join(dir('en'), file), 'utf8'))).sort()
-    const vi = Object.keys(JSON.parse(fs.readFileSync(path.join(dir('vi'), file), 'utf8'))).sort()
-    assert.deepEqual(vi, en, `locale/src/vi/${file} and locale/src/en/${file} must carry the same keys`)
-  }
+test('the board ships English-only inline copy with no locale directory or dsh-client-locale dependency', () => {
+  assert.equal(fs.existsSync(path.join(root, 'locale')), false, 'locale/ directory must not exist')
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  assert.equal('./locale/*.json' in (pkg.exports ?? {}), false)
+  assert.equal(pkg.exports?.['./package.json'], './package.json')
+  assert.equal((pkg.files ?? []).includes('locale/*.json'), false)
+  assert.equal((pkg.dsh?.client?.inject ?? []).includes('@deepseek-ai/dsh-client-locale'), false)
 })
 
 /**

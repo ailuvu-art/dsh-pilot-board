@@ -1,8 +1,0 @@
-{
-  "milestones.empty": "ROADMAP.md chưa có cột mốc nào.",
-  "milestones.expand": "Mở rộng cột mốc {id}",
-  "milestones.collapse": "Thu gọn cột mốc {id}",
-  "milestones.progress": "{done}/{total} đã xong",
-  "milestones.tasks": "{count} nhiệm vụ",
-  "milestones.noTasks": "Cột mốc này chưa có nhiệm vụ nào."
-}

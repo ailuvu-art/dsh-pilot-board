@@ -24,8 +24,8 @@
  * Task mutations POST to the same API. The body and
  * the tab title are the only surfaces, so the live view is one module store.
  *
- * Every colour is a `--dsw-alias-*` theme token and every string comes from the
- * `roadmapBoard` locale namespace, so light/dark and language follow the host.
+ * Every colour is a `--dsw-alias-*` theme token so light and dark follow the
+ * host, and UI copy comes from the inline English `COPY` table.
  * The only module-table dependency is `react`; `react-dom` (for portals) is
  * requested optionally.
  */
@@ -42,14 +42,5 @@ window.__ModuleLoader__.load({
       createPortal = undefined
     }
 
-    const NS = 'roadmapBoard'
     const BASE = '/api/roadmap-board'
-
-    /**
-     * The locale namespace, in the bundle: a client cannot load JSON assets.
-     * `locale/en.json` and `locale/vi.json` carry the same key sets (plus the
-     * `meta` block for the plugin directory) and the unit test pins them equal.
-     * Same shape as dsh-working-note/client.js:235.
-     */
-    const DICT = { en: enDict(), vi: viDict() }
 
