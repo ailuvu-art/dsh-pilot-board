@@ -33,6 +33,7 @@ For M2–M5, before implementation the task owner, QA reviewer, and human decisi
 - Depends: M2.1
 
 ## M3: Review versioned specs and plans
+<!-- roadmap-dropped: 2026-12-01 | Out of scope: questions, mockups, diagrams and reviews happen in the board chat (embedded task chat and Master agent) -->
 
 ### M3.1: Submit immutable spec and plan revisions
 - Done when: an agent submits spec v1 and plan v1/v2; each is retrievable with its own ID, type, author and content; v1 is unchanged after v2 and a restart. Evidence: integration assertions on revision IDs and content.
@@ -47,6 +48,7 @@ For M2–M5, before implementation the task owner, QA reviewer, and human decisi
 - Depends: M3.2
 
 ## M4: Review visual design artifacts
+<!-- roadmap-dropped: 2026-12-01 | Out of scope: questions, mockups, diagrams and reviews happen in the board chat (embedded task chat and Master agent) -->
 
 ### M4.1: Attach artifacts and feedback to a revision
 - Done when: an artifact and feedback on v1 remain visible on v1 after publishing v2 and reloading; neither is silently moved to v2. Evidence: integration assertions plus GUI captures of both revisions.
@@ -69,10 +71,6 @@ For M2–M5, before implementation the task owner, QA reviewer, and human decisi
 ### M5.2: Request a fix, review a retest, and accept work
 - Done when: a human sees build A fail, requests a fix, reviews the retest on build B without losing history, and accepts build B against its report. The service rejects acceptance based only on a stale report or by an agent. Evidence: timeline recording and rejected-case API tests.
 - Depends: M5.1
-
-### M5.3: Run an independent board-first acceptance trial
-- Done when: after agreeing on the roadmap in chat, a human uses the live board on a real task to start work, answer an agent question, review the spec/plan and both artifact types, inspect QA evidence, and accept the task. No chat or direct API workaround is needed; history remains visible after reload. Evidence: independent QA checklist and recording with task, session, revision and build IDs.
-- Depends: M4.2, M4.3, M5.2
 
 ## M6: Milestone feedback inbox
 

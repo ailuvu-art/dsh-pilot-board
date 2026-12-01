@@ -3,5 +3,6 @@
   "status.in_progress": "In progress",
   "status.blocked": "Blocked",
   "status.review": "In review",
-  "status.done": "Done"
+  "status.done": "Done",
+  "status.dropped": "Dropped"
 }

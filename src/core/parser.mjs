@@ -25,6 +25,7 @@
  * @property {string} description
  * @property {number} line
  * @property {ParsedTask[]} tasks
+ * @property {{ date: string, reason: string, line: number }|null} dropped
  *
  * @typedef {object} FeedbackMarker
  * @property {string} feedbackId id inside `<!-- roadmap-feedback:<id> -->`
@@ -58,6 +59,9 @@ const LEGACY_TASK_HEADING = /^P\d+\.\d+\s*:/
  * published follow-up task to its feedback item. Never shown as content.
  */
 export const FEEDBACK_MARKER = /^ {0,3}<!--[ \t]*roadmap-feedback:([A-Za-z0-9_][A-Za-z0-9_.-]*)[ \t]*-->[ \t]*$/
+
+/** `<!-- roadmap-dropped: YYYY-MM-DD | reason -->` under a milestone heading: the milestone is dropped (spec 2026-12-01-master-agent §4). */
+export const DROPPED_MARKER = /^ {0,3}<!--[ \t]*roadmap-dropped:[ \t]*(\d{4}-\d{2}-\d{2})[ \t]*\|[ \t]*(\S(?:.*?\S)?)[ \t]*-->[ \t]*$/
 
 /** Any ATX heading; recognized with at most 3 leading spaces (CommonMark). */
 const ATX_HEADING = /^ {0,3}(#{1,6})[ \t]+(.*)$/
@@ -262,7 +266,7 @@ export function parseRoadmap(text) {
   /** @type {FeedbackMarker[]} */
   const feedbackMarkers = []
 
-  /** @type {{ id: string, title: string, line: number, lines: string[], tasks: { id: string, title: string, line: number, lines: string[], doneWhen: string|null, doneWhenSeen: boolean, depends: string[], dependsLine: number|null }[] }[]} */
+  /** @type {{ id: string, title: string, line: number, lines: string[], tasks: { id: string, title: string, line: number, lines: string[], doneWhen: string|null, doneWhenSeen: boolean, depends: string[], dependsLine: number|null }[], dropped: { date: string, reason: string, line: number }|null }[]} */
   const milestones = []
   /** @type {Map<string, (typeof milestones)[number]>} */
   const milestoneById = new Map()
@@ -347,6 +351,12 @@ export function parseRoadmap(text) {
       continue
     }
 
+    const drop = indented ? null : DROPPED_MARKER.exec(line)
+    if (drop) {
+      if (target?.kind === 'milestone' && target.node.dropped === null) target.node.dropped = { date: drop[1], reason: drop[2], line: lineNo }
+      continue
+    }
+
     const heading = indented ? null : ATX_HEADING.exec(line)
     if (indented || !heading) {
       const meta = indented ? null : target?.kind === 'task' ? matchMetaBullet(line) : null
@@ -418,7 +428,7 @@ export function parseRoadmap(text) {
         continue
       }
 
-      const milestone = { id, title: milestoneTitle, line: lineNo, lines: [], tasks: [] }
+      const milestone = { id, title: milestoneTitle, line: lineNo, lines: [], tasks: [], dropped: null }
       seenIds.add(id)
       milestones.push(milestone)
       milestoneById.set(id, milestone)
@@ -519,6 +529,7 @@ export function parseRoadmap(text) {
       title: milestone.title,
       description: finalizeDescription(milestone.lines),
       line: milestone.line,
+      dropped: milestone.dropped,
       tasks: milestone.tasks.map((task) => ({
         id: task.id,
         title: task.title,

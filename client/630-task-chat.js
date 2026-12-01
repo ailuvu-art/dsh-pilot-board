@@ -1,11 +1,8 @@
     /* ── embedded task chat (spec 2026-11-30-embedded-task-chat) ──────────── */
 
-    /** Reference-source label for `ctx.sessions.retain` (a free-form consumer id). */
-    const CHAT_SOURCE = 'roadmap-task-chat'
     /** Session-scoped child slots: one per board entry (a slot has exactly one declarer). */
     const CHAT_SLOT_MAIN = 'roadmap.task.conversation'
     const CHAT_SLOT_SIDEBAR = 'roadmap.task.conversation.sidebar'
-    const IDLE_CHAT = Object.freeze({ sessionId: null, status: 'idle', reference: null, code: null })
     /** The viewport below which the full-board chat pane covers the board (the `.rb-kb-chatopen` @media rule). */
     const CHAT_NARROW_QUERY = '(max-width:900px)'
 
@@ -22,104 +19,6 @@
     /** A task's linked chat sessions: index 0 is the default, then earlier ones. */
     function chatIdsOf(task) {
       return Array.isArray(task?.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
-    }
-
-    /**
-     * One pane's retained target Session. `open(id)` releases any previous
-     * reference (cancelling its waiter) and retains `id`; a `ready` that
-     * settles after another `open`/`close` is discarded. Releasing only drops
-     * this page's reference: it never stops the agent. The service is
-     * resolved per open, so a shell without `sessions` gets an explicit
-     * `unavailable` error instead of a broken activation.
-     * @param {() => any} getSessions the `ctx.sessions` face, or undefined
-     * @param {(state: object) => void} onChange
-     */
-    function createChatTarget(getSessions, onChange) {
-      let state = IDLE_CHAT
-      let held = null
-      let generation = 0
-      const set = (next, notify = true) => {
-        state = next
-        if (notify) onChange?.(state)
-      }
-      const drop = () => {
-        if (held === null) return
-        const { reference, abort } = held
-        held = null
-        try { abort?.abort() } catch { /* the waiter is gone either way */ }
-        try { reference.release() } catch { /* already released or disposed */ }
-      }
-      // The raw error is for the console only; the pane shows localized text.
-      const failed = (sessionId, error, code) => {
-        if (error !== null && error !== undefined) console.warn?.('[roadmap-board] task chat could not open', sessionId, error)
-        set({
-          sessionId, status: 'error', reference: null,
-          code: code ?? (typeof error?.code === 'string' && error.code !== '' ? error.code : 'open-failed'),
-        })
-      }
-      function open(sessionId) {
-        drop()
-        const mine = ++generation
-        if (typeof sessionId !== 'string' || sessionId === '') {
-          set(IDLE_CHAT)
-          return
-        }
-        let sessions
-        try {
-          sessions = getSessions()
-        } catch {
-          sessions = undefined
-        }
-        if (typeof sessions?.retain !== 'function') {
-          failed(sessionId, null, 'unavailable')
-          return
-        }
-        const abort = typeof AbortController === 'function' ? new AbortController() : null
-        let reference
-        try {
-          reference = sessions.retain(sessionId, abort === null ? { source: CHAT_SOURCE } : { source: CHAT_SOURCE, signal: abort.signal })
-        } catch (error) {
-          failed(sessionId, error)
-          return
-        }
-        held = { reference, abort }
-        set({ sessionId, status: 'loading', reference, code: null })
-        Promise.resolve(reference?.ready).then(() => {
-          if (mine !== generation) return
-          set({ ...state, status: 'ready' })
-        }, (error) => {
-          if (mine !== generation) return
-          // Error state first: the provider must unmount before its reference
-          // is released (reading a released binding throws). The pane calls
-          // `releaseFailed()` from an effect, after that commit.
-          failed(sessionId, error)
-        })
-      }
-      return {
-        get state() { return state },
-        open,
-        retry: () => open(state.sessionId),
-        /**
-         * The conversation under `reference` crashed: enter the `crashed`
-         * error state, which unmounts its provider; `releaseFailed()` then
-         * releases it. A crash of a reference no longer current is ignored.
-         */
-        crashed(reference) {
-          if (held === null || held.reference !== reference) return
-          generation += 1
-          set({ sessionId: state.sessionId, status: 'error', reference: null, code: 'crashed' })
-        },
-        /** Release a reference whose open failed; call after the error state has rendered. */
-        releaseFailed() {
-          if (state.status === 'error') drop()
-        },
-        /** Release the reference; `quiet` skips the notification (an unmounting pane). */
-        close({ quiet = false } = {}) {
-          generation += 1
-          drop()
-          set(IDLE_CHAT, !quiet)
-        },
-      }
     }
 
     /** The fixed Chat view an embedded conversation renders (no view switcher). */
@@ -392,8 +291,8 @@
         : [{ projectId, repoName: String(view?.project?.repoName ?? '') }, ...projects]
       const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
       const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
-      const done = model.totals.done
-      const percent = model.total === 0 ? 0 : Math.round((done / model.total) * 100)
+      const { done, total } = model.progress
+      const percent = total === 0 ? 0 : Math.round((done / total) * 100)
       const summary = KANBAN_COLUMNS.map(id => `${t(`kanban.column.${id}`)} ${model.totals[id]}`).join(', ')
       const commit = shortCommit(view?.project?.baseCommit)
       return h('div', { className: 'rb-kb-top' },
@@ -416,7 +315,7 @@
           [...KANBAN_COLUMNS].reverse().map(id => (model.totals[id] > 0
             ? h('span', { key: id, className: `rb-kb-c-${id}`, style: { flex: `${model.totals[id]} 1 0` } })
             : null))),
-        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total: model.total, percent })),
+        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total, percent })),
         children)
     }
 
@@ -885,7 +784,7 @@
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
         h(ErrorsBlock, { errors: view.errors, t }),
-        !compact || model.chips.length === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
+        !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
           KANBAN_COLUMNS.map(id => {
             const name = t(`kanban.column.${id}`)
             const count = model.columns[id].length
@@ -894,7 +793,7 @@
               'aria-label': t('kanban.columnLabel', { name, count }), onClick: () => jumpToColumn(scrollerRef.current, id),
             }, h(Glyph, { name: COLUMN_GLYPH[id], size: 12 }), h('span', null, name), h('span', { className: 'rb-kb-count' }, count))
           })),
-        model.chips.length === 0
+        model.chips.length + model.total === 0
           ? h('p', { className: 'rb-notice rb-kb-notice' }, t('milestones.empty'))
           : noResults
             ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
@@ -906,6 +805,7 @@
               onStart: typeof handlers.start === 'function' ? handlers.start : undefined,
               onChat: openChat,
             }))),
+        h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
           key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, attention, t,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,

@@ -159,6 +159,10 @@ window.__ModuleLoader__.load({
         "connection.live": "Live",
         "connection.reconnecting": "Reconnecting…",
         "connection.offline": "Offline",
+        "dropped.title": "Dropped milestones ({count})",
+        "dropped.meta": "dropped {date}: {reason}",
+        "dropped.dependency": "Depends on dropped {ids}",
+        "error.milestone-dropped": "This task's milestone was dropped; restore the milestone first.",
         "error.reply-conflict": "A different reply was already saved.",
         "error.integration-confirmation-required": "The merge details changed. Review the confirmation again.",
         "error.integration-running": "Another task is being merged; wait for it to finish.",
@@ -501,6 +505,7 @@ window.__ModuleLoader__.load({
         "status.blocked": "Blocked",
         "status.review": "In review",
         "status.done": "Done",
+        "status.dropped": "Dropped",
         "tab.title": "Roadmap",
         "tab.guide": "Roadmap board",
         "tab.guideDescription": "Milestones, tasks, claims, and review of this project’s ROADMAP.md",
@@ -648,6 +653,10 @@ window.__ModuleLoader__.load({
         "connection.live": "Trực tiếp",
         "connection.reconnecting": "Đang kết nối lại…",
         "connection.offline": "Mất kết nối",
+        "dropped.title": "Milestone đã bỏ ({count})",
+        "dropped.meta": "bỏ ngày {date}: {reason}",
+        "dropped.dependency": "Phụ thuộc task đã bỏ {ids}",
+        "error.milestone-dropped": "Milestone của task này đã bị bỏ; hãy khôi phục milestone trước.",
         "error.reply-conflict": "Một câu trả lời khác đã được lưu.",
         "error.integration-confirmation-required": "Thông tin merge đã thay đổi. Hãy xem lại bước xác nhận.",
         "error.integration-running": "Đang merge một task khác; hãy chờ xong.",
@@ -990,6 +999,7 @@ window.__ModuleLoader__.load({
         "status.blocked": "Bị chặn",
         "status.review": "Chờ duyệt",
         "status.done": "Hoàn thành",
+        "status.dropped": "Đã bỏ",
         "tab.title": "Lộ trình",
         "tab.guide": "Bảng lộ trình",
         "tab.guideDescription": "Cột mốc, nhiệm vụ, lượt nhận việc và duyệt của ROADMAP.md dự án này",
@@ -1122,7 +1132,7 @@ window.__ModuleLoader__.load({
      */
     function ownTaskOf(view, sessionId) {
       if (typeof sessionId !== 'string' || sessionId === '') return null
-      for (const milestone of usableMilestones(view)) {
+      for (const milestone of validMilestones(view)) {
         for (const task of Array.isArray(milestone.tasks) ? milestone.tasks : []) {
           if (task?.claim?.sessionId === sessionId && ['in_progress', 'blocked', 'review'].includes(task.status)) return String(task.id)
         }
@@ -1151,11 +1161,16 @@ window.__ModuleLoader__.load({
       return t('task.started', { id, session: shortSession(typeof result?.sessionId === 'string' ? result.sessionId : '') })
     }
 
-    /** Milestones that can be rendered: an object with a string id. */
-    function usableMilestones(view) {
+    /** Well-formed milestones, dropped ones included: an object with a string id. For claim and task lookups. */
+    function validMilestones(view) {
       return (Array.isArray(view?.milestones) ? view.milestones : []).filter(milestone => (
         milestone !== null && typeof milestone === 'object' && typeof milestone.id === 'string' && milestone.id !== ''
       ))
+    }
+
+    /** Valid milestones that are not dropped: chips, progress and the milestone filter. */
+    function usableMilestones(view) {
+      return validMilestones(view).filter(milestone => milestone.dropped === null || milestone.dropped === undefined)
     }
 
     /** Milestone id + title in file order, for the timeline filter. */
@@ -1167,7 +1182,7 @@ window.__ModuleLoader__.load({
     function overallProgress(view) {
       let done = 0
       let total = 0
-      for (const milestone of Array.isArray(view?.milestones) ? view.milestones : []) {
+      for (const milestone of usableMilestones(view)) {
         done += Number(milestone?.progress?.done ?? 0)
         total += Number(milestone?.progress?.total ?? 0)
       }
@@ -2725,6 +2740,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-st-review{color:var(--dsw-alias-state-warn-primary)}
 .rb-st-blocked{color:var(--dsw-alias-state-error-primary)}
 .rb-st-done{color:var(--dsw-alias-state-success-primary)}
+.rb-st-dropped{color:var(--dsw-alias-label-tertiary)}
+.rb-dropped{margin:8px 12px;flex:none}.rb-dropped-list{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}.rb-dropped-open .rb-kb-glyph{transform:rotate(90deg)}.rb-kb-flag-dropped{color:var(--dsw-alias-state-warn-primary)}
 .rb-dot{display:inline-block;width:6px;height:6px;border-radius:999px;flex:none;background:currentColor}
 .rb-counts{display:inline-flex;gap:6px;flex-wrap:wrap;font-size:11px}
 .rb-count{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
@@ -2998,7 +3015,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     function StatusBadge({ status, t }) {
-      const known = ['todo', 'in_progress', 'blocked', 'review', 'done'].includes(status) ? status : 'todo'
+      const known = ['todo', 'in_progress', 'blocked', 'review', 'done', 'dropped'].includes(status) ? status : 'todo'
       return h('span', { className: `rb-badge rb-st-${known}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`status.${known}`))
     }
 
@@ -4702,6 +4719,27 @@ textarea.rb-input{min-height:54px;resize:vertical}
               sessionStore, sessionId, openSession, onOpenFull, compact: true, chat, t }))
     }
 
+    /* ── dropped milestones (spec 2026-12-01-master-agent §4) ───────────── */
+
+    /** Milestones archived with a `roadmap-dropped` marker, in file order. */
+    function droppedMilestones(view) {
+      return (Array.isArray(view?.milestones) ? view.milestones : []).filter(milestone => (
+        milestone !== null && typeof milestone === 'object' && typeof milestone.id === 'string' && milestone.id !== ''
+        && milestone.dropped !== null && typeof milestone.dropped === 'object'
+      ))
+    }
+
+    /** A collapsed group under the board: one line per dropped milestone with its date and reason. */
+    function DroppedGroup({ milestones, t }) {
+      const [open, setOpen] = useState(false)
+      if (!Array.isArray(milestones) || milestones.length === 0) return null
+      return h('section', { className: 'rb-card rb-dropped', 'data-roadmap-dropped': '' },
+        h('button', { type: 'button', className: `rb-btn rb-btn-link${open ? ' rb-dropped-open' : ''}`, 'aria-expanded': open, onClick: () => setOpen(value => !value) },
+          h(Glyph, { name: 'chevron', size: 12 }), t('dropped.title', { count: milestones.length })),
+        !open ? null : h('ul', { className: 'rb-dropped-list' }, milestones.map(milestone => h('li', { key: milestone.id },
+          h('span', { className: 'rb-kb-tag' }, milestone.id), ' ', String(milestone.title ?? ''), ' ',
+          h('span', { className: 'rb-caption' }, t('dropped.meta', { date: milestone.dropped.date, reason: milestone.dropped.reason }))))))
+    }
     /* ── Shared main and compact Kanban board ─────────────────────────────── */
 
     /**
@@ -4770,6 +4808,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * question and revision lists. Removed tasks (ledger state ROADMAP.md no
      * longer lists) are not on the board. Column `totals`, milestone `chips`
      * and `total` ignore the filters; `columns` and `shown` apply them.
+     * `progress` counts done/all tasks of milestones that are not dropped.
      * @param {any} view
      * @param {{ query?: string, hidden?: Iterable<string>, questions?: any[], revisions?: any[] }} [filters]
      */
@@ -4785,15 +4824,23 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const cards = new Map()
       let shown = 0
       let total = 0
-      usableMilestones(view).forEach((milestone, position) => {
+      const progress = { done: 0, total: 0 }
+      // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
+      validMilestones(view).forEach((milestone, position) => {
+        const dropped = milestone.dropped !== null && milestone.dropped !== undefined
         const tasks = (Array.isArray(milestone.tasks) ? milestone.tasks : [])
           .filter(task => task !== null && typeof task === 'object' && typeof task.id === 'string' && task.id !== '')
+          .filter(task => !dropped || task.status !== 'dropped')
         const swatch = milestoneSwatch(position)
-        chips.push({
+        if (!dropped) chips.push({
           id: milestone.id, title: String(milestone.title ?? ''), swatch,
           done: tasks.filter(task => task.status === 'done').length, total: tasks.length,
           hidden: hiddenSet.has(milestone.id),
         })
+        if (!dropped) {
+          progress.total += tasks.length
+          progress.done += tasks.filter(task => task.status === 'done').length
+        }
         for (const task of tasks) {
           const column = kanbanColumn(task, index)
           totals[column] += 1
@@ -4805,15 +4852,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
               revisions: undecided.get(task.id) ?? 0,
               blocked: task.status === 'blocked',
               waiting: column === 'locked' ? waitingOn(task, index) : [],
+              droppedDeps: (Array.isArray(task.depends) ? task.depends : []).filter(id => index.get(id)?.status === 'dropped'),
             },
           }
           cards.set(task.id, card)
-          if (hiddenSet.has(milestone.id) || !matchesQuery(task, needle)) continue
+          if ((!dropped && hiddenSet.has(milestone.id)) || !matchesQuery(task, needle)) continue
           shown += 1
           columns[column].push(card)
         }
       })
-      return { index, columns, totals, chips, cards, shown, total }
+      return { index, columns, totals, chips, cards, shown, total, progress }
     }
 
     /** The project to show: the remembered one while it is still known, else the first. */
@@ -4980,6 +5028,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }, h(Glyph, { name: 'lock', size: 11 }),
         t('kanban.flag.waiting', { ids: moreWaiting > 0 ? `${shownWaiting} ${t('kanban.flag.more', { count: moreWaiting })}` : shownWaiting })))
       }
+      if (flags.droppedDeps?.length > 0) {
+        const label = t('dropped.dependency', { ids: flags.droppedDeps.join(', ') })
+        flagNodes.push(h('span', { key: 'd', className: 'rb-kb-flag rb-kb-flag-dropped', title: label }, label))
+      }
       let action = null
       if (column === 'ready' && typeof onStart === 'function') {
         action = h('button', {
@@ -5113,8 +5165,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         if (typeof closeRef.current?.focus === 'function') closeRef.current.focus()
       }, [task.id])
+      // Feedback destinations exclude dropped milestones; the card's own milestone is found among all.
       const milestones = usableMilestones(view)
-      const milestone = milestones.find(item => item.id === card.milestoneId)
+      const milestone = validMilestones(view).find(item => item.id === card.milestoneId)
       const own = new Map([[task.id, model.index.get(task.id) ?? task]])
       const attentionState = { ...attention.state, questions: attention.state.questions.filter(question => question?.taskId === task.id) }
       const title = String(task.title ?? '')
@@ -5145,31 +5198,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
         })))
     }
 
-    /* ── embedded task chat (spec 2026-11-30-embedded-task-chat) ──────────── */
+    /* ── retained chat target (shared by task chat and Master) ── */
 
     /** Reference-source label for `ctx.sessions.retain` (a free-form consumer id). */
     const CHAT_SOURCE = 'roadmap-task-chat'
-    /** Session-scoped child slots: one per board entry (a slot has exactly one declarer). */
-    const CHAT_SLOT_MAIN = 'roadmap.task.conversation'
-    const CHAT_SLOT_SIDEBAR = 'roadmap.task.conversation.sidebar'
     const IDLE_CHAT = Object.freeze({ sessionId: null, status: 'idle', reference: null, code: null })
-    /** The viewport below which the full-board chat pane covers the board (the `.rb-kb-chatopen` @media rule). */
-    const CHAT_NARROW_QUERY = '(max-width:900px)'
-
-    /** Whether an open chat pane hides the board: always in compact, on the full board only when narrow. */
-    function chatHidesBoard(compact) {
-      if (compact) return true
-      try {
-        return globalThis.matchMedia?.(CHAT_NARROW_QUERY)?.matches === true
-      } catch {
-        return false
-      }
-    }
-
-    /** A task's linked chat sessions: index 0 is the default, then earlier ones. */
-    function chatIdsOf(task) {
-      return Array.isArray(task?.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
-    }
 
     /**
      * One pane's retained target Session. `open(id)` releases any previous
@@ -5267,6 +5300,28 @@ textarea.rb-input{min-height:54px;resize:vertical}
           set(IDLE_CHAT, !quiet)
         },
       }
+    }
+    /* ── embedded task chat (spec 2026-11-30-embedded-task-chat) ──────────── */
+
+    /** Session-scoped child slots: one per board entry (a slot has exactly one declarer). */
+    const CHAT_SLOT_MAIN = 'roadmap.task.conversation'
+    const CHAT_SLOT_SIDEBAR = 'roadmap.task.conversation.sidebar'
+    /** The viewport below which the full-board chat pane covers the board (the `.rb-kb-chatopen` @media rule). */
+    const CHAT_NARROW_QUERY = '(max-width:900px)'
+
+    /** Whether an open chat pane hides the board: always in compact, on the full board only when narrow. */
+    function chatHidesBoard(compact) {
+      if (compact) return true
+      try {
+        return globalThis.matchMedia?.(CHAT_NARROW_QUERY)?.matches === true
+      } catch {
+        return false
+      }
+    }
+
+    /** A task's linked chat sessions: index 0 is the default, then earlier ones. */
+    function chatIdsOf(task) {
+      return Array.isArray(task?.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
     }
 
     /** The fixed Chat view an embedded conversation renders (no view switcher). */
@@ -5539,8 +5594,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         : [{ projectId, repoName: String(view?.project?.repoName ?? '') }, ...projects]
       const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
       const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
-      const done = model.totals.done
-      const percent = model.total === 0 ? 0 : Math.round((done / model.total) * 100)
+      const { done, total } = model.progress
+      const percent = total === 0 ? 0 : Math.round((done / total) * 100)
       const summary = KANBAN_COLUMNS.map(id => `${t(`kanban.column.${id}`)} ${model.totals[id]}`).join(', ')
       const commit = shortCommit(view?.project?.baseCommit)
       return h('div', { className: 'rb-kb-top' },
@@ -5563,7 +5618,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           [...KANBAN_COLUMNS].reverse().map(id => (model.totals[id] > 0
             ? h('span', { key: id, className: `rb-kb-c-${id}`, style: { flex: `${model.totals[id]} 1 0` } })
             : null))),
-        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total: model.total, percent })),
+        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total, percent })),
         children)
     }
 
@@ -6032,7 +6087,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
         h(ErrorsBlock, { errors: view.errors, t }),
-        !compact || model.chips.length === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
+        !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
           KANBAN_COLUMNS.map(id => {
             const name = t(`kanban.column.${id}`)
             const count = model.columns[id].length
@@ -6041,7 +6096,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
               'aria-label': t('kanban.columnLabel', { name, count }), onClick: () => jumpToColumn(scrollerRef.current, id),
             }, h(Glyph, { name: COLUMN_GLYPH[id], size: 12 }), h('span', null, name), h('span', { className: 'rb-kb-count' }, count))
           })),
-        model.chips.length === 0
+        model.chips.length + model.total === 0
           ? h('p', { className: 'rb-notice rb-kb-notice' }, t('milestones.empty'))
           : noResults
             ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
@@ -6053,6 +6108,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
               onStart: typeof handlers.start === 'function' ? handlers.start : undefined,
               onChat: openChat,
             }))),
+        h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
           key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, attention, t,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
@@ -7025,6 +7081,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
         kanbanIcon: KanbanIcon,
         taskIndex: (view) => taskIndex(view),
         overallProgress: (view) => overallProgress(view),
+        droppedMilestones,
+        droppedGroup: DroppedGroup,
+        claimScope: (sessionStore, store, sessionId) => claimScope(sessionStore, store, sessionId),
         projectTimeline: (index, milestoneId) => projectTimeline(index, milestoneId),
         actionsAllowed: (status) => actionsAllowed(status),
         relativeTime: (at, now, t) => relativeTime(at, now, t),

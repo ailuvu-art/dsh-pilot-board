@@ -1,0 +1,6 @@
+{
+  "dropped.title": "Dropped milestones ({count})",
+  "dropped.meta": "dropped {date}: {reason}",
+  "dropped.dependency": "Depends on dropped {ids}",
+  "error.milestone-dropped": "This task's milestone was dropped; restore the milestone first."
+}

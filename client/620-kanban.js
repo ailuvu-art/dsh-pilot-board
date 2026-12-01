@@ -66,6 +66,7 @@
      * question and revision lists. Removed tasks (ledger state ROADMAP.md no
      * longer lists) are not on the board. Column `totals`, milestone `chips`
      * and `total` ignore the filters; `columns` and `shown` apply them.
+     * `progress` counts done/all tasks of milestones that are not dropped.
      * @param {any} view
      * @param {{ query?: string, hidden?: Iterable<string>, questions?: any[], revisions?: any[] }} [filters]
      */
@@ -81,15 +82,23 @@
       const cards = new Map()
       let shown = 0
       let total = 0
-      usableMilestones(view).forEach((milestone, position) => {
+      const progress = { done: 0, total: 0 }
+      // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
+      validMilestones(view).forEach((milestone, position) => {
+        const dropped = milestone.dropped !== null && milestone.dropped !== undefined
         const tasks = (Array.isArray(milestone.tasks) ? milestone.tasks : [])
           .filter(task => task !== null && typeof task === 'object' && typeof task.id === 'string' && task.id !== '')
+          .filter(task => !dropped || task.status !== 'dropped')
         const swatch = milestoneSwatch(position)
-        chips.push({
+        if (!dropped) chips.push({
           id: milestone.id, title: String(milestone.title ?? ''), swatch,
           done: tasks.filter(task => task.status === 'done').length, total: tasks.length,
           hidden: hiddenSet.has(milestone.id),
         })
+        if (!dropped) {
+          progress.total += tasks.length
+          progress.done += tasks.filter(task => task.status === 'done').length
+        }
         for (const task of tasks) {
           const column = kanbanColumn(task, index)
           totals[column] += 1
@@ -101,15 +110,16 @@
               revisions: undecided.get(task.id) ?? 0,
               blocked: task.status === 'blocked',
               waiting: column === 'locked' ? waitingOn(task, index) : [],
+              droppedDeps: (Array.isArray(task.depends) ? task.depends : []).filter(id => index.get(id)?.status === 'dropped'),
             },
           }
           cards.set(task.id, card)
-          if (hiddenSet.has(milestone.id) || !matchesQuery(task, needle)) continue
+          if ((!dropped && hiddenSet.has(milestone.id)) || !matchesQuery(task, needle)) continue
           shown += 1
           columns[column].push(card)
         }
       })
-      return { index, columns, totals, chips, cards, shown, total }
+      return { index, columns, totals, chips, cards, shown, total, progress }
     }
 
     /** The project to show: the remembered one while it is still known, else the first. */
@@ -276,6 +286,10 @@
         }, h(Glyph, { name: 'lock', size: 11 }),
         t('kanban.flag.waiting', { ids: moreWaiting > 0 ? `${shownWaiting} ${t('kanban.flag.more', { count: moreWaiting })}` : shownWaiting })))
       }
+      if (flags.droppedDeps?.length > 0) {
+        const label = t('dropped.dependency', { ids: flags.droppedDeps.join(', ') })
+        flagNodes.push(h('span', { key: 'd', className: 'rb-kb-flag rb-kb-flag-dropped', title: label }, label))
+      }
       let action = null
       if (column === 'ready' && typeof onStart === 'function') {
         action = h('button', {
@@ -409,8 +423,9 @@
       useEffect(() => {
         if (typeof closeRef.current?.focus === 'function') closeRef.current.focus()
       }, [task.id])
+      // Feedback destinations exclude dropped milestones; the card's own milestone is found among all.
       const milestones = usableMilestones(view)
-      const milestone = milestones.find(item => item.id === card.milestoneId)
+      const milestone = validMilestones(view).find(item => item.id === card.milestoneId)
       const own = new Map([[task.id, model.index.get(task.id) ?? task]])
       const attentionState = { ...attention.state, questions: attention.state.questions.filter(question => question?.taskId === task.id) }
       const title = String(task.title ?? '')
