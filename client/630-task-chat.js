@@ -287,8 +287,7 @@
       const projectId = state.projectId
       const view = state.view
       const viewProject = view !== null && view?.project?.projectId === projectId ? projectId : null
-      const attention = useAttention(viewProject, view)
-      const revisions = useRevisions(viewProject, view), qaReports = useQaReports(viewProject, view)
+      const qaReports = useQaReports(viewProject, view)
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState(null)
       const [actionError, setActionError] = useState(null)
@@ -511,11 +510,7 @@
         }
       }, [selectedId])
 
-      const model = kanbanModel(view, {
-        query, hidden,
-        questions: viewProject === null ? [] : attention.state.questions,
-        revisions: viewProject !== null && revisions.state.projectId === viewProject ? revisions.state.list : [],
-      })
+      const model = kanbanModel(view, { query, hidden })
       // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
       const selectionGone = selectedId !== null && view !== null && !model.cards.has(selectedId)
       useEffect(() => {
@@ -529,11 +524,11 @@
       }, [chatGone])
       // The picker follows the projects the Host knows.
       useEffect(() => {
-        if (view !== null) onRefreshProjects?.()
-      }, [projectId, view?.updatedAt])
+        if (projectId !== null) onRefreshProjects?.()
+      }, [projectId])
       const { handlers, begin } = taskHandlers({
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-        startingId, setStartingId, startRun, revisions, qaReports,
+        startingId, setStartingId, startRun, qaReports,
         openFeedback: (milestoneId, taskId) => setFeedback({ milestoneId, taskId: taskId ?? null, nonce: ++captureRequests }),
       })
       if (compact && begin !== null) {
@@ -700,7 +695,7 @@
           !filtered ? null : h('span', { className: 'rb-row' },
             h('span', { className: 'rb-caption', role: 'status' }, t('kanban.filtered', { shown: model.shown, total: model.total })),
             clearButton())),
-        view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, onChat: openChat, t }))
+        view === null ? null : h(KanbanAttention, { model, onOpen: open, onChat: openChat, t }))
 
       const chatOpen = view !== null && (chatTask !== undefined || masterOpen)
       const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
@@ -756,7 +751,7 @@
             }))),
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
-          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, attention, t,
+          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
           notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },

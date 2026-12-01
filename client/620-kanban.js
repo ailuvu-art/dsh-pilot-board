@@ -42,19 +42,6 @@
       return 'locked'
     }
 
-    /** A question still needs the human: no reply yet, or a reply whose delivery failed. */
-    const questionOpen = question => question?.reply === null || question?.reply === undefined || question?.reply?.status === 'failed'
-
-    /** taskId → count of rows matching `keep`. */
-    function countByTask(rows, keep) {
-      const counts = new Map()
-      for (const row of Array.isArray(rows) ? rows : []) {
-        if (typeof row?.taskId !== 'string' || !keep(row)) continue
-        counts.set(row.taskId, (counts.get(row.taskId) ?? 0) + 1)
-      }
-      return counts
-    }
-
     /** Search: the needle (already lower case) in the task id or title. */
     function matchesQuery(task, needle) {
       if (needle === '') return true
@@ -62,20 +49,18 @@
     }
 
     /**
-     * Everything the Kanban board renders, from one BoardView plus the
-     * question and revision lists. Removed tasks (ledger state ROADMAP.md no
-     * longer lists) are not on the board. Column `totals`, milestone `chips`
-     * and `total` ignore the filters; `columns` and `shown` apply them.
-     * `progress` counts done/all tasks of milestones that are not dropped.
+     * Everything the Kanban board renders from one BoardView. Removed tasks
+     * (ledger state ROADMAP.md no longer lists) are not on the board. Column
+     * `totals`, milestone `chips` and `total` ignore the filters; `columns` and
+     * `shown` apply them. `progress` counts done/all tasks of milestones that
+     * are not dropped.
      * @param {any} view
-     * @param {{ query?: string, hidden?: Iterable<string>, questions?: any[], revisions?: any[] }} [filters]
+     * @param {{ query?: string, hidden?: Iterable<string> }} [filters]
      */
-    function kanbanModel(view, { query = '', hidden = [], questions = [], revisions = [] } = {}) {
+    function kanbanModel(view, { query = '', hidden = [] } = {}) {
       const index = taskIndex(view)
       const hiddenSet = new Set(hidden)
       const needle = String(query ?? '').trim().toLowerCase()
-      const asked = countByTask(questions, questionOpen)
-      const undecided = countByTask(revisions, row => REVISION_TYPES.includes(row?.type) && decisionState(row) === 'undecided')
       const columns = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, []]))
       const totals = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, 0]))
       const chips = []
@@ -106,8 +91,6 @@
           const card = {
             task, column, swatch, milestoneId: milestone.id, milestoneTitle: String(milestone.title ?? ''),
             flags: {
-              questions: asked.get(task.id) ?? 0,
-              revisions: undecided.get(task.id) ?? 0,
               blocked: task.status === 'blocked',
               waiting: column === 'locked' ? waitingOn(task, index) : [],
               droppedDeps: (Array.isArray(task.depends) ? task.depends : []).filter(id => index.get(id)?.status === 'dropped'),
@@ -266,16 +249,6 @@
       // Called, not mounted: the badge is plain markup with no state of its own.
       const input = inputBadge({ task, onChat, t, key: 'input' })
       if (input !== null) flagNodes.push(input)
-      if (flags.questions > 0) {
-        const label = t('kanban.flag.questions', { count: flags.questions })
-        flagNodes.push(h('span', { key: 'q', className: 'rb-kb-flag rb-kb-flag-question', title: label, role: 'img', 'aria-label': label },
-          h(Glyph, { name: 'msg', size: 11 }), String(flags.questions)))
-      }
-      if (flags.revisions > 0) {
-        const label = t('kanban.flag.revisions', { count: flags.revisions })
-        flagNodes.push(h('span', { key: 'r', className: 'rb-kb-flag rb-kb-flag-revision', title: label },
-          h(Glyph, { name: 'doc', size: 11 }), label))
-      }
       if (flags.blocked) {
         flagNodes.push(h('span', { key: 'b', className: 'rb-kb-flag rb-kb-flag-blocked' },
           h(Glyph, { name: 'ban', size: 11 }), t('kanban.flag.blocked')))
@@ -380,28 +353,20 @@
     }
 
     /**
-     * "Needs your attention": open questions and blockers, each a button to its
-     * task (drawer); a task waiting for human input also gets its badge, which
-     * opens its chat.
+     * "Needs your attention": blockers, each a button to its task (drawer); a
+     * task waiting for human input also gets its badge, which opens its chat.
      */
-    function KanbanAttention({ questions, model, onOpen, onChat, t }) {
-      const open = (Array.isArray(questions) ? questions : []).filter(question => questionOpen(question) && model.cards.has(question?.taskId))
+    function KanbanAttention({ model, onOpen, onChat, t }) {
       const blockers = [...model.cards.values()].filter(card => card.task.status === 'blocked')
-      if (open.length === 0 && blockers.length === 0) return null
-      const ids = []
-      for (const id of [...open.map(question => question.taskId), ...blockers.map(card => card.task.id)]) {
-        if (typeof id === 'string' && model.cards.has(id) && !ids.includes(id)) ids.push(id)
-      }
-      const parts = []
-      if (open.length > 0) parts.push(t('kanban.attentionQuestions', { count: open.length }))
-      if (blockers.length > 0) parts.push(t('kanban.attentionBlockers', { count: blockers.length }))
+      if (blockers.length === 0) return null
       return h('section', { className: 'rb-kb-attn', 'aria-label': t('attention.title') },
         h('span', { className: 'rb-kb-attn-icon' }, h(Glyph, { name: 'alert', size: 14 })),
         h('strong', null, t('attention.title')),
-        h('span', { className: 'rb-muted' }, parts.join(' · ')),
-        h('span', { className: 'rb-row rb-wrap' }, ids.map(id => {
-          const task = model.cards.get(id)?.task
-          const title = String(task?.title ?? '')
+        h('span', { className: 'rb-muted' }, t('kanban.attentionBlockers', { count: blockers.length })),
+        h('span', { className: 'rb-row rb-wrap' }, blockers.map(card => {
+          const task = card.task
+          const id = task.id
+          const title = String(task.title ?? '')
           const button = h('button', {
             key: id, type: 'button', className: 'rb-btn', title: t('attention.task', { id, title }),
             onClick: () => onOpen(id),
@@ -412,12 +377,12 @@
     }
 
     /**
-     * Task detail drawer: the existing reply (AttentionContent for this task),
+     * Task detail drawer: blocker notice (AttentionContent for this task),
      * TaskCard (claim facts, Start, Release / Reopen, dependencies, criteria,
-     * timeline, revisions with compare and decisions, review with Approve /
-     * Feedback, Give feedback) and, once asked, the milestone feedback form.
+     * timeline, QA reports, review with Approve / Feedback, Give feedback) and,
+     * once asked, the milestone feedback form.
      */
-    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, attention, feedback, notice, actionError, onClose, onFeedbackLinked, onChat, sessions = false, t }) {
+    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, feedback, notice, actionError, onClose, onFeedbackLinked, onChat, sessions = false, t }) {
       const closeRef = useRef(null)
       const task = card.task
       useEffect(() => {
@@ -427,7 +392,6 @@
       const milestones = usableMilestones(view)
       const milestone = validMilestones(view).find(item => item.id === card.milestoneId)
       const own = new Map([[task.id, model.index.get(task.id) ?? task]])
-      const attentionState = { ...attention.state, questions: attention.state.questions.filter(question => question?.taskId === task.id) }
       const title = String(task.title ?? '')
       return h('aside', {
         className: 'rb-kb-drawer', role: 'dialog', 'aria-modal': 'false',
@@ -446,7 +410,7 @@
       h('div', { className: 'rb-kb-drawerbody' },
         h(ErrorLine, { error: actionError, t }),
         notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
-        h(AttentionContent, { index: own, t, state: attentionState, controls: attention.controls, onChat, inTask: true }),
+        h(AttentionContent, { index: own, t, onChat, inTask: true }),
         h(TaskCard, { task, milestoneId: card.milestoneId, index: model.index, now, disabled: busy, handlers, t, expanded: true }),
         feedback === null || milestone === undefined || projectId === null ? null : h(FeedbackInbox, {
           key: `kb-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index: model.index, t,

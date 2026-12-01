@@ -384,24 +384,24 @@ const CLAIMANT_VIEW = {
   updatedAt: 2,
 }
 
-/** The TaskCard of the first milestone of a CLAIMANT_VIEW board, rendered open. */
-/** Open the retained project workflows through the registered sidebar body. */
-function projectTools(sidebar) {
+/** Open `taskId`'s drawer on a rendered KanbanBoard and return its TaskCard element. */
+function drawerCard(board, taskId) {
   const harness = hookHarness()
-  const render = () => harness.render(() => sidebar.type(sidebar.props))
-  const toggle = walk(render()).find(node => node.props['aria-expanded'] === false)
-  assert.ok(toggle, 'the project tools toggle is available from the default compact board')
-  toggle.props.onClick()
-  return render()
+  const render = () => harness.render(() => board.type(board.props))
+  walk(render()).find(node => node.type?.name === 'KanbanColumn').props.onOpen(taskId)
+  const drawer = findComponent(render(), 'KanbanDrawer')
+  assert.ok(drawer !== undefined, `the ${taskId} drawer opens`)
+  const card = findComponent(drawer.type(drawer.props), 'TaskCard')
+  assert.ok(card !== undefined, `the ${taskId} task card renders in the drawer`)
+  return card
 }
 
 function claimantCard(slots, sessionId) {
   face.testHooks().renderSnapshot(CLAIMANT_VIEW, (key) => key, sessionId)
-  const row = findComponent(projectTools(slots[0].component({ sessionId })), 'MilestoneRow')
-  assert.ok(row !== undefined, 'the milestone row renders')
-  const card = findComponent(row.type({ ...row.props, open: true }), 'TaskCard')
-  assert.ok(card !== undefined, 'the task card renders when the milestone is open')
-  return card
+  const sidebar = slots[0].component({ sessionId })
+  const board = findComponent(sidebar, 'KanbanBoard')
+  assert.ok(board !== undefined, 'the compact Kanban board renders directly in the sidebar')
+  return drawerCard(board, 'M1.1')
 }
 
 test('the claimant link is resolved lazily and called with the Session id', async () => {
@@ -486,7 +486,7 @@ test('a shell without uiWorkspace or sidebarRightTabs still activates', () => {
 test('COPY is a frozen table of non-empty English strings and t interpolates {name} placeholders', () => {
   assert.equal(Object.isFrozen(hooks.copy), true)
   const keys = Object.keys(hooks.copy)
-  assert.ok(keys.length > 300)
+  assert.ok(keys.length > 250)
   for (const key of keys) {
     assert.equal(typeof hooks.copy[key], 'string', key)
     assert.notEqual(hooks.copy[key].trim(), '', `${key} is empty`)
@@ -712,11 +712,6 @@ test('pure helpers describe the board', () => {
   assert.deepEqual([...index.keys()], ['M1.1', 'M1.2', 'M2.1', 'M9.9'])
   assert.equal(index.get('M1.1').milestoneId, 'M1')
   assert.equal(index.get('M9.9').removed, true)
-
-  // Newest first, one milestone optional.
-  assert.deepEqual(hooks.projectTimeline(index, '').map(row => row.event.seq), [9, 8, 7, 6, 5, 4, 3, 2, 1])
-  assert.deepEqual(hooks.projectTimeline(index, 'M2').map(row => row.event.seq), [])
-  assert.deepEqual(hooks.projectTimeline(index, 'M1').map(row => row.event.seq), [8, 7, 6, 5, 4, 3, 2, 1])
 
   // Release / Reopen follow SPEC §5.
   assert.deepEqual(hooks.actionsAllowed('todo'), [])
@@ -1033,8 +1028,8 @@ test('uiWorkspace is only found through ctx.get, never rejects', async () => {
   })
   const view = CLAIMANT_VIEW
   face.testHooks().renderSnapshot(view, t, 's-get')
-  const row = findComponent(projectTools(slots[0].component({ sessionId: 's-get' })), 'MilestoneRow')
-  const card = findComponent(row.type({ ...row.props, open: true }), 'TaskCard')
+  const board = findComponent(slots[0].component({ sessionId: 's-get' }), 'KanbanBoard')
+  const card = drawerCard(board, 'M1.1')
   const result = await card.props.handlers.openSession('sess-claimant-1')
   assert.deepEqual(result, { ok: false, code: 'no-workspace' })
   face.testHooks().reset('s-get')
@@ -1242,7 +1237,7 @@ function startView(claimSessionId = 'sess-other') {
 
 /**
  * The rendered TaskCard of `taskId` (its element tree), for a board seeded
- * through renderSnapshot with `capabilities`, in `dict`'s language.
+ * through renderSnapshot with `capabilities`.
  */
 function startCard(taskId, {
   capabilities = { start: true }, claimSessionId, sessionId = 'render-session',
@@ -1251,16 +1246,17 @@ function startCard(taskId, {
   const tr = hooks.t
   const slots = applyWith({})
   hooks.renderSnapshot(view, tr, sessionId, null, undefined, capabilities)
-  let board = projectTools(slots[0].component({ sessionId }))
+  const sidebar = slots[0].component({ sessionId })
+  let board = findComponent(sidebar, 'KanbanBoard')
   if (picked !== null) {
-    // The header picked another store: seed it, then open the board on it.
+    // The header picked another store: seed it, then select it on the compact board.
     hooks.seedView(hooks.pickedStore(picked.projectId), picked.view)
-    board = hooks.board({ sessionId, openSession: (id) => id, t: tr, initialProjectId: picked.projectId })
+    const compactHarness = hookHarness()
+    const renderCompact = () => compactHarness.render(() => sidebar.type(sidebar.props))
+    findComponent(renderCompact(), 'KanbanBoard').props.onSelectProject(picked.projectId)
+    board = findComponent(renderCompact(), 'KanbanBoard')
   }
-  const row = findComponent(board, 'MilestoneRow')
-  assert.ok(row !== undefined, 'the milestone row renders')
-  const card = walk(row.type({ ...row.props, open: true })).find(node => node.type?.name === 'TaskCard' && node.props.task.id === taskId)
-  assert.ok(card !== undefined, `the ${taskId} card renders`)
+  const card = drawerCard(board, taskId)
   return card.type(card.props)
 }
 
@@ -1510,8 +1506,8 @@ test('Start opens the new session; Claim here claims in this session without nav
     get: (name) => (name === 'uiWorkspace' ? { openSession: (target) => { opened.push(target) } } : undefined),
   })
   hooks.renderSnapshot(startView(), tr, 'render-session', null, undefined, { start: true })
-  const row = findComponent(projectTools(slots[0].component({ sessionId: 'render-session' })), 'MilestoneRow')
-  const card = walk(row.type({ ...row.props, open: true })).find(node => node.type?.name === 'TaskCard' && node.props.task.id === 'M1.1')
+  const board = findComponent(slots[0].component({ sessionId: 'render-session' }), 'KanbanBoard')
+  const card = drawerCard(board, 'M1.1')
   const tree = card.type(card.props)
   requests.length = 0
   globalThis.fetch = async (url, init = {}) => {
@@ -1535,268 +1531,6 @@ test('Start opens the new session; Claim here claims in this session without nav
   ])
 })
 
-const openQuestion = { id: 'q/a ?#', taskId: 'M1.1', sessionId: 's-agent', text: 'Which option?', at: 1, reply: null }
-const savedQuestion = (status, acknowledgment) => ({
-  ...openQuestion, reply: { text: 'Option A', status, messageId: 'message', reason: status === 'failed' ? 'Session unavailable' : null },
-  ...(acknowledgment ? { acknowledgment: { text: acknowledgment, at: 2 } } : {}),
-})
-const jsonResponse = (body) => ({ ok: true, json: async () => body })
-
-function attentionTree(questions, index = new Map()) {
-  const t = hooks.t
-  const board = hooks.board({ sessionId: 's-attention-render', t })
-  hooks.seedView(hooks.store('s-attention-render'), startView())
-  const section = findComponent(board, 'AttentionSection')
-  assert.ok(section, 'the board includes an attention section')
-  return hooks.attentionContent({ t, index, state: { questions, drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }, controls: {} })
-}
-
-test('attention shows each saved delivery state, with retry only on explicit failure', () => {
-  const open = attentionTree([openQuestion])
-  const field = walk(open).find((node) => node.type === 'textarea')
-  assert.match(field?.props['aria-label'] ?? '', /M1\.1.*Which option/)
-  assert.ok(buttonNamed(open, 'Send reply'))
-  for (const [status, label] of [
-    ['in_progress', /Delivery in progress/], ['failed', /Delivery failed/],
-    ['uncertain', /Delivery uncertain/], ['delivered', /Delivered to the agent’s inbox/],
-  ]) {
-    const tree = attentionTree([savedQuestion(status)])
-    assert.match(textOf(tree), /Option A/)
-    assert.match(textOf(walk(tree).find((node) => node.props?.role === 'status')), label)
-    assert.equal(!!buttonNamed(tree, 'Retry delivery'), status === 'failed')
-    assert.equal(!!buttonNamed(tree, 'Check delivery'), ['in_progress', 'uncertain'].includes(status))
-    assert.equal(!!walk(tree).find((node) => node.type === 'textarea'), false)
-  }
-  const acknowledged = textOf(attentionTree([savedQuestion('delivered', 'I will use option A.')] ))
-  assert.match(acknowledged, /Acknowledgment: I will use option A\./)
-})
-
-test('a roadmap blocker uses its latest reason and has no attention controls', () => {
-  const task = { id: 'M1.2', title: 'Build', status: 'blocked', blockerReason: 'Awaiting approval', timeline: [
-    { kind: 'note', text: 'Not the reason', seq: 54 },
-  ] }
-  const tree = attentionTree([], new Map([[task.id, task]]))
-  assert.match(textOf(tree), /Blocker.*M1\.2.*Build.*Awaiting approval/)
-  assert.doesNotMatch(textOf(tree), /Old reason|Not the reason/)
-  assert.equal(buttonsOf(tree).length, 0)
-  assert.equal(walk(tree).some((node) => node.type === 'textarea'), false)
-})
-
-test('attention scopes and encodes list, reply, check and retry and refreshes saved exchanges', async () => {
-  const oldFetch = globalThis.fetch
-  const calls = []
-  let question = openQuestion
-  globalThis.fetch = async (url, init) => {
-    calls.push([url, init.method, init.body, init.credentials])
-    if (url.endsWith('/reply')) return jsonResponse(question = savedQuestion('uncertain'))
-    if (url.endsWith('/reconcile')) return jsonResponse(question = savedQuestion('failed'))
-    if (url.endsWith('/retry')) return jsonResponse(question = savedQuestion('delivered'))
-    return jsonResponse({ questions: [question] })
-  }
-  try {
-    let state
-    const controls = hooks.attention('p &/#', value => { state = value })
-    await controls.refresh()
-    controls.draft(openQuestion.id, 'Option A')
-    await controls.submit(openQuestion.id, 'reply')
-    assert.equal(state.questions[0].reply.status, 'uncertain')
-    await controls.submit(openQuestion.id, 'reconcile')
-    assert.equal(state.questions[0].reply.status, 'failed')
-    await controls.submit(openQuestion.id, 'retry')
-    assert.equal(state.questions[0].reply.status, 'delivered')
-    const list = ['/api/roadmap-board/questions?projectId=p%20%26%2F%23', 'GET', undefined, 'same-origin']
-    assert.deepEqual(calls, [list,
-      ['/api/roadmap-board/questions/q%2Fa%20%3F%23/reply', 'POST', '{"projectId":"p &/#","text":"Option A"}', 'same-origin'], list,
-      ['/api/roadmap-board/questions/q%2Fa%20%3F%23/reconcile', 'POST', '{"projectId":"p &/#"}', 'same-origin'], list,
-      ['/api/roadmap-board/questions/q%2Fa%20%3F%23/retry', 'POST', '{"projectId":"p &/#"}', 'same-origin'], list,
-    ])
-  } finally { globalThis.fetch = oldFetch }
-})
-
-test('transport failure retains only the edited question draft and suppresses duplicate submits', async () => {
-  const oldFetch = globalThis.fetch
-  let rejectPost
-  let posts = 0
-  globalThis.fetch = async (_url, init) => {
-    if (init.method === 'GET') return jsonResponse({ questions: [openQuestion] })
-    posts++
-    return new Promise((_resolve, reject) => { rejectPost = reject })
-  }
-  try {
-    let state
-    const controls = hooks.attention('p1', value => { state = value })
-    await controls.refresh()
-    controls.draft(openQuestion.id, 'Keep this')
-    const post = controls.submit(openQuestion.id, 'reply')
-    assert.equal(state.pending.has(openQuestion.id), true)
-    await controls.submit(openQuestion.id, 'reply')
-    assert.equal(posts, 1)
-    rejectPost(new Error('lost connection'))
-    await post
-    assert.equal(state.drafts.get(openQuestion.id), 'Keep this')
-    assert.equal(state.drafts.has('other'), false)
-    assert.equal(state.errors.get(openQuestion.id)?.code, 'network')
-    assert.equal(state.pending.has(openQuestion.id), false)
-  } finally { globalThis.fetch = oldFetch }
-})
-
-test('switching projects ignores stale question-list and mutation results', async () => {
-  const oldFetch = globalThis.fetch
-  const pending = []
-  globalThis.fetch = async (url, init) => {
-    if (url.endsWith('projectId=p2')) return jsonResponse({ questions: [{ ...openQuestion, id: 'only-p2' }] })
-    if (url.endsWith('projectId=p1') && pending.length === 0) return jsonResponse({ questions: [openQuestion] })
-    return new Promise(resolve => { pending.push({ resolve, method: init.method }) })
-  }
-  try {
-    let state
-    const first = hooks.attention('p1', value => { state = value })
-    await first.refresh()
-    first.draft(openQuestion.id, 'Old answer')
-    const post = first.submit(openQuestion.id, 'reply')
-    first.dispose()
-    const second = hooks.attention('p2', value => { state = value })
-    await second.refresh()
-    pending[0].resolve(jsonResponse(savedQuestion('failed')))
-    await post
-    assert.deepEqual(state.questions.map(q => q.id), ['only-p2'])
-    const third = hooks.attention('p3', value => { state = value })
-    const list = third.refresh()
-    const duplicate = third.refresh()
-    assert.deepEqual(pending.map(item => item.method), ['POST', 'GET'])
-    third.dispose()
-    pending[1].resolve(jsonResponse({ questions: [openQuestion] }))
-    await Promise.all([list, duplicate])
-    assert.deepEqual(state.questions.map(q => q.id), ['only-p2'])
-  } finally { globalThis.fetch = oldFetch }
-})
-
-test('an attention send cancels a stalled list before posting', async () => {
-  const oldFetch = globalThis.fetch
-  let lists = 0
-  let stalledSignal
-  let posts = 0
-  globalThis.fetch = async (_url, init) => {
-    if (init.method === 'POST') {
-      posts++
-      return jsonResponse(savedQuestion('delivered'))
-    }
-    if (++lists === 2) {
-      stalledSignal = init.signal
-      return new Promise(() => {})
-    }
-    return jsonResponse({ questions: [lists === 1 ? openQuestion : savedQuestion('delivered')] })
-  }
-  try {
-    const controls = hooks.attention('p1', () => {}, 20)
-    await controls.refresh()
-    controls.draft(openQuestion.id, 'Option A')
-    const list = controls.refresh()
-    const send = controls.submit(openQuestion.id, 'reply')
-    assert.equal(stalledSignal?.aborted, true)
-    assert.equal(posts, 1)
-    await Promise.all([send, list])
-  } finally { globalThis.fetch = oldFetch }
-})
-
-test('a timed-out POST reconciles via GET without resending and a later saved result clears its alert', async () => {
-  const oldFetch = globalThis.fetch
-  let posts = 0
-  let lists = 0
-  let result = openQuestion
-  globalThis.fetch = async (_url, init) => {
-    if (init.method === 'POST') {
-      posts++
-      return new Promise(() => {})
-    }
-    lists++
-    return jsonResponse({ questions: [result] })
-  }
-  try {
-    let state
-    const controls = hooks.attention('p1', value => { state = value }, 10)
-    await controls.refresh()
-    controls.draft(openQuestion.id, 'Option A')
-    const response = await Promise.race([controls.submit(openQuestion.id, 'reply').then(() => 'reconciled'), new Promise(resolve => setTimeout(() => resolve('stalled'), 100))])
-    assert.equal(response, 'reconciled')
-    assert.equal(lists, 2)
-    assert.equal(state.pending.size, 0)
-    assert.ok(state.errors.has(openQuestion.id))
-    assert.equal(state.drafts.get(openQuestion.id), 'Option A')
-    result = savedQuestion('delivered')
-    await controls.refresh()
-    assert.equal(posts, 1)
-    assert.equal(state.questions[0].reply.status, 'delivered')
-    assert.equal(state.errors.has(openQuestion.id), false)
-    assert.equal(state.drafts.has(openQuestion.id), false)
-  } finally { globalThis.fetch = oldFetch }
-})
-
-test('attention can refresh again after a stalled GET', async () => {
-  const oldFetch = globalThis.fetch
-  let gets = 0
-  globalThis.fetch = async () => ++gets === 1 ? new Promise(() => {}) : jsonResponse({ questions: [openQuestion] })
-  try {
-    let state
-    const controls = hooks.attention('p1', value => { state = value }, 10)
-    const result = await Promise.race([controls.refresh().then(() => 'bounded'), new Promise(resolve => setTimeout(() => resolve('stalled'), 100))])
-    assert.equal(result, 'bounded')
-    assert.ok(state.loadError)
-    await controls.refresh()
-    assert.equal(state.loadError, null)
-    assert.equal(state.questions[0].id, openQuestion.id)
-  } finally { globalThis.fetch = oldFetch }
-})
-
-test('acknowledgment updates its own persistent polite live region', () => {
-  for (const acknowledgment of [undefined, 'I will use option A.']) {
-    const tree = attentionTree([savedQuestion('delivered', acknowledgment)])
-    const region = walk(tree).find(node => node.props?.['aria-live'] === 'polite')
-    assert.ok(region, 'live region exists before the acknowledgment arrives')
-    assert.equal(textOf(region), acknowledgment ? `Acknowledgment: ${acknowledgment}` : '')
-    assert.doesNotMatch(textOf(region), /Delivered/)
-  }
-})
-
-test('a different concurrently saved reply preserves a recoverable unsent draft even after retry', async () => {
-  const oldFetch = globalThis.fetch
-  let result = openQuestion
-  globalThis.fetch = async (url, init) => {
-    if (url.endsWith('/reply')) {
-      result = savedQuestion('failed')
-      throw new Error('connection lost')
-    }
-    if (url.endsWith('/retry')) return jsonResponse(result = savedQuestion('delivered'))
-    return jsonResponse({ questions: [result] })
-  }
-  try {
-    let state
-    const controls = hooks.attention('p1', value => { state = value })
-    await controls.refresh()
-    controls.draft(openQuestion.id, 'My different answer')
-    await controls.submit(openQuestion.id, 'reply')
-    assert.equal(state.drafts.get(openQuestion.id), 'My different answer')
-    assert.equal(state.errors.get(openQuestion.id)?.code, 'reply-conflict')
-    await controls.submit(openQuestion.id, 'retry')
-    const tree = hooks.attentionContent({ index: new Map(), t: hooks.t, state, controls })
-    const preserved = walk(tree).find(node => node.type === 'textarea' && node.props.readOnly)
-    assert.equal(preserved?.props.value, 'My different answer')
-    assert.match(textOf(tree), /Saved reply: Option A/)
-    assert.equal(buttonNamed(tree, 'Send reply'), undefined)
-  } finally { globalThis.fetch = oldFetch }
-})
-
-/* ── M3.3: compare and review revisions ──────────────────────────────────── */
-
-const SPEC1 = '11111111-1111-4111-8111-111111111111'
-const PLAN1 = '22222222-2222-4222-8222-222222222222'
-const PLAN2 = '33333333-3333-4333-8333-333333333333'
-const undecided = (id) => ({ revisionId: id, projectId: 'p', taskId: 'M1.1', version: 0, current: null, history: [] })
-const decidedView = (id, entries) => ({ revisionId: id, projectId: 'p', taskId: 'M1.1', version: entries.length, current: entries.at(-1), history: entries })
-const summary = (id, type, version, decision = undecided(id)) => ({
-  id, projectId: 'p', taskId: 'M1.1', type, author: 'session-agent-123456789', number: version, at: 1_700_000_000_000 + version, version, length: 10, decision,
-})
-const revisionState = (patch = {}) => ({ ...hooks.emptyRevisions(), ...patch })
 /** Render nested function components too (hooks are stubs), so `walk` sees their elements. */
 const deep = (node, depth = 0) => {
   if (Array.isArray(node)) return node.map(child => deep(child, depth))
@@ -1805,345 +1539,16 @@ const deep = (node, depth = 0) => {
   return { ...node, props: { ...node.props, children: deep(node.props?.children, depth + 1) } }
 }
 
-test('lineDiff marks removed, added and unchanged lines in order', () => {
-  assert.deepEqual(hooks.lineDiff('a\nb\nc', 'a\nB\nc\nd'), [
-    { kind: 'same', text: 'a' }, { kind: 'del', text: 'b' }, { kind: 'add', text: 'B' }, { kind: 'same', text: 'c' }, { kind: 'add', text: 'd' },
-  ])
-  assert.deepEqual(hooks.lineDiff('x\ny', 'x\ny'), [{ kind: 'same', text: 'x' }, { kind: 'same', text: 'y' }])
-  assert.deepEqual(hooks.lineDiff('', 'new'), [{ kind: 'del', text: '' }, { kind: 'add', text: 'new' }])
-  const big = Array.from({ length: 2100 }, (_, i) => `l${i}`).join('\n')
-  const other = Array.from({ length: 2100 }, (_, i) => `m${i}`).join('\n')
-  assert.equal(hooks.lineDiff(big, other), null, 'too many line pairs')
-  assert.equal(hooks.lineDiff(`${big}\nend`, `${big}\nEND`).filter(op => op.kind !== 'same').length, 2, 'a shared prefix is not counted')
-})
-
-test('revisionGroups keeps one task, spec before plan, in listed order', () => {
-  const list = [summary(PLAN1, 'plan', 1), summary(PLAN2, 'plan', 2), summary(SPEC1, 'spec', 1), { ...summary('x', 'plan', 1), taskId: 'M1.2' }, { ...summary('y', 'draft', 1) }]
-  const groups = hooks.revisionGroups(list, 'M1.1')
-  assert.deepEqual(groups.map(group => [group.type, group.rows.map(row => row.id)]), [['spec', [SPEC1]], ['plan', [PLAN1, PLAN2]]])
-  assert.deepEqual(hooks.revisionGroups(undefined, 'M1.1'), [])
-})
-
-test('the revision controller lists, loads, and decides with the version its row showed', async () => {
-  const oldFetch = globalThis.fetch
-  const calls = []
-  let list = [summary(SPEC1, 'spec', 1), summary(PLAN1, 'plan', 1), summary(PLAN2, 'plan', 2)]
-  globalThis.fetch = async (url, init) => {
-    calls.push([url, init.method, init.body])
-    if (url.endsWith('/decision')) {
-      const body = JSON.parse(init.body)
-      const id = url.split('/').at(-2)
-      const view = decidedView(id, [{ version: 1, decision: body.decision, reason: body.reason ?? null, actor: 'human', at: 5 }])
-      list = list.map(row => row.id === id ? { ...row, decision: view } : row)
-      return jsonResponse(view)
-    }
-    const id = url.split('/').at(-1)
-    if (id === 'revisions') return jsonResponse({ revisions: list })
-    return jsonResponse({ id, content: `# ${id}` })
-  }
-  try {
-    let state
-    const controls = hooks.revisions('p &/#', value => { state = value })
-    await controls.refresh()
-    assert.equal(state.list.length, 3)
-    await controls.load(PLAN1)
-    await controls.load(PLAN1)
-    assert.equal(state.contents.get(PLAN1).content, `# ${PLAN1}`)
-    await controls.decide(SPEC1, 'approve')
-    // A change request without a reason sends nothing.
-    await controls.decide(PLAN1, 'request-changes')
-    controls.draft(PLAN1, '  ')
-    await controls.decide(PLAN1, 'request-changes')
-    controls.draft(PLAN1, 'Split step 2.')
-    await controls.decide(PLAN1, 'request-changes')
-    assert.equal(state.drafts.has(PLAN1), false, 'a saved reason clears its draft')
-    assert.equal(state.decided.get(PLAN1), 'request-changes')
-    const base = '/api/roadmap-board/projects/p%20%26%2F%23/revisions'
-    assert.deepEqual(calls, [
-      [base, 'GET', undefined],
-      [`${base}/${PLAN1}`, 'GET', undefined],
-      [`${base}/${SPEC1}/decision`, 'POST', '{"decision":"approve","expectedVersion":0}'],
-      [base, 'GET', undefined],
-      [`${base}/${PLAN1}/decision`, 'POST', '{"decision":"request-changes","reason":"Split step 2.","expectedVersion":0}'],
-      [base, 'GET', undefined],
-    ])
-    assert.deepEqual(state.list.map(row => [row.id, row.decision.current?.decision ?? null, row.decision.current?.reason ?? null]), [
-      [SPEC1, 'approve', null], [PLAN1, 'request-changes', 'Split step 2.'], [PLAN2, null, null],
-    ])
-    controls.dispose()
-  } finally { globalThis.fetch = oldFetch }
-})
-
-test('a stale decision keeps the reason, shows the conflict, and re-reads the newer decision', async () => {
-  const oldFetch = globalThis.fetch
-  const newer = decidedView(PLAN2, [{ version: 1, decision: 'approve', reason: null, actor: 'human', at: 9 }])
-  let reads = 0
-  globalThis.fetch = async (url, init) => {
-    if (init.method === 'POST') {
-      return { ok: false, status: 409, statusText: 'Conflict', json: async () => ({ code: 'stale-decision', message: 'changed', currentVersion: 1 }) }
-    }
-    reads += 1
-    return jsonResponse({ revisions: [summary(PLAN2, 'plan', 2, reads === 1 ? undecided(PLAN2) : newer)] })
-  }
-  try {
-    let state
-    const controls = hooks.revisions('p', value => { state = value })
-    await controls.refresh()
-    controls.draft(PLAN2, 'Old view reason')
-    await controls.decide(PLAN2, 'request-changes')
-    assert.equal(state.errors.get(PLAN2).code, 'stale-decision')
-    assert.equal(state.drafts.get(PLAN2), 'Old view reason')
-    assert.equal(state.list[0].decision.version, 1, 'the newer decision is shown')
-    assert.equal(state.pending, null)
-    const t = hooks.t
-    const tree = hooks.revisionRow({ row: state.list[0], expanded: true, onToggle() {}, state, controls, t })
-    assert.match(textOf(tree), /The decision changed since you loaded it/)
-    controls.dispose()
-  } finally { globalThis.fetch = oldFetch }
-})
-
-test('an open revision shows its ID, content, decision history with reasons, and the decision form', () => {
-  const t = hooks.t
-  const history = [
-    { version: 1, decision: 'request-changes', reason: 'Split step 2.', actor: 'human', at: 1 },
-    { version: 2, decision: 'approve', reason: null, actor: 'human', at: 2 },
-  ]
-  const row = summary(PLAN1, 'plan', 1, decidedView(PLAN1, history))
-  const state = revisionState({ list: [row], contents: new Map([[PLAN1, { content: '# Steps\n<b>raw</b>' }]]) })
-  const tree = deep(hooks.revisionRow({ row, expanded: true, onToggle() {}, state, controls: {}, t }))
-  const text = textOf(tree)
-  assert.match(text, /Plan v1/)
-  assert.ok(text.includes(PLAN1), 'the full revision ID is shown')
-  assert.match(text, /Approved/)
-  assert.ok(text.indexOf('No reason given.') < text.indexOf('Split step 2.'), 'newest decision first')
-  assert.ok(walk(tree).some(node => node.type === 'pre' && textOf(node) === '# Steps\n<b>raw</b>'), 'content is plain text')
-  assert.equal(buttonNamed(tree, 'Approve Plan v1').props.disabled, false)
-  assert.equal(buttonNamed(tree, 'Request changes to Plan v1').props.disabled, true, 'no reason, no change request')
-  const withReason = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: { ...state, drafts: new Map([[PLAN1, 'why']]) }, controls: {}, t })
-  assert.equal(buttonNamed(withReason, 'Request changes to Plan v1').props.disabled, false)
-  const busy = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: { ...state, pending: SPEC1 }, controls: {}, t })
-  assert.ok(buttonsOf(busy).filter(node => /Approve|Request/.test(textOf(node))).every(node => node.props.disabled === true))
-  const closed = hooks.revisionRow({ row, expanded: false, onToggle() {}, state, controls: {}, t })
-  assert.equal(walk(closed).some(node => node.type === 'textarea'), false)
-})
-
-test('the revision section counts revisions awaiting a decision and offers Compare for two of a type', () => {
-  const t = hooks.t
-  const list = [summary(SPEC1, 'spec', 1, decidedView(SPEC1, [{ version: 1, decision: 'approve', reason: null, actor: 'human', at: 1 }])), summary(PLAN1, 'plan', 1), summary(PLAN2, 'plan', 2)]
-  const groups = hooks.revisionGroups(list, 'M1.1')
-  const state = revisionState({ list })
-  const closed = hooks.revisionSection({ groups, open: false, onToggle() {}, state, controls: {}, t })
-  assert.match(textOf(closed), /Spec & plan revisions \(3, 2 awaiting decision\)/)
-  const open = hooks.revisionSection({ groups, open: true, onToggle() {}, state, controls: {}, t })
-  const compares = walk(open).filter(node => node.type?.name === 'CompareBox')
-  assert.equal(compares.length, 1, 'only the type with two revisions compares')
-  assert.deepEqual(compares[0].props.rows.map(row => row.id), [PLAN1, PLAN2])
-})
-
-test('Compare defaults to the previous and latest revision and shows the line diff', () => {
-  const t = hooks.t
-  const rows = [summary(PLAN1, 'plan', 1), summary(PLAN2, 'plan', 2)]
-  const contents = new Map([[PLAN1, { content: '# Steps\n- a' }], [PLAN2, { content: '# Steps\n- a\n- b' }]])
-  const picks = []
-  const view = deep(hooks.compareView({ rows, open: true, fromId: null, toId: null, onPick: (...args) => picks.push(args), onToggle() {}, state: revisionState({ contents }), t }))
-  const selects = walk(view).filter(node => node.type === 'select')
-  assert.deepEqual(selects.map(node => node.props.value), [PLAN1, PLAN2])
-  selects[0].props.onChange({ target: { value: PLAN2 } })
-  assert.deepEqual(picks, [['from', PLAN2]])
-  const text = textOf(view)
-  assert.match(text, /1 lines added, 0 lines removed/)
-  const diff = walk(view).find(node => node.type === 'ol')
-  assert.equal(diff.props['aria-label'], 'Changes from Plan v1 to Plan v2')
-  assert.deepEqual(walk(diff).filter(node => node.type === 'li').map(node => node.props.className.split(' ').at(-1)), ['rb-diff-same', 'rb-diff-same', 'rb-diff-add'])
-  const loading = hooks.compareView({ rows, open: true, fromId: null, toId: null, onPick() {}, onToggle() {}, state: revisionState(), t })
-  assert.match(textOf(loading), /Loading…/)
-  const same = hooks.compareView({ rows, open: true, fromId: PLAN2, toId: PLAN2, onPick() {}, onToggle() {}, state: revisionState({ contents }), t })
-  assert.match(textOf(same), /Pick two different revisions/)
-})
-
-test('a task card shows its revisions only when the board has some for it', () => {
-  const task = { id: 'M1.1', title: 'One', status: 'in_progress', depends: [], timeline: [] }
-  const state = revisionState({ list: [summary(SPEC1, 'spec', 1), summary(PLAN1, 'plan', 1)] })
-  const card = hooks.taskCard({ task, index: new Map(), now: 0, handlers: { revisions: { state, controls: {} } }, t: hooks.t })
-  const section = walk(card).find(node => node.type?.name === 'RevisionSection')
-  assert.ok(section)
-  assert.equal(section.props.groups.length, 2)
-  const view = hooks.revisionSection({ ...section.props, open: true, onToggle() {} })
-  assert.match(textOf(view), /Spec.*Plan/s)
-  const none = hooks.taskCard({ task: { ...task, id: 'M1.2' }, index: new Map(), now: 0, handlers: { revisions: { state, controls: {} } }, t: hooks.t })
-  assert.equal(walk(none).some(node => node.type?.name === 'RevisionSection'), false)
-})
-
-test('a refresh asked for during a list read reads once more afterwards', async () => {
-  const oldFetch = globalThis.fetch
-  const answers = []
-  let reads = 0
-  globalThis.fetch = () => { reads += 1; return new Promise(resolve => answers.push(resolve)) }
-  try {
-    let state
-    const controls = hooks.revisions('p', value => { state = value })
-    const first = controls.refresh()
-    void controls.refresh()
-    void controls.refresh()
-    assert.equal(reads, 1)
-    answers.shift()(jsonResponse({ revisions: [] }))
-    await new Promise(resolve => setImmediate(resolve))
-    assert.equal(reads, 2, 'the merged refresh reads again')
-    answers.shift()(jsonResponse({ revisions: [summary(PLAN1, 'plan', 1)] }))
-    await first
-    assert.deepEqual(state.list.map(row => row.id), [PLAN1])
-    assert.equal(state.projectId, 'p')
-    controls.dispose()
-  } finally { globalThis.fetch = oldFetch }
-})
-
-test('without decision storage a revision shows no usable decision form', () => {
-  const t = hooks.t
-  const row = summary(PLAN1, 'plan', 1, null)
-  const tree = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: revisionState({ list: [row], drafts: new Map([[PLAN1, 'why']]) }), controls: {}, t })
-  assert.equal(buttonNamed(tree, 'Approve Plan v1').props.disabled, true)
-  assert.equal(buttonNamed(tree, 'Request changes to Plan v1').props.disabled, true)
-})
-
-test('only the pending decision button reads Saving…', () => {
-  const t = hooks.t
-  const row = summary(PLAN1, 'plan', 1)
-  const tree = hooks.revisionRow({ row, expanded: true, onToggle() {}, state: revisionState({ list: [row], pending: PLAN1, pendingDecision: 'request-changes' }), controls: {}, t })
-  assert.ok(buttonNamed(tree, 'Approve Plan v1'))
-  assert.ok(buttonNamed(tree, 'Saving…'))
-})
-
-/* ── M4.1: artifacts and feedback on one revision ────────────────────────── */
-
-const ART1 = '44444444-4444-4444-8444-444444444444'
-const FB1 = '55555555-5555-4555-8555-555555555555'
-const artifactSummary = (id, revisionId, patch = {}) => ({
-  id, projectId: 'p', taskId: 'M1.1', revisionId, kind: 'html', title: 'Login mockup', author: 'session-agent-123456789', at: 1_700_000_000_100, length: 20, ...patch,
-})
-const feedbackEntry = (id, revisionId, patch = {}) => ({
-  id, projectId: 'p', taskId: 'M1.1', revisionId, artifactId: null, text: 'Needs an error state.', actor: 'human', at: 1_700_000_000_200, ...patch,
-})
-
-test('the revision controller loads artifact sources and sends feedback to the exact revision', async () => {
-  const oldFetch = globalThis.fetch
-  const calls = []
-  let list = [
-    { ...summary(SPEC1, 'spec', 1), artifacts: [artifactSummary(ART1, SPEC1)], feedback: [] },
-    { ...summary(PLAN1, 'spec', 2), artifacts: [], feedback: [] },
-  ]
-  globalThis.fetch = async (url, init) => {
-    calls.push([url, init.method, init.body])
-    if (url.endsWith('/feedback')) {
-      const body = JSON.parse(init.body)
-      const revisionId = url.split('/').at(-2)
-      const entry = feedbackEntry(FB1, revisionId, { text: body.text, artifactId: body.artifactId ?? null })
-      list = list.map(row => row.id === revisionId ? { ...row, feedback: [...row.feedback, entry] } : row)
-      return jsonResponse({ feedback: entry })
-    }
-    if (url.includes('/artifacts/')) return jsonResponse({ id: url.split('/').at(-1), content: '<p>raw</p>' })
-    return jsonResponse({ revisions: list })
-  }
-  try {
-    let state
-    const controls = hooks.revisions('p', value => { state = value })
-    await controls.refresh()
-    await controls.loadArtifact(ART1)
-    await controls.loadArtifact(ART1)
-    assert.equal(state.artifacts.get(ART1).content, '<p>raw</p>')
-    // Blank feedback sends nothing.
-    controls.draftFeedback(SPEC1, '  ')
-    await controls.sendFeedback(SPEC1)
-    controls.draftFeedback(SPEC1, 'Move the button.')
-    controls.targetFeedback(SPEC1, ART1)
-    await controls.sendFeedback(SPEC1)
-    assert.equal(state.feedbackDrafts.has(SPEC1), false, 'a saved draft clears')
-    assert.equal(state.feedbackSent.get(SPEC1), true)
-    const base = '/api/roadmap-board/projects/p'
-    assert.deepEqual(calls, [
-      [`${base}/revisions`, 'GET', undefined],
-      [`${base}/artifacts/${ART1}`, 'GET', undefined],
-      [`${base}/revisions/${SPEC1}/feedback`, 'POST', `{"text":"Move the button.","artifactId":"${ART1}"}`],
-      [`${base}/revisions`, 'GET', undefined],
-    ])
-    assert.deepEqual(state.list.map(row => [row.id, row.feedback.map(entry => [entry.revisionId, entry.artifactId, entry.text])]), [
-      [SPEC1, [[SPEC1, ART1, 'Move the button.']]],
-      [PLAN1, []],
-    ], 'feedback is on v1 only')
-    controls.dispose()
-  } finally { globalThis.fetch = oldFetch }
-})
-
-test('a refused feedback keeps the draft and shows the error', async () => {
-  const oldFetch = globalThis.fetch
-  globalThis.fetch = async (url, init) => {
-    if (init.method === 'POST') {
-      return { ok: false, status: 404, statusText: 'Not Found', json: async () => ({ code: 'unknown-artifact', message: 'Artifact not found on this revision.' }) }
-    }
-    return jsonResponse({ revisions: [{ ...summary(PLAN1, 'spec', 2), artifacts: [], feedback: [] }] })
-  }
-  try {
-    let state
-    const controls = hooks.revisions('p', value => { state = value })
-    await controls.refresh()
-    controls.draftFeedback(PLAN1, 'About the mockup')
-    controls.targetFeedback(PLAN1, ART1)
-    await controls.sendFeedback(PLAN1)
-    assert.equal(state.feedbackErrors.get(PLAN1).code, 'unknown-artifact')
-    assert.equal(state.feedbackDrafts.get(PLAN1), 'About the mockup')
-    assert.equal(state.pendingFeedback, null)
-    const t = hooks.t
-    const tree = hooks.revisionAttachments({ row: state.list[0], label: 'Spec v2', state, controls, t })
-    assert.match(textOf(tree), /That artifact is not on this revision\./)
-    controls.dispose()
-  } finally { globalThis.fetch = oldFetch }
-})
-
-test('an open revision shows its own artifacts and feedback; the next revision shows none', () => {
-  const v1 = {
-    ...summary(SPEC1, 'spec', 1),
-    artifacts: [artifactSummary(ART1, SPEC1)],
-    feedback: [feedbackEntry(FB1, SPEC1, { artifactId: ART1, text: 'Move the button.' }), feedbackEntry('66666666-6666-4666-8666-666666666666', SPEC1, { at: 1_700_000_000_300 })],
-  }
-  const v2 = { ...summary(PLAN1, 'spec', 2), artifacts: [], feedback: [] }
-  const state = revisionState({ list: [v1, v2], artifacts: new Map([[ART1, { content: '<b>raw</b>' }]]) })
-  const open1 = deep(hooks.revisionRow({ row: v1, expanded: true, onToggle() {}, state, controls: {}, t: hooks.t }))
-  const text1 = textOf(open1)
-  assert.ok(text1.includes(ART1), 'the full artifact ID is shown')
-  assert.match(text1, /HTML mockup/)
-  assert.match(text1, /Login mockup/)
-  assert.ok(text1.indexOf('Needs an error state.') < text1.indexOf('Move the button.'), 'newest feedback first')
-  assert.match(text1, /On Login mockup/)
-  assert.ok(walk(open1).some(node => node.props?.['data-feedback-id'] === FB1))
-  const select = walk(open1).find(node => node.type === 'select')
-  assert.deepEqual(walk(select).filter(node => node.type === 'option').map(node => node.props.value), ['', ART1])
-  const closed1 = hooks.revisionRow({ row: v1, expanded: false, onToggle() {}, state, controls: {}, t: hooks.t })
-  assert.match(textOf(closed1), /Artifacts: 1.*Feedback: 2/s)
-
-  const open2 = deep(hooks.revisionRow({ row: v2, expanded: true, onToggle() {}, state, controls: {}, t: hooks.t }))
-  const text2 = textOf(open2)
-  assert.equal(text2.includes(ART1), false, 'v1 artifact is not on v2')
-  assert.equal(text2.includes('Move the button.'), false, 'v1 feedback is not on v2')
-  assert.match(text2, /No artifacts on this revision\..*No feedback on this revision yet\./s)
-  assert.equal(walk(open2).some(node => node.type === 'select'), false, 'no artifact to point at')
-  const closed2 = hooks.revisionRow({ row: v2, expanded: false, onToggle() {}, state, controls: {}, t: hooks.t })
-  assert.equal(/Artifacts:/.test(textOf(closed2)), false)
-})
-
-test('an artifact source opens as plain text, and Send waits for nonblank feedback', () => {
-  const t = hooks.t
-  const artifact = artifactSummary(ART1, SPEC1)
-  const opened = deep(hooks.artifactItem({ artifact, open: true, onToggle() {}, state: revisionState({ artifacts: new Map([[ART1, { content: '<b>raw</b>' }]]) }), t }))
-  assert.ok(walk(opened).some(node => node.type === 'pre' && textOf(node) === '<b>raw</b>'), 'source is plain text')
-  assert.ok(buttonsOf(opened).some(node => node.props['aria-label'] === 'Hide source of Login mockup'))
-  const loading = hooks.artifactItem({ artifact, open: true, onToggle() {}, state: revisionState(), t })
-  assert.match(textOf(deep(loading)), /Loading…/)
-  const row = { ...summary(SPEC1, 'spec', 1), artifacts: [artifact], feedback: [] }
-  const blank = hooks.revisionAttachments({ row, label: 'Spec v1', state: revisionState({ list: [row] }), controls: {}, t })
-  assert.equal(buttonNamed(blank, 'Send feedback on Spec v1').props.disabled, true)
-  const ready = hooks.revisionAttachments({ row, label: 'Spec v1', state: revisionState({ list: [row], feedbackDrafts: new Map([[SPEC1, 'ok']]) }), controls: {}, t })
-  assert.equal(buttonNamed(ready, 'Send feedback on Spec v1').props.disabled, false)
-  const busy = hooks.revisionAttachments({ row, label: 'Spec v1', state: revisionState({ list: [row], feedbackDrafts: new Map([[SPEC1, 'ok']]), pendingFeedback: SPEC1 }), controls: {}, t })
-  assert.ok(buttonNamed(busy, 'Sending…').props.disabled)
+test('a roadmap blocker uses its latest reason and has no attention controls', () => {
+  const task = { id: 'M1.2', title: 'Build', status: 'blocked', blockerReason: 'Awaiting approval', timeline: [
+    { kind: 'note', text: 'Not the reason', seq: 54 },
+  ] }
+  const tree = hooks.attentionContent({ t: hooks.t, index: new Map([[task.id, task]]) })
+  assert.match(textOf(tree), /Blocker.*M1\.2.*Build.*Awaiting approval/)
+  assert.doesNotMatch(textOf(tree), /Old reason|Not the reason/)
+  assert.equal(buttonsOf(tree).length, 0)
+  assert.equal(walk(tree).some((node) => node.type === 'textarea'), false)
+  assert.equal(hooks.attentionContent({ t: hooks.t, index: new Map() }), null)
 })
 
 /* ── milestone feedback inbox (M6.3) ─────────────────────────────────────── */
@@ -2259,46 +1664,31 @@ function inboxTree(state, { milestoneId = 'M1', controls = {}, view = feedbackVi
 
 const LIST = '/api/roadmap-board/projects/p1/milestones/M1/feedback'
 
-test('feedback counts come from one project-wide request and show on a 100% milestone', async () => {
+test('feedback counts come from one project-wide request', async () => {
   const { calls, fetchImpl } = scriptedFetch(() => ({ counts: { M1: { pending: 2, linked: 1, closed: 0, prepared: 1 } } }))
   const counts = await withFetch(fetchImpl, () => hooks.requests.feedbackCounts('p &1'))
   assert.deepEqual(calls.map(call => `${call.method} ${call.url}`), ['GET /api/roadmap-board/projects/p%20%261/feedback'])
   assert.deepEqual(counts.M1, { pending: 2, linked: 1, closed: 0, prepared: 1 })
-
-  await withFetch(scriptedFetch(() => ({ counts: { M1: { pending: 2, linked: 1, closed: 0, prepared: 1 } } })).fetchImpl,
-    () => hooks.requests.feedbackCounts('p1'))
-  const tr = hooks.t
-  hooks.renderSnapshot(feedbackView(), tr, 'fb-render')
-  const board = hooks.board({ sessionId: 'fb-render', t: tr })
-  const row = findComponent(board, 'MilestoneRow')
-  assert.equal(row.props.milestone.id, 'M1')
-  assert.deepEqual(row.props.milestone.progress, { done: 2, total: 2 })
-  const tree = row.type(row.props)
-  const entry = buttonsOf(tree).find(node => /Feedback inbox/.test(textOf(node)))
-  assert.ok(entry, 'a 100% milestone still has a Feedback inbox entry point')
-  assert.match(textOf(entry), /2 pending/)
-  // Collapsed or not, the entry point renders; zero is shown too.
-  const other = row.type({ ...row.props, milestone: feedbackView().milestones[1], feedbackCount: 0 })
-  assert.match(textOf(buttonsOf(other).find(node => /Feedback inbox/.test(textOf(node)))), /0 pending/)
 })
 
 test('a done task offers Give feedback with its task id; other tasks do not', () => {
   const tr = hooks.t
   const opened = []
-  hooks.renderSnapshot(feedbackView(), tr, 'fb-card')
-  const board = hooks.board({ sessionId: 'fb-card', t: tr })
-  const row = findComponent(board, 'MilestoneRow')
-  const handlers = { ...row.props.handlers, openFeedback: (milestoneId, taskId) => opened.push([milestoneId, taskId]) }
-  const cards = walk(row.type({ ...row.props, open: true, handlers })).filter(node => node.type?.name === 'TaskCard')
-  const done = cards.find(card => card.props.task.id === 'M1.1')
-  const button = buttonNamed(done.type(done.props), 'Give feedback')
+  const view = feedbackView()
+  const index = hooks.taskIndex(view)
+  const doneCard = hooks.taskCard({
+    task: view.milestones[0].tasks[0], milestoneId: 'M1', index, now: 1, t: tr,
+    handlers: { openFeedback: (milestoneId, taskId) => opened.push([milestoneId, taskId]) },
+  })
+  const button = buttonNamed(doneCard, 'Give feedback')
   assert.ok(button, 'done task has Give feedback')
   button.props.onClick()
   assert.deepEqual(opened, [['M1', 'M1.1']])
-  const m2 = findComponent(board, 'MilestoneRow')
-  const active = walk(m2.type({ ...m2.props, milestone: feedbackView().milestones[1], open: true, handlers }))
-    .find(node => node.type?.name === 'TaskCard')
-  assert.equal(buttonNamed(active.type(active.props), 'Give feedback'), undefined, 'not for an unfinished task')
+  const activeCard = hooks.taskCard({
+    task: view.milestones[1].tasks[0], milestoneId: 'M2', index, now: 1, t: tr,
+    handlers: { openFeedback: (milestoneId, taskId) => opened.push([milestoneId, taskId]) },
+  })
+  assert.equal(buttonNamed(activeCard, 'Give feedback'), undefined, 'not for an unfinished task')
 })
 
 test('capture from a done task prefills the source task and posts text, category and sourceTaskId', async () => {
@@ -2778,12 +2168,9 @@ test('feedback text, reasons and Markdown render as text, never as HTML', () => 
 test('multi-line done-when criteria keep their line breaks on every task card', () => {
   const view = feedbackView()
   view.milestones[1].tasks[0].doneWhen = 'first line\nsecond line\nthird line'
-  const tr = hooks.t
-  hooks.renderSnapshot(view, tr, 'fb-criteria')
-  const board = hooks.board({ sessionId: 'fb-criteria', t: tr })
-  const row = findComponent(board, 'MilestoneRow')
-  const card = walk(row.type({ ...row.props, milestone: view.milestones[1], open: true })).find(node => node.type?.name === 'TaskCard')
-  const tree = card.type(card.props)
+  const tree = hooks.taskCard({
+    task: view.milestones[1].tasks[0], milestoneId: 'M2', index: hooks.taskIndex(view), now: 1, handlers: {}, t: hooks.t,
+  })
   const lines = walk(tree).filter(node => node.props?.className === 'rb-criteria-line').map(node => textOf(node))
   assert.deepEqual(lines, ['first line', 'second line', 'third line'])
 })
@@ -2929,13 +2316,12 @@ test('conflict kinds have English labels', () => {
 
 test('a single-line Done when keeps the row layout; only multi-line criteria stack', () => {
   const view = feedbackView()
-  const tr = hooks.t
   const cardFor = (doneWhen) => {
     view.milestones[1].tasks[0].doneWhen = doneWhen
-    hooks.renderSnapshot(view, tr, 'fb-criteria-row')
-    const row = findComponent(hooks.board({ sessionId: 'fb-criteria-row', t: tr }), 'MilestoneRow')
-    const card = walk(row.type({ ...row.props, milestone: view.milestones[1], open: true })).find(node => node.type?.name === 'TaskCard')
-    return walk(card.type(card.props)).find(node => /rb-task-meta/.test(node.props?.className ?? '') && /Done when/.test(textOf(node)))
+    const tree = hooks.taskCard({
+      task: view.milestones[1].tasks[0], milestoneId: 'M2', index: hooks.taskIndex(view), now: 1, handlers: {}, t: hooks.t,
+    })
+    return walk(tree).find(node => /rb-task-meta/.test(node.props?.className ?? '') && /Done when/.test(textOf(node)))
   }
   const single = cardFor('pipeline green')
   assert.doesNotMatch(single.props.className, /rb-criteria\b/)
@@ -2970,74 +2356,6 @@ test('Give feedback focuses the capture field and scrolls it into view', async (
     assert.equal(calls.length, 2, 'focus happens once per Give feedback')
     harness.unmount()
   })
-})
-
-/** Board-level wiring with real state: render RoadmapBoard through the harness. */
-function boardHarness(sessionId, view = feedbackView(), { keepDrafts = false } = {}) {
-  if (!keepDrafts) hooks.clearFeedbackDrafts()
-  const tr = hooks.t
-  hooks.renderSnapshot(view, tr, sessionId)
-  const harness = hookHarness()
-  const render = () => harness.render(() => hooks.boardComponent({ sessionId, t: tr }))
-  const rows = (tree) => walk(tree).filter(node => node.type?.name === 'MilestoneRow')
-  return { harness, render, rows }
-}
-
-test('board wiring: the inbox toggle and Give feedback open the milestone inbox; Linked reloads and recounts', async () => {
-  const { render, rows } = boardHarness('fb-wiring')
-  let tree = render()
-  let [m1] = rows(tree)
-  assert.equal(m1.props.inboxOpen, false)
-  assert.equal(m1.props.inbox, null)
-  m1.props.onToggleInbox('M1')
-  tree = render();
-  [m1] = rows(tree)
-  assert.equal(m1.props.inboxOpen, true)
-  assert.equal(m1.props.inbox.type.name, 'FeedbackInbox')
-  assert.equal(m1.props.inbox.props.capture.nonce, 0, 'the toggle does not open the capture form')
-  m1.props.onToggleInbox('M1')
-  tree = render();
-  [m1] = rows(tree)
-  assert.equal(m1.props.inboxOpen, false, 'the toggle closes it again')
-
-  m1.props.handlers.openFeedback('M1', 'M1.1')
-  tree = render();
-  [m1] = rows(tree)
-  const firstNonce = m1.props.inbox.props.capture.nonce
-  assert.ok(firstNonce > 0)
-  assert.equal(m1.props.inbox.props.capture.sourceTaskId, 'M1.1')
-  m1.props.handlers.openFeedback('M1', 'M1.2')
-  tree = render();
-  [m1] = rows(tree)
-  assert.ok(m1.props.inbox.props.capture.nonce > firstNonce, 'every Give feedback is a new request')
-  assert.equal(m1.props.inbox.props.capture.sourceTaskId, 'M1.2')
-
-  const { calls, fetchImpl } = scriptedFetch((url) => (url.endsWith('/reload') ? feedbackView() : { counts: { M1: { pending: 0, linked: 1, closed: 0, prepared: 0 } } }))
-  await withFetch(fetchImpl, async () => {
-    m1.props.inbox.props.onLinked()
-    await flush()
-  })
-  assert.deepEqual(calls.map(call => `${call.method} ${call.url}`), [
-    'POST /api/roadmap-board/reload',
-    'GET /api/roadmap-board/projects/p1/feedback',
-  ])
-  assert.deepEqual(calls[0].body, { projectId: 'p1' })
-  tree = render();
-  [m1] = rows(tree)
-  assert.equal(m1.props.feedbackCount, 0, 'the recount reaches the row')
-})
-
-test('board wiring: open inboxes reset when the project changes', () => {
-  const { render, rows } = boardHarness('fb-project')
-  let [m1] = rows(render())
-  m1.props.onToggleInbox('M1')
-  ;[m1] = rows(render())
-  assert.equal(m1.props.inboxOpen, true)
-  const other = feedbackView()
-  other.project = { ...other.project, projectId: 'p2' }
-  hooks.seedView(hooks.store('fb-project'), other)
-  ;[m1] = rows(render())
-  assert.equal(m1.props.inboxOpen, false, 'another project starts with every inbox closed')
 })
 
 /* ── unsent drafts survive an inbox unmount (QA: roadmap-missing hides milestones) ── */
@@ -3102,62 +2420,6 @@ test('a saved or cancelled draft is forgotten; a draft finished after the inbox 
   })
 })
 
-test('board wiring: hidden milestones keep the open inbox and its unsent text, with a note; they come back with the roadmap', async () => {
-  hooks.clearFeedbackDrafts()
-  const { fetchImpl } = scriptedFetch(() => ({ feedback: [] }))
-  await withFetch(fetchImpl, async () => {
-    const { render, rows } = boardHarness('fb-kept')
-    let [m1] = rows(render())
-    m1.props.onToggleInbox('M1')
-    ;[m1] = rows(render())
-    // Mount the inbox, open the capture form and type without saving.
-    const inboxHarness = hookHarness()
-    inboxHarness.render(() => m1.props.inbox.type(m1.props.inbox.props))
-    inboxHarness.flush()
-    await flush()
-    let element = inboxHarness.render(() => m1.props.inbox.type(m1.props.inbox.props))
-    element.props.controls.openCapture(null)
-    element.props.controls.draft('capture', { text: 'Do not lose me' })
-
-    // The base branch goes missing: every milestone disappears and the inbox unmounts.
-    const missing = { ...feedbackView(), milestones: [], errors: [{ code: 'roadmap-missing', message: 'no branch' }] }
-    hooks.seedView(hooks.store('fb-kept'), missing)
-    inboxHarness.unmount()
-    const hidden = render()
-    assert.equal(rows(hidden).length, 0)
-    assert.match(textOf(hidden), /Unsent feedback drafts are kept/)
-    assert.match(textOf(hidden), /M1/)
-
-    // The roadmap is back: the inbox is open again with the form and the text.
-    hooks.seedView(hooks.store('fb-kept'), feedbackView())
-    const back = render()
-    assert.doesNotMatch(textOf(back), /Unsent feedback drafts are kept/)
-    ;[m1] = rows(back)
-    assert.equal(m1.props.inboxOpen, true)
-    const again = hookHarness()
-    again.render(() => m1.props.inbox.type(m1.props.inbox.props))
-    again.flush()
-    await flush()
-    element = again.render(() => m1.props.inbox.type(m1.props.inbox.props))
-    assert.equal(element.props.state.drafts.get('capture')?.text, 'Do not lose me')
-    const field = walk(expand(element)).find(node => node.type === 'textarea' && node.props.name === 'text')
-    assert.equal(field.props.value, 'Do not lose me')
-    again.unmount()
-  })
-})
-
-test('the board remembers open inboxes per project across a remount', () => {
-  hooks.clearFeedbackDrafts()
-  const first = boardHarness('fb-remount')
-  let [m1] = first.rows(first.render())
-  m1.props.handlers.openFeedback('M1', 'M1.1')
-  const second = boardHarness('fb-remount', feedbackView(), { keepDrafts: true })
-  ;[m1] = second.rows(second.render())
-  assert.equal(m1.props.inboxOpen, true)
-  assert.ok(m1.props.inbox.props.capture.nonce > 0)
-  assert.equal(m1.props.inbox.props.capture.sourceTaskId, 'M1.1')
-})
-
 test('a remounted inbox does not replay an old Give feedback over a cancelled capture', async () => {
   hooks.clearFeedbackDrafts()
   const { fetchImpl } = scriptedFetch(() => ({ feedback: [] }))
@@ -3185,54 +2447,39 @@ test('the kept-drafts note carries the milestones placeholder', () => {
   assert.match(hooks.copy['feedback.keptDrafts'], /\{milestones\}/)
 })
 
-/* ── review of 45893e1 ──────────────────────────────────────────────────── */
-
-/** Board + one mounted inbox for milestone M1, driven like the page: render, flush effects, re-render. */
-function liveInbox(sessionId) {
-  const board = boardHarness(sessionId)
-  let inboxHarness = null
-  const m1 = () => board.rows(board.render())[0]
-  const mountInbox = async () => {
-    const row = m1()
-    if (inboxHarness === null) inboxHarness = hookHarness()
-    inboxHarness.render(() => row.props.inbox.type(row.props.inbox.props))
-    inboxHarness.flush()
-    await flush()
-    const element = inboxHarness.render(() => row.props.inbox.type(row.props.inbox.props))
-    inboxHarness.flush()
-    return element
-  }
-  const unmountInbox = () => {
-    inboxHarness?.unmount()
-    inboxHarness = null
-  }
-  return { m1, mountInbox, unmountInbox }
-}
-
 test('Give feedback opens the form again after the inbox was closed (cancel or save in between)', async () => {
+  hooks.clearFeedbackDrafts()
   const { fetchImpl } = scriptedFetch((url, init) => (init.method === 'POST' ? { feedback: fbItem('fb-7', { sourceTaskId: 'M1.1' }) } : { feedback: [] }))
   await withFetch(fetchImpl, async () => {
-    const page = liveInbox('fb-nonce')
-    page.m1().props.handlers.openFeedback('M1', 'M1.1')
-    let element = await page.mountInbox()
-    assert.equal(element.props.state.drafts.get('capture')?.sourceTaskId, 'M1.1')
-    element.props.controls.cancelCapture()
-    page.m1().props.onToggleInbox('M1')
-    page.unmountInbox()
-    assert.equal(page.m1().props.inboxOpen, false)
+    const view = feedbackView()
+    const mount = async (nonce, sourceTaskId) => {
+      const harness = hookHarness()
+      const props = {
+        projectId: 'p1', milestone: view.milestones[0], milestones: view.milestones, index: hooks.taskIndex(view),
+        baseBranch: 'main', roadmapPath: 'ROADMAP.md', capture: { nonce, sourceTaskId }, t: hooks.t,
+      }
+      harness.render(() => hooks.feedbackInboxComponent(props))
+      harness.flush()
+      await flush()
+      const element = harness.render(() => hooks.feedbackInboxComponent(props))
+      harness.flush()
+      return { harness, element }
+    }
 
-    page.m1().props.handlers.openFeedback('M1', 'M1.2')
-    element = await page.mountInbox()
-    assert.equal(element.props.state.drafts.get('capture')?.sourceTaskId, 'M1.2', 'the form opens again, prefilled with the new task')
+    let first = await mount(1, 'M1.1')
+    assert.equal(first.element.props.state.drafts.get('capture')?.sourceTaskId, 'M1.1')
+    first.element.props.controls.cancelCapture()
+    first.harness.unmount()
 
-    element.props.controls.draft('capture', { text: 'saved one' })
-    await element.props.controls.submit('add')
-    page.m1().props.onToggleInbox('M1')
-    page.unmountInbox()
-    page.m1().props.handlers.openFeedback('M1', 'M1.1')
-    element = await page.mountInbox()
-    assert.deepEqual(element.props.state.drafts.get('capture'), { text: '', category: '', sourceTaskId: 'M1.1' }, 'a fresh form after a save')
-    page.unmountInbox()
+    let second = await mount(2, 'M1.2')
+    assert.equal(second.element.props.state.drafts.get('capture')?.sourceTaskId, 'M1.2', 'the form opens again, prefilled with the new task')
+    second.element.props.controls.draft('capture', { text: 'saved one' })
+    await second.element.props.controls.submit('add')
+    second.harness.unmount()
+
+    let third = await mount(3, 'M1.1')
+    assert.deepEqual(third.element.props.state.drafts.get('capture'), { text: '', category: '', sourceTaskId: 'M1.1' }, 'a fresh form after a save')
+    third.harness.unmount()
   })
 })
 
@@ -3302,9 +2549,8 @@ function activityCard({ view = activityView(), opened = [] } = {}) {
   const tr = hooks.t
   const slots = applyWith({})
   hooks.renderSnapshot(view, tr, 'render-session', null, undefined, { start: true })
-  const row = findComponent(projectTools(slots[0].component({ sessionId: 'render-session' })), 'MilestoneRow')
-  const card = walk(row.type({ ...row.props, open: true })).find(node => node.type?.name === 'TaskCard' && node.props.task.id === 'M1.2')
-  assert.ok(card !== undefined, 'the M1.2 card renders')
+  const board = findComponent(slots[0].component({ sessionId: 'render-session' }), 'KanbanBoard')
+  const card = drawerCard(board, 'M1.2')
   const handlers = { ...card.props.handlers, openSession: (id) => { opened.push(id); return { ok: true } } }
   return card.type({ ...card.props, handlers })
 }
@@ -3430,7 +2676,7 @@ test('a failed request keeps the Host payload, so a conflict can show the curren
 /* ── review fixes: per-project panel, reload after a conflict ─────────────── */
 
 test('the agents section is keyed by project, so drafts never carry over to another project', () => {
-  assert.match(CSS, /h\(AgentsPanel, \{ key: `agents:\$\{projectId\}`/)
+  assert.match(CSS, /h\('dialog', \{\s*key: `agents:\$\{projectId\}`/)
 })
 
 /** Every element of a tree with function components expanded (their hooks are the current ones). */
@@ -3934,7 +3180,7 @@ const chatTask = (ids, extra = {}) => ({
   claim: { sessionId: ids[0] ?? 'x', worktree: '/w', branch: 'task/x', at: 1 }, lastSummary: null, timeline: [],
   chatSessionIds: ids, ...extra,
 })
-const cardOf = (task) => ({ task, column: 'running', flags: { questions: 0, revisions: 0, blocked: false, waiting: [] }, swatch: 'rb-kb-m0', milestoneId: 'M2', milestoneTitle: 'Second' })
+const cardOf = (task) => ({ task, column: 'running', flags: { blocked: false, waiting: [] }, swatch: 'rb-kb-m0', milestoneId: 'M2', milestoneTitle: 'Second' })
 
 test('chat: a card with linked sessions offers Chat, named with its task id; none without', () => {
   const t = hooks.t
@@ -4798,17 +4044,15 @@ test('chat pane: a late Open in DSH failure for an earlier session does not show
   assert.equal(textOf(pane.render()).includes(t('chat.openFailed', { code: 'gone' })), false)
 })
 
-test('chat: the Chat action has its own glyph, distinct from the open-questions flag', () => {
+test('chat: the Chat action has its own outline glyph', () => {
   const t = hooks.t
-  const card = cardOf(chatTask(['sess-a']))
-  card.flags = { ...card.flags, questions: 2 }
+  const card = cardOf(chatTask(['sess-a'], { status: 'blocked' }))
+  card.flags = { ...card.flags, blocked: true }
   const tree = hooks.kanbanCard({ card, t, onOpen() {}, onChat() {} })
   const chat = walk(tree).find(node => node.type === 'button' && node.props['data-kanban-chat'] === 'M2.1')
   const chatGlyph = walk(chat).find(node => typeof node.type === 'function' && node.type.name === 'Glyph')
   assert.ok(chatGlyph, 'the Chat action shows a glyph')
-  const others = walk(tree).filter(node => node.type?.name === 'Glyph' && !walk(chat).includes(node))
-  assert.ok(others.some(node => node.props.name === 'msg'), 'the questions flag uses msg')
-  assert.notEqual(chatGlyph.props.name, 'msg')
+  assert.equal(chatGlyph.props.name, 'chat')
   assert.ok(hooks.glyphs[chatGlyph.props.name]?.length > 0, 'a glyph from the same outline family')
 })
 
@@ -4827,7 +4071,7 @@ test('chat pane: a throwing Open in DSH shows a localized code, never the raw er
 /* ── chat-first human input (spec 2026-11-30-embedded-task-chat, increment 2) ── */
 
 const inputTask = (ids, extra = {}) => chatTask(ids, { status: 'blocked', blockerReason: 'Postgres or SQLite?', needsHumanInput: true, ...extra })
-const blockedCardOf = (task) => ({ ...cardOf(task), flags: { questions: 0, revisions: 0, blocked: true, waiting: [] } })
+const blockedCardOf = (task) => ({ ...cardOf(task), flags: { blocked: true, waiting: [] } })
 const inputBadges = (tree) => walk(tree).filter(node => node.props?.['data-kanban-input'] !== undefined)
 
 test('human input: copy exists in English copy', () => {
@@ -4905,7 +4149,7 @@ test('human input: the attention strip names marked tasks with a badge that open
   const t = hooks.t
   const chats = []
   const opened = []
-  const tree = hooks.kanbanAttention({ questions: [], model: inputModel(), onOpen: id => opened.push(id), onChat: id => chats.push(id), t })
+  const tree = hooks.kanbanAttention({ model: inputModel(), onOpen: id => opened.push(id), onChat: id => chats.push(id), t })
   const badges = inputBadges(tree)
   assert.deepEqual(badges.map(node => node.props['data-kanban-input']), ['M2.1', 'M2.2'], 'only marked tasks')
   const [withChat, withoutChat] = badges
@@ -4928,9 +4172,8 @@ test('human input: the attention strip names marked tasks with a badge that open
 test('human input: the drawer’s attention row shows the badge; a plain blocker row stays reason-only', () => {
   const t = hooks.t
   const chats = []
-  const state = { questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }
   const marked = inputTask(['sess-new'])
-  const tree = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat: id => chats.push(id) })
+  const tree = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), onChat: id => chats.push(id) })
   assert.match(textOf(tree), /Postgres or SQLite\?/)
   const [badge] = inputBadges(tree)
   assert.equal(badge?.type, 'button')
@@ -4938,7 +4181,7 @@ test('human input: the drawer’s attention row shows the badge; a plain blocker
   badge.props.onClick()
   assert.deepEqual(chats, ['M2.1'])
   const plain = chatTask(['s'], { status: 'blocked', blockerReason: 'runner down' })
-  const plainTree = hooks.attentionContent({ t, index: new Map([[plain.id, plain]]), state, controls: {}, onChat() {} })
+  const plainTree = hooks.attentionContent({ t, index: new Map([[plain.id, plain]]), onChat() {} })
   assert.equal(inputBadges(plainTree).length, 0)
   assert.equal(buttonsOf(plainTree).length, 0)
 })
@@ -4957,30 +4200,16 @@ test('human input: the card’s accessible label names the input state only when
 })
 
 test('human input: inside the task drawer the no-chat note does not tell the user to open the task', () => {
-  const state = { questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }
   const marked = inputTask([], { chatSessionIds: [] })
-  const inDrawer = hooks.attentionContent({ t: hooks.t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat() {}, inTask: true })
+  const inDrawer = hooks.attentionContent({ t: hooks.t, index: new Map([[marked.id, marked]]), onChat() {}, inTask: true })
   const [badge] = inputBadges(inDrawer)
   assert.match(textOf(badge), new RegExp(hooks.t('input.noChatHere')))
   assert.doesNotMatch(textOf(badge), new RegExp(hooks.t('input.noChat')))
-  const elsewhere = hooks.attentionContent({ t: hooks.t, index: new Map([[marked.id, marked]]), state, controls: {}, onChat() {} })
+  const elsewhere = hooks.attentionContent({ t: hooks.t, index: new Map([[marked.id, marked]]), onChat() {} })
   assert.match(textOf(inputBadges(elsewhere)[0]), new RegExp(hooks.t('input.noChat')))
   assert.doesNotMatch(hooks.copy['input.noChatHere'], /open the task/)
   // The drawer renders its attention row in the in-task mode.
   assert.match(clientSource, /h\(AttentionContent, \{ index: own,[^)]*inTask: true \}\)/)
-})
-
-test('human input: a legacy pending question beside a marked task is still answered through its own form', () => {
-  const t = hooks.t
-  const marked = inputTask(['sess-new'], { id: 'M1.1' })
-  const submitted = []
-  const state = { questions: [openQuestion], drafts: new Map([[openQuestion.id, 'Use A']]), pending: new Set(), errors: new Map(), loadError: null }
-  const tree = hooks.attentionContent({ t, index: new Map([[marked.id, marked]]), state, controls: { submit: (id, mode) => submitted.push([id, mode]) }, onChat() {} })
-  const form = walk(tree).find(node => node.type === 'form')
-  assert.ok(form, 'the legacy reply form remains')
-  form.props.onSubmit({ preventDefault() {} })
-  assert.deepEqual(submitted, [[openQuestion.id, 'reply']])
-  assert.ok(buttonNamed(tree, 'Send reply'))
 })
 
 test('human input on the board: the strip badge opens the chat pane for that task', () => {

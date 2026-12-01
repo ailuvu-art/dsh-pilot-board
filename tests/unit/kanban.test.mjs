@@ -159,19 +159,9 @@ test('milestone colours come from a fixed palette by milestone order', () => {
 
 /* ── flags ────────────────────────────────────────────────────────────────── */
 
-test('flags: open questions, undecided revisions, blocked, and waiting-for on locked cards', () => {
-  const questions = [
-    { id: 'q1', taskId: 'M2.1', text: '?', reply: null },
-    { id: 'q2', taskId: 'M2.1', text: '?', reply: { text: 'r', status: 'failed', reason: 'x' } },
-    { id: 'q3', taskId: 'M2.1', text: '?', reply: { text: 'r', status: 'delivered', reason: null } },
-  ]
-  const revisions = [
-    { id: 'r1', taskId: 'M2.1', type: 'spec', version: 1, decision: { version: 1, current: { decision: 'approve' } } },
-    { id: 'r2', taskId: 'M2.1', type: 'spec', version: 2, decision: { version: 0, current: null } },
-    { id: 'r3', taskId: 'M2.1', type: 'plan', version: 1, decision: { version: 1, current: { decision: 'request-changes' } } },
-  ]
-  const model = hooks.kanbanModel(VIEW, { questions, revisions })
-  assert.deepEqual(model.cards.get('M2.1').flags, { questions: 2, revisions: 1, blocked: false, waiting: [], droppedDeps: [] })
+test('flags: blocked and waiting-for on locked cards', () => {
+  const model = hooks.kanbanModel(VIEW)
+  assert.deepEqual(model.cards.get('M2.1').flags, { blocked: false, waiting: [], droppedDeps: [] })
   assert.equal(model.cards.get('M2.2').flags.blocked, true)
   assert.deepEqual(model.cards.get('M1.4').flags.waiting, ['M1.3', 'M2.1'])
   assert.deepEqual(model.cards.get('M2.3').flags.waiting, ['M9.9'])
@@ -227,9 +217,7 @@ test('an empty column says so', () => {
 })
 
 test('a card shows milestone colour, id, clamped title, claimant and its flags', () => {
-  const questions = [{ id: 'q1', taskId: 'M2.2', text: '?', reply: null }]
-  const revisions = [{ id: 'r1', taskId: 'M2.2', type: 'spec', version: 1, decision: { version: 0, current: null } }]
-  const card = hooks.kanbanModel(VIEW, { questions, revisions }).cards.get('M2.2')
+  const card = hooks.kanbanModel(VIEW).cards.get('M2.2')
   const opened = []
   const element = hooks.kanbanCard({ card, selected: true, busy: false, startingId: null, onOpen: id => opened.push(id), t })
   assert.match(element.props.className, /rb-kb-card rb-kb-m1/)
@@ -240,8 +228,6 @@ test('a card shows milestone colour, id, clamped title, claimant and its flags',
   assert.ok(nodes.some(node => node.props.className === 'rb-kb-tag' && textOf(node) === 'M2.2'))
   assert.ok(nodes.some(node => node.props.className === 'rb-kb-cardtitle' && textOf(node) === 'Task M2.2'))
   assert.ok(nodes.some(node => node.props.className === 'rb-kb-avatar' && node.props.title === 'Claimed by session-cc33'))
-  assert.ok(nodes.some(node => /flag-question/.test(node.props.className ?? '') && node.props['aria-label'] === '1 open questions'))
-  assert.ok(nodes.some(node => /flag-revision/.test(node.props.className ?? '') && textOf(node) === '1 awaiting decision'))
   assert.ok(nodes.some(node => /flag-blocked/.test(node.props.className ?? '') && textOf(node) === 'Blocked'))
   // Status is shape + text too: every flag carries an SVG glyph.
   for (const flag of nodes.filter(node => /rb-kb-flag /.test(node.props.className ?? ''))) {
@@ -281,46 +267,39 @@ test('a locked card says what it waits for; ready offers Start; review offers Re
   assert.match(done.props.className, /rb-kb-card-done/)
 })
 
-test('the attention strip lists open questions and blockers, each opening its task', () => {
+test('the attention strip lists blockers, each opening its task', () => {
   const model = hooks.kanbanModel(VIEW)
   const opened = []
-  const questions = [{ id: 'q1', taskId: 'M2.1', reply: null }, { id: 'q2', taskId: 'M1.5', reply: { status: 'delivered' } }]
-  const strip = hooks.kanbanAttention({ questions, model, onOpen: id => opened.push(id), t })
-  assert.match(textOf(strip), /Needs your attention1 open questions · 1 blocked/)
+  const strip = hooks.kanbanAttention({ model, onOpen: id => opened.push(id), t })
+  assert.match(textOf(strip), /Needs your attention1 blocked/)
   const buttons = walk(strip).filter(node => node.type === 'button')
-  assert.deepEqual(buttons.map(node => textOf(node)), ['M2.1', 'M2.2'])
-  buttons[1].props.onClick()
+  assert.deepEqual(buttons.map(node => textOf(node)), ['M2.2'])
+  buttons[0].props.onClick()
   assert.deepEqual(opened, ['M2.2'])
   const calm = { ...VIEW, milestones: [VIEW.milestones[0]] }
-  assert.equal(hooks.kanbanAttention({ questions: [], model: hooks.kanbanModel(calm), onOpen() {}, t }), null)
+  assert.equal(hooks.kanbanAttention({ model: hooks.kanbanModel(calm), onOpen() {}, t }), null)
 })
 
-test('the drawer reuses the reply, task card (review, revisions, criteria, deps, timeline, actions) and a close button', () => {
+test('the drawer reuses the blocker notice, task card (review, criteria, deps, timeline, actions) and a close button', () => {
   const view = { ...VIEW }
   const model = hooks.kanbanModel(view)
   const card = model.cards.get('M1.5')
-  const attention = {
-    state: { questions: [{ id: 'q9', taskId: 'M1.5', text: 'Which DB?', reply: null }, { id: 'q8', taskId: 'M2.1', text: 'Other', reply: null }], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null },
-    controls: null,
-  }
   const closed = []
   const drawer = hooks.kanbanDrawer({
     card, model, view, projectId: 'p1', now: 10, busy: false, t,
     handlers: { approve: () => Promise.resolve(), feedback: () => Promise.resolve(), run() {} },
-    attention, feedback: null, notice: null, actionError: null, onClose: () => closed.push(true), onFeedbackLinked() {},
+    feedback: null, notice: null, actionError: null, onClose: () => closed.push(true), onFeedbackLinked() {},
   })
   assert.equal(drawer.type, 'aside')
   assert.equal(drawer.props.role, 'dialog')
   assert.equal(drawer.props['aria-label'], 'Task M1.5: Task M1.5')
   const nodes = walk(drawer)
   const attentionNode = nodes.find(node => node.type?.name === 'AttentionContent')
-  assert.deepEqual(attentionNode.props.state.questions.map(q => q.id), ['q9'], 'only this task’s questions')
+  assert.deepEqual([...attentionNode.props.index.keys()], ['M1.5'], 'scoped to this task only')
   const taskCard = nodes.find(node => node.type?.name === 'TaskCard')
   assert.equal(taskCard.props.expanded, true)
   assert.equal(taskCard.props.task.id, 'M1.5')
   const text = textOf(drawer)
-  assert.match(text, /Which DB\?/)
-  assert.doesNotMatch(text, /Other/)
   assert.match(text, /Summary from the agent/, 'ReviewBox')
   assert.match(text, /Approve/)
   assert.match(text, /Hide timeline/, 'timeline shown open in the drawer')
@@ -334,7 +313,6 @@ test('the drawer of a done task offers Give feedback and, once asked, the milest
   const props = {
     card: model.cards.get('M1.1'), model, view: VIEW, projectId: 'p1', now: 10, busy: false, t,
     handlers: { openFeedback() {}, run() {} },
-    attention: { state: { questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }, controls: null },
     notice: null, actionError: null, onClose() {}, onFeedbackLinked() {},
   }
   assert.match(textOf(hooks.kanbanDrawer({ ...props, feedback: null })), /Give feedback/)
@@ -465,17 +443,110 @@ test('keys: Escape closes the drawer, leaves a field first, and never fires mid-
   assert.equal(hooks.kanbanKeyAction(key('a'), { selected: 'M1.1' }), null)
 })
 
-test('the attention strip counts only questions on tasks the board shows', () => {
-  const model = hooks.kanbanModel({ ...VIEW, milestones: [VIEW.milestones[0]] })
-  const strip = hooks.kanbanAttention({ questions: [{ id: 'q', taskId: 'M0.1', reply: null }], model, onOpen() {}, t })
-  assert.equal(strip, null, 'a removed task’s question has no reply path here')
+test('the attention strip ignores removed tasks even when blocked', () => {
+  const model = hooks.kanbanModel({ ...VIEW, milestones: [VIEW.milestones[0]], removedTasks: [task('M0.1', 'blocked')] })
+  const strip = hooks.kanbanAttention({ model, onOpen() {}, t })
+  assert.equal(strip, null, 'a removed task is not on the Kanban attention strip')
+})
+
+const loadClient = () => ({ hooks })
+const SAMPLE_VIEW = VIEW
+
+test('CompactRoadmap renders KanbanBoard directly with no Project tools toggle', () => {
+  const { hooks } = loadClient()
+  const tree = hooks.compactRoadmap({ sessionId: 's1', openSession: async () => ({ ok: true }), onOpenFull: () => {}, chat: null, t: hooks.t })
+  const text = textOf(tree)
+  assert.doesNotMatch(text, /Project tools|Back to board/)
+  assert.ok(walk(tree).some(node => node.type === hooks.kanbanBoard))
+})
+
+test('KanbanModel carries only blocker and dependency flags (no questions or revisions flags)', () => {
+  const { hooks } = loadClient()
+  const model = hooks.kanbanModel(SAMPLE_VIEW)
+  for (const card of model.cards.values()) {
+    assert.equal('questions' in card.flags, false)
+    assert.equal('revisions' in card.flags, false)
+  }
+})
+
+test('KanbanBoard neither polls /questions on a 5s interval nor refreshes projects on view.updatedAt', () => {
+  const slots = []
+  let cursor = 0
+  let queue = []
+  const changed = (before, deps) => before === undefined || deps === undefined || deps.length !== before.length || deps.some((dep, i) => !Object.is(dep, before[i]))
+  const intervals = []
+  const oldSetInterval = globalThis.setInterval
+  const oldClearInterval = globalThis.clearInterval
+  globalThis.setInterval = (_fn, ms) => { intervals.push(ms); return ms }
+  globalThis.clearInterval = () => {}
+  const localFace = registered.factory((specifier) => {
+    if (specifier !== 'react') throw new Error(`unexpected module request: ${specifier}`)
+    return {
+      ...stubReact,
+      useState(initial) {
+        const at = cursor++
+        if (!(at in slots)) slots[at] = { value: typeof initial === 'function' ? initial() : initial }
+        return [slots[at].value, (next) => { slots[at].value = typeof next === 'function' ? next(slots[at].value) : next }]
+      },
+      useRef(initial) {
+        const at = cursor++
+        if (!(at in slots)) slots[at] = { current: initial }
+        return slots[at]
+      },
+      useCallback(fn, deps) {
+        const at = cursor++
+        if (!(at in slots) || changed(slots[at].deps, deps)) slots[at] = { fn, deps }
+        return slots[at].fn
+      },
+      useEffect(fn, deps) {
+        const at = cursor++
+        const before = slots[at]
+        if (before !== undefined && !changed(before.deps, deps)) return
+        slots[at] = { deps, cleanup: before?.cleanup }
+        queue.push(() => {
+          before?.cleanup?.()
+          const cleanup = fn()
+          slots[at].cleanup = typeof cleanup === 'function' ? cleanup : undefined
+        })
+      },
+    }
+  })
+  const h = localFace.testHooks()
+  const flushEffects = () => {
+    const run = queue
+    queue = []
+    for (const fn of run) fn()
+  }
+  const oldFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ start: false, reports: [], projects: [] }) })
+  let projectRefreshes = 0
+  try {
+    const store = h.pickedStore('p1')
+    h.seedView(store, { ...VIEW, updatedAt: 10 })
+    cursor = 0
+    h.kanbanBoard({ store, projects: [{ projectId: 'p1', repoName: 'repo' }], onSelectProject() {}, onRefreshProjects: () => { projectRefreshes += 1 }, t: h.t })
+    flushEffects()
+    assert.equal(intervals.includes(5_000), false, 'no 5s attention polling timer')
+    assert.equal(projectRefreshes, 1, 'initial mount refreshes once')
+    h.seedView(store, { ...VIEW, updatedAt: 20 })
+    cursor = 0
+    h.kanbanBoard({ store, projects: [{ projectId: 'p1', repoName: 'repo' }], onSelectProject() {}, onRefreshProjects: () => { projectRefreshes += 1 }, t: h.t })
+    flushEffects()
+    assert.equal(projectRefreshes, 1, 'SSE view.updatedAt change must not re-fetch projects')
+  } finally {
+    for (const slot of slots) slot?.cleanup?.()
+    h.clear()
+    globalThis.setInterval = oldSetInterval
+    globalThis.clearInterval = oldClearInterval
+    globalThis.fetch = oldFetch
+  }
 })
 
 /* ── copy and colours ─────────────────────────────────────────────────────── */
 
 test('every kanban string exists in English copy', () => {
   const keys = Object.keys(hooks.copy).filter(key => key.startsWith('kanban.'))
-  assert.ok(keys.length >= 30)
+  assert.ok(keys.length >= 25)
   for (const key of keys) {
     assert.equal(typeof hooks.copy[key], 'string', key)
     assert.notEqual(hooks.copy[key].trim(), '', key)

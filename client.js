@@ -97,33 +97,9 @@ window.__ModuleLoader__.load({
       'agents.links.state.missing': 'will be created',
       'agents.links.state.linked': 'linked',
       'agents.links.state.conflict': 'conflict: {detail}',
-      'artifact.section': 'Artifacts',
-      'artifact.none': 'No artifacts on this revision.',
-      'artifact.listLabel': 'Artifacts on {label}',
-      'artifact.kind.html': 'HTML mockup',
-      'artifact.kind.mermaid': 'Mermaid diagram',
-      'artifact.id': 'Artifact ID',
-      'artifact.showSource': 'Show source of {title}',
-      'artifact.hideSource': 'Hide source of {title}',
-      'artifact.showShort': 'Show source',
-      'artifact.hideShort': 'Hide source',
-      'artifact.count': 'Artifacts: {count}',
       'attention.title': 'Needs your attention',
-      'attention.question': 'Agent question',
       'attention.blocker': 'Blocker',
       'attention.task': '{id} — {title}',
-      'attention.replyLabel': 'Reply to {task}: {question}',
-      'attention.send': 'Send reply',
-      'attention.sending': 'Sending…',
-      'attention.retry': 'Retry delivery',
-      'attention.check': 'Check delivery',
-      'attention.saved': 'Saved reply:',
-      'attention.unsent': 'Unsent draft (copy to keep)',
-      'attention.acknowledgment': 'Acknowledgment:',
-      'attention.in_progress': 'Delivery in progress',
-      'attention.failed': 'Delivery failed before reaching the agent’s inbox',
-      'attention.uncertain': 'Delivery uncertain — the inbox could not be verified',
-      'attention.delivered': 'Delivered to the agent’s inbox (not a read receipt)',
       'attention.noReason': 'No blocker reason recorded.',
       'chat.action': 'Chat',
       'chat.open': 'Open chat for {id}',
@@ -153,7 +129,6 @@ window.__ModuleLoader__.load({
       'dropped.meta': 'dropped {date}: {reason}',
       'dropped.dependency': 'Depends on dropped {ids}',
       'error.milestone-dropped': "This task's milestone was dropped; restore the milestone first.",
-      'error.reply-conflict': 'A different reply was already saved.',
       'error.integration-confirmation-required': 'The merge details changed. Review the confirmation again.',
       'error.integration-running': 'Another task is being merged; wait for it to finish.',
       'error.not-integrable': 'This task has no branch of its own to merge.',
@@ -191,13 +166,6 @@ window.__ModuleLoader__.load({
       'error.invalid-feedback': 'The Host rejected this input.',
       'error.unknown-feedback': 'This feedback item no longer exists.',
       'error.unknown-milestone': 'That milestone is not in the roadmap.',
-      'error.unknown-artifact': 'That artifact is not on this revision.',
-      'error.invalid-artifact-id': 'That artifact ID is not valid.',
-      'error.stale-decision': 'The decision changed since you loaded it. The latest one is shown; decide again if needed.',
-      'error.decision-reason-required': 'Requesting changes needs a reason.',
-      'error.invalid-decision': 'The decision was not accepted; check the reason.',
-      'error.unknown-revision': 'That revision is no longer known to the board.',
-      'error.invalid-revision-id': 'That revision ID is not valid.',
       'error.unavailable': 'Storage on this Host is not available right now.',
       'error.invalid-model': 'The model choice is not valid.',
       'error.model-unavailable': 'That model is not available now; pick another.',
@@ -355,8 +323,6 @@ window.__ModuleLoader__.load({
       'kanban.subagentsUnsaved': 'Save or cancel the open agent form before closing.',
       'kanban.panel': 'Roadmap board',
       'kanban.openFull': 'Open full board',
-      'kanban.projectTools': 'Project tools',
-      'kanban.backToBoard': 'Back to board',
       'kanban.jumpColumns': 'Jump to a column',
       'kanban.column.locked': 'Locked',
       'kanban.column.ready': 'Ready',
@@ -385,15 +351,12 @@ window.__ModuleLoader__.load({
       'kanban.segments': 'Tasks by column: {summary}',
       'kanban.cardLabel': '{id}: {title} ({column})',
       'kanban.cardLabelInput': '{id}: {title} ({column}, needs your input)',
-      'kanban.flag.questions': '{count} open questions',
-      'kanban.flag.revisions': '{count} awaiting decision',
       'kanban.flag.blocked': 'Blocked',
       'kanban.flag.waiting': 'Waiting for {ids}',
       'kanban.flag.more': '+{count}',
       'kanban.review': 'Review',
       'kanban.drawer': 'Task {id}: {title}',
       'kanban.close': 'Close task details',
-      'kanban.attentionQuestions': '{count} open questions',
       'kanban.attentionBlockers': '{count} blocked',
       'kanban.settings': 'Roadmap settings',
       'kanban.inboxCount': 'Inbox ({count})',
@@ -444,11 +407,7 @@ window.__ModuleLoader__.load({
       'error.unknown-proposal': 'This proposal no longer exists.',
       'error.base-busy': 'The main checkout is busy (uncommitted changes, a merge or rebase, or another commit). Nothing was applied; try again when it is clean.',
       'milestones.empty': 'No milestones in ROADMAP.md yet.',
-      'milestones.expand': 'Expand milestone {id}',
-      'milestones.collapse': 'Collapse milestone {id}',
       'milestones.progress': '{done} of {total} done',
-      'milestones.tasks': '{count} tasks',
-      'milestones.noTasks': 'No tasks in this milestone.',
       'qa.sectionShow': 'QA reports ({count})',
       'qa.sectionHide': 'Hide QA reports ({count})',
       'qa.listLabel': 'QA reports, newest first',
@@ -483,9 +442,6 @@ window.__ModuleLoader__.load({
       'error.unknown-commit': 'That commit is not in this repository.',
       'error.invalid-qa-report-id': 'That QA report ID is not valid.',
       'error.unknown-qa-report': 'That QA report was not found.',
-      'removed.title': 'Removed tasks',
-      'removed.hint': 'Tasks the ledger still tracks but ROADMAP.md no longer lists.',
-      'removed.release': 'Release task {id}',
       'review.summary': 'Summary from the agent',
       'review.approve': 'Approve',
       'review.approving': 'Approving…',
@@ -495,55 +451,6 @@ window.__ModuleLoader__.load({
       'review.feedbackSending': 'Sending…',
       'review.feedbackSent': 'Feedback sent',
       'review.empty': 'Write what needs to change.',
-      'revision.sectionShow': 'Spec & plan revisions ({count}, {waiting} awaiting decision)',
-      'revision.sectionHide': 'Hide spec & plan revisions ({count}, {waiting} awaiting decision)',
-      'revision.type.spec': 'Spec',
-      'revision.type.plan': 'Plan',
-      'revision.label': '{type} v{version}',
-      'revision.status.undecided': 'Undecided',
-      'revision.status.approve': 'Approved',
-      'revision.status.request-changes': 'Changes requested',
-      'revision.show': 'Show {label}',
-      'revision.hide': 'Hide {label}',
-      'revision.showShort': 'Show',
-      'revision.hideShort': 'Hide',
-      'revision.id': 'Revision ID',
-      'revision.author': 'by {author}',
-      'revision.loading': 'Loading…',
-      'revision.history': 'Decisions',
-      'revision.noDecision': 'No decision yet.',
-      'revision.noReason': 'No reason given.',
-      'revision.reasonHint': 'Reason: required to request changes, optional to approve',
-      'revision.reasonLabel': 'Reason for {label}',
-      'revision.approve': 'Approve {label}',
-      'revision.requestChanges': 'Request changes to {label}',
-      'revision.deciding': 'Saving…',
-      'revision.decided.approve': 'Approved {label}.',
-      'revision.decided.request-changes': 'Requested changes to {label}.',
-      'revision.compare.from': 'From',
-      'revision.compare.to': 'To',
-      'revision.compare.show': 'Compare',
-      'revision.compare.hide': 'Hide comparison',
-      'revision.compare.same': 'Pick two different revisions to compare.',
-      'revision.diffSummary': '{added} lines added, {removed} lines removed',
-      'revision.diffSame': 'No changes between these revisions.',
-      'revision.diffTooLarge': 'These revisions are too large to compare line by line here.',
-      'revision.diffLabel': 'Changes from {from} to {to}',
-      'revision.diff.add': 'added',
-      'revision.diff.del': 'removed',
-      'revision.diff.same': 'unchanged',
-      'revisionFeedback.section': 'Feedback',
-      'revisionFeedback.none': 'No feedback on this revision yet.',
-      'revisionFeedback.listLabel': 'Feedback on {label}',
-      'revisionFeedback.count': 'Feedback: {count}',
-      'revisionFeedback.about': 'On {title}',
-      'revisionFeedback.target': 'About',
-      'revisionFeedback.targetRevision': 'This revision ({label})',
-      'revisionFeedback.label': 'Feedback on {label}',
-      'revisionFeedback.placeholder': 'Feedback stays on this revision',
-      'revisionFeedback.send': 'Send feedback on {label}',
-      'revisionFeedback.sending': 'Sending…',
-      'revisionFeedback.sent': 'Feedback saved on {label}.',
       'status.todo': 'To do',
       'status.in_progress': 'In progress',
       'status.blocked': 'Blocked',
@@ -583,13 +490,7 @@ window.__ModuleLoader__.load({
       'time.hours': '{count}h ago',
       'time.days': '{count}d ago',
       'time.date': '{date}',
-      'timeline.title': 'Project timeline',
       'timeline.empty': 'Nothing has happened yet.',
-      'timeline.filter': 'Filter by milestone',
-      'timeline.all': 'All milestones',
-      'timeline.count': '{count} events',
-      'timeline.show': 'Show timeline ({count})',
-      'timeline.hide': 'Hide timeline ({count})',
     })
 
     /** Interpolate `{name}` placeholders against the English `COPY` table. */
@@ -657,6 +558,22 @@ window.__ModuleLoader__.load({
         )
       }
       return payload
+    }
+
+    /** Cancel or time out the entire response (including JSON), not just the headers. */
+    function boundedAttentionRequest(path, timeoutMs, options = {}) {
+      const controller = new AbortController()
+      let cancel
+      const stopped = new Promise((_, reject) => {
+        cancel = () => {
+          reject(new BoardError('network', 'Attention request stopped.'))
+          controller.abort()
+        }
+      })
+      const timer = setTimeout(cancel, timeoutMs)
+      const result = Promise.race([stopped, request(path, { ...options, signal: controller.signal })])
+        .finally(() => clearTimeout(timer))
+      return { result, cancel }
     }
 
     /* ── pure helpers ─────────────────────────────────────────────────────── */
@@ -728,11 +645,6 @@ window.__ModuleLoader__.load({
       return validMilestones(view).filter(milestone => milestone.dropped === null || milestone.dropped === undefined)
     }
 
-    /** Milestone id + title in file order, for the timeline filter. */
-    function milestoneChoices(view) {
-      return usableMilestones(view).map(milestone => ({ id: milestone.id, title: String(milestone.title ?? '') }))
-    }
-
     /** Header bar: every milestone's done ÷ every task. */
     function overallProgress(view) {
       let done = 0
@@ -742,17 +654,6 @@ window.__ModuleLoader__.load({
         total += Number(milestone?.progress?.total ?? 0)
       }
       return { done, total, percent: total === 0 ? 0 : Math.round((done / total) * 100) }
-    }
-
-    /** Status counts of one milestone's tasks. */
-    function statusCounts(tasks) {
-      const counts = { todo: 0, in_progress: 0, blocked: 0, review: 0, done: 0 }
-      for (const task of Array.isArray(tasks) ? tasks : []) {
-        if (task !== null && typeof task === 'object' && Object.prototype.hasOwnProperty.call(counts, task.status)) {
-          counts[task.status] += 1
-        }
-      }
-      return counts
     }
 
     /** `a1b2c3d4e5f6…` → `a1b2c3d`. */
@@ -826,22 +727,6 @@ window.__ModuleLoader__.load({
     function timelineOfTask(task) {
       const list = Array.isArray(task?.timeline) ? task.timeline : []
       return [...list].reverse()
-    }
-
-    /** Every event on the board, newest first, optionally one milestone. */
-    function projectTimeline(index, milestoneId) {
-      const rows = []
-      for (const task of index.values()) {
-        if (milestoneId !== null && milestoneId !== '' && task.milestoneId !== milestoneId) continue
-        for (const event of Array.isArray(task.timeline) ? task.timeline : []) {
-          if (event !== null && typeof event === 'object') rows.push({ event, task })
-        }
-      }
-      rows.sort((a, b) => {
-        const delta = Number(b.event.at ?? 0) - Number(a.event.at ?? 0)
-        return delta !== 0 ? delta : Number(b.event.seq ?? 0) - Number(a.event.seq ?? 0)
-      })
-      return rows
     }
 
     /** A task's "updated" stamp: its newest event, else its claim time. */
@@ -1305,132 +1190,121 @@ window.__ModuleLoader__.load({
       return state
     }
 
-    const emptyAttention = () => ({ questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null })
-
-    /** Cancel or time out the entire response (including JSON), not just the headers. */
-    function boundedAttentionRequest(path, timeoutMs, options = {}) {
-      const controller = new AbortController()
-      let cancel
-      const stopped = new Promise((_, reject) => {
-        cancel = () => {
-          reject(new BoardError('network', 'Attention request stopped.'))
-          controller.abort()
-        }
+    /** POST a task action and adopt the returned view (the stream confirms it). */
+    function taskRequest(store, taskId, action, body, projectId) {
+      return mutate(store, projectId, `/tasks/${encodeURIComponent(taskId)}/${action}`, {
+        body: { projectId, ...body },
       })
-      const timer = setTimeout(cancel, timeoutMs)
-      const result = Promise.race([stopped, request(path, { ...options, signal: controller.signal })])
-        .finally(() => clearTimeout(timer))
-      return { result, cancel }
     }
 
-    /** The lifetime of one mounted project attention section. */
-    const canCheckDelivery = reply => reply?.status === 'in_progress' || reply?.status === 'uncertain'
-
-    function createAttention(projectId, onChange, timeoutMs = 10_000) {
-      const state = emptyAttention()
-      const unconfirmed = new Map()
-      let active = true
-      let listing = null
-      let mutation = null
-      let submitting = false
-      const publish = () => {
-        if (active) onChange({ ...state, drafts: new Map(state.drafts), pending: new Set(state.pending), errors: new Map(state.errors) })
+    /**
+     * POST /tasks/:id/start. The answer is `{ sessionId, worktree?, branch?,
+     * kickoff }`, not a BoardView, so the store keeps its view (the stream
+     * brings the claim). Reports work like `taskRequest`.
+     * @param {any} store
+     * @param {string} taskId
+     * @param {{ mode: 'new' | 'current', sessionId?: string }} body
+     * @param {string | null} projectId
+     */
+    async function startRequest(store, taskId, body, projectId) {
+      if (store === null || projectId === null || projectId === '') throw new BoardError('missing-project', 'No project selected.')
+      report(store, true)
+      try {
+        return await request(`/tasks/${encodeURIComponent(taskId)}/start`, { method: 'POST', body: { projectId, ...body } })
+      } finally {
+        report(store, false)
       }
+    }
 
-      function stopListing() {
-        const old = listing
-        listing = null
-        old?.cancel()
+    /**
+     * `{ start: true }` from GET /capabilities, kept for the page load. Only a
+     * yes is cached: a no or a failure is asked again on the next mount.
+     */
+    let CAPABILITIES = null
+
+    /** @param {{ refresh?: boolean }} [options] @returns {Promise<{ start: boolean }>} */
+    async function loadCapabilities({ refresh = false } = {}) {
+      if (CAPABILITIES !== null && !refresh) return CAPABILITIES
+      let start = false
+      try {
+        const payload = await request('/capabilities')
+        start = payload?.start === true
+      } catch {
+        start = false
       }
+      CAPABILITIES = start ? { start: true } : null
+      return { start }
+    }
 
-      function refresh() {
-        if (!active || submitting) return
-        if (listing !== null) return listing.done
-        const read = boundedAttentionRequest(`/questions?projectId=${encodeURIComponent(projectId)}`, timeoutMs)
-        listing = read
-        read.done = read.result.then((payload) => {
-          if (listing !== read) return
-          if (!Array.isArray(payload.questions)) throw new BoardError('request', 'Invalid question list.')
-          state.questions = payload.questions
-          for (const { id, reply } of state.questions) {
-            const before = unconfirmed.get(id)
-            if (!before || !reply || (before.action === 'retry' && reply.status === 'failed'
-              && reply.reason === before.reason)) continue
-            unconfirmed.delete(id)
-            if (before.action === 'reply' && reply.text !== before.text) {
-              state.errors.set(id, new BoardError('reply-conflict', 'A different reply was already saved.'))
-              continue
-            }
-            state.errors.delete(id)
-            if (before.action === 'reply' && state.drafts.get(id) === before.text) state.drafts.delete(id)
-          }
-          state.loadError = null
-          publish()
-        }).catch((error) => {
-          if (listing !== read) return
-          state.loadError = error
-          publish()
-        }).finally(() => {
-          if (listing === read) listing = null
-        })
-        return read.done
-      }
+    const START_OPEN_ATTEMPTS = 5
+    const START_OPEN_DELAY_MS = 400
+    const sleep = (ms) => new Promise(resolve => globalThis.setTimeout(resolve, ms))
 
-      function draft(id, text) {
-        if (!active || state.pending.has(id)) return
-        state.drafts.set(id, text)
-        publish()
-      }
-
-      async function submit(id, action) {
-        if (!active || submitting) return
-        const text = state.drafts.get(id) ?? ''
-        const allowed = () => {
-          const question = state.questions.find(item => item.id === id)
-          return action === 'reply' ? question?.reply === null && text.trim() !== ''
-            : action === 'retry' ? question?.reply?.status === 'failed'
-              : action === 'reconcile' && canCheckDelivery(question?.reply)
-        }
-        if (!allowed()) return
-        submitting = true
-        stopListing()
-        const before = state.questions.find(item => item.id === id).reply
-        unconfirmed.delete(id)
-        state.pending.add(id)
-        state.errors.delete(id)
-        publish()
+    /**
+     * Open a session the Host just created: the client may not list it yet, so
+     * `{ ok: false }` is retried up to five attempts, 400 ms apart. Never rejects.
+     * Once `isCancelled()` is true no further attempt is made, and the answer is
+     * `{ ok: false, code: 'cancelled' }`, which callers do not report.
+     * @param {(sessionId: string) => Promise<{ ok: boolean, code?: string }>} openSession
+     * @param {string} sessionId
+     * @param {{ wait?: (ms: number) => Promise<unknown>, isCancelled?: () => boolean }} [options]
+     */
+    async function openWithRetry(openSession, sessionId, { wait = sleep, isCancelled = () => false } = {}) {
+      let result = { ok: false, code: 'open-failed' }
+      for (let attempt = 1; attempt <= START_OPEN_ATTEMPTS; attempt += 1) {
+        if (isCancelled()) return { ok: false, code: 'cancelled' }
         try {
-          mutation = boundedAttentionRequest(`/questions/${encodeURIComponent(id)}/${action}`, timeoutMs, {
-            method: 'POST', body: action === 'reply' ? { projectId, text } : { projectId },
-          })
-          const result = await mutation.result
-          if (!active) return
-          if (result.id !== id || !result.reply) throw new BoardError('request', 'Invalid question reply.')
-          state.questions = state.questions.map(item => item.id === id ? result : item)
-          if (action === 'reply') {
-            if (result.reply.text !== text) throw new BoardError('reply-conflict', 'A different reply was already saved.')
-            state.drafts.delete(id)
-          }
+          result = await openSession(sessionId)
         } catch (error) {
-          if (active) {
-            state.errors.set(id, error)
-            unconfirmed.set(id, action === 'reply' ? { action, text } : { action, reason: before?.reason })
-          }
-        } finally {
-          mutation = null
-          submitting = false
-          state.pending.delete(id)
-          publish()
-          // Also refresh on errors: a response may have been lost after saving.
-          await refresh()
+          result = { ok: false, code: String(error?.message ?? 'open-failed') }
         }
+        if (result?.ok !== false || attempt === START_OPEN_ATTEMPTS) return result
+        await wait(START_OPEN_DELAY_MS)
       }
+      return result
+    }
 
-      return { refresh, draft, submit, dispose: () => {
-        active = false
-        stopListing()
-        mutation?.cancel()
-      } }
+    /** POST /reload: re-read the base branch now. */
+    function reloadProject(store, projectId) {
+      return mutate(store, projectId, '/reload', { body: { projectId } })
+    }
+
+    /** PUT /projects/:projectId/settings. */
+    function saveSettings(store, projectId, settings) {
+      return mutate(store, projectId, `/projects/${encodeURIComponent(projectId)}/settings`, {
+        method: 'PUT',
+        body: settings,
+      })
+    }
+
+    /** GET /projects. */
+    async function loadProjects() {
+      const payload = await request('/projects')
+      return (Array.isArray(payload?.projects) ? payload.projects : []).filter(project => (
+        project !== null && typeof project === 'object' && typeof project.projectId === 'string'
+      ))
+    }
+
+    /** What a surface with no Session and no picked project reads. */
+    const NO_STORE = Object.freeze({
+      key: 'none', sessionId: null, projectId: null, view: null,
+      loadError: new BoardError('missing-session', 'This tab needs a Session to resolve its project.'),
+      streamError: null, connected: false, reconnectDelayMs: null, attached: false,
+    })
+
+    /** The React seat over one store; attaches for the component's lifetime. */
+    function useBoard(store) {
+      const state = useSyncExternalStore(
+        (listener) => store === null ? () => {} : subscribeTo(store, listener),
+        () => store?.snapshot ?? NO_STORE,
+        () => store?.snapshot ?? NO_STORE,
+      )
+      useEffect(() => {
+        if (store === null) return undefined
+        attach(store)
+        return () => detach(store)
+      }, [store])
+      return state
     }
 
     /* ── milestone feedback inbox (SPEC §10.2) ───────────────────────────── */
@@ -1831,424 +1705,6 @@ window.__ModuleLoader__.load({
       return nonBlank(values?.title) && !/[\r\n]/.test(values.title) && nonBlank(values?.criteria)
     }
 
-    /* ── revisions (M3.3) ─────────────────────────────────────────────────── */
-
-    /** Revision types in board order; also the copy keys `revision.type.*`. */
-    const REVISION_TYPES = ['spec', 'plan']
-    /** Above this many line pairs the comparison shows a notice instead of a diff. */
-    const MAX_DIFF_CELLS = 4_000_000
-
-    const emptyRevisions = (projectId = null) => ({
-      projectId, list: [], loaded: false, pendingDecision: null, loadError: null, contents: new Map(), drafts: new Map(), pending: null, errors: new Map(), decided: new Map(),
-      // M4.1: artifact sources by artifact ID; feedback drafts, targets, errors and confirmations by revision ID.
-      artifacts: new Map(), feedbackDrafts: new Map(), feedbackTargets: new Map(), pendingFeedback: null, feedbackErrors: new Map(), feedbackSent: new Map(),
-    })
-
-    /**
-     * The lifetime of one project's revision list on the board: the summaries
-     * (GET /projects/:id/revisions), each revision's content on demand, the
-     * reason drafts, and one decision at a time. A decision carries the
-     * decision version its row showed, so a stale row is refused (409) and the
-     * list is re-read instead of overwriting a newer decision. Artifacts and
-     * feedback (M4.1) belong to the revision row that lists them.
-     */
-    function createRevisions(projectId, onChange, timeoutMs = 10_000) {
-      const state = emptyRevisions(projectId)
-      const base = `/projects/${encodeURIComponent(projectId)}/revisions`
-      const artifactBase = `/projects/${encodeURIComponent(projectId)}/artifacts`
-      const loading = new Map()
-      const artifactLoads = new Map()
-      let feedbackMutation = null
-      let active = true
-      let listing = null
-      // A refresh asked for while a read is in flight: that read may predate the change.
-      let dirty = false
-      let mutation = null
-      const publish = () => {
-        if (active) {
-          onChange({
-            ...state, contents: new Map(state.contents), drafts: new Map(state.drafts), errors: new Map(state.errors), decided: new Map(state.decided),
-            artifacts: new Map(state.artifacts), feedbackDrafts: new Map(state.feedbackDrafts), feedbackTargets: new Map(state.feedbackTargets),
-            feedbackErrors: new Map(state.feedbackErrors), feedbackSent: new Map(state.feedbackSent),
-          })
-        }
-      }
-
-      function stopListing() {
-        const old = listing
-        listing = null
-        old?.cancel()
-      }
-
-      function refresh() {
-        if (!active || state.pending !== null || state.pendingFeedback !== null) return Promise.resolve()
-        if (listing !== null) {
-          dirty = true
-          return listing.done
-        }
-        dirty = false
-        const read = boundedAttentionRequest(base, timeoutMs)
-        listing = read
-        read.done = read.result.then((payload) => {
-          if (listing !== read) return
-          if (!Array.isArray(payload?.revisions)) throw new BoardError('request', 'Invalid revision list.')
-          state.list = payload.revisions
-          state.loaded = true
-          state.loadError = null
-          publish()
-        }).catch((error) => {
-          if (listing !== read) return
-          state.loadError = error
-          publish()
-        }).finally(() => {
-          if (listing !== read) return
-          listing = null
-          if (dirty) return refresh()
-        })
-        return read.done
-      }
-
-      /** Read one revision's content once; a failure can be retried by asking again. */
-      function load(id) {
-        if (!active) return Promise.resolve()
-        const known = state.contents.get(id)
-        if (typeof known?.content === 'string') return Promise.resolve()
-        if (loading.has(id)) return loading.get(id).done
-        const read = boundedAttentionRequest(`${base}/${encodeURIComponent(id)}`, timeoutMs)
-        loading.set(id, read)
-        state.contents.set(id, { loading: true })
-        publish()
-        read.done = read.result.then((row) => {
-          if (!active) return
-          if (row?.id !== id || typeof row.content !== 'string') throw new BoardError('request', 'Invalid revision.')
-          state.contents.set(id, { content: row.content })
-        }).catch((error) => {
-          if (active) state.contents.set(id, { error })
-        }).finally(() => {
-          loading.delete(id)
-          publish()
-        })
-        return read.done
-      }
-
-      function draft(id, text) {
-        if (!active || state.pending === id) return
-        state.drafts.set(id, String(text))
-        publish()
-      }
-
-      /** Approve or request changes on one exact revision, as its row showed it. */
-      async function decide(id, decision) {
-        if (!active || state.pending !== null) return
-        const row = state.list.find(item => item.id === id)
-        const version = row?.decision?.version
-        if (!Number.isSafeInteger(version)) return
-        const reason = state.drafts.get(id) ?? ''
-        if (decision !== 'approve' && (decision !== 'request-changes' || reason.trim() === '')) return
-        stopListing()
-        state.pending = id
-        state.pendingDecision = decision
-        state.errors.delete(id)
-        state.decided.delete(id)
-        publish()
-        try {
-          mutation = boundedAttentionRequest(`${base}/${encodeURIComponent(id)}/decision`, timeoutMs, {
-            method: 'POST',
-            body: reason.trim() === '' ? { decision, expectedVersion: version } : { decision, reason, expectedVersion: version },
-          })
-          const result = await mutation.result
-          if (!active) return
-          if (result?.revisionId !== id) throw new BoardError('request', 'Invalid decision.')
-          state.list = state.list.map(item => item.id === id ? { ...item, decision: result } : item)
-          state.decided.set(id, decision)
-          if (state.drafts.get(id) === reason) state.drafts.delete(id)
-        } catch (error) {
-          if (active) state.errors.set(id, error)
-        } finally {
-          mutation = null
-          state.pending = null
-          state.pendingDecision = null
-          publish()
-          // Also after an error: a stale row needs the newer decision; a lost answer may have saved.
-          await refresh()
-        }
-      }
-
-      /** Read one artifact's source once (M4.1); a failure can be retried by asking again. */
-      function loadArtifact(id) {
-        if (!active) return Promise.resolve()
-        const known = state.artifacts.get(id)
-        if (typeof known?.content === 'string') return Promise.resolve()
-        if (artifactLoads.has(id)) return artifactLoads.get(id).done
-        const read = boundedAttentionRequest(`${artifactBase}/${encodeURIComponent(id)}`, timeoutMs)
-        artifactLoads.set(id, read)
-        state.artifacts.set(id, { loading: true })
-        publish()
-        read.done = read.result.then((row) => {
-          if (!active) return
-          if (row?.id !== id || typeof row.content !== 'string') throw new BoardError('request', 'Invalid artifact.')
-          state.artifacts.set(id, { content: row.content })
-        }).catch((error) => {
-          if (active) state.artifacts.set(id, { error })
-        }).finally(() => {
-          artifactLoads.delete(id)
-          publish()
-        })
-        return read.done
-      }
-
-      function draftFeedback(id, text) {
-        if (!active || state.pendingFeedback === id) return
-        state.feedbackDrafts.set(id, String(text))
-        state.feedbackSent.delete(id)
-        publish()
-      }
-
-      /** Point the feedback draft of a revision at one of its artifacts, or ('') at the revision itself. */
-      function targetFeedback(id, artifactId) {
-        if (!active || state.pendingFeedback === id) return
-        if (artifactId === '' || artifactId === null || artifactId === undefined) state.feedbackTargets.delete(id)
-        else state.feedbackTargets.set(id, String(artifactId))
-        publish()
-      }
-
-      /** Save the feedback draft on exactly this revision (M4.1). */
-      async function sendFeedback(id) {
-        if (!active || state.pendingFeedback !== null) return
-        const row = state.list.find(item => item.id === id)
-        if (row === undefined) return
-        const text = state.feedbackDrafts.get(id) ?? ''
-        if (text.trim() === '') return
-        // The target is picked from this row's own artifacts; the Host refuses any other.
-        const artifactId = state.feedbackTargets.get(id) ?? ''
-        stopListing()
-        state.pendingFeedback = id
-        state.feedbackErrors.delete(id)
-        state.feedbackSent.delete(id)
-        publish()
-        try {
-          feedbackMutation = boundedAttentionRequest(`${base}/${encodeURIComponent(id)}/feedback`, timeoutMs, {
-            method: 'POST',
-            body: artifactId === '' ? { text } : { text, artifactId },
-          })
-          const result = await feedbackMutation.result
-          if (!active) return
-          const entry = result?.feedback
-          if (entry?.revisionId !== id || typeof entry.id !== 'string') throw new BoardError('request', 'Invalid feedback.')
-          state.list = state.list.map(item => item.id === id
-            ? { ...item, feedback: [...(Array.isArray(item.feedback) ? item.feedback : []).filter(other => other?.id !== entry.id), entry] }
-            : item)
-          state.feedbackSent.set(id, true)
-          if (state.feedbackDrafts.get(id) === text) state.feedbackDrafts.delete(id)
-        } catch (error) {
-          if (active) state.feedbackErrors.set(id, error)
-        } finally {
-          feedbackMutation = null
-          state.pendingFeedback = null
-          publish()
-          // Also after an error: a lost answer may have saved.
-          await refresh()
-        }
-      }
-
-      return { refresh, load, draft, decide, loadArtifact, draftFeedback, targetFeedback, sendFeedback, dispose: () => {
-        active = false
-        stopListing()
-        mutation?.cancel()
-        feedbackMutation?.cancel()
-        for (const read of loading.values()) read.cancel()
-        loading.clear()
-        for (const read of artifactLoads.values()) read.cancel()
-        artifactLoads.clear()
-      } }
-    }
-
-    /** The card handler for a project's revisions, or undefined while the list belongs to another project. */
-    function revisionsHandle(projectId, view, revisions) {
-      return projectId !== null && view?.project?.projectId === projectId && revisions?.state?.projectId === projectId
-        ? { state: revisions.state, controls: revisions.controls } : undefined
-    }
-
-    /** One task's revisions, grouped by type in board order (the list arrives sorted by version). */
-    function revisionGroups(list, taskId) {
-      const rows = (Array.isArray(list) ? list : []).filter(row => row?.taskId === taskId && REVISION_TYPES.includes(row.type))
-      return REVISION_TYPES.map(type => ({ type, rows: rows.filter(row => row.type === type) })).filter(group => group.rows.length > 0)
-    }
-
-    /** `approve`, `request-changes`, or `undecided` for a summary row. */
-    function decisionState(row) {
-      const current = row?.decision?.current?.decision
-      return current === 'approve' || current === 'request-changes' ? current : 'undecided'
-    }
-
-    /**
-     * A line diff of two texts (LCS over the lines between the common prefix
-     * and suffix). `null` when the middle is too large to compare.
-     * @param {string} before @param {string} after
-     * @returns {{ kind: 'same'|'add'|'del', text: string }[] | null}
-     */
-    function lineDiff(before, after) {
-      const a = String(before).split('\n')
-      const b = String(after).split('\n')
-      let start = 0
-      while (start < a.length && start < b.length && a[start] === b[start]) start += 1
-      let endA = a.length
-      let endB = b.length
-      while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
-        endA -= 1
-        endB -= 1
-      }
-      const n = endA - start
-      const m = endB - start
-      if (n * m > MAX_DIFF_CELLS) return null
-      const width = m + 1
-      const table = new Uint32Array((n + 1) * width)
-      for (let i = n - 1; i >= 0; i -= 1) {
-        for (let j = m - 1; j >= 0; j -= 1) {
-          table[i * width + j] = a[start + i] === b[start + j]
-            ? table[(i + 1) * width + j + 1] + 1
-            : Math.max(table[(i + 1) * width + j], table[i * width + j + 1])
-        }
-      }
-      const ops = a.slice(0, start).map(text => ({ kind: 'same', text }))
-      let i = 0
-      let j = 0
-      while (i < n && j < m) {
-        if (a[start + i] === b[start + j]) {
-          ops.push({ kind: 'same', text: a[start + i] })
-          i += 1
-          j += 1
-        } else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) {
-          ops.push({ kind: 'del', text: a[start + i] })
-          i += 1
-        } else {
-          ops.push({ kind: 'add', text: b[start + j] })
-          j += 1
-        }
-      }
-      for (; i < n; i += 1) ops.push({ kind: 'del', text: a[start + i] })
-      for (; j < m; j += 1) ops.push({ kind: 'add', text: b[start + j] })
-      for (const text of a.slice(endA)) ops.push({ kind: 'same', text })
-      return ops
-    }
-
-    /** POST a task action and adopt the returned view (the stream confirms it). */
-    function taskRequest(store, taskId, action, body, projectId) {
-      return mutate(store, projectId, `/tasks/${encodeURIComponent(taskId)}/${action}`, {
-        body: { projectId, ...body },
-      })
-    }
-
-    /**
-     * POST /tasks/:id/start. The answer is `{ sessionId, worktree?, branch?,
-     * kickoff }`, not a BoardView, so the store keeps its view (the stream
-     * brings the claim). Reports work like `taskRequest`.
-     * @param {any} store
-     * @param {string} taskId
-     * @param {{ mode: 'new' | 'current', sessionId?: string }} body
-     * @param {string | null} projectId
-     */
-    async function startRequest(store, taskId, body, projectId) {
-      if (store === null || projectId === null || projectId === '') throw new BoardError('missing-project', 'No project selected.')
-      report(store, true)
-      try {
-        return await request(`/tasks/${encodeURIComponent(taskId)}/start`, { method: 'POST', body: { projectId, ...body } })
-      } finally {
-        report(store, false)
-      }
-    }
-
-    /**
-     * `{ start: true }` from GET /capabilities, kept for the page load. Only a
-     * yes is cached: a no or a failure is asked again on the next mount.
-     */
-    let CAPABILITIES = null
-
-    /** @param {{ refresh?: boolean }} [options] @returns {Promise<{ start: boolean }>} */
-    async function loadCapabilities({ refresh = false } = {}) {
-      if (CAPABILITIES !== null && !refresh) return CAPABILITIES
-      let start = false
-      try {
-        const payload = await request('/capabilities')
-        start = payload?.start === true
-      } catch {
-        start = false
-      }
-      CAPABILITIES = start ? { start: true } : null
-      return { start }
-    }
-
-    const START_OPEN_ATTEMPTS = 5
-    const START_OPEN_DELAY_MS = 400
-    const sleep = (ms) => new Promise(resolve => globalThis.setTimeout(resolve, ms))
-
-    /**
-     * Open a session the Host just created: the client may not list it yet, so
-     * `{ ok: false }` is retried up to five attempts, 400 ms apart. Never rejects.
-     * Once `isCancelled()` is true no further attempt is made, and the answer is
-     * `{ ok: false, code: 'cancelled' }`, which callers do not report.
-     * @param {(sessionId: string) => Promise<{ ok: boolean, code?: string }>} openSession
-     * @param {string} sessionId
-     * @param {{ wait?: (ms: number) => Promise<unknown>, isCancelled?: () => boolean }} [options]
-     */
-    async function openWithRetry(openSession, sessionId, { wait = sleep, isCancelled = () => false } = {}) {
-      let result = { ok: false, code: 'open-failed' }
-      for (let attempt = 1; attempt <= START_OPEN_ATTEMPTS; attempt += 1) {
-        if (isCancelled()) return { ok: false, code: 'cancelled' }
-        try {
-          result = await openSession(sessionId)
-        } catch (error) {
-          result = { ok: false, code: String(error?.message ?? 'open-failed') }
-        }
-        if (result?.ok !== false || attempt === START_OPEN_ATTEMPTS) return result
-        await wait(START_OPEN_DELAY_MS)
-      }
-      return result
-    }
-
-    /** POST /reload: re-read the base branch now. */
-    function reloadProject(store, projectId) {
-      return mutate(store, projectId, '/reload', { body: { projectId } })
-    }
-
-    /** PUT /projects/:projectId/settings. */
-    function saveSettings(store, projectId, settings) {
-      return mutate(store, projectId, `/projects/${encodeURIComponent(projectId)}/settings`, {
-        method: 'PUT',
-        body: settings,
-      })
-    }
-
-    /** GET /projects. */
-    async function loadProjects() {
-      const payload = await request('/projects')
-      return (Array.isArray(payload?.projects) ? payload.projects : []).filter(project => (
-        project !== null && typeof project === 'object' && typeof project.projectId === 'string'
-      ))
-    }
-
-    /** What a surface with no Session and no picked project reads. */
-    const NO_STORE = Object.freeze({
-      key: 'none', sessionId: null, projectId: null, view: null,
-      loadError: new BoardError('missing-session', 'This tab needs a Session to resolve its project.'),
-      streamError: null, connected: false, reconnectDelayMs: null, attached: false,
-    })
-
-    /** The React seat over one store; attaches for the component's lifetime. */
-    function useBoard(store) {
-      const state = useSyncExternalStore(
-        (listener) => store === null ? () => {} : subscribeTo(store, listener),
-        () => store?.snapshot ?? NO_STORE,
-        () => store?.snapshot ?? NO_STORE,
-      )
-      useEffect(() => {
-        if (store === null) return undefined
-        attach(store)
-        return () => detach(store)
-      }, [store])
-      return state
-    }
-
     /* ── styles (theme tokens only, one <style> id) ───────────────────────── */
 
     const STYLE_ID = 'dsh-roadmap-board-style'
@@ -2260,7 +1716,7 @@ window.__ModuleLoader__.load({
 .rb-row{display:flex;align-items:center;gap:6px;min-width:0}
 .rb-wrap{flex-wrap:wrap;row-gap:4px}
 .rb-start{margin-top:6px;gap:8px}
-.rb-attention,.rb-attention-item,.rb-attention-form{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.rb-attention,.rb-attention-item{display:flex;flex-direction:column;gap:6px;align-items:stretch}
 .rb-attention-item{border-top:1px solid var(--dsw-alias-border-l1);padding-top:6px}
 .rb-attention-item .rb-btn{align-self:flex-start}
 .rb-attention-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -2272,7 +1728,7 @@ window.__ModuleLoader__.load({
 .rb-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:24px;padding:0 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
 .rb-btn:hover:not(:disabled):not([aria-disabled=true]){background:var(--dsw-alias-interactive-bg-hover)}
 .rb-btn:disabled{cursor:not-allowed;opacity:.45}
-.rb-btn:focus-visible,.rb-milestone-head:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
+.rb-btn:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
 .rb-btn-primary{background:var(--dsw-alias-button-primary-fill);border-color:transparent;color:var(--dsw-alias-label-primary-foreground);padding:0 10px}
 .rb-btn-primary:hover:not(:disabled):not([aria-disabled=true]){background:var(--dsw-alias-button-primary-hover)}
 .rb-btn-link{height:auto;padding:0;border:0;background:transparent;color:var(--dsw-alias-link);max-width:100%;overflow:hidden;text-overflow:ellipsis;justify-content:flex-start}
@@ -2298,16 +1754,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-st-dropped{color:var(--dsw-alias-label-tertiary)}
 .rb-dropped{margin:8px 12px;flex:none}.rb-dropped-list{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}.rb-dropped-open .rb-kb-glyph{transform:rotate(90deg)}.rb-kb-flag-dropped{color:var(--dsw-alias-state-warn-primary)}
 .rb-dot{display:inline-block;width:6px;height:6px;border-radius:999px;flex:none;background:currentColor}
-.rb-counts{display:inline-flex;gap:6px;flex-wrap:wrap;font-size:11px}
-.rb-count{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
 .rb-chip{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-tertiary);font-size:10px;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .rb-chip-done{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-secondary)}
-.rb-milestone{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
-.rb-milestone-head{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:8px 10px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.rb-milestone-head:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.rb-milestone-body{display:flex;flex-direction:column;gap:8px;padding:0 10px 10px}
-.rb-caret{display:inline-block;width:10px;flex:none;color:var(--dsw-alias-label-secondary)}
-.rb-caret-open{transform:rotate(90deg)}
 .rb-task{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);padding:8px 9px}
 .rb-task-review{border-color:var(--dsw-alias-state-warn-secondary)}
 .rb-task-head{display:flex;align-items:flex-start;gap:6px}
@@ -2366,7 +1814,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-criteria{flex-direction:column;gap:1px}
 .rb-criteria-lines{display:flex;flex-direction:column;min-width:0;color:var(--dsw-alias-label-primary)}
 .rb-criteria-line{white-space:pre-wrap}
-.rb-feedback-entry{padding:0 10px 8px}
 .rb-feedback,.rb-feedback-form,.rb-feedback-draft,.rb-feedback-error{display:flex;flex-direction:column;gap:6px;align-items:stretch}
 .rb-feedback-item{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:6px}
 .rb-feedback-item .rb-btn,.rb-feedback-error .rb-btn{align-self:flex-start}
@@ -2375,13 +1822,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-feedback-markdown{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);padding:6px}
 .rb-revisions{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin-top:4px}
 .rb-revisions>.rb-btn-link{align-self:flex-start}
-.rb-revision-group{display:flex;flex-direction:column;gap:6px}
 .rb-revision-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .rb-revision{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);padding:6px 8px}
-.rb-revision-open{display:flex;flex-direction:column;gap:6px;margin-top:6px}
-.rb-revision-open .rb-btn{align-self:flex-start}
 .rb-revision-body{max-height:320px;padding:6px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
-.rb-compare{display:flex;flex-direction:column;gap:6px}
 .rb-qa-results{margin:6px 0 0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:6px}
 .rb-qa-result{display:flex;flex-direction:column;gap:4px}
 .rb-qa-criterion{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -2391,12 +1834,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-qa-stale{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 .rb-qa-superseded{color:var(--dsw-alias-state-warn-primary)}
 .rb-qa-old{opacity:.92}
-.rb-diff{list-style:none;margin:0;padding:4px 0;max-height:360px;overflow:auto;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
-.rb-diff-line{display:grid;grid-template-columns:16px 1fr;padding:0 6px;white-space:pre-wrap}
-.rb-diff-mark{user-select:none;color:var(--dsw-alias-label-tertiary)}
 .rb-diff-add{color:var(--dsw-alias-state-success-primary);background:var(--dsw-alias-fill-l1)}
-.rb-diff-del{color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-fill-l1);text-decoration:line-through}
-.rb-diff-add .rb-diff-mark,.rb-diff-del .rb-diff-mark{color:inherit}
+.rb-diff-del{color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-fill-l1)}
 .rb-kb{position:relative;box-sizing:border-box;display:flex;flex-direction:column;flex:1 1 auto;height:100%;min-height:0;min-width:0;overflow:hidden;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);overflow-wrap:anywhere}
 .rb-kb-head{display:flex;flex-direction:column;gap:8px;padding:12px 16px;padding-top:calc(12px + var(--dsh-frame-top-clearance, 0px));border-bottom:1px solid var(--dsw-alias-border-l1)}
 .rb-kb-top{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
@@ -2469,8 +1908,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-avatar{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;flex:none;font-size:9px;font-weight:700;letter-spacing:.02em;background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-on-color)}
 .rb-kb-flags{display:flex;flex-wrap:wrap;gap:4px}
 .rb-kb-flag{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:999px;border:1px solid currentColor;font-size:11px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.rb-kb-flag-question{color:var(--dsw-alias-state-business-primary)}
-.rb-kb-flag-revision{color:var(--dsw-alias-state-warn-primary)}
 .rb-kb-flag-blocked{color:var(--dsw-alias-state-error-primary)}
 .rb-kb-flag-waiting{color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l2)}
 .rb-kb-input{display:inline-flex;align-items:center;gap:4px;color:var(--dsw-alias-state-warn-primary);border-color:currentColor;font-weight:600}
@@ -2486,7 +1923,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-agents-dialog::backdrop{background:var(--dsw-alias-bg-mask-1)}
 .rb-kb-drawerbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .rb-kb-sidebar{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:clip}
-.rb-kb-sidebar-tools{flex:none;display:flex;justify-content:flex-end;padding:4px 10px}
 .rb-kb-compact{width:100%;height:auto;overflow:clip auto;overscroll-behavior-x:contain}
 .rb-kb-compact .rb-kb-head{padding:8px 10px}
 .rb-kb-sidebar .rb-btn,.rb-kb-compact .rb-select,.rb-kb-compact .rb-kb-search,.rb-kb-compact .rb-kb-chip,.rb-kb-compact .rb-kb-expand{min-height:32px}
@@ -2500,7 +1936,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-sidebar{position:relative}
 .rb-kb-sidebar .rb-kb-compact{position:static}
 .rb-kb-compact .rb-kb-expand{writing-mode:horizontal-tb;padding:6px 10px}
-.rb-kb-compact:focus-visible,.rb-kb-compact .rb-kb-col:focus,.rb-kb-compact button:focus-visible,.rb-kb-sidebar-tools button:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:-2px}
+.rb-kb-compact:focus-visible,.rb-kb-compact .rb-kb-col:focus,.rb-kb-compact button:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:-2px}
 .rb-kb-chatopen:not(.rb-kb-compact)>:not(.rb-kb-chat):not(dialog){margin-right:min(440px,48%)}
 .rb-kb-chat{position:absolute;top:0;right:0;bottom:0;z-index:4;box-sizing:border-box;width:min(440px,48%);display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--dsw-alias-bg-base);border-left:1px solid var(--dsw-alias-border-l2)}
 .rb-kb-chathead{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
@@ -2575,16 +2011,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
     function StatusBadge({ status, t }) {
       const known = ['todo', 'in_progress', 'blocked', 'review', 'done', 'dropped'].includes(status) ? status : 'todo'
       return h('span', { className: `rb-badge rb-st-${known}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`status.${known}`))
-    }
-
-    /** in_progress / review / blocked counts next to a milestone bar. */
-    function Counts({ tasks, t }) {
-      const counts = statusCounts(tasks)
-      return h('span', { className: 'rb-counts' }, ['in_progress', 'review', 'blocked'].map(status => h('span', {
-        key: status, className: `rb-count rb-st-${status}`, title: t(`status.${status}`),
-      },
-      h('span', { className: 'rb-dot', 'aria-hidden': 'true' }),
-      h('span', { 'aria-label': t(`status.${status}`) }, String(counts[status])))))
     }
 
     /** The user's copy for a failure code; the Host's message is the tooltip. */
@@ -2801,285 +2227,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'merge', busy: locked, t, onConfirm: merge, onCancel: () => setConfirming(false) }) : null)
     }
 
-    /** Undecided / Approved / Changes requested, as a badge. */
-    function DecisionBadge({ row, t }) {
-      const known = decisionState(row)
-      const tone = known === 'approve' ? 'done' : known === 'request-changes' ? 'review' : 'todo'
-      return h('span', { className: `rb-badge rb-st-${tone}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`revision.status.${known}`))
-    }
-
-    /** The type label and version, e.g. `Spec v1`. */
-    const revisionLabel = (row, t) => t('revision.label', { type: t(`revision.type.${row.type}`), version: row.version })
-
-    /** A loaded revision body, its loading state, or its load error. */
-    function RevisionBody({ entry, t }) {
-      if (entry === undefined || entry.loading === true) return h('p', { className: 'rb-caption', role: 'status' }, t('revision.loading'))
-      if (entry.error !== undefined) return h(ErrorLine, { error: entry.error, t })
-      return h('pre', { className: 'rb-pre rb-revision-body' }, entry.content)
-    }
-
-    /** `HTML mockup` / `Mermaid diagram`; an unknown kind shows as stored. */
-    const artifactKind = (kind, t) => (kind === 'html' || kind === 'mermaid' ? t(`artifact.kind.${kind}`) : String(kind ?? ''))
-
-    /** M4.1: the artifacts and feedback a summary row lists (never another revision's). */
-    const artifactsOf = row => (Array.isArray(row?.artifacts) ? row.artifacts.filter(item => typeof item?.id === 'string') : [])
-    const feedbackOf = row => (Array.isArray(row?.feedback) ? row.feedback.filter(item => typeof item?.id === 'string') : [])
-
-    /** One artifact of a revision: kind, title, full ID, author and time; opened, its source as plain text. */
-    function ArtifactItemView({ artifact, open, onToggle, state, t }) {
-      const title = typeof artifact.title === 'string' ? artifact.title : ''
-      const author = typeof artifact.author === 'string' ? artifact.author : ''
-      const at = Number.isFinite(artifact.at) ? artifact.at : null
-      const entry = state.artifacts?.get(artifact.id)
-      return h('li', { className: 'rb-revision rb-artifact', 'data-artifact-id': artifact.id },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('span', { className: 'rb-chip' }, artifactKind(artifact.kind, t)),
-          h('span', { className: 'rb-task-title' }, title),
-          h('span', { className: 'rb-grow' }),
-          h('button', {
-            type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open,
-            'aria-label': open ? t('artifact.hideSource', { title }) : t('artifact.showSource', { title }),
-            onClick: onToggle,
-          }, open ? t('artifact.hideShort') : t('artifact.showShort'))),
-        h('div', { className: 'rb-task-meta' },
-          h('span', { className: 'rb-mono', title: t('artifact.id') }, artifact.id),
-          author === '' ? null : h('span', { className: 'rb-mono rb-caption', title: author }, t('revision.author', { author: shortSession(author) })),
-          at === null ? null : h('span', { className: 'rb-caption', title: new Date(at).toISOString?.() ?? '' }, clockTime(at))),
-        open ? h(RevisionBody, { entry, t }) : null)
-    }
-
-    function ArtifactItem({ artifact, state, controls, t }) {
-      const [open, setOpen] = useState(false)
-      return h(ArtifactItemView, {
-        artifact, open, state, t,
-        onToggle: () => {
-          if (!open) void controls?.loadArtifact?.(artifact.id)
-          setOpen(value => !value)
-        },
-      })
-    }
-
-    /**
-     * M4.1: a revision's artifacts and its feedback (newest first), with the
-     * feedback form. Everything here belongs to this revision only.
-     */
-    function RevisionAttachments({ row, label, state, controls, t }) {
-      const artifacts = artifactsOf(row)
-      const feedback = [...feedbackOf(row)].reverse()
-      const titleOf = id => {
-        const artifact = artifacts.find(item => item.id === id)
-        return artifact === undefined ? String(id).slice(0, 8) : artifact.title
-      }
-      const pending = state.pendingFeedback === row.id
-      const locked = state.pendingFeedback !== null
-      const draft = state.feedbackDrafts?.get(row.id) ?? ''
-      const target = state.feedbackTargets?.get(row.id) ?? ''
-      return h('div', { className: 'rb-revision-open' },
-        h('h5', { className: 'rb-section-title' }, t('artifact.section')),
-        artifacts.length === 0
-          ? h('p', { className: 'rb-caption' }, t('artifact.none'))
-          : h('ul', { className: 'rb-revision-list', 'aria-label': t('artifact.listLabel', { label }) },
-              artifacts.map(artifact => h(ArtifactItem, { key: artifact.id, artifact, state, controls, t }))),
-        h('h5', { className: 'rb-section-title' }, t('revisionFeedback.section')),
-        feedback.length === 0
-          ? h('p', { className: 'rb-caption' }, t('revisionFeedback.none'))
-          : h('ul', { className: 'rb-timeline', 'aria-label': t('revisionFeedback.listLabel', { label }) }, feedback.map(entry => h('li', {
-              key: entry.id, className: 'rb-timeline-row', 'data-feedback-id': entry.id,
-            },
-              h('span', { className: 'rb-mono rb-caption', title: Number.isFinite(entry.at) ? new Date(entry.at).toISOString() : '' }, clockTime(entry.at)),
-              h('span', null, entry.actor === 'human' ? t('actor.human') : String(entry.actor ?? '')),
-              h('span', { className: 'rb-caption' }, typeof entry.artifactId === 'string' ? t('revisionFeedback.about', { title: titleOf(entry.artifactId) }) : ''),
-              h('span', { className: 'rb-timeline-text' }, String(entry.text ?? ''))))),
-        h('form', { className: 'rb-attention-form', onSubmit: (event) => {
-          event?.preventDefault?.()
-          void controls?.sendFeedback?.(row.id)
-        } },
-          artifacts.length === 0 ? null : h('label', { className: 'rb-label' }, t('revisionFeedback.target'),
-            h('select', {
-              className: 'rb-select', value: target, disabled: pending,
-              onChange: (event) => controls?.targetFeedback?.(row.id, String(event.target.value ?? '')),
-            },
-              h('option', { value: '' }, t('revisionFeedback.targetRevision', { label })),
-              artifacts.map(artifact => h('option', { key: artifact.id, value: artifact.id }, `${artifactKind(artifact.kind, t)} · ${artifact.title}`)))),
-          h('textarea', {
-            className: 'rb-input', rows: 2, value: draft, disabled: pending, placeholder: t('revisionFeedback.placeholder'),
-            'aria-label': t('revisionFeedback.label', { label }),
-            onChange: (event) => controls?.draftFeedback?.(row.id, String(event.target.value ?? '')),
-          }),
-          h('div', { className: 'rb-row rb-wrap' },
-            h('button', { type: 'submit', className: 'rb-btn', disabled: locked || draft.trim() === '' },
-              pending ? t('revisionFeedback.sending') : t('revisionFeedback.send', { label })))),
-        h('p', { className: 'rb-caption', role: 'status' }, state.feedbackSent?.get(row.id) === true ? t('revisionFeedback.sent', { label }) : ''),
-        h(ErrorLine, { error: state.feedbackErrors?.get(row.id) ?? null, t }))
-    }
-
-    /**
-     * One revision: label, decision, full ID, author and time; opened, its
-     * content, artifacts and feedback (M4.1), decision history (newest first)
-     * and the decision form.
-     */
-    function RevisionRowView({ row, expanded, onToggle, state, controls, t }) {
-      const pending = state.pending === row.id
-      // Without decision storage there is no version to decide against.
-      const decidable = Number.isSafeInteger(row.decision?.version)
-      const locked = state.pending !== null || !decidable
-      const draft = state.drafts.get(row.id) ?? ''
-      const label = revisionLabel(row, t)
-      const history = Array.isArray(row.decision?.history) ? [...row.decision.history].reverse() : []
-      const decided = state.decided.get(row.id)
-      const author = typeof row.author === 'string' ? row.author : ''
-      const at = Number.isFinite(row.at) ? row.at : null
-      const artifactCount = artifactsOf(row).length
-      const feedbackCount = feedbackOf(row).length
-      return h('li', { className: 'rb-revision', 'data-revision-id': row.id },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('span', { className: 'rb-task-title' }, label),
-          h(DecisionBadge, { row, t }),
-          h('span', { className: 'rb-grow' }),
-          h('button', {
-            type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': expanded,
-            'aria-label': expanded ? t('revision.hide', { label }) : t('revision.show', { label }),
-            onClick: onToggle,
-          }, expanded ? t('revision.hideShort') : t('revision.showShort'))),
-        h('div', { className: 'rb-task-meta' },
-          h('span', { className: 'rb-mono', title: t('revision.id') }, row.id),
-          author === '' ? null : h('span', { className: 'rb-mono rb-caption', title: author }, t('revision.author', { author: shortSession(author) })),
-          at === null ? null : h('span', { className: 'rb-caption', title: new Date(at).toISOString?.() ?? '' }, clockTime(at)),
-          artifactCount === 0 ? null : h('span', { className: 'rb-chip' }, t('artifact.count', { count: artifactCount })),
-          feedbackCount === 0 ? null : h('span', { className: 'rb-chip' }, t('revisionFeedback.count', { count: feedbackCount }))),
-        expanded ? h('div', { className: 'rb-revision-open' },
-          h(RevisionBody, { entry: state.contents.get(row.id), t }),
-          h(RevisionAttachments, { row, label, state, controls, t }),
-          h('h5', { className: 'rb-section-title' }, t('revision.history')),
-          history.length === 0
-            ? h('p', { className: 'rb-caption' }, t('revision.noDecision'))
-            : h('ul', { className: 'rb-timeline' }, history.map(entry => h('li', { key: `d-${entry.version}`, className: 'rb-timeline-row' },
-                h('span', { className: 'rb-mono rb-caption', title: Number.isFinite(entry.at) ? new Date(entry.at).toISOString() : '' }, clockTime(entry.at)),
-                h('span', null, `${t('actor.human')} · ${t(`revision.status.${entry.decision === 'approve' ? 'approve' : 'request-changes'}`)}`),
-                h('span'),
-                h('span', { className: 'rb-timeline-text' }, typeof entry.reason === 'string' && entry.reason !== '' ? entry.reason : t('revision.noReason'))))),
-          h('form', { className: 'rb-attention-form', onSubmit: (event) => {
-            event?.preventDefault?.()
-            void controls?.decide(row.id, 'request-changes')
-          } },
-            h('textarea', {
-              className: 'rb-input', rows: 2, value: draft, disabled: pending, placeholder: t('revision.reasonHint'),
-              'aria-label': t('revision.reasonLabel', { label }),
-              onChange: (event) => controls?.draft(row.id, String(event.target.value ?? '')),
-            }),
-            h('div', { className: 'rb-row rb-wrap' },
-              h('button', {
-                type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked,
-                onClick: () => { void controls?.decide(row.id, 'approve') },
-              }, pending && state.pendingDecision === 'approve' ? t('revision.deciding') : t('revision.approve', { label })),
-              h('button', { type: 'submit', className: 'rb-btn', disabled: locked || draft.trim() === '' },
-                pending && state.pendingDecision === 'request-changes' ? t('revision.deciding') : t('revision.requestChanges', { label })))),
-          h('p', { className: 'rb-caption', role: 'status' }, decided === undefined ? '' : t(`revision.decided.${decided}`, { label })),
-          h(ErrorLine, { error: state.errors.get(row.id) ?? null, t })) : null)
-    }
-
-    function RevisionRow({ row, state, controls, t }) {
-      const [expanded, setExpanded] = useState(false)
-      return h(RevisionRowView, {
-        row, expanded, state, controls, t,
-        onToggle: () => {
-          if (!expanded) void controls?.load(row.id)
-          setExpanded(value => !value)
-        },
-      })
-    }
-
-    /** Revisions never change, so a diff is cached by its two IDs (a few recent pairs). */
-    const DIFF_CACHE = new Map()
-    function cachedDiff(from, to, before, after) {
-      const key = `${from.id}>${to.id}`
-      const hit = DIFF_CACHE.get(key)
-      if (hit !== undefined && hit.before === before && hit.after === after) return hit.ops
-      const ops = lineDiff(before, after)
-      DIFF_CACHE.set(key, { before, after, ops })
-      if (DIFF_CACHE.size > 8) DIFF_CACHE.delete(DIFF_CACHE.keys().next().value)
-      return ops
-    }
-
-    /** The changes from one revision to another of the same type. */
-    function DiffView({ from, to, state, t }) {
-      const before = state.contents.get(from.id)
-      const after = state.contents.get(to.id)
-      if (typeof before?.content !== 'string' || typeof after?.content !== 'string') {
-        const failed = before?.error ?? after?.error
-        return failed === undefined ? h('p', { className: 'rb-caption', role: 'status' }, t('revision.loading')) : h(ErrorLine, { error: failed, t })
-      }
-      const ops = cachedDiff(from, to, before.content, after.content)
-      if (ops === null) return h('p', { className: 'rb-notice' }, t('revision.diffTooLarge'))
-      const added = ops.filter(op => op.kind === 'add').length
-      const removed = ops.filter(op => op.kind === 'del').length
-      const mark = { add: '+', del: '−', same: ' ' }
-      return h('div', { className: 'rb-diff-wrap' },
-        h('p', { className: 'rb-caption', role: 'status' }, added === 0 && removed === 0
-          ? t('revision.diffSame') : t('revision.diffSummary', { added, removed })),
-        h('ol', { className: 'rb-diff', 'aria-label': t('revision.diffLabel', { from: revisionLabel(from, t), to: revisionLabel(to, t) }) },
-          ops.map((op, position) => h('li', { key: `l-${position}`, className: `rb-diff-line rb-diff-${op.kind}` },
-            h('span', { className: 'rb-diff-mark', 'aria-label': t(`revision.diff.${op.kind}`) }, mark[op.kind]),
-            h('span', null, op.text === '' ? ' ' : op.text)))))
-    }
-
-    /** Pick two revisions of one type and show what changed. */
-    function CompareView({ rows, fromId, toId, open, onPick, onToggle, state, t }) {
-      const from = rows.find(row => row.id === fromId) ?? rows.at(-2)
-      const to = rows.find(row => row.id === toId) ?? rows.at(-1)
-      const select = (which, value) => h('label', { className: 'rb-label' }, t(`revision.compare.${which}`),
-        h('select', {
-          className: 'rb-select', value: value.id,
-          onChange: (event) => onPick(which, String(event.target.value ?? '')),
-        }, rows.map(row => h('option', { key: row.id, value: row.id }, `${revisionLabel(row, t)} · ${row.id.slice(0, 8)}`))))
-      return h('div', { className: 'rb-compare' },
-        h('div', { className: 'rb-row rb-wrap', style: { alignItems: 'flex-end' } },
-          select('from', from),
-          select('to', to),
-          h('button', { type: 'button', className: 'rb-btn', 'aria-expanded': open, onClick: () => onToggle(from, to) },
-            open ? t('revision.compare.hide') : t('revision.compare.show'))),
-        open ? (from.id === to.id
-          ? h('p', { className: 'rb-caption' }, t('revision.compare.same'))
-          : h(DiffView, { from, to, state, t })) : null)
-    }
-
-    function CompareBox({ rows, state, controls, t }) {
-      const [pick, setPick] = useState({ from: null, to: null, open: false })
-      return h(CompareView, {
-        rows, state, t, fromId: pick.from, toId: pick.to, open: pick.open,
-        onPick: (which, id) => {
-          void controls?.load(id)
-          setPick(current => ({ ...current, [which]: id }))
-        },
-        onToggle: (from, to) => {
-          if (!pick.open) {
-            void controls?.load(from.id)
-            void controls?.load(to.id)
-          }
-          setPick(current => ({ ...current, from: from.id, to: to.id, open: !current.open }))
-        },
-      })
-    }
-
-    /** A task's revisions of every type: collapsed to a count until opened. */
-    function RevisionSectionView({ groups, open, onToggle, state, controls, t }) {
-      const count = groups.reduce((sum, group) => sum + group.rows.length, 0)
-      const waiting = groups.reduce((sum, group) => sum + group.rows.filter(row => decisionState(row) === 'undecided').length, 0)
-      return h('div', { className: 'rb-revisions' },
-        h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: onToggle },
-          open ? t('revision.sectionHide', { count, waiting }) : t('revision.sectionShow', { count, waiting })),
-        open ? groups.map(group => h('section', { key: group.type, className: 'rb-revision-group', 'aria-label': t(`revision.type.${group.type}`) },
-          h('h4', { className: 'rb-section-title' }, t(`revision.type.${group.type}`)),
-          h('ul', { className: 'rb-revision-list' }, group.rows.map(row => h(RevisionRow, { key: row.id, row, state, controls, t }))),
-          group.rows.length >= 2 ? h(CompareBox, { rows: group.rows, state, controls, t }) : null)) : null,
-        open ? h(ErrorLine, { error: state.loadError, t }) : null)
-    }
-
-    function RevisionSection({ groups, state, controls, t }) {
-      const [open, setOpen] = useState(false)
-      return h(RevisionSectionView, { groups, open, state, controls, t, onToggle: () => setOpen(value => !value) })
-    }
-
     /** Bounds for a rendered agent tree (a damaged payload must not hang the card). */
     const AGENT_MAX_DEPTH = 32
     const AGENT_MAX_ROWS = 200
@@ -3284,9 +2431,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
                 }))))
           : null))
 
-      const revisions = handlers?.revisions
-      const groups = revisions === undefined ? [] : revisionGroups(revisions.state.list, task.id)
-      if (groups.length > 0) children.push(h(RevisionSection, { key: 'revisions', groups, state: revisions.state, controls: revisions.controls, t }))
       children.push(...qaCardChildren(handlers, task, t)) // M5.1: client/650-qa-reports.js
 
       if (task.status === 'review') {
@@ -3303,47 +2447,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }, children)
     }
 
-    /** An expandable milestone row. */
-    function MilestoneRow({ milestone, index, now, open, disabled, onToggle, handlers, feedbackCount, inboxOpen, onToggleInbox, inbox, t }) {
-      const tasks = Array.isArray(milestone.tasks) ? milestone.tasks : []
-      const done = Number(milestone.progress?.done ?? statusCounts(tasks).done)
-      const total = Number(milestone.progress?.total ?? tasks.length)
-      const label = open ? t('milestones.collapse', { id: milestone.id }) : t('milestones.expand', { id: milestone.id })
-      const bodyId = `rb-milestone-${String(milestone.id).replace(/[^\w-]/g, '_')}`
-      return h('section', { className: 'rb-milestone' },
-        h('button', {
-          type: 'button', className: 'rb-milestone-head', 'aria-expanded': open, 'aria-controls': bodyId,
-          'aria-label': label, title: label, onClick: () => onToggle(milestone.id),
-        },
-        h('span', { className: `rb-caret${open ? ' rb-caret-open' : ''}`, 'aria-hidden': 'true' }, '▸'),
-        h('span', { className: 'rb-grow' },
-          h('span', { className: 'rb-row rb-wrap' },
-            h('span', { className: 'rb-mono rb-caption' }, String(milestone.id)),
-            h('span', { className: 'rb-task-title' }, String(milestone.title ?? ''))),
-          h('span', { className: 'rb-row', style: { marginTop: '4px' } },
-            h(ProgressBar, { done, total, small: true, label: t('milestones.progress', { done, total }) }),
-            h('span', { className: 'rb-caption' }, t('milestones.progress', { done, total })),
-            h(Counts, { tasks, t }))),
-        h('span', { className: 'rb-caption' }, t('milestones.tasks', { count: tasks.length }))),
-        // Every milestone, 100% ones included, has its inbox entry point and pending count.
-        h('div', { className: 'rb-row rb-feedback-entry' },
-          h('button', {
-            type: 'button', className: 'rb-btn', 'aria-expanded': inboxOpen === true,
-            onClick: () => onToggleInbox?.(milestone.id),
-          },
-          t('feedback.entry'),
-          typeof feedbackCount === 'number'
-            ? h('span', { className: 'rb-caption' }, t('feedback.pendingCount', { count: feedbackCount }))
-            : null)),
-        inboxOpen === true && inbox !== null && inbox !== undefined ? h('div', { className: 'rb-milestone-body' }, inbox) : null,
-        open
-          ? h('div', { className: 'rb-milestone-body', id: bodyId },
-              tasks.length === 0
-                ? h('p', { className: 'rb-notice' }, t('milestones.noTasks'))
-                : tasks.map(task => h(TaskCard, { key: task.id, task, milestoneId: String(milestone.id), index, now, disabled, handlers, t })))
-          : null)
-    }
-
     /** ROADMAP.md validation errors (code, message, line). */
     function ErrorsBlock({ errors, t }) {
       const list = Array.isArray(errors) ? errors : []
@@ -3358,91 +2461,20 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('span', null, ` — ${String(error?.message ?? '')}`)))))
     }
 
-    /** Ledger state for task IDs ROADMAP.md no longer lists (`orphan-state`). */
-    /** BoardView does not change when just a question or acknowledgment is saved. */
-    const ATTENTION_REFRESH_MS = 5_000
-
-    /**
-     * One project's questions while mounted: polled every
-     * {@link ATTENTION_REFRESH_MS} and re-read on every BoardView. No project
-     * (null) reads nothing.
-     */
-    function useAttention(projectId, view) {
-      const [state, setState] = useState(emptyAttention)
-      const control = useRef(null)
-      useEffect(() => {
-        if (typeof projectId !== 'string' || projectId === '') return undefined
-        const active = createAttention(projectId, setState)
-        control.current = active
-        const timer = setInterval(active.refresh, ATTENTION_REFRESH_MS)
-        return () => {
-          clearInterval(timer)
-          active.dispose()
-          if (control.current === active) control.current = null
-        }
-      }, [projectId])
-      // A new BoardView (including a manual reload or SSE frame) also refreshes attention.
-      useEffect(() => {
-        void control.current?.refresh()
-      }, [projectId, view])
-      return { state, controls: control.current }
-    }
-
-    function AttentionSection({ projectId, view, index, t }) {
-      const { state, controls } = useAttention(projectId, view)
-      return h(AttentionContent, { index, t, state, controls })
-    }
-
-    function AttentionContent({ index, t, state, controls, onChat, inTask = false }) {
+    function AttentionContent({ index, t, onChat, inTask = false }) {
       const blockers = [...index.values()].filter(task => task.status === 'blocked' && !task.removed)
-      if (blockers.length === 0 && state.questions.length === 0 && state.loadError === null) return null
+      if (blockers.length === 0) return null
       const taskLabel = (id) => {
         const title = index.get(id)?.title
         return title ? t('attention.task', { id, title }) : id
       }
-      const paragraph = (text) => h('p', { className: 'rb-attention-text' }, text)
       return h('section', { className: 'rb-card rb-attention', 'aria-label': t('attention.title') },
         h('h3', { className: 'rb-section-title' }, t('attention.title')),
-        h(ErrorLine, { error: state.loadError, t }),
-        state.questions.map(question => {
-          const reply = question.reply
-          const pending = state.pending.has(question.id)
-          const locked = state.pending.size > 0
-          const draft = state.drafts.get(question.id) ?? ''
-          const task = taskLabel(question.taskId)
-          return h('article', { key: question.id, className: 'rb-attention-item' },
-            h('h4', { className: 'rb-section-title' }, `${t('attention.question')} · ${task}`),
-            paragraph(question.text),
-            reply === null ? h('form', { className: 'rb-attention-form', onSubmit: (event) => {
-              event.preventDefault()
-              void controls?.submit(question.id, 'reply')
-            } },
-              h('textarea', { className: 'rb-input', rows: 2, disabled: pending, value: draft,
-                'aria-label': t('attention.replyLabel', { task, question: question.text }),
-                onChange: (event) => controls?.draft(question.id, event.target.value),
-              }),
-              h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: locked || draft.trim() === '' }, t('attention.send')))
-              : paragraph(`${t('attention.saved')} ${reply.text}`),
-            reply !== null && draft !== '' && draft !== reply.text ? h('label', { className: 'rb-attention-form' },
-              t('attention.unsent'), h('textarea', { className: 'rb-input', rows: 2, readOnly: true, value: draft })) : null,
-            h('p', { className: 'rb-attention-text', role: 'status' }, pending ? t('attention.sending')
-              : reply === null ? '' : t(`attention.${reply.status}`)),
-            h('p', { className: 'rb-attention-text', 'aria-live': 'polite', 'aria-atomic': true },
-              question.acknowledgment ? `${t('attention.acknowledgment')} ${question.acknowledgment.text}` : ''),
-            reply?.status === 'failed' ? h('button', { type: 'button', className: 'rb-btn', disabled: locked,
-              onClick: () => { void controls?.submit(question.id, 'retry') },
-            }, t('attention.retry')) : canCheckDelivery(reply) ? h('button', { type: 'button', className: 'rb-btn', disabled: locked,
-               onClick: () => { void controls?.submit(question.id, 'reconcile') },
-             }, t('attention.check')) : null,
-            h(ErrorLine, { error: state.errors.get(question.id) ?? null, t }))
-        }),
-        blockers.map(task => {
-          return h('article', { key: task.id, className: 'rb-attention-item' },
-            h('h4', { className: 'rb-section-title' }, `${t('attention.blocker')} · ${taskLabel(task.id)}`),
-            // Inside the task drawer the user is already in the task, so the no-chat note says only that.
-            inputBadge({ task, onChat, t, noChatKey: inTask ? 'input.noChatHere' : 'input.noChat' }),
-            paragraph(task.blockerReason || t('attention.noReason')))
-        }))
+        blockers.map(task => h('article', { key: task.id, className: 'rb-attention-item' },
+          h('h4', { className: 'rb-section-title' }, `${t('attention.blocker')} · ${taskLabel(task.id)}`),
+          // Inside the task drawer the user is already in the task, so the no-chat note says only that.
+          inputBadge({ task, onChat, t, noChatKey: inTask ? 'input.noChatHere' : 'input.noChat' }),
+          h('p', { className: 'rb-attention-text' }, task.blockerReason || t('attention.noReason')))))
     }
 
     /* ── milestone feedback inbox ─────────────────────────────────────────── */
@@ -3812,138 +2844,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h(FeedbackInboxContent, { milestone, milestones, index, baseBranch, roadmapPath, state, controls: control.current, captureRef, sessions, openSession, t })
     }
 
-    function RemovedTasks({ tasks, now, disabled, handlers, t }) {
-      const [open, setOpen] = useState(false)
-      const list = Array.isArray(tasks) ? tasks : []
-      if (list.length === 0) return null
-      return h('section', { className: 'rb-card' },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('h3', { className: 'rb-section-title' }, t('removed.title')),
-          h('span', { className: 'rb-caption' }, `(${list.length})`),
-          h('span', { className: 'rb-grow' }),
-          h('button', {
-            type: 'button', className: 'rb-btn', 'aria-expanded': open, title: t('removed.hint'),
-            onClick: () => setOpen(value => !value),
-          }, t('removed.hint'))),
-        open
-          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' } },
-              list.map(task => h('div', { key: task.id, className: 'rb-task' },
-                h('div', { className: 'rb-row rb-wrap' },
-                  h('span', { className: 'rb-mono rb-caption' }, String(task.id)),
-                  h('span', { className: 'rb-task-title' }, String(task.title ?? '')),
-                  h('span', { className: 'rb-grow' }),
-                  h(StatusBadge, { status: task.status, t }),
-                  h(TaskActions, { task, disabled, run: handlers?.run, t })),
-                h('div', { className: 'rb-task-meta' },
-                  typeof task.claim?.sessionId === 'string'
-                    ? h('span', { className: 'rb-mono', title: task.claim.sessionId }, shortSession(task.claim.sessionId))
-                    : null,
-                  h('span', { className: 'rb-caption' }, t('task.updated', { time: relativeTime(updatedAtOf(task), now, t) }))))))
-          : null)
-    }
-
-    /** Project-wide timeline: newest first, filter by milestone. */
-    function ProjectTimeline({ index, milestones, t }) {
-      const [milestoneId, setMilestoneId] = useState('')
-      const [open, setOpen] = useState(false)
-      const rows = projectTimeline(index, milestoneId)
-      return h('section', { className: 'rb-card' },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('h3', { className: 'rb-section-title' }, t('timeline.title')),
-          h('span', { className: 'rb-caption' }, t('timeline.count', { count: rows.length })),
-          h('span', { className: 'rb-grow' }),
-          h('button', {
-            type: 'button', className: 'rb-btn', 'aria-expanded': open,
-            onClick: () => setOpen(value => !value),
-          }, open ? t('timeline.hide', { count: rows.length }) : t('timeline.show', { count: rows.length }))),
-        open
-          ? h('div', { style: { marginTop: '6px' } },
-              h('label', { className: 'rb-label', style: { maxWidth: '220px' } }, t('timeline.filter'),
-                h('select', {
-                  className: 'rb-select', value: milestoneId, 'aria-label': t('timeline.filter'),
-                  onChange: (event) => setMilestoneId(String(event.target.value ?? '')),
-                },
-                h('option', { value: '' }, t('timeline.all')),
-                milestones.map(milestone => h('option', { key: milestone.id, value: milestone.id }, `${milestone.id}: ${milestone.title}`)))),
-              rows.length === 0
-                ? h('p', { className: 'rb-notice', style: { marginTop: '6px' } }, t('timeline.empty'))
-                : h('ul', { className: 'rb-timeline' }, rows.map(row => h(TimelineRow, {
-                    key: `${row.task.id}-${row.event.seq}`, event: row.event, task: row.task, t, showTask: true,
-                  }))))
-          : null)
-    }
-
-    function Header({ state, projects, openSession, busy, settingsOpen, onSelectProject, onReload, onToggleSettings, onSaveSettings, onCloseSettings, onError, t }) {
-      const view = state.view
-      const projectId = state.projectId
-      const overall = overallProgress(view)
-      const commit = shortCommit(view?.project?.baseCommit)
-      const canOpen = typeof openSession === 'function'
-      const known = projects.length > 0
-        ? projects
-        : (projectId === null ? [] : [{ projectId, repoName: String(view?.project?.repoName ?? '') }])
-      const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
-      const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
-      // A Load button is useless on a project that cannot be resolved: say why.
-      const loadError = state.view === null && state.loadError !== null ? state.loadError : null
-      return h('header', { className: 'rb-card' },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('label', { className: 'rb-label', style: { flex: '1 1 160px' } }, t('header.project'),
-            h('select', {
-              className: 'rb-select', value: projectId ?? '', 'aria-label': t('header.project'),
-              disabled: busy || known.length <= 1,
-              onChange: (event) => onSelectProject(String(event.target.value ?? '')),
-            }, known.map(project => h('option', { key: project.projectId, value: project.projectId },
-              t('header.projectOption', { repo: String(project.repoName ?? ''), id: project.projectId }))))),
-          h('span', {
-            className: `rb-status${statusClass}`, role: 'status',
-            title: state.streamError === null ? statusText
-              : `${statusText}${state.reconnectDelayMs === null ? '' : ` (${Math.round(state.reconnectDelayMs / 1000)}s)`}`,
-          }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), statusText),
-          h('button', {
-            type: 'button', className: 'rb-btn', disabled: busy || projectId === null,
-            onClick: () => onReload(),
-          }, busy ? t('reloading') : t('reload')),
-          h('button', {
-            type: 'button', className: 'rb-btn rb-btn-icon', 'aria-expanded': settingsOpen,
-            'aria-controls': 'rb-settings', 'aria-label': t('header.settings'), title: t('header.settings'),
-            disabled: view === null, onClick: onToggleSettings,
-          }, '⚙')),
-        h('h2', { className: 'rb-title', style: { marginTop: '6px' } }, String(view?.title ?? t('header.untitled'))),
-        h('div', { className: 'rb-row rb-wrap', style: { marginTop: '2px' } },
-          h('span', { className: 'rb-mono rb-caption' }, t('header.baseBranch', { branch: String(view?.project?.baseBranch ?? '—') })),
-          h('span', { className: 'rb-mono rb-caption', title: String(view?.project?.baseCommit ?? '') },
-            commit === null ? t('header.noCommit') : t('header.commit', { commit })),
-          h('span', { className: 'rb-grow' }),
-          h('span', { className: 'rb-caption' }, t('header.milestones', { done: overall.done, total: overall.total }))),
-        view === null ? null : h('div', { className: 'rb-row', style: { marginTop: '6px' } },
-          h(ProgressBar, { done: overall.done, total: overall.total, label: t('header.overall') }),
-          h('span', { className: 'rb-caption rb-mono' }, `${overall.percent}%`)),
-        settingsOpen && view !== null
-          ? h(SettingsForm, { view, busy, t, onClose: onCloseSettings, onError, onSave: onSaveSettings })
-          : null)
-    }
-
-    /** One project's revision list while mounted, re-read on every BoardView. No project (null) reads nothing. */
-    function useRevisions(projectId, view) {
-      const [state, setState] = useState(emptyRevisions)
-      const control = useRef(null)
-      useEffect(() => {
-        if (typeof projectId !== 'string' || projectId === '') return undefined
-        const active = createRevisions(projectId, setState)
-        control.current = active
-        setState(emptyRevisions(projectId))
-        return () => {
-          active.dispose()
-          if (control.current === active) control.current = null
-        }
-      }, [projectId])
-      useEffect(() => {
-        void control.current?.refresh()
-      }, [projectId, view])
-      return { state, controls: control.current }
-    }
-
     /** Whether this Host can start sessions: asked once per mount, cached per page load. */
     function useCapabilities(setCapabilities) {
       useEffect(() => {
@@ -3986,7 +2886,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      */
     function taskHandlers({
       store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-      startingId, setStartingId, startRun, revisions, qaReports, openFeedback,
+      startingId, setStartingId, startRun, qaReports, openFeedback,
     }) {
       const canOpen = typeof openSession === 'function'
       const handlers = {
@@ -4007,7 +2907,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         ownTaskId: null,
         startingId,
         openFeedback,
-        revisions: revisionsHandle(projectId, view, revisions),
         qaReports: qaHandle(projectId, view, qaReports), // M5.1: client/650-qa-reports.js
       }
       if (capabilities?.start !== true) return { handlers, begin: null }
@@ -4035,223 +2934,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return { handlers, begin }
     }
 
-    /**
-     * The whole board for the Session's project.
-     * @param {{
-     *   sessionId?: string,
-     *   openSession?: (request: { sessionId: string }) => Promise<{ ok: boolean, code?: string }>,
-     *   t: (key: string, params?: Record<string, unknown>) => string,
-     * }} props
-     */
-    function RoadmapBoard({ sessionId, openSession, t, initialProjectId, onProjectChange }) {
-      // One store per Session (attach/detach rides useBoard's effect); a project
-      // picked from the header lives in its own project-keyed store, remembered here.
-      const sessionStore = typeof sessionId === 'string' && sessionId !== '' ? storeFor(sessionId) : null
-      const [pickedStore, setPickedStore] = useState(() => (
-        typeof initialProjectId === 'string' && initialProjectId !== '' ? storeForProject(initialProjectId) : null))
-      const store = pickedStore ?? sessionStore
-      const state = useBoard(store)
-      const [projects, setProjects] = useState([])
-      const [busy, setBusy] = useState(false)
-      const [notice, setNotice] = useState(null)
-      const [actionError, setActionError] = useState(null)
-      const [settingsOpen, setSettingsOpen] = useState(false)
-      const [openMilestones, setOpenMilestones] = useState({})
-      const [now, setNow] = useState(() => Date.now())
-      const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
-      const [startingId, setStartingId] = useState(null)
-      // Open feedback inboxes by milestone id: `{ nonce, sourceTaskId }` (nonce > 0 opens the capture form).
-      // Open inboxes are remembered per project: another project has its own set.
-      // (the open map itself lives in OPEN_INBOXES; this state only re-renders on a change)
-      const [, setInboxState] = useState(null)
-      const [, setCountsVersion] = useState(0)
-      // The navigation retry of the latest Start; cancelled by the next Start or on unmount.
-      const startRun = useRef({ cancelled: false })
-      const projectId = state.projectId
-
-      useEffect(() => () => {
-        startRun.current.cancelled = true
-      }, [])
-
-      // M3.3: the project's revisions, re-read on every BoardView
-      // (the Host republishes after a submission or a decision).
-      const revisions = useRevisions(projectId, state.view), qaReports = useQaReports(projectId, state.view)
-
-      // Whether this Host can start sessions: asked once per mount, cached per page load.
-      useCapabilities(setCapabilities)
-
-      /** Explicit pick: switch this surface to the project's store. */
-      const chooseProject = useCallback((next) => {
-        setPickedStore(storeForProject(next))
-        onProjectChange?.(next)
-      }, [onProjectChange])
-
-      // The picker lists what the ledger knows; refreshed once a project resolves.
-      useEffect(() => {
-        if (state.projectId === null) return undefined
-        let cancelled = false
-        loadProjects().then((list) => {
-          if (!cancelled) setProjects(list)
-        }).catch(() => {
-          if (!cancelled) setProjects([])
-        })
-        return () => {
-          cancelled = true
-        }
-      }, [state.projectId, state.view?.updatedAt])
-
-      // Inbox counts: one storage-only request per board view, never a list per milestone.
-      const refreshCounts = useCallback(() => {
-        if (state.projectId === null) return
-        loadFeedbackCounts(state.projectId).then(() => setCountsVersion(value => value + 1), () => {})
-      }, [state.projectId])
-      useEffect(() => {
-        refreshCounts()
-      }, [refreshCounts, state.view?.updatedAt])
-
-      // Relative ages tick without asking the Host anything.
-      useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 30_000)
-        return () => clearInterval(timer)
-      }, [])
-
-      /** One in-flight request at a time; every button is disabled meanwhile. */
-      const perform = usePerform(setBusy, setActionError, setNotice)
-
-      // Open inboxes live in page memory per project, so a board remount or a
-      // project switch and back restores them; the state only re-renders.
-      const inboxes = projectId === null ? {} : (OPEN_INBOXES.get(projectId) ?? {})
-      /** Change this project's open inboxes. */
-      const updateInboxes = (change) => {
-        if (projectId === null) return
-        const next = change(OPEN_INBOXES.get(projectId) ?? {})
-        OPEN_INBOXES.set(projectId, next)
-        setInboxState({ projectId, open: next })
-      }
-      const view = state.view
-      const index = taskIndex(view)
-      const milestones = usableMilestones(view)
-      const { handlers, begin } = taskHandlers({
-        store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-        startingId, setStartingId, startRun, revisions, qaReports,
-        openFeedback: (milestoneId, taskId) => updateInboxes(current => ({
-          ...current, [milestoneId]: { nonce: ++captureRequests, sourceTaskId: taskId ?? null },
-        })),
-      })
-      const scope = claimScope(sessionStore, store, sessionId)
-      if (begin !== null && scope.allowed) {
-        handlers.ownTaskId = scope.ownTaskId
-        handlers.claimHere = (id) => {
-          begin(id, { mode: 'current', sessionId }).catch(() => {})
-        }
-      }
-
-      if (view === null) {
-        return h('div', { className: 'rb-root', 'data-roadmap-board': '' },
-          h(Header, {
-            state, projects, openSession, busy, settingsOpen, t,
-            onSelectProject: (next) => {
-              if (next === '' || next === projectId) return
-              chooseProject(next)
-            },
-            onReload: () => {
-              perform(() => reloadProject(store, projectId)).catch(() => {})
-            },
-            onToggleSettings: () => setSettingsOpen(value => !value),
-            onCloseSettings: () => setSettingsOpen(false),
-            onSaveSettings: (patch) => perform(() => saveSettings(store, projectId, patch)),
-            onError: (error) => setActionError(error),
-          }),
-          state.loadError !== null
-            ? h('div', { className: 'rb-card' },
-                h('h3', { className: 'rb-section-title' }, t('error.title')),
-                h(ErrorLine, { error: state.loadError, t }),
-                h('button', {
-                  type: 'button', className: 'rb-btn', style: { marginTop: '6px' },
-                  onClick: () => {
-                    // Same resolution as last time: a picked project stays picked.
-                    perform(() => retry(store)).catch(() => {})
-                  },
-                }, t('retry')))
-            : h('p', { className: 'rb-notice', role: 'status' }, t('loading')))
-      }
-
-      const header = h(Header, {
-        state,
-        projects,
-        openSession,
-        busy,
-        settingsOpen,
-        t,
-        onSelectProject: (next) => {
-          if (next === '' || next === projectId) return
-          chooseProject(next)
-        },
-        onReload: () => {
-          perform(() => reloadProject(store, projectId)).catch(() => {})
-        },
-        onToggleSettings: () => setSettingsOpen(value => !value),
-        onCloseSettings: () => setSettingsOpen(false),
-        onSaveSettings: (patch) => perform(() => saveSettings(store, projectId, patch)),
-        onError: (error) => setActionError(error),
-      })
-
-      const counts = projectId === null ? null : (FEEDBACK_COUNTS.get(projectId) ?? null)
-      // Unsent inbox text of milestones the board cannot show right now (kept in memory).
-      const keptDrafts = projectId === null ? [] : keptDraftMilestones(projectId).filter(id => !milestones.some(milestone => milestone.id === id))
-      /** A feedback link changed the roadmap: re-read it now (GET /view is throttled), then recount. */
-      const forceReload = () => {
-        reloadProject(store, projectId).catch(() => {})
-        refreshCounts()
-      }
-
-      const body = [
-          h(ErrorLine, { key: 'action-error', error: actionError, t }),
-          notice === null ? null : h('p', { key: 'notice', className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
-          state.streamError === null ? null : h('p', { key: 'stream-error', className: 'rb-notice', role: 'status' },
-            state.reconnectDelayMs === null ? t('connection.reconnecting')
-              : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
-          h(ErrorsBlock, { key: 'errors', errors: view.errors, t }),
-          projectId === null ? null : h(AgentsPanel, { key: `agents:${projectId}`, projectId, t }),
-          projectId === null || view.project?.projectId !== projectId ? null
-            : h(AttentionSection, { key: `attention:${projectId}`, projectId, view, index, t }),
-          keptDrafts.length === 0 ? null : h('p', { key: 'kept-drafts', className: 'rb-notice', role: 'status' },
-            t('feedback.keptDrafts', { milestones: keptDrafts.join(', ') })),
-          milestones.length === 0
-            ? h('p', { key: 'empty', className: 'rb-notice' }, t('milestones.empty'))
-            : h('div', { key: 'milestones', style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, milestones.map(milestone => h(MilestoneRow, {
-                key: milestone.id, milestone, index, now, handlers, t,
-                open: openMilestones[milestone.id] === true,
-                disabled: busy,
-                onToggle: (id) => setOpenMilestones(current => ({ ...current, [id]: current[id] !== true })),
-                feedbackCount: counts === null ? undefined : Number(counts[milestone.id]?.pending ?? 0),
-                inboxOpen: inboxes[milestone.id] !== undefined,
-                onToggleInbox: (id) => updateInboxes((current) => {
-                  const next = { ...current }
-                  if (next[id] === undefined) next[id] = { nonce: 0, sourceTaskId: null }
-                  else delete next[id]
-                  return next
-                }),
-                inbox: inboxes[milestone.id] === undefined || projectId === null ? null : h(FeedbackInbox, {
-                  key: `inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index, t,
-                  baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath,
-                  capture: inboxes[milestone.id], onLinked: forceReload, onChanged: refreshCounts,
-                  sessions: capabilities?.start === true, openSession: handlers.openSession,
-                }),
-              }))),
-          h(RemovedTasks, { key: 'removed', tasks: view.removedTasks, now, disabled: busy, handlers, t }),
-          h(ProjectTimeline, { key: 'timeline', index, milestones: milestoneChoices(view), t }),
-      ]
-
-      return h('div', { className: 'rb-root', 'data-roadmap-board': '' }, header, body)
-    }
-
-    /** The sidebar starts on its Session's project. Keep the older project-wide
-     * tools accessible without replacing the default Kanban view. */
+    /** The sidebar starts on its Session's project and renders the compact Kanban board directly. */
     function CompactRoadmap({ sessionId, openSession, onOpenFull, chat, t }) {
       const sessionStore = typeof sessionId === 'string' && sessionId !== '' ? storeFor(sessionId) : null
       const [picked, setPicked] = useState(null)
-      const [tools, setTools] = useState(false)
       const [projects, setProjects] = useState([])
       const pickedStore = picked === null ? null : storeForProject(picked)
       // The Session store stays attached for the tab's lifetime, so picking
@@ -4260,21 +2946,26 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const pickedState = useBoard(pickedStore)
       const store = pickedStore ?? sessionStore
       const state = pickedStore === null ? sessionState : pickedState
-      const toolsToggle = useRef(null)
-      useEffect(() => {
-        if (state.projectId === null) return undefined
+      const inFlight = useRef(false)
+      const refreshProjects = useCallback(() => {
+        if (state.projectId === null || inFlight.current) return undefined
         let cancelled = false
-        loadProjects().then(list => { if (!cancelled) setProjects(list) }, () => {})
-        return () => { cancelled = true }
-      }, [state.projectId, state.view?.updatedAt])
+        inFlight.current = true
+        loadProjects().then((list) => {
+          if (!cancelled) setProjects(list)
+        }, () => {}).finally(() => {
+          inFlight.current = false
+        })
+        return () => {
+          cancelled = true
+        }
+      }, [state.projectId])
+      useEffect(() => refreshProjects(), [state.projectId])
       return h('div', { className: 'rb-kb-sidebar', 'data-roadmap-board': '' },
-        h('div', { className: 'rb-kb-sidebar-tools' }, h('button', {
-          type: 'button', className: 'rb-btn', ref: toolsToggle, 'aria-expanded': tools,
-          onClick: () => { setTools(value => !value); toolsToggle.current?.focus() },
-        }, t(tools ? 'kanban.backToBoard' : 'kanban.projectTools'))),
-        tools ? h(RoadmapBoard, { sessionId, openSession, t, initialProjectId: picked, onProjectChange: setPicked })
-          : h(KanbanBoard, { key: store?.key, store, projects, onSelectProject: setPicked,
-              sessionStore, sessionId, openSession, onOpenFull, compact: true, chat, t }))
+        h(KanbanBoard, {
+          key: store?.key, store, projects, onSelectProject: setPicked, onRefreshProjects: refreshProjects,
+          sessionStore, sessionId, openSession, onOpenFull, compact: true, chat, t,
+        }))
     }
 
     /* ── dropped milestones (spec 2026-12-01-master-agent §4) ───────────── */
@@ -4342,19 +3033,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return 'locked'
     }
 
-    /** A question still needs the human: no reply yet, or a reply whose delivery failed. */
-    const questionOpen = question => question?.reply === null || question?.reply === undefined || question?.reply?.status === 'failed'
-
-    /** taskId → count of rows matching `keep`. */
-    function countByTask(rows, keep) {
-      const counts = new Map()
-      for (const row of Array.isArray(rows) ? rows : []) {
-        if (typeof row?.taskId !== 'string' || !keep(row)) continue
-        counts.set(row.taskId, (counts.get(row.taskId) ?? 0) + 1)
-      }
-      return counts
-    }
-
     /** Search: the needle (already lower case) in the task id or title. */
     function matchesQuery(task, needle) {
       if (needle === '') return true
@@ -4362,20 +3040,18 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /**
-     * Everything the Kanban board renders, from one BoardView plus the
-     * question and revision lists. Removed tasks (ledger state ROADMAP.md no
-     * longer lists) are not on the board. Column `totals`, milestone `chips`
-     * and `total` ignore the filters; `columns` and `shown` apply them.
-     * `progress` counts done/all tasks of milestones that are not dropped.
+     * Everything the Kanban board renders from one BoardView. Removed tasks
+     * (ledger state ROADMAP.md no longer lists) are not on the board. Column
+     * `totals`, milestone `chips` and `total` ignore the filters; `columns` and
+     * `shown` apply them. `progress` counts done/all tasks of milestones that
+     * are not dropped.
      * @param {any} view
-     * @param {{ query?: string, hidden?: Iterable<string>, questions?: any[], revisions?: any[] }} [filters]
+     * @param {{ query?: string, hidden?: Iterable<string> }} [filters]
      */
-    function kanbanModel(view, { query = '', hidden = [], questions = [], revisions = [] } = {}) {
+    function kanbanModel(view, { query = '', hidden = [] } = {}) {
       const index = taskIndex(view)
       const hiddenSet = new Set(hidden)
       const needle = String(query ?? '').trim().toLowerCase()
-      const asked = countByTask(questions, questionOpen)
-      const undecided = countByTask(revisions, row => REVISION_TYPES.includes(row?.type) && decisionState(row) === 'undecided')
       const columns = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, []]))
       const totals = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, 0]))
       const chips = []
@@ -4406,8 +3082,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
           const card = {
             task, column, swatch, milestoneId: milestone.id, milestoneTitle: String(milestone.title ?? ''),
             flags: {
-              questions: asked.get(task.id) ?? 0,
-              revisions: undecided.get(task.id) ?? 0,
               blocked: task.status === 'blocked',
               waiting: column === 'locked' ? waitingOn(task, index) : [],
               droppedDeps: (Array.isArray(task.depends) ? task.depends : []).filter(id => index.get(id)?.status === 'dropped'),
@@ -4566,16 +3240,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // Called, not mounted: the badge is plain markup with no state of its own.
       const input = inputBadge({ task, onChat, t, key: 'input' })
       if (input !== null) flagNodes.push(input)
-      if (flags.questions > 0) {
-        const label = t('kanban.flag.questions', { count: flags.questions })
-        flagNodes.push(h('span', { key: 'q', className: 'rb-kb-flag rb-kb-flag-question', title: label, role: 'img', 'aria-label': label },
-          h(Glyph, { name: 'msg', size: 11 }), String(flags.questions)))
-      }
-      if (flags.revisions > 0) {
-        const label = t('kanban.flag.revisions', { count: flags.revisions })
-        flagNodes.push(h('span', { key: 'r', className: 'rb-kb-flag rb-kb-flag-revision', title: label },
-          h(Glyph, { name: 'doc', size: 11 }), label))
-      }
       if (flags.blocked) {
         flagNodes.push(h('span', { key: 'b', className: 'rb-kb-flag rb-kb-flag-blocked' },
           h(Glyph, { name: 'ban', size: 11 }), t('kanban.flag.blocked')))
@@ -4680,28 +3344,20 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /**
-     * "Needs your attention": open questions and blockers, each a button to its
-     * task (drawer); a task waiting for human input also gets its badge, which
-     * opens its chat.
+     * "Needs your attention": blockers, each a button to its task (drawer); a
+     * task waiting for human input also gets its badge, which opens its chat.
      */
-    function KanbanAttention({ questions, model, onOpen, onChat, t }) {
-      const open = (Array.isArray(questions) ? questions : []).filter(question => questionOpen(question) && model.cards.has(question?.taskId))
+    function KanbanAttention({ model, onOpen, onChat, t }) {
       const blockers = [...model.cards.values()].filter(card => card.task.status === 'blocked')
-      if (open.length === 0 && blockers.length === 0) return null
-      const ids = []
-      for (const id of [...open.map(question => question.taskId), ...blockers.map(card => card.task.id)]) {
-        if (typeof id === 'string' && model.cards.has(id) && !ids.includes(id)) ids.push(id)
-      }
-      const parts = []
-      if (open.length > 0) parts.push(t('kanban.attentionQuestions', { count: open.length }))
-      if (blockers.length > 0) parts.push(t('kanban.attentionBlockers', { count: blockers.length }))
+      if (blockers.length === 0) return null
       return h('section', { className: 'rb-kb-attn', 'aria-label': t('attention.title') },
         h('span', { className: 'rb-kb-attn-icon' }, h(Glyph, { name: 'alert', size: 14 })),
         h('strong', null, t('attention.title')),
-        h('span', { className: 'rb-muted' }, parts.join(' · ')),
-        h('span', { className: 'rb-row rb-wrap' }, ids.map(id => {
-          const task = model.cards.get(id)?.task
-          const title = String(task?.title ?? '')
+        h('span', { className: 'rb-muted' }, t('kanban.attentionBlockers', { count: blockers.length })),
+        h('span', { className: 'rb-row rb-wrap' }, blockers.map(card => {
+          const task = card.task
+          const id = task.id
+          const title = String(task.title ?? '')
           const button = h('button', {
             key: id, type: 'button', className: 'rb-btn', title: t('attention.task', { id, title }),
             onClick: () => onOpen(id),
@@ -4712,12 +3368,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /**
-     * Task detail drawer: the existing reply (AttentionContent for this task),
+     * Task detail drawer: blocker notice (AttentionContent for this task),
      * TaskCard (claim facts, Start, Release / Reopen, dependencies, criteria,
-     * timeline, revisions with compare and decisions, review with Approve /
-     * Feedback, Give feedback) and, once asked, the milestone feedback form.
+     * timeline, QA reports, review with Approve / Feedback, Give feedback) and,
+     * once asked, the milestone feedback form.
      */
-    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, attention, feedback, notice, actionError, onClose, onFeedbackLinked, onChat, sessions = false, t }) {
+    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, feedback, notice, actionError, onClose, onFeedbackLinked, onChat, sessions = false, t }) {
       const closeRef = useRef(null)
       const task = card.task
       useEffect(() => {
@@ -4727,7 +3383,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const milestones = usableMilestones(view)
       const milestone = validMilestones(view).find(item => item.id === card.milestoneId)
       const own = new Map([[task.id, model.index.get(task.id) ?? task]])
-      const attentionState = { ...attention.state, questions: attention.state.questions.filter(question => question?.taskId === task.id) }
       const title = String(task.title ?? '')
       return h('aside', {
         className: 'rb-kb-drawer', role: 'dialog', 'aria-modal': 'false',
@@ -4746,7 +3401,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       h('div', { className: 'rb-kb-drawerbody' },
         h(ErrorLine, { error: actionError, t }),
         notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
-        h(AttentionContent, { index: own, t, state: attentionState, controls: attention.controls, onChat, inTask: true }),
+        h(AttentionContent, { index: own, t, onChat, inTask: true }),
         h(TaskCard, { task, milestoneId: card.milestoneId, index: model.index, now, disabled: busy, handlers, t, expanded: true }),
         feedback === null || milestone === undefined || projectId === null ? null : h(FeedbackInbox, {
           key: `kb-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index: model.index, t,
@@ -5202,8 +3857,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const projectId = state.projectId
       const view = state.view
       const viewProject = view !== null && view?.project?.projectId === projectId ? projectId : null
-      const attention = useAttention(viewProject, view)
-      const revisions = useRevisions(viewProject, view), qaReports = useQaReports(viewProject, view)
+      const qaReports = useQaReports(viewProject, view)
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState(null)
       const [actionError, setActionError] = useState(null)
@@ -5426,11 +4080,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }
       }, [selectedId])
 
-      const model = kanbanModel(view, {
-        query, hidden,
-        questions: viewProject === null ? [] : attention.state.questions,
-        revisions: viewProject !== null && revisions.state.projectId === viewProject ? revisions.state.list : [],
-      })
+      const model = kanbanModel(view, { query, hidden })
       // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
       const selectionGone = selectedId !== null && view !== null && !model.cards.has(selectedId)
       useEffect(() => {
@@ -5444,11 +4094,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }, [chatGone])
       // The picker follows the projects the Host knows.
       useEffect(() => {
-        if (view !== null) onRefreshProjects?.()
-      }, [projectId, view?.updatedAt])
+        if (projectId !== null) onRefreshProjects?.()
+      }, [projectId])
       const { handlers, begin } = taskHandlers({
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-        startingId, setStartingId, startRun, revisions, qaReports,
+        startingId, setStartingId, startRun, qaReports,
         openFeedback: (milestoneId, taskId) => setFeedback({ milestoneId, taskId: taskId ?? null, nonce: ++captureRequests }),
       })
       if (compact && begin !== null) {
@@ -5615,7 +4265,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           !filtered ? null : h('span', { className: 'rb-row' },
             h('span', { className: 'rb-caption', role: 'status' }, t('kanban.filtered', { shown: model.shown, total: model.total })),
             clearButton())),
-        view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, onChat: openChat, t }))
+        view === null ? null : h(KanbanAttention, { model, onOpen: open, onChat: openChat, t }))
 
       const chatOpen = view !== null && (chatTask !== undefined || masterOpen)
       const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
@@ -5671,7 +4321,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
             }))),
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
-          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, attention, t,
+          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
           notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
@@ -6824,7 +5474,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }
         visit(node.props?.children, depth + 1)
       }
-      visit(RoadmapBoard({ sessionId, openSession, t: customT }), 0)
+      visit(KanbanBoard({ store, projects: [], onSelectProject: () => {}, sessionStore: store, sessionId, openSession, t: customT }), 0)
       return count
     }
 
@@ -6863,7 +5513,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         /** Open a just-started session, retrying while the client does not list it; `wait` replaces the timer. */
         openWithRetry: (openSession, sessionId, options) => openWithRetry(openSession, sessionId, options),
         startNotice: (t, id, result) => startNotice(t, id, result),
-        attention: createAttention,
         attentionContent: AttentionContent,
         /** A milestone inbox controller: `(projectId, milestoneId, onChange, { onLinked, onChanged })`. */
         feedbackInbox: createFeedbackInbox,
@@ -6878,15 +5527,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         },
         /** Call the mounted inbox component itself (for a hook harness). */
         feedbackInboxComponent: (props) => FeedbackInbox(props),
-        /** Call the board component itself (for a hook harness). */
-        boardComponent: (props) => RoadmapBoard(props),
-        revisions: createRevisions,
-        emptyRevisions: (projectId) => emptyRevisions(projectId),
-        revisionGroups: (list, taskId) => revisionGroups(list, taskId),
-        revisionSection: RevisionSectionView,
-        revisionRow: RevisionRowView,
-        revisionAttachments: RevisionAttachments,
-        artifactItem: ArtifactItemView,
+        compactRoadmap: CompactRoadmap,
         /** M5.1 QA reports: the controller, the task filter and the views. */
         qaReportStore: createQaReportStore,
         emptyQaReports: (projectId) => emptyQaReports(projectId),
@@ -6894,7 +5535,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         qaSection: QaSectionView,
         qaReport: QaReportView,
         qaEvidenceItem: QaEvidenceItemView,
-        compareView: CompareView,
         taskCard: TaskCard,
         /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */
         chatTarget: (getSessions, onChange) => createChatTarget(getSessions, onChange),
@@ -6907,9 +5547,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         settingsForm: SettingsForm,
         integrationConfirmation: IntegrationConfirmation,
         integrationStatus: IntegrationStatus,
-        lineDiff: (before, after) => lineDiff(before, after),
-        /** The board element itself; `initialProjectId` opens it on a picked project. */
-        board: (props) => h(RoadmapBoard, props),
         /** Seed any store (a picked one too) with a BoardView and publish it. */
         seedView: (store, view) => {
           store.view = view
@@ -6936,7 +5573,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         droppedMilestones,
         droppedGroup: DroppedGroup,
         claimScope: (sessionStore, store, sessionId) => claimScope(sessionStore, store, sessionId),
-        projectTimeline: (index, milestoneId) => projectTimeline(index, milestoneId),
         actionsAllowed: (status) => actionsAllowed(status),
         relativeTime: (at, now, t) => relativeTime(at, now, t),
         timelineOfTask: (task) => timelineOfTask(task),

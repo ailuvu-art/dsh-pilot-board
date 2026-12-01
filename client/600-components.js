@@ -28,16 +28,6 @@
       return h('span', { className: `rb-badge rb-st-${known}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`status.${known}`))
     }
 
-    /** in_progress / review / blocked counts next to a milestone bar. */
-    function Counts({ tasks, t }) {
-      const counts = statusCounts(tasks)
-      return h('span', { className: 'rb-counts' }, ['in_progress', 'review', 'blocked'].map(status => h('span', {
-        key: status, className: `rb-count rb-st-${status}`, title: t(`status.${status}`),
-      },
-      h('span', { className: 'rb-dot', 'aria-hidden': 'true' }),
-      h('span', { 'aria-label': t(`status.${status}`) }, String(counts[status])))))
-    }
-
     /** The user's copy for a failure code; the Host's message is the tooltip. */
     function ErrorLine({ error, t }) {
       if (error === null || error === undefined) return null
@@ -252,285 +242,6 @@
         confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'merge', busy: locked, t, onConfirm: merge, onCancel: () => setConfirming(false) }) : null)
     }
 
-    /** Undecided / Approved / Changes requested, as a badge. */
-    function DecisionBadge({ row, t }) {
-      const known = decisionState(row)
-      const tone = known === 'approve' ? 'done' : known === 'request-changes' ? 'review' : 'todo'
-      return h('span', { className: `rb-badge rb-st-${tone}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`revision.status.${known}`))
-    }
-
-    /** The type label and version, e.g. `Spec v1`. */
-    const revisionLabel = (row, t) => t('revision.label', { type: t(`revision.type.${row.type}`), version: row.version })
-
-    /** A loaded revision body, its loading state, or its load error. */
-    function RevisionBody({ entry, t }) {
-      if (entry === undefined || entry.loading === true) return h('p', { className: 'rb-caption', role: 'status' }, t('revision.loading'))
-      if (entry.error !== undefined) return h(ErrorLine, { error: entry.error, t })
-      return h('pre', { className: 'rb-pre rb-revision-body' }, entry.content)
-    }
-
-    /** `HTML mockup` / `Mermaid diagram`; an unknown kind shows as stored. */
-    const artifactKind = (kind, t) => (kind === 'html' || kind === 'mermaid' ? t(`artifact.kind.${kind}`) : String(kind ?? ''))
-
-    /** M4.1: the artifacts and feedback a summary row lists (never another revision's). */
-    const artifactsOf = row => (Array.isArray(row?.artifacts) ? row.artifacts.filter(item => typeof item?.id === 'string') : [])
-    const feedbackOf = row => (Array.isArray(row?.feedback) ? row.feedback.filter(item => typeof item?.id === 'string') : [])
-
-    /** One artifact of a revision: kind, title, full ID, author and time; opened, its source as plain text. */
-    function ArtifactItemView({ artifact, open, onToggle, state, t }) {
-      const title = typeof artifact.title === 'string' ? artifact.title : ''
-      const author = typeof artifact.author === 'string' ? artifact.author : ''
-      const at = Number.isFinite(artifact.at) ? artifact.at : null
-      const entry = state.artifacts?.get(artifact.id)
-      return h('li', { className: 'rb-revision rb-artifact', 'data-artifact-id': artifact.id },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('span', { className: 'rb-chip' }, artifactKind(artifact.kind, t)),
-          h('span', { className: 'rb-task-title' }, title),
-          h('span', { className: 'rb-grow' }),
-          h('button', {
-            type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open,
-            'aria-label': open ? t('artifact.hideSource', { title }) : t('artifact.showSource', { title }),
-            onClick: onToggle,
-          }, open ? t('artifact.hideShort') : t('artifact.showShort'))),
-        h('div', { className: 'rb-task-meta' },
-          h('span', { className: 'rb-mono', title: t('artifact.id') }, artifact.id),
-          author === '' ? null : h('span', { className: 'rb-mono rb-caption', title: author }, t('revision.author', { author: shortSession(author) })),
-          at === null ? null : h('span', { className: 'rb-caption', title: new Date(at).toISOString?.() ?? '' }, clockTime(at))),
-        open ? h(RevisionBody, { entry, t }) : null)
-    }
-
-    function ArtifactItem({ artifact, state, controls, t }) {
-      const [open, setOpen] = useState(false)
-      return h(ArtifactItemView, {
-        artifact, open, state, t,
-        onToggle: () => {
-          if (!open) void controls?.loadArtifact?.(artifact.id)
-          setOpen(value => !value)
-        },
-      })
-    }
-
-    /**
-     * M4.1: a revision's artifacts and its feedback (newest first), with the
-     * feedback form. Everything here belongs to this revision only.
-     */
-    function RevisionAttachments({ row, label, state, controls, t }) {
-      const artifacts = artifactsOf(row)
-      const feedback = [...feedbackOf(row)].reverse()
-      const titleOf = id => {
-        const artifact = artifacts.find(item => item.id === id)
-        return artifact === undefined ? String(id).slice(0, 8) : artifact.title
-      }
-      const pending = state.pendingFeedback === row.id
-      const locked = state.pendingFeedback !== null
-      const draft = state.feedbackDrafts?.get(row.id) ?? ''
-      const target = state.feedbackTargets?.get(row.id) ?? ''
-      return h('div', { className: 'rb-revision-open' },
-        h('h5', { className: 'rb-section-title' }, t('artifact.section')),
-        artifacts.length === 0
-          ? h('p', { className: 'rb-caption' }, t('artifact.none'))
-          : h('ul', { className: 'rb-revision-list', 'aria-label': t('artifact.listLabel', { label }) },
-              artifacts.map(artifact => h(ArtifactItem, { key: artifact.id, artifact, state, controls, t }))),
-        h('h5', { className: 'rb-section-title' }, t('revisionFeedback.section')),
-        feedback.length === 0
-          ? h('p', { className: 'rb-caption' }, t('revisionFeedback.none'))
-          : h('ul', { className: 'rb-timeline', 'aria-label': t('revisionFeedback.listLabel', { label }) }, feedback.map(entry => h('li', {
-              key: entry.id, className: 'rb-timeline-row', 'data-feedback-id': entry.id,
-            },
-              h('span', { className: 'rb-mono rb-caption', title: Number.isFinite(entry.at) ? new Date(entry.at).toISOString() : '' }, clockTime(entry.at)),
-              h('span', null, entry.actor === 'human' ? t('actor.human') : String(entry.actor ?? '')),
-              h('span', { className: 'rb-caption' }, typeof entry.artifactId === 'string' ? t('revisionFeedback.about', { title: titleOf(entry.artifactId) }) : ''),
-              h('span', { className: 'rb-timeline-text' }, String(entry.text ?? ''))))),
-        h('form', { className: 'rb-attention-form', onSubmit: (event) => {
-          event?.preventDefault?.()
-          void controls?.sendFeedback?.(row.id)
-        } },
-          artifacts.length === 0 ? null : h('label', { className: 'rb-label' }, t('revisionFeedback.target'),
-            h('select', {
-              className: 'rb-select', value: target, disabled: pending,
-              onChange: (event) => controls?.targetFeedback?.(row.id, String(event.target.value ?? '')),
-            },
-              h('option', { value: '' }, t('revisionFeedback.targetRevision', { label })),
-              artifacts.map(artifact => h('option', { key: artifact.id, value: artifact.id }, `${artifactKind(artifact.kind, t)} · ${artifact.title}`)))),
-          h('textarea', {
-            className: 'rb-input', rows: 2, value: draft, disabled: pending, placeholder: t('revisionFeedback.placeholder'),
-            'aria-label': t('revisionFeedback.label', { label }),
-            onChange: (event) => controls?.draftFeedback?.(row.id, String(event.target.value ?? '')),
-          }),
-          h('div', { className: 'rb-row rb-wrap' },
-            h('button', { type: 'submit', className: 'rb-btn', disabled: locked || draft.trim() === '' },
-              pending ? t('revisionFeedback.sending') : t('revisionFeedback.send', { label })))),
-        h('p', { className: 'rb-caption', role: 'status' }, state.feedbackSent?.get(row.id) === true ? t('revisionFeedback.sent', { label }) : ''),
-        h(ErrorLine, { error: state.feedbackErrors?.get(row.id) ?? null, t }))
-    }
-
-    /**
-     * One revision: label, decision, full ID, author and time; opened, its
-     * content, artifacts and feedback (M4.1), decision history (newest first)
-     * and the decision form.
-     */
-    function RevisionRowView({ row, expanded, onToggle, state, controls, t }) {
-      const pending = state.pending === row.id
-      // Without decision storage there is no version to decide against.
-      const decidable = Number.isSafeInteger(row.decision?.version)
-      const locked = state.pending !== null || !decidable
-      const draft = state.drafts.get(row.id) ?? ''
-      const label = revisionLabel(row, t)
-      const history = Array.isArray(row.decision?.history) ? [...row.decision.history].reverse() : []
-      const decided = state.decided.get(row.id)
-      const author = typeof row.author === 'string' ? row.author : ''
-      const at = Number.isFinite(row.at) ? row.at : null
-      const artifactCount = artifactsOf(row).length
-      const feedbackCount = feedbackOf(row).length
-      return h('li', { className: 'rb-revision', 'data-revision-id': row.id },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('span', { className: 'rb-task-title' }, label),
-          h(DecisionBadge, { row, t }),
-          h('span', { className: 'rb-grow' }),
-          h('button', {
-            type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': expanded,
-            'aria-label': expanded ? t('revision.hide', { label }) : t('revision.show', { label }),
-            onClick: onToggle,
-          }, expanded ? t('revision.hideShort') : t('revision.showShort'))),
-        h('div', { className: 'rb-task-meta' },
-          h('span', { className: 'rb-mono', title: t('revision.id') }, row.id),
-          author === '' ? null : h('span', { className: 'rb-mono rb-caption', title: author }, t('revision.author', { author: shortSession(author) })),
-          at === null ? null : h('span', { className: 'rb-caption', title: new Date(at).toISOString?.() ?? '' }, clockTime(at)),
-          artifactCount === 0 ? null : h('span', { className: 'rb-chip' }, t('artifact.count', { count: artifactCount })),
-          feedbackCount === 0 ? null : h('span', { className: 'rb-chip' }, t('revisionFeedback.count', { count: feedbackCount }))),
-        expanded ? h('div', { className: 'rb-revision-open' },
-          h(RevisionBody, { entry: state.contents.get(row.id), t }),
-          h(RevisionAttachments, { row, label, state, controls, t }),
-          h('h5', { className: 'rb-section-title' }, t('revision.history')),
-          history.length === 0
-            ? h('p', { className: 'rb-caption' }, t('revision.noDecision'))
-            : h('ul', { className: 'rb-timeline' }, history.map(entry => h('li', { key: `d-${entry.version}`, className: 'rb-timeline-row' },
-                h('span', { className: 'rb-mono rb-caption', title: Number.isFinite(entry.at) ? new Date(entry.at).toISOString() : '' }, clockTime(entry.at)),
-                h('span', null, `${t('actor.human')} · ${t(`revision.status.${entry.decision === 'approve' ? 'approve' : 'request-changes'}`)}`),
-                h('span'),
-                h('span', { className: 'rb-timeline-text' }, typeof entry.reason === 'string' && entry.reason !== '' ? entry.reason : t('revision.noReason'))))),
-          h('form', { className: 'rb-attention-form', onSubmit: (event) => {
-            event?.preventDefault?.()
-            void controls?.decide(row.id, 'request-changes')
-          } },
-            h('textarea', {
-              className: 'rb-input', rows: 2, value: draft, disabled: pending, placeholder: t('revision.reasonHint'),
-              'aria-label': t('revision.reasonLabel', { label }),
-              onChange: (event) => controls?.draft(row.id, String(event.target.value ?? '')),
-            }),
-            h('div', { className: 'rb-row rb-wrap' },
-              h('button', {
-                type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked,
-                onClick: () => { void controls?.decide(row.id, 'approve') },
-              }, pending && state.pendingDecision === 'approve' ? t('revision.deciding') : t('revision.approve', { label })),
-              h('button', { type: 'submit', className: 'rb-btn', disabled: locked || draft.trim() === '' },
-                pending && state.pendingDecision === 'request-changes' ? t('revision.deciding') : t('revision.requestChanges', { label })))),
-          h('p', { className: 'rb-caption', role: 'status' }, decided === undefined ? '' : t(`revision.decided.${decided}`, { label })),
-          h(ErrorLine, { error: state.errors.get(row.id) ?? null, t })) : null)
-    }
-
-    function RevisionRow({ row, state, controls, t }) {
-      const [expanded, setExpanded] = useState(false)
-      return h(RevisionRowView, {
-        row, expanded, state, controls, t,
-        onToggle: () => {
-          if (!expanded) void controls?.load(row.id)
-          setExpanded(value => !value)
-        },
-      })
-    }
-
-    /** Revisions never change, so a diff is cached by its two IDs (a few recent pairs). */
-    const DIFF_CACHE = new Map()
-    function cachedDiff(from, to, before, after) {
-      const key = `${from.id}>${to.id}`
-      const hit = DIFF_CACHE.get(key)
-      if (hit !== undefined && hit.before === before && hit.after === after) return hit.ops
-      const ops = lineDiff(before, after)
-      DIFF_CACHE.set(key, { before, after, ops })
-      if (DIFF_CACHE.size > 8) DIFF_CACHE.delete(DIFF_CACHE.keys().next().value)
-      return ops
-    }
-
-    /** The changes from one revision to another of the same type. */
-    function DiffView({ from, to, state, t }) {
-      const before = state.contents.get(from.id)
-      const after = state.contents.get(to.id)
-      if (typeof before?.content !== 'string' || typeof after?.content !== 'string') {
-        const failed = before?.error ?? after?.error
-        return failed === undefined ? h('p', { className: 'rb-caption', role: 'status' }, t('revision.loading')) : h(ErrorLine, { error: failed, t })
-      }
-      const ops = cachedDiff(from, to, before.content, after.content)
-      if (ops === null) return h('p', { className: 'rb-notice' }, t('revision.diffTooLarge'))
-      const added = ops.filter(op => op.kind === 'add').length
-      const removed = ops.filter(op => op.kind === 'del').length
-      const mark = { add: '+', del: '−', same: ' ' }
-      return h('div', { className: 'rb-diff-wrap' },
-        h('p', { className: 'rb-caption', role: 'status' }, added === 0 && removed === 0
-          ? t('revision.diffSame') : t('revision.diffSummary', { added, removed })),
-        h('ol', { className: 'rb-diff', 'aria-label': t('revision.diffLabel', { from: revisionLabel(from, t), to: revisionLabel(to, t) }) },
-          ops.map((op, position) => h('li', { key: `l-${position}`, className: `rb-diff-line rb-diff-${op.kind}` },
-            h('span', { className: 'rb-diff-mark', 'aria-label': t(`revision.diff.${op.kind}`) }, mark[op.kind]),
-            h('span', null, op.text === '' ? ' ' : op.text)))))
-    }
-
-    /** Pick two revisions of one type and show what changed. */
-    function CompareView({ rows, fromId, toId, open, onPick, onToggle, state, t }) {
-      const from = rows.find(row => row.id === fromId) ?? rows.at(-2)
-      const to = rows.find(row => row.id === toId) ?? rows.at(-1)
-      const select = (which, value) => h('label', { className: 'rb-label' }, t(`revision.compare.${which}`),
-        h('select', {
-          className: 'rb-select', value: value.id,
-          onChange: (event) => onPick(which, String(event.target.value ?? '')),
-        }, rows.map(row => h('option', { key: row.id, value: row.id }, `${revisionLabel(row, t)} · ${row.id.slice(0, 8)}`))))
-      return h('div', { className: 'rb-compare' },
-        h('div', { className: 'rb-row rb-wrap', style: { alignItems: 'flex-end' } },
-          select('from', from),
-          select('to', to),
-          h('button', { type: 'button', className: 'rb-btn', 'aria-expanded': open, onClick: () => onToggle(from, to) },
-            open ? t('revision.compare.hide') : t('revision.compare.show'))),
-        open ? (from.id === to.id
-          ? h('p', { className: 'rb-caption' }, t('revision.compare.same'))
-          : h(DiffView, { from, to, state, t })) : null)
-    }
-
-    function CompareBox({ rows, state, controls, t }) {
-      const [pick, setPick] = useState({ from: null, to: null, open: false })
-      return h(CompareView, {
-        rows, state, t, fromId: pick.from, toId: pick.to, open: pick.open,
-        onPick: (which, id) => {
-          void controls?.load(id)
-          setPick(current => ({ ...current, [which]: id }))
-        },
-        onToggle: (from, to) => {
-          if (!pick.open) {
-            void controls?.load(from.id)
-            void controls?.load(to.id)
-          }
-          setPick(current => ({ ...current, from: from.id, to: to.id, open: !current.open }))
-        },
-      })
-    }
-
-    /** A task's revisions of every type: collapsed to a count until opened. */
-    function RevisionSectionView({ groups, open, onToggle, state, controls, t }) {
-      const count = groups.reduce((sum, group) => sum + group.rows.length, 0)
-      const waiting = groups.reduce((sum, group) => sum + group.rows.filter(row => decisionState(row) === 'undecided').length, 0)
-      return h('div', { className: 'rb-revisions' },
-        h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: onToggle },
-          open ? t('revision.sectionHide', { count, waiting }) : t('revision.sectionShow', { count, waiting })),
-        open ? groups.map(group => h('section', { key: group.type, className: 'rb-revision-group', 'aria-label': t(`revision.type.${group.type}`) },
-          h('h4', { className: 'rb-section-title' }, t(`revision.type.${group.type}`)),
-          h('ul', { className: 'rb-revision-list' }, group.rows.map(row => h(RevisionRow, { key: row.id, row, state, controls, t }))),
-          group.rows.length >= 2 ? h(CompareBox, { rows: group.rows, state, controls, t }) : null)) : null,
-        open ? h(ErrorLine, { error: state.loadError, t }) : null)
-    }
-
-    function RevisionSection({ groups, state, controls, t }) {
-      const [open, setOpen] = useState(false)
-      return h(RevisionSectionView, { groups, open, state, controls, t, onToggle: () => setOpen(value => !value) })
-    }
-
     /** Bounds for a rendered agent tree (a damaged payload must not hang the card). */
     const AGENT_MAX_DEPTH = 32
     const AGENT_MAX_ROWS = 200
@@ -735,9 +446,6 @@
                 }))))
           : null))
 
-      const revisions = handlers?.revisions
-      const groups = revisions === undefined ? [] : revisionGroups(revisions.state.list, task.id)
-      if (groups.length > 0) children.push(h(RevisionSection, { key: 'revisions', groups, state: revisions.state, controls: revisions.controls, t }))
       children.push(...qaCardChildren(handlers, task, t)) // M5.1: client/650-qa-reports.js
 
       if (task.status === 'review') {
@@ -754,47 +462,6 @@
       }, children)
     }
 
-    /** An expandable milestone row. */
-    function MilestoneRow({ milestone, index, now, open, disabled, onToggle, handlers, feedbackCount, inboxOpen, onToggleInbox, inbox, t }) {
-      const tasks = Array.isArray(milestone.tasks) ? milestone.tasks : []
-      const done = Number(milestone.progress?.done ?? statusCounts(tasks).done)
-      const total = Number(milestone.progress?.total ?? tasks.length)
-      const label = open ? t('milestones.collapse', { id: milestone.id }) : t('milestones.expand', { id: milestone.id })
-      const bodyId = `rb-milestone-${String(milestone.id).replace(/[^\w-]/g, '_')}`
-      return h('section', { className: 'rb-milestone' },
-        h('button', {
-          type: 'button', className: 'rb-milestone-head', 'aria-expanded': open, 'aria-controls': bodyId,
-          'aria-label': label, title: label, onClick: () => onToggle(milestone.id),
-        },
-        h('span', { className: `rb-caret${open ? ' rb-caret-open' : ''}`, 'aria-hidden': 'true' }, '▸'),
-        h('span', { className: 'rb-grow' },
-          h('span', { className: 'rb-row rb-wrap' },
-            h('span', { className: 'rb-mono rb-caption' }, String(milestone.id)),
-            h('span', { className: 'rb-task-title' }, String(milestone.title ?? ''))),
-          h('span', { className: 'rb-row', style: { marginTop: '4px' } },
-            h(ProgressBar, { done, total, small: true, label: t('milestones.progress', { done, total }) }),
-            h('span', { className: 'rb-caption' }, t('milestones.progress', { done, total })),
-            h(Counts, { tasks, t }))),
-        h('span', { className: 'rb-caption' }, t('milestones.tasks', { count: tasks.length }))),
-        // Every milestone, 100% ones included, has its inbox entry point and pending count.
-        h('div', { className: 'rb-row rb-feedback-entry' },
-          h('button', {
-            type: 'button', className: 'rb-btn', 'aria-expanded': inboxOpen === true,
-            onClick: () => onToggleInbox?.(milestone.id),
-          },
-          t('feedback.entry'),
-          typeof feedbackCount === 'number'
-            ? h('span', { className: 'rb-caption' }, t('feedback.pendingCount', { count: feedbackCount }))
-            : null)),
-        inboxOpen === true && inbox !== null && inbox !== undefined ? h('div', { className: 'rb-milestone-body' }, inbox) : null,
-        open
-          ? h('div', { className: 'rb-milestone-body', id: bodyId },
-              tasks.length === 0
-                ? h('p', { className: 'rb-notice' }, t('milestones.noTasks'))
-                : tasks.map(task => h(TaskCard, { key: task.id, task, milestoneId: String(milestone.id), index, now, disabled, handlers, t })))
-          : null)
-    }
-
     /** ROADMAP.md validation errors (code, message, line). */
     function ErrorsBlock({ errors, t }) {
       const list = Array.isArray(errors) ? errors : []
@@ -809,90 +476,19 @@
           h('span', null, ` — ${String(error?.message ?? '')}`)))))
     }
 
-    /** Ledger state for task IDs ROADMAP.md no longer lists (`orphan-state`). */
-    /** BoardView does not change when just a question or acknowledgment is saved. */
-    const ATTENTION_REFRESH_MS = 5_000
-
-    /**
-     * One project's questions while mounted: polled every
-     * {@link ATTENTION_REFRESH_MS} and re-read on every BoardView. No project
-     * (null) reads nothing.
-     */
-    function useAttention(projectId, view) {
-      const [state, setState] = useState(emptyAttention)
-      const control = useRef(null)
-      useEffect(() => {
-        if (typeof projectId !== 'string' || projectId === '') return undefined
-        const active = createAttention(projectId, setState)
-        control.current = active
-        const timer = setInterval(active.refresh, ATTENTION_REFRESH_MS)
-        return () => {
-          clearInterval(timer)
-          active.dispose()
-          if (control.current === active) control.current = null
-        }
-      }, [projectId])
-      // A new BoardView (including a manual reload or SSE frame) also refreshes attention.
-      useEffect(() => {
-        void control.current?.refresh()
-      }, [projectId, view])
-      return { state, controls: control.current }
-    }
-
-    function AttentionSection({ projectId, view, index, t }) {
-      const { state, controls } = useAttention(projectId, view)
-      return h(AttentionContent, { index, t, state, controls })
-    }
-
-    function AttentionContent({ index, t, state, controls, onChat, inTask = false }) {
+    function AttentionContent({ index, t, onChat, inTask = false }) {
       const blockers = [...index.values()].filter(task => task.status === 'blocked' && !task.removed)
-      if (blockers.length === 0 && state.questions.length === 0 && state.loadError === null) return null
+      if (blockers.length === 0) return null
       const taskLabel = (id) => {
         const title = index.get(id)?.title
         return title ? t('attention.task', { id, title }) : id
       }
-      const paragraph = (text) => h('p', { className: 'rb-attention-text' }, text)
       return h('section', { className: 'rb-card rb-attention', 'aria-label': t('attention.title') },
         h('h3', { className: 'rb-section-title' }, t('attention.title')),
-        h(ErrorLine, { error: state.loadError, t }),
-        state.questions.map(question => {
-          const reply = question.reply
-          const pending = state.pending.has(question.id)
-          const locked = state.pending.size > 0
-          const draft = state.drafts.get(question.id) ?? ''
-          const task = taskLabel(question.taskId)
-          return h('article', { key: question.id, className: 'rb-attention-item' },
-            h('h4', { className: 'rb-section-title' }, `${t('attention.question')} · ${task}`),
-            paragraph(question.text),
-            reply === null ? h('form', { className: 'rb-attention-form', onSubmit: (event) => {
-              event.preventDefault()
-              void controls?.submit(question.id, 'reply')
-            } },
-              h('textarea', { className: 'rb-input', rows: 2, disabled: pending, value: draft,
-                'aria-label': t('attention.replyLabel', { task, question: question.text }),
-                onChange: (event) => controls?.draft(question.id, event.target.value),
-              }),
-              h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: locked || draft.trim() === '' }, t('attention.send')))
-              : paragraph(`${t('attention.saved')} ${reply.text}`),
-            reply !== null && draft !== '' && draft !== reply.text ? h('label', { className: 'rb-attention-form' },
-              t('attention.unsent'), h('textarea', { className: 'rb-input', rows: 2, readOnly: true, value: draft })) : null,
-            h('p', { className: 'rb-attention-text', role: 'status' }, pending ? t('attention.sending')
-              : reply === null ? '' : t(`attention.${reply.status}`)),
-            h('p', { className: 'rb-attention-text', 'aria-live': 'polite', 'aria-atomic': true },
-              question.acknowledgment ? `${t('attention.acknowledgment')} ${question.acknowledgment.text}` : ''),
-            reply?.status === 'failed' ? h('button', { type: 'button', className: 'rb-btn', disabled: locked,
-              onClick: () => { void controls?.submit(question.id, 'retry') },
-            }, t('attention.retry')) : canCheckDelivery(reply) ? h('button', { type: 'button', className: 'rb-btn', disabled: locked,
-               onClick: () => { void controls?.submit(question.id, 'reconcile') },
-             }, t('attention.check')) : null,
-            h(ErrorLine, { error: state.errors.get(question.id) ?? null, t }))
-        }),
-        blockers.map(task => {
-          return h('article', { key: task.id, className: 'rb-attention-item' },
-            h('h4', { className: 'rb-section-title' }, `${t('attention.blocker')} · ${taskLabel(task.id)}`),
-            // Inside the task drawer the user is already in the task, so the no-chat note says only that.
-            inputBadge({ task, onChat, t, noChatKey: inTask ? 'input.noChatHere' : 'input.noChat' }),
-            paragraph(task.blockerReason || t('attention.noReason')))
-        }))
+        blockers.map(task => h('article', { key: task.id, className: 'rb-attention-item' },
+          h('h4', { className: 'rb-section-title' }, `${t('attention.blocker')} · ${taskLabel(task.id)}`),
+          // Inside the task drawer the user is already in the task, so the no-chat note says only that.
+          inputBadge({ task, onChat, t, noChatKey: inTask ? 'input.noChatHere' : 'input.noChat' }),
+          h('p', { className: 'rb-attention-text' }, task.blockerReason || t('attention.noReason')))))
     }
 

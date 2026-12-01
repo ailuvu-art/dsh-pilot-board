@@ -160,9 +160,7 @@ test('the board ships English-only inline copy with no locale directory or dsh-c
 const LINE_LIMIT = 600
 const LEGACY_CAPS = new Map([
   ['src/core/service.mjs', 1343],
-  ['client/630-task-chat.js', 821],
-  ['client/600-components.js', 898],
-  ['client/610-milestone-feedback-ui.js', 832],
+  ['client/630-task-chat.js', 816],
   ['src/core/git.mjs', 687],
 ])
 

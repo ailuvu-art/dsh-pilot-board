@@ -431,131 +431,120 @@
       return state
     }
 
-    const emptyAttention = () => ({ questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null })
-
-    /** Cancel or time out the entire response (including JSON), not just the headers. */
-    function boundedAttentionRequest(path, timeoutMs, options = {}) {
-      const controller = new AbortController()
-      let cancel
-      const stopped = new Promise((_, reject) => {
-        cancel = () => {
-          reject(new BoardError('network', 'Attention request stopped.'))
-          controller.abort()
-        }
+    /** POST a task action and adopt the returned view (the stream confirms it). */
+    function taskRequest(store, taskId, action, body, projectId) {
+      return mutate(store, projectId, `/tasks/${encodeURIComponent(taskId)}/${action}`, {
+        body: { projectId, ...body },
       })
-      const timer = setTimeout(cancel, timeoutMs)
-      const result = Promise.race([stopped, request(path, { ...options, signal: controller.signal })])
-        .finally(() => clearTimeout(timer))
-      return { result, cancel }
     }
 
-    /** The lifetime of one mounted project attention section. */
-    const canCheckDelivery = reply => reply?.status === 'in_progress' || reply?.status === 'uncertain'
-
-    function createAttention(projectId, onChange, timeoutMs = 10_000) {
-      const state = emptyAttention()
-      const unconfirmed = new Map()
-      let active = true
-      let listing = null
-      let mutation = null
-      let submitting = false
-      const publish = () => {
-        if (active) onChange({ ...state, drafts: new Map(state.drafts), pending: new Set(state.pending), errors: new Map(state.errors) })
+    /**
+     * POST /tasks/:id/start. The answer is `{ sessionId, worktree?, branch?,
+     * kickoff }`, not a BoardView, so the store keeps its view (the stream
+     * brings the claim). Reports work like `taskRequest`.
+     * @param {any} store
+     * @param {string} taskId
+     * @param {{ mode: 'new' | 'current', sessionId?: string }} body
+     * @param {string | null} projectId
+     */
+    async function startRequest(store, taskId, body, projectId) {
+      if (store === null || projectId === null || projectId === '') throw new BoardError('missing-project', 'No project selected.')
+      report(store, true)
+      try {
+        return await request(`/tasks/${encodeURIComponent(taskId)}/start`, { method: 'POST', body: { projectId, ...body } })
+      } finally {
+        report(store, false)
       }
+    }
 
-      function stopListing() {
-        const old = listing
-        listing = null
-        old?.cancel()
+    /**
+     * `{ start: true }` from GET /capabilities, kept for the page load. Only a
+     * yes is cached: a no or a failure is asked again on the next mount.
+     */
+    let CAPABILITIES = null
+
+    /** @param {{ refresh?: boolean }} [options] @returns {Promise<{ start: boolean }>} */
+    async function loadCapabilities({ refresh = false } = {}) {
+      if (CAPABILITIES !== null && !refresh) return CAPABILITIES
+      let start = false
+      try {
+        const payload = await request('/capabilities')
+        start = payload?.start === true
+      } catch {
+        start = false
       }
+      CAPABILITIES = start ? { start: true } : null
+      return { start }
+    }
 
-      function refresh() {
-        if (!active || submitting) return
-        if (listing !== null) return listing.done
-        const read = boundedAttentionRequest(`/questions?projectId=${encodeURIComponent(projectId)}`, timeoutMs)
-        listing = read
-        read.done = read.result.then((payload) => {
-          if (listing !== read) return
-          if (!Array.isArray(payload.questions)) throw new BoardError('request', 'Invalid question list.')
-          state.questions = payload.questions
-          for (const { id, reply } of state.questions) {
-            const before = unconfirmed.get(id)
-            if (!before || !reply || (before.action === 'retry' && reply.status === 'failed'
-              && reply.reason === before.reason)) continue
-            unconfirmed.delete(id)
-            if (before.action === 'reply' && reply.text !== before.text) {
-              state.errors.set(id, new BoardError('reply-conflict', 'A different reply was already saved.'))
-              continue
-            }
-            state.errors.delete(id)
-            if (before.action === 'reply' && state.drafts.get(id) === before.text) state.drafts.delete(id)
-          }
-          state.loadError = null
-          publish()
-        }).catch((error) => {
-          if (listing !== read) return
-          state.loadError = error
-          publish()
-        }).finally(() => {
-          if (listing === read) listing = null
-        })
-        return read.done
-      }
+    const START_OPEN_ATTEMPTS = 5
+    const START_OPEN_DELAY_MS = 400
+    const sleep = (ms) => new Promise(resolve => globalThis.setTimeout(resolve, ms))
 
-      function draft(id, text) {
-        if (!active || state.pending.has(id)) return
-        state.drafts.set(id, text)
-        publish()
-      }
-
-      async function submit(id, action) {
-        if (!active || submitting) return
-        const text = state.drafts.get(id) ?? ''
-        const allowed = () => {
-          const question = state.questions.find(item => item.id === id)
-          return action === 'reply' ? question?.reply === null && text.trim() !== ''
-            : action === 'retry' ? question?.reply?.status === 'failed'
-              : action === 'reconcile' && canCheckDelivery(question?.reply)
-        }
-        if (!allowed()) return
-        submitting = true
-        stopListing()
-        const before = state.questions.find(item => item.id === id).reply
-        unconfirmed.delete(id)
-        state.pending.add(id)
-        state.errors.delete(id)
-        publish()
+    /**
+     * Open a session the Host just created: the client may not list it yet, so
+     * `{ ok: false }` is retried up to five attempts, 400 ms apart. Never rejects.
+     * Once `isCancelled()` is true no further attempt is made, and the answer is
+     * `{ ok: false, code: 'cancelled' }`, which callers do not report.
+     * @param {(sessionId: string) => Promise<{ ok: boolean, code?: string }>} openSession
+     * @param {string} sessionId
+     * @param {{ wait?: (ms: number) => Promise<unknown>, isCancelled?: () => boolean }} [options]
+     */
+    async function openWithRetry(openSession, sessionId, { wait = sleep, isCancelled = () => false } = {}) {
+      let result = { ok: false, code: 'open-failed' }
+      for (let attempt = 1; attempt <= START_OPEN_ATTEMPTS; attempt += 1) {
+        if (isCancelled()) return { ok: false, code: 'cancelled' }
         try {
-          mutation = boundedAttentionRequest(`/questions/${encodeURIComponent(id)}/${action}`, timeoutMs, {
-            method: 'POST', body: action === 'reply' ? { projectId, text } : { projectId },
-          })
-          const result = await mutation.result
-          if (!active) return
-          if (result.id !== id || !result.reply) throw new BoardError('request', 'Invalid question reply.')
-          state.questions = state.questions.map(item => item.id === id ? result : item)
-          if (action === 'reply') {
-            if (result.reply.text !== text) throw new BoardError('reply-conflict', 'A different reply was already saved.')
-            state.drafts.delete(id)
-          }
+          result = await openSession(sessionId)
         } catch (error) {
-          if (active) {
-            state.errors.set(id, error)
-            unconfirmed.set(id, action === 'reply' ? { action, text } : { action, reason: before?.reason })
-          }
-        } finally {
-          mutation = null
-          submitting = false
-          state.pending.delete(id)
-          publish()
-          // Also refresh on errors: a response may have been lost after saving.
-          await refresh()
+          result = { ok: false, code: String(error?.message ?? 'open-failed') }
         }
+        if (result?.ok !== false || attempt === START_OPEN_ATTEMPTS) return result
+        await wait(START_OPEN_DELAY_MS)
       }
+      return result
+    }
 
-      return { refresh, draft, submit, dispose: () => {
-        active = false
-        stopListing()
-        mutation?.cancel()
-      } }
+    /** POST /reload: re-read the base branch now. */
+    function reloadProject(store, projectId) {
+      return mutate(store, projectId, '/reload', { body: { projectId } })
+    }
+
+    /** PUT /projects/:projectId/settings. */
+    function saveSettings(store, projectId, settings) {
+      return mutate(store, projectId, `/projects/${encodeURIComponent(projectId)}/settings`, {
+        method: 'PUT',
+        body: settings,
+      })
+    }
+
+    /** GET /projects. */
+    async function loadProjects() {
+      const payload = await request('/projects')
+      return (Array.isArray(payload?.projects) ? payload.projects : []).filter(project => (
+        project !== null && typeof project === 'object' && typeof project.projectId === 'string'
+      ))
+    }
+
+    /** What a surface with no Session and no picked project reads. */
+    const NO_STORE = Object.freeze({
+      key: 'none', sessionId: null, projectId: null, view: null,
+      loadError: new BoardError('missing-session', 'This tab needs a Session to resolve its project.'),
+      streamError: null, connected: false, reconnectDelayMs: null, attached: false,
+    })
+
+    /** The React seat over one store; attaches for the component's lifetime. */
+    function useBoard(store) {
+      const state = useSyncExternalStore(
+        (listener) => store === null ? () => {} : subscribeTo(store, listener),
+        () => store?.snapshot ?? NO_STORE,
+        () => store?.snapshot ?? NO_STORE,
+      )
+      useEffect(() => {
+        if (store === null) return undefined
+        attach(store)
+        return () => detach(store)
+      }, [store])
+      return state
     }
 
