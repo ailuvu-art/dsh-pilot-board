@@ -17,9 +17,9 @@ flowchart TD
   end
   REG[src/features/index.mjs<br/>feature registry]
   subgraph features["src/features/&lt;id&gt;/"]
-    F1[questions]
-    F2[revisions]
-    F3[integration]
+    F1[integration]
+    F2[qa-reports]
+    F3[master]
     F4[...]
   end
   subgraph core["src/core/ (kernel)"]
@@ -78,13 +78,13 @@ Conventional file names inside a feature: `model.mjs` (pure domain logic, no I/O
 
 The registry `src/features/index.mjs` 🔒 lists every feature folder exactly once, **sorted by id**, so parallel branches insert on different lines.
 
-## Client (`client/`) and copy (`locale/src/`)
+## Client (`client/`) and copy (`client/100-copy.js`)
 
-- `client.js` and `locale/<lang>.json` are **generated** 🔒. Never edit them by hand. Run `npm run build`.
+- `client.js` is **generated** 🔒. Never edit it by hand. Run `npm run build`, which concatenates `client/*.js` into `client.js`.
 - `client/NNN-name.js` fragments are concatenated in file-name order inside one factory closure, so a function or `const` is visible to every later fragment. Leave numbering gaps (`610`, `620`, …).
   - New UI for a feature goes in **a new fragment** (for example `client/650-<feature>.js`) placed before `900-registration.js`. Wire it into existing components with as small an edit as possible.
-- Copy lives in `locale/src/<lang>/<file>.json`. 🔒 Every file exists in both `en` and `vi` with the same keys, and a key may appear in only one file.
-  - A new feature puts **all** of its keys (including `error.<code>` texts) in its own `locale/src/<lang>/<feature-id>.json`.
+- The board is English-only. All copy lives in the `COPY` table of `client/100-copy.js` and is read with `t(key, params)` (`{name}` placeholders). There is no other language and no locale package.
+  - A new feature adds its keys (including `error.<code>` texts) to `COPY`, grouped together.
   - Prefer the feature id as the key prefix.
 
 ## Documentation
@@ -103,7 +103,7 @@ No file in `src/`, `client/`, or `index.mjs` may exceed **600 lines**. The legac
 3. Error codes go in `errors.mjs` with `defineErrors`. Routes go in `routes.mjs`. Tools go in `tools.mjs`. Service methods go in `service.mjs` (`extendService`), using only the `Kernel`.
 4. Persistence: a new table belongs in a storage domain spec in `src/domain.mjs` / `src/core/store.mjs`. Keep that edit to one block, and prefer a separate domain for the feature.
 5. Host wiring (`index.mjs`): only when the feature needs a DSH service. Keep it to one block, and pass the result into `ApiDeps`.
-6. UI goes in a new `client/NNN-<id>.js`. Copy goes in `locale/src/{en,vi}/<id>.json`. Run `npm run build`.
+6. UI goes in a new `client/NNN-<id>.js`. Copy goes in `COPY` in `client/100-copy.js`. Run `npm run build`.
 7. Tests go in `tests/unit/<id>*.test.mjs` and/or `tests/host/<id>*.test.mjs`, never appended to a shared giant test file.
 8. Write the spec in `docs/features/<id>.md`.
 9. Run `npm run check` and `npm test`. Both must pass, including `architecture.test.mjs`.
@@ -112,7 +112,7 @@ No file in `src/`, `client/`, or `index.mjs` may exceed **600 lines**. The legac
 
 - Merge `main` into your task branch (or rebase it) **before** `roadmap_submit`, so review and QA see the merged result.
 - Enable conflict memory once per clone: `git config rerere.enabled true`.
-- Conflict in `client.js` or `locale/*.json`: resolve the conflicts in `client/` and `locale/src/` only, run `npm run build`, then stage the rebuilt files. `npm run check` fails while they are stale.
+- Conflict in `client.js`: resolve the conflicts in `client/` only, run `npm run build`, then stage the rebuilt file. `npm run check` fails while they are stale.
 - Keep branches short-lived: one roadmap task per branch.
 
 ## Not yet migrated (next refactors; follow the rules above when you touch them)
@@ -120,7 +120,6 @@ No file in `src/`, `client/`, or `index.mjs` may exceed **600 lines**. The legac
 | Area | Today | Target |
 |---|---|---|
 | `index.mjs` host wiring | Builds each feature service by hand | A per-feature `setup(host)` hook in the descriptor |
-| Kernel `table` port | `kernel.table` lets a feature write a whole project record (questions use it) | A narrow `updateRecord(projectId, fn)` inside `serialize`; move `withQuestion` into the questions feature |
 | `src/core/service.mjs` (1,366 lines) | Integration consent and the human ops still live in the kernel | Move integration state into `features/integration` behind a kernel hook |
 | Client components | `600-components.js`, `630-task-chat.js`, and `610-milestone-feedback-ui.js` are large | UI slot registry (card actions, panels) so features register UI the way they register routes |
 | Big test files | `tests/unit/client.test.mjs`, `tests/host/api.test.mjs` | One test file per feature |

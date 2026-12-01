@@ -20,6 +20,7 @@ Each claimed task card shows a live tree: the claimant agent and nested sub-agen
 - Depends: M1.2
 
 ## M2: Run tasks on the board
+<!-- roadmap-dropped: 2026-12-01 | Superseded by embedded task chat and Needs your input -->
 Keep ideation and roadmap decisions in chat; do day-to-day task work on the board.
 
 For M2–M5, before implementation the task owner, QA reviewer, and human decision-maker agree on scope, success/failure scenarios, and the evidence to collect. QA records each scenario's result and evidence; the human makes the final decision. Package publication is not a dependency for M2.
@@ -67,10 +68,6 @@ For M2–M5, before implementation the task owner, QA reviewer, and human decisi
 ### M5.1: Report QA per criterion and tested commit or build
 - Done when: the reviewer can open supporting evidence from each Pass, Fail, or Not checked result and identify the tested commit/build. Reporting on build B does not overwrite build A or present its evidence as current. Evidence: two-build integration test and GUI captures.
 - Depends: M3.3
-
-### M5.2: Request a fix, review a retest, and accept work
-- Done when: a human sees build A fail, requests a fix, reviews the retest on build B without losing history, and accepts build B against its report. The service rejects acceptance based only on a stale report or by an agent. Evidence: timeline recording and rejected-case API tests.
-- Depends: M5.1
 
 ## M6: Milestone feedback inbox
 

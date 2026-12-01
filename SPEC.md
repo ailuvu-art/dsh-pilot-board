@@ -150,10 +150,8 @@ All tools resolve the project from the calling session's working directory. They
 | `roadmap_submit` | `task_id`, `summary` | Confirmation; tells the agent to wait for review |
 | `roadmap_block` | `task_id`, `reason`, optional `needs_human_input` (boolean) | Confirmation |
 | `roadmap_unblock` | `task_id`, `text?` | Confirmation |
-| `roadmap_submit_revision` | `type` (`spec`\|`plan`), `content` | New revision ID, type, task, author, content length and its read route; never the content |
-| `roadmap_attach_artifact` | `revision_id`, `kind` (`html`\|`mermaid`), `title`, `content` | New artifact ID, the revision it is on, kind, title, length and its read route; never the content (§10.8) |
 
-- Revisions (M3.1) are append-only rows in their own `revisions` table, outside the compactable ledger. The caller must hold the task `in_progress`; author and task come from that claim. Content is stored exactly. Read one with `GET /projects/:projectId/revisions/:revisionId` (lowercase canonical UUID). Since M3.3 a new row also stores `number` (v1, v2 … per task and type, assigned in the project write slot) and `at` (submission ms); M3.1 rows without them stay valid and sort first. The tool result names the version. Codes: `invalid-revision` (400, bad type or blank content), `invalid-revision-id` (400), `unknown-revision` (404, also for another project's revision), `revision-id-collision` (500), `unavailable` (503, no revision storage).
+- QA reports add `roadmap_report_qa` (§10.9). Questions, revisions and artifacts are not agent tools: an agent asks the human with `roadmap_block` and `needs_human_input`, and the conversation happens in the embedded task chat (§8).
 
 - The claim records `sessionId`, worktree path (repository toplevel of the caller), branch (`git branch --show-current`, or `HEAD@<sha7>` when detached), and time.
 - Results are plain text, bounded to `toolResultMaxChars` (config, default 6000), never raw JSON.
@@ -205,13 +203,13 @@ The follow-up is a user message in the session log, so it is reconstructable fro
 - **Task cards**: ID and title, status badge, branch/worktree, claimant session link (opens the session), "updated N minutes ago", dependency chips (grey until done).
 - **Review cards**: summary from `submit`, **Approve** and **Feedback** (text box) buttons.
 - **Actions menu** per card: Release, Reopen (when allowed).
-- **Embedded task chat** (docs/superpowers/specs/2026-11-30-embedded-task-chat-design.md): a Kanban card whose task has linked sessions (`chatSessionIds`) shows a **Chat** action. On the full board the chat opens as a right pane beside the board, with Close (below 900 px wide it covers the board); in the compact sidebar it replaces the board, with **Back**. The pane header shows the task id, title and status, and a session selector when more than one session is linked (latest first, the default). The body is the native DSH conversation of the selected session. A failed or unavailable chat shows a localized error with **Retry** (retains the session again) and **Open in DSH** (opens the session in DSH). Closing the chat returns to the board: the drawer selection and filters survive; the scroll is restored only when the pane hid the board. While the task is in review, the pane header offers **Approve & Merge** (the task has its own branch) or **Approve** (it does not), named with the task id. It uses the drawer's approval flow (§10.6/§10.7): Approve & Merge first shows the same confirmation (branch, base, check command, worktree removal, branch deletion) between the header and the conversation, and Confirm sends the shown `integrationToken` as `confirmation`; Approve without a branch of its own approves at once, as the drawer does. Cancel or Escape inside the confirmation closes only the confirmation and returns focus to the button. The button is unavailable (`aria-disabled`) while any integration runs or the request is in flight, and disappears when the task leaves review. The running step, the last integration outcome and a failed request show in the pane; the conversation stays mounted. Chat text never approves or merges, and the feedback box and revisions stay in the drawer.
+- **Embedded task chat** (docs/superpowers/specs/2026-11-30-embedded-task-chat-design.md): a Kanban card whose task has linked sessions (`chatSessionIds`) shows a **Chat** action. On the full board the chat opens as a right pane beside the board, with Close (below 900 px wide it covers the board); in the compact sidebar it replaces the board, with **Back**. The pane header shows the task id, title and status, and a session selector when more than one session is linked (latest first, the default). The body is the native DSH conversation of the selected session. A failed or unavailable chat shows a localized error with **Retry** (retains the session again) and **Open in DSH** (opens the session in DSH). Closing the chat returns to the board: the drawer selection and filters survive; the scroll is restored only when the pane hid the board. While the task is in review, the pane header offers **Approve & Merge** (the task has its own branch) or **Approve** (it does not), named with the task id. It uses the drawer's approval flow (§10.6/§10.7): Approve & Merge first shows the same confirmation (branch, base, check command, worktree removal, branch deletion) between the header and the conversation, and Confirm sends the shown `integrationToken` as `confirmation`; Approve without a branch of its own approves at once, as the drawer does. Cancel or Escape inside the confirmation closes only the confirmation and returns focus to the button. The button is unavailable (`aria-disabled`) while any integration runs or the request is in flight, and disappears when the task leaves review. The running step, the last integration outcome and a failed request show in the pane; the conversation stays mounted. Chat text never approves or merges, and the feedback box stays in the drawer. The Approve & Merge confirmation also shows the task's latest QA report (verdict, criteria passed, tested commit and build) and warns when the branch HEAD has moved past the tested commit (§10.9).
 - **Needs your input**: a task blocked with `needs_human_input` shows a "Needs your input" text badge on its card, in the attention strip and in its drawer; the badge opens that task's chat, or says there is no chat when none is linked. The badge is never inferred from the blocker text.
 - **Timeline**: per task inside the card, and a project-wide view (newest first, filter by milestone).
 - **Feedback inbox** (§10.2): every milestone row has an inbox entry with its pending count (one `GET /projects/:projectId/feedback` per board view); a `done` task card offers Give feedback with the task pre-filled. Pending/History views, link, close with a reason, create follow-up (prepare, publication instructions, Check publication, Regenerate on collision, Cancel draft). A link forces `POST /reload`. Multi-line done criteria render one line per criterion.
 - **Errors**: validation errors from §4 at the top, with line numbers.
 - **Live update**: the board subscribes to an SSE stream; every mutation pushes a new view. No client polling.
-- Strings come from the `roadmapBoard` locale namespace (`en`, `vi`); colours only from `--dsw-alias-*` tokens.
+- The board is English-only: strings come from the `COPY` table in `client/100-copy.js` (read with `t(key, params)`); colours only from `--dsw-alias-*` tokens.
 
 ## 9. Data model
 
@@ -248,10 +246,8 @@ interface LedgerEvent {
 
 ```ts
 // Active domain dsh_roadmap_board_v2 also holds:
-//   table revisions, key = revision UUID: Revision (§6), immutable
-//   table decisions, key = revision UUID: { revisionId, projectId, taskId, entries: DecisionEntry[] } (§10.3)
-//   table artifacts, key = artifact UUID: Artifact (§10.8), immutable
-//   table revision_feedback, key = feedback UUID: RevisionFeedback (§10.8), append-only
+//   tables revisions, decisions, artifacts, revision_feedback: passive schemas of the retired
+//     M3/M4 features, kept so stored rows stay valid; nothing reads or writes them
 interface FeedbackRecord {         // domain dsh_roadmap_board_feedback_v1, table feedback, key = encoding of [projectId, id]
   id: string
   projectId: string
@@ -346,15 +342,9 @@ Base path `/api/roadmap-board`. Every route first applies `ctx.connection.reques
 | POST | `/projects/:projectId/feedback/:id/resolve` | `{ version, targetTaskId?, reason? }` | `{ feedback: FeedbackItem }` |
 | POST | `/projects/:projectId/feedback/:id/conversion` | `{ version, title, criteria, destinationMilestoneId?, regenerate? }` or `{ version, cancel: true }` | `{ feedback: FeedbackItem, preview: { taskId, baseCommit, markdown, destinationMilestoneId } }`; with `cancel`: `{ state: 'cancelled' \| 'linked', feedback: FeedbackItem }` |
 | POST | `/projects/:projectId/feedback/:id/reconcile` | `{}` | `{ state: 'linked' \| 'awaiting-publication' \| 'conflict', feedback: FeedbackItem, conflict?: { kind, message, marker?, likelySame? } }` |
-| GET | `/projects/:projectId/revisions[?taskId=]` | — | `{ revisions: RevisionSummary[] }` (§10.4) |
-| GET | `/projects/:projectId/revisions/:revisionId` | — | `Revision` (§6) |
-| GET | `/projects/:projectId/revisions/:revisionId/decision` | — | `DecisionView` (§10.3) |
-| POST | `/projects/:projectId/revisions/:revisionId/decision` | `{ decision: 'approve' \| 'request-changes', reason?, expectedVersion }` | `DecisionView` (§10.3) |
 | GET | `/projects/:projectId/models` | — | `{ models }` (§10.7) |
 | PUT | `/projects/:projectId/agents/:name/model` | `{ selection }` | `{ agent: AgentView }` (§10.7) |
-| GET | `/projects/:projectId/revisions/:revisionId/feedback` | — | `{ feedback: RevisionFeedback[] }` (§10.8) |
-| POST | `/projects/:projectId/revisions/:revisionId/feedback` | `{ text, artifactId? }` | 201 `{ feedback: RevisionFeedback }` (§10.8) |
-| GET | `/projects/:projectId/artifacts/:artifactId` | — | `Artifact` (§10.8) |
+| GET | `/projects/:projectId/qa-reports[?taskId=]` | — | `{ reports }`; with `taskId` also `branchHead: string \| null` (§10.9) |
 
 Errors: `{ code, message }` with the codes from §6 plus `unknown-project` (404), `integration-running` (409, another task of the project is being merged), `integration-confirmation-required` (409, missing or stale snapshot token), and `not-integrable` (409, merge of a task without its own branch, or no integrator on the Host). An error may carry extra fields (`feedback-conflict` adds `feedback`).
 
@@ -393,20 +383,11 @@ Post-acceptance feedback (docs/superpowers/specs/2026-11-28-milestone-feedback-d
 
 ### 10.3 Decisions on revisions
 
-A human decision (M3.2, docs/superpowers/specs/2026-11-28-revision-decisions-design.md) names one exact revision ID; nothing resolves "the latest revision", so approving v1 never approves v2. Decisions live in their own `decisions` table keyed by revision ID; the revision row stays immutable. The actor is the board actor `human`, never a payload field.
-
-- `decision` is `approve` or `request-changes`. `request-changes` needs a nonblank `reason` (stored exactly); `approve` takes an optional one (blank → `null`). A reason is at most 10,000 characters.
-- `expectedVersion` is required: the decision version the caller's view showed (0 when undecided). It is compared under the project write slot; a mismatch is `stale-decision` (409, body adds `currentVersion`) and writes nothing. Of two decisions on the same version exactly one wins.
-- A newer decision appends to the history. `DecisionView` = `{ revisionId, projectId, taskId, version, current: { version, decision, reason, actor, at } | null, history }`; an undecided revision is version 0 with `current: null`.
-- Codes: `invalid-revision-id` (400), `unknown-revision` (404, also another project's revision), `invalid-decision` (400, bad `decision`, `expectedVersion` or reason type/length), `decision-reason-required` (400), `stale-decision` (409), `unavailable` (503, no decision storage). Other methods → 405 `Allow: GET, POST`.
+Retired: M3 and M4 were dropped (embedded task chat and Needs your input replace them). The routes and tools are gone; only passive storage schemas remain (§9).
 
 ### 10.4 Reviewing revisions on the board
 
-M3.3 (docs/superpowers/specs/2026-11-28-revision-review-board-design.md). `RevisionSummary` = the revision without `content`, plus `version` (its 1-based position among the task's revisions of that type, ordered by `number`, `at`, ID), `length` (characters) and `decision` (the `DecisionView`, or `null` without decision storage). The list is sorted by task, then type (the order of the `roadmap_submit_revision` type enum), then version. Codes: `unknown-project` (404), `unavailable` (503, no revision storage); other methods 405 `Allow: GET`.
-
-- Storing a revision or recording a decision republishes the project's current BoardView, so an open board re-reads the list.
-- A task card with revisions shows a collapsed section with the count and how many await a decision. Each revision shows its type and version, full ID, author, time and current decision; opened, its content (plain text), its decision history (newest first, with reasons) and the decision form: one reason box, Approve (reason optional) and Request changes (needs a reason). A decision carries the version the row showed; `stale-decision` shows a notice, keeps the reason draft and re-reads the list.
-- Compare: for a type with two or more revisions, pick two (default previous → latest) for a line diff; very large inputs show a notice instead.
+Retired: M3 and M4 were dropped (embedded task chat and Needs your input replace them). The routes and tools are gone; only passive storage schemas remain (§9).
 
 ### 10.5 Agent activity on task cards
 
@@ -451,17 +432,11 @@ M7.1 (docs/superpowers/specs/2026-11-28-agent-directory-design.md §2–§3). Fi
 
 ### 10.8 Artifacts and feedback on a revision
 
-M4.1 (docs/superpowers/specs/2026-11-29-revision-artifacts-design.md). Both name exactly one revision ID; publishing a newer revision never moves, copies or hides them.
-
-- `Artifact` = `{ id, projectId, taskId, revisionId, kind: 'html'|'mermaid', title, content, author, at }`, attached with `roadmap_attach_artifact` by the session holding that revision's task `in_progress`. Title: one nonblank line ≤ 200 characters; content: nonblank, ≤ 200,000 characters. Immutable. Codes: `invalid-artifact` (400), `invalid-revision-id` (400), `unknown-revision` (404), `not-claim-holder` (403, no in-progress claim or another task's revision), `unavailable` (503).
-- `RevisionFeedback` = `{ id, projectId, taskId, revisionId, artifactId: string|null, text, actor, at }`, posted by the board (actor `human`, never a payload field). Text nonblank ≤ 10,000 characters; `artifactId` must be an artifact of the same revision. Append-only. Codes: `invalid-feedback` (400), `invalid-artifact-id` (400), `unknown-artifact` (404, also an artifact of another revision), `unknown-revision` (404), `unavailable` (503). Other methods 405 `Allow: GET, POST`.
-- `GET /artifacts/:artifactId`: `invalid-artifact-id` (400), `unknown-artifact` (404, also another project's), `unavailable` (503); other methods 405 `Allow: GET`.
-- `RevisionSummary` (§10.4) also carries `artifacts` (each without `content`, plus `length`) and `feedback`, each oldest first; `[]` without their storage. Attaching or posting feedback republishes the BoardView.
-- Board: an opened revision lists its artifacts (kind, title, full ID, author, time; **Show source** as plain text — previews are M4.2/M4.3) and its feedback (newest first, with the artifact it is about) and a feedback form with a target select (the revision or one of its artifacts). The collapsed row shows the artifact and feedback counts.
+Retired: M3 and M4 were dropped (embedded task chat and Needs your input replace them). The routes and tools are gone; only passive storage schemas remain (§9).
 
 ### 10.9 QA reports per criterion and tested commit
 
-See [docs/features/qa-reports.md](docs/features/qa-reports.md) (M5.1: `roadmap_report_qa`, `GET /projects/:projectId/qa-reports`, `/qa-evidence/:evidenceId`).
+See [docs/features/qa-reports.md](docs/features/qa-reports.md) (M5.1: `roadmap_report_qa`, `GET /projects/:projectId/qa-reports` — with `?taskId=` it also answers `branchHead`, the full sha of the task branch or `null` — and `/qa-evidence/:evidenceId`).
 
 ### 10.10 Master agent
 
@@ -515,12 +490,12 @@ src/core/                    kernel: never imports a feature
   http.mjs, routes.mjs, sse.mjs     router + request helpers, core routes, live stream
   tool-kit.mjs, tools.mjs           tool helpers, core roadmap_* tools
 src/features/<id>/           one folder per feature: index.mjs descriptor (+ routes, tools, service, errors)
-  activity, agents, integration, milestone-feedback, questions, revisions, start
+  activity, agents, integration, master, milestone-feedback, qa-reports, start
 src/features/index.mjs       feature registry (sorted)
 src/service.mjs, api.mjs, tools.mjs, domain.mjs   composition roots
 client/NNN-*.js              board client fragments, concatenated in name order
-locale/src/<lang>/*.json     copy fragments
-client.js, locale/<lang>.json   GENERATED by `npm run build`; never edit by hand
+client/100-copy.js           English UI copy (`COPY` + `t(key, params)`)
+client.js                    GENERATED by `npm run build`; never edit by hand
 scripts/build.mjs            the build and its `--check`
 cordis.patch.yml, package.json, icon.svg, README.md
 tests/unit, tests/host       node --test; tests/unit/architecture.test.mjs guards the structure
@@ -535,7 +510,7 @@ tests/unit, tests/host       node --test; tests/unit/architecture.test.mjs guard
 | S2 | Service + store + `roadmap_*` tools | an agent in two worktrees can claim different tasks; a second claim on the same task fails |
 | S3 | HTTP/SSE + board tab | progress and timeline update live while an agent works |
 | S4 | Review flow: approve, feedback delivery, release, reopen, auto-release | feedback reaches the agent session; an errored turn releases its claim |
-| S5 | README, `vi` locale, packaging | install from a clean profile works |
+| S5 | README, packaging | install from a clean profile works |
 
 ## 15. Decisions log
 
