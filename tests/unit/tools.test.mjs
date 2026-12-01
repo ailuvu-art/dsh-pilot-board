@@ -42,14 +42,14 @@ function fakeGit() {
 }
 
 /**
- * @param {{ config?: object, cwd?: string, deliverFeedback?: Function, agents?: object|null }} [options]
+ * @param {{ config?: object, cwd?: string, deliverFeedback?: Function }} [options]
  */
-function setup({ config = {}, cwd = WT_A, deliverFeedback, agents = null } = {}) {
+function setup({ config = {}, cwd = WT_A, deliverFeedback } = {}) {
   const table = memoryTable()
   const resolved = resolveConfig(config)
   table.put(REPO.projectId, newProjectRecord({ ...REPO, baseBranch: 'main', roadmapPath: 'ROADMAP.md' }, 1))
   const service = createRoadmapService({ table, config: resolved, git: fakeGit(), deliverFeedback })
-  const tools = createTools({ service, config: resolved, cwdOf: () => cwd, agents })
+  const tools = createTools({ service, config: resolved, cwdOf: () => cwd })
   const tool = (name) => {
     const found = tools.find((entry) => entry.name === name)
     assert.ok(found, `no tool ${name}`)

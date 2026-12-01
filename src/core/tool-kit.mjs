@@ -149,9 +149,12 @@ export function createToolKit({ service, config, cwdOf, rosterText = null }) {
     }
     if (roster === '') return clampText(text, max)
     // The roster is the useful part: give it the room first, then the board text.
+    // `clampText` treats a non-positive limit as "no limit", so omit a zero room.
     const room = Math.max(0, max - 2)
     const shown = clampText(roster, room)
-    return `${clampText(text, Math.max(0, room - shown.length))}\n\n${shown}`
+    const bodyRoom = room - shown.length
+    if (bodyRoom <= 0) return shown
+    return `${clampText(text, bodyRoom)}\n\n${shown}`
   }
 
   return { service, run, requireString, output, appendRoster }

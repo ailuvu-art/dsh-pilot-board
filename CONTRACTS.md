@@ -156,7 +156,7 @@ export function markDelegated(activity, agentOf) → Activity   // delegated: bo
 // registry.mjs — the subagents the board started, by child session
 export function createDelegationRegistry({ listDelegations, putDelegation }, { onChange?, log? }) → {
   record(row) ; delegationOf(childSessionId) → string|null|undefined   // delegated | ad hoc | not loaded yet
-  agentOf(childSessionId) ; load() ; isLoaded()
+  agentOf(childSessionId) ; load() ; isLoaded() ; isFailed()
 }
 
 // spawner.mjs — DSH `subagents` adapter

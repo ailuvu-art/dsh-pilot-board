@@ -1,6 +1,6 @@
 /** The agent service parts delegation consumes (M7.3): roster and checked resolution. */
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, test } from 'node:test'
@@ -45,13 +45,13 @@ function fakeModels({ catalog = CATALOG, defaultRoute = { provider: 'omni', mode
 }
 async function mapped(models = fakeModels()) {
   const mappings = agentTables({ mappings: memoryTable(), delegations: memoryTable() })
-  const { agents } = await setup({ mappings, models, now: () => 42 })
+  const { root, agents } = await setup({ mappings, models, now: () => 42 })
   await agents.create('p1', REVIEWER)
-  return { agents, mappings, models }
+  return { root, agents, mappings, models }
 }
 
 test('roster lists ready agents; resolveForDelegation refuses unknown, unassigned and unavailable agents', async () => {
-  const { agents, models } = await mapped()
+  const { root, agents, models } = await mapped()
   await agents.create('p1', { name: 'qa', description: 'Checks.', body: 'Check.' })
   await agents.setModel('p1', 'reviewer', { selection: { kind: 'route', provider: 'omni', model: 'codex' } })
   assert.deepEqual(await agents.roster('p1'), [{ name: 'reviewer', description: 'Reviews diffs.', route: { provider: 'omni', model: 'codex' } }])
@@ -61,6 +61,8 @@ test('roster lists ready agents; resolveForDelegation refuses unknown, unassigne
   await assert.rejects(agents.resolveForDelegation('p1', 'nobody'), code('agent-not-found'))
   await assert.rejects(agents.resolveForDelegation('p1', '../x'), code('agent-not-found'))
   await assert.rejects(agents.resolveForDelegation('p1', 'qa'), code('model-not-assigned'))
+  await writeFile(path.join(root, '.agent/agents/bad.md'), 'not an agent file\n')
+  await assert.rejects(agents.resolveForDelegation('p1', 'bad'), error => code('agent-invalid')(error) && /invalid/.test(error.message))
   models.state.refuse.set('omni/codex', 'quota exhausted')
   await assert.rejects(agents.resolveForDelegation('p1', 'reviewer'), error => code('model-unavailable')(error) && /quota exhausted/.test(error.message))
   assert.deepEqual(await agents.roster('p1'), [])

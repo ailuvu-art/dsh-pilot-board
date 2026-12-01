@@ -139,7 +139,9 @@ test('host: a claimed main session delegates to two mapped agents in the worktre
   assert.match(await call('roadmap_delegate', { agent: 'nobody', assignment: 'x' }, 's1'), /^Error agent-not-found:[\s\S]*- reviewer — Reviews diffs\. \(p\/m\)/)
   assert.match(await call('roadmap_delegate', { agent: 'qa', assignment: 'x' }, 's1'), /^Error model-not-assigned:/)
   f.services.llm.refuse = 'm'
-  assert.match(await call('roadmap_delegate', { agent: 'reviewer', assignment: 'x' }, 's1'), /^Error model-unavailable:[\s\S]*quota exhausted/)
+  const unavailable = await call('roadmap_delegate', { agent: 'reviewer', assignment: 'x' }, 's1')
+  assert.match(unavailable, /^Error model-unavailable:[\s\S]*quota exhausted/)
+  assert.match(unavailable, /No project agent is ready for delegation/, 'the refusal names why no roster remains')
   assert.equal(f.starts.length, 2, 'no child starts on a refusal')
 
   const after = await json('/view?sessionId=s1')

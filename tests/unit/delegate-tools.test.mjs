@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { resolveConfig } from '../../src/core/config.mjs'
 import { createRoadmapService } from '../../src/service.mjs'
 import { memoryTable, newProjectRecord } from '../../src/core/store.mjs'
+import { createToolKit } from '../../src/core/tool-kit.mjs'
 import { createTools } from '../../src/tools.mjs'
 
 const ROADMAP = `# Roadmap: Demo project
@@ -64,4 +65,16 @@ test('a roster read failure is said in the tool result', async () => {
   const exec = { agent: { session: { header: { id: 'sess-a' } } } }
   const claim = await tools.find(entry => entry.name === 'roadmap_claim').execute({ task_id: 'M1.1' }, exec)
   assert.match(claim, /Project agents could not be read \(catalog offline\)/)
+})
+
+test('appendRoster keeps the whole result within toolResultMaxChars', async () => {
+  const config = resolveConfig({ toolResultMaxChars: 500 })
+  const kit = createToolKit({ service: {}, config, cwdOf: () => WT, rosterText: async () => `R${'x'.repeat(400)}` })
+  const text = await kit.appendRoster('B'.repeat(2000), REPO.projectId)
+  assert.ok(text.length <= 500, `result ${text.length} > 500`)
+  assert.match(text, /Rxxxx/, 'the roster is kept')
+
+  const huge = createToolKit({ service: {}, config, cwdOf: () => WT, rosterText: async () => 'R'.repeat(5000) })
+  const bounded = await huge.appendRoster('B'.repeat(5000), REPO.projectId)
+  assert.ok(bounded.length <= 500, `result ${bounded.length} > 500`)
 })
