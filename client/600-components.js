@@ -297,6 +297,9 @@
       canOpen
         ? h('button', { type: 'button', className: 'rb-btn rb-btn-link rb-agent-name', title: t('activity.open', { name }), onClick: open }, name)
         : h('span', { className: 'rb-agent-name', title: node.sessionId }, name),
+      node.delegated === false
+        ? h('span', { className: 'rb-caption rb-agent-adhoc', title: t('activity.adHocHint') }, t('activity.adHoc'))
+        : null,
       model === null ? null : h('span', { className: 'rb-mono rb-caption rb-agent-model', title: model }, model),
       preset === null ? null : h('span', { className: 'rb-caption' }, t('activity.preset', { preset })),
       h('span', { className: 'rb-grow' }),

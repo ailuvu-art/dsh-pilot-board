@@ -83,7 +83,7 @@ test('host boot: tools in two worktrees share one board; HTTP approve; auto-rele
   t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
   const f = fakeCtx({ s1: r.main, s2: r.wt })
   assert.equal(await apply(f.ctx, {}), undefined, 'Cordis rejects non-function apply results')
-  assert.deepEqual([...f.tools.keys()].sort(), ['master_activity', 'master_board_status', 'master_list_agents', 'master_message_session', 'master_propose_agent_remove', 'master_propose_agent_upsert', 'master_propose_milestone_add', 'master_propose_milestone_drop', 'master_propose_milestone_restore', 'master_propose_model_map', 'master_stop_session', 'roadmap_block', 'roadmap_claim', 'roadmap_note', 'roadmap_report_qa', 'roadmap_status', 'roadmap_submit', 'roadmap_unblock'])
+  assert.deepEqual([...f.tools.keys()].sort(), ['master_activity', 'master_board_status', 'master_list_agents', 'master_message_session', 'master_propose_agent_remove', 'master_propose_agent_upsert', 'master_propose_milestone_add', 'master_propose_milestone_drop', 'master_propose_milestone_restore', 'master_propose_model_map', 'master_stop_session', 'roadmap_block', 'roadmap_claim', 'roadmap_delegate', 'roadmap_note', 'roadmap_report_qa', 'roadmap_status', 'roadmap_submit', 'roadmap_unblock'])
   const call = (name, args, id) => f.tools.get(name).execute(args, f.exec(id))
   assert.match(await call('roadmap_claim', { task_id: 'M1.1' }, 's1'), /^Claimed M1\.1/)
   assert.match(await call('roadmap_claim', { task_id: 'M1.1' }, 's2'), /already-claimed/)
@@ -253,7 +253,7 @@ test('host boot: claimed tasks carry the live agent tree on /view and the SSE st
   await until(() => activity()?.children?.[0]?.name === 'impl-1')
   assert.deepEqual(activity(), {
     sessionId: 's1', name: 'main', preset: 'default', state: 'idle',
-    children: [{ sessionId: 'c1', name: 'impl-1', provider: 'p', model: 'm', effort: 'high', state: 'idle', children: [] }],
+    children: [{ sessionId: 'c1', name: 'impl-1', provider: 'p', model: 'm', effort: 'high', state: 'idle', delegated: false, children: [] }],
   })
   f.handlers['session/event']({ header: child }, { type: 'turn/start', data: { turn: 1 } })
   await until(() => activity()?.children?.[0]?.state === 'working')

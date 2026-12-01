@@ -2607,6 +2607,24 @@ test('no tree renders without activity, and a malformed tree degrades to what is
   assert.deepEqual(rows.map(row => row.props['data-state']), ['idle', 'idle'])
 })
 
+test('a delegated subagent shows its agent name and model; an ad hoc subagent is labelled ad hoc once', () => {
+  const tree = activityCard({
+    view: activityView({
+      sessionId: 'sess-main', name: 'main', provider: 'anthropic', model: 'claude', state: 'working',
+      children: [
+        { sessionId: 'sess-review', name: 'reviewer', provider: 'omni', model: 'codex', state: 'working', delegated: true, agent: 'reviewer', children: [] },
+        { sessionId: 'sess-explore', name: 'explore', state: 'idle', delegated: false, children: [] },
+      ],
+    }),
+  })
+  const rows = agentRows(tree)
+  assert.match(textOf(rows[1]), /reviewer/)
+  assert.match(textOf(rows[1]), /omni\/codex/)
+  assert.doesNotMatch(textOf(rows[1]), /ad hoc/)
+  assert.match(textOf(rows[2]), /ad hoc/)
+  assert.equal((textOf(tree).match(/ad hoc/g) ?? []).length, 1, 'the root is never labelled')
+})
+
 /* ── project agents (spec 2026-11-28-agent-directory §3) ─────────────────── */
 
 const AGENT_ROWS = [

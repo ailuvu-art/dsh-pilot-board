@@ -165,7 +165,7 @@ function findTask(view, taskId) {
  * @param {import('./tool-kit.mjs').ToolKit} kit
  * @returns {import('./tool-kit.mjs').ToolDefinition[]}
  */
-export function tools({ service, run, requireString, output }) {
+export function tools({ service, run, requireString, output, appendRoster }) {
   return [
     {
       name: 'roadmap_status',
@@ -189,7 +189,9 @@ export function tools({ service, run, requireString, output }) {
       async execute(args, exec) {
         return run(exec, async ({ sessionId, cwd }) => {
           const result = await service.status({ sessionId, cwd, milestoneId: args?.milestone_id })
-          return renderStatus(result)
+          const text = renderStatus(result)
+          // A claimant gets the roster again, so a lost kickoff can be recovered.
+          return result.ownTaskId === null ? text : appendRoster(text, result.view.project.projectId)
         })
       },
     },
@@ -214,7 +216,7 @@ export function tools({ service, run, requireString, output }) {
       async execute(args, exec) {
         return run(exec, async ({ sessionId, cwd }) => {
           const result = await service.claim({ sessionId, cwd, taskId: requireString(args?.task_id, 'task_id') })
-          return renderClaim(result)
+          return appendRoster(renderClaim(result), result.view.project.projectId)
         })
       },
     },

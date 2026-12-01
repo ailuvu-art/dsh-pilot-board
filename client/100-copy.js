@@ -12,6 +12,8 @@
       'activity.idle': 'idle',
       'activity.preset': 'preset: {preset}',
       'activity.open': 'Open session {name}',
+      'activity.adHoc': 'ad hoc',
+      'activity.adHocHint': 'Started without roadmap_delegate; its model is not the board\'s mapping.',
       'actor.agent': 'Agent',
       'actor.human': 'Human',
       'actor.system': 'System',

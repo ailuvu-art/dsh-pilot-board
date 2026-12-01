@@ -42,14 +42,14 @@ function fakeGit() {
 }
 
 /**
- * @param {{ config?: object, cwd?: string, deliverFeedback?: Function }} [options]
+ * @param {{ config?: object, cwd?: string, deliverFeedback?: Function, agents?: object|null }} [options]
  */
-function setup({ config = {}, cwd = WT_A, deliverFeedback } = {}) {
+function setup({ config = {}, cwd = WT_A, deliverFeedback, agents = null } = {}) {
   const table = memoryTable()
   const resolved = resolveConfig(config)
   table.put(REPO.projectId, newProjectRecord({ ...REPO, baseBranch: 'main', roadmapPath: 'ROADMAP.md' }, 1))
   const service = createRoadmapService({ table, config: resolved, git: fakeGit(), deliverFeedback })
-  const tools = createTools({ service, config: resolved, cwdOf: () => cwd })
+  const tools = createTools({ service, config: resolved, cwdOf: () => cwd, agents })
   const tool = (name) => {
     const found = tools.find((entry) => entry.name === name)
     assert.ok(found, `no tool ${name}`)
@@ -62,11 +62,13 @@ function setup({ config = {}, cwd = WT_A, deliverFeedback } = {}) {
 
 // ── shape ──────────────────────────────────────────────────────────────────
 
-test('eighteen tools with the documented shape', () => {
+test('nineteen tools with the documented shape', () => {
   const { tools } = setup()
   assert.deepEqual(tools.map((tool) => tool.name), [
     // Core tools first, then each feature's tools in registry order (src/features/index.mjs).
-    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock', 'master_board_status', 'master_activity', 'master_list_agents', 'master_propose_milestone_add', 'master_propose_milestone_drop', 'master_propose_milestone_restore', 'master_propose_agent_upsert', 'master_propose_agent_remove', 'master_propose_model_map', 'master_message_session', 'master_stop_session', 'roadmap_report_qa',
+    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock',
+    'roadmap_delegate',
+    'master_board_status', 'master_activity', 'master_list_agents', 'master_propose_milestone_add', 'master_propose_milestone_drop', 'master_propose_milestone_restore', 'master_propose_agent_upsert', 'master_propose_agent_remove', 'master_propose_model_map', 'master_message_session', 'master_stop_session', 'roadmap_report_qa',
   ])
   for (const tool of tools) {
     assert.equal(typeof tool.description, 'string')
@@ -188,6 +190,17 @@ test('a claim result shows earlier feedback kept by an undeliverable review', as
   await service.feedback({ projectId: REPO.projectId, taskId: 'M1.1', text: 'Rename the job to build.' })
   const again = await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec('sess-b'))
   assert.match(again, /Earlier review feedback on this task \(1\) — address all of it:\n {2}1\. Rename the job to build\./)
+})
+
+test('a claimant gets the agent roster in roadmap_claim and roadmap_status; other sessions do not', async () => {
+  const roster = [{ name: 'reviewer', description: 'Reviews diffs.', route: { provider: 'omni', model: 'codex' } }]
+  const { tool, exec } = setup({ agents: { roster: async () => roster } })
+  const claim = await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec('sess-a'))
+  assert.match(claim, /^Claimed M1\.1[\s\S]*Project agents — delegate with roadmap_delegate[\s\S]*- reviewer — Reviews diffs\. \(omni\/codex\)$/)
+  const mine = await tool('roadmap_status').execute({}, exec('sess-a'))
+  assert.match(mine, /\(yours\)[\s\S]*Project agents — delegate with roadmap_delegate[\s\S]*- reviewer — Reviews diffs\. \(omni\/codex\)$/)
+  const other = await tool('roadmap_status').execute({}, exec('sess-b'))
+  assert.doesNotMatch(other, /Project agents/)
 })
 
 test('note / submit / block / unblock confirm and tell the agent to wait for review', async () => {

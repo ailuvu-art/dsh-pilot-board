@@ -23,11 +23,13 @@ function feedbackItem(text, index) {
 /**
  * The kickoff sent to the session after a successful claim. Earlier review
  * feedback (from `service.claim`) is listed so a re-claimed task is not blind
- * to it, as `roadmap_claim` does.
+ * to it, as `roadmap_claim` does. `agentsText` is the project-agent roster
+ * (M7.3), placed before the closing rule.
  * @param {{ id: string, title: string, description?: string|null, doneWhen?: string|null }} task
  * @param {string[]} [feedback]
+ * @param {string|null} [agentsText]
  */
-export function kickoffMessage(task, feedback = []) {
+export function kickoffMessage(task, feedback = [], agentsText = null) {
   const text = (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : '—')
   const items = Array.isArray(feedback) ? feedback : []
   return [
@@ -37,6 +39,7 @@ export function kickoffMessage(task, feedback = []) {
     ...(items.length > 0
       ? [`Earlier review feedback on this task (${items.length}) — address all of it:`, ...items.map(feedbackItem)]
       : []),
+    ...(typeof agentsText === 'string' && agentsText !== '' ? [agentsText] : []),
     'Follow AGENTS.md: code → code review → QA loop; call roadmap_submit only after QA approves. Record each gate with roadmap_note.',
   ].join('\n')
 }
@@ -56,9 +59,9 @@ function afterWorktree(error, worktree, sessionId) {
 }
 
 /**
- * @param {{ service: any, git: any, sessions: any, gitOptions?: object }} deps
+ * @param {{ service: any, git: any, sessions: any, gitOptions?: object, rosterText?: ((projectId: string) => Promise<string>) | null }} deps
  */
-export function createStarter({ service, git, sessions, gitOptions = {} }) {
+export function createStarter({ service, git, sessions, gitOptions = {}, rosterText = null }) {
   return {
     async start({ projectId, taskId, mode, sessionId }) {
       if (sessions?.available?.() !== true) throw new RoadmapError('start-unavailable', 'Starting a session needs the DSH session controller.', 503)
@@ -77,7 +80,7 @@ export function createStarter({ service, git, sessions, gitOptions = {} }) {
         }
         const { task } = await service.checkClaimable({ projectId, taskId, sessionId })
         const { feedback } = await service.claim({ sessionId, cwd, taskId })
-        return { sessionId, kickoff: await deliver(sessionId, task, feedback) }
+        return { sessionId, kickoff: await deliver(sessionId, task, feedback, projectId) }
       }
       const { task, record } = await service.checkClaimable({ projectId, taskId })
       const target = git.worktreeTarget({ commonDir: record.commonDir, repoName: record.repoName, taskId, title: task.title })
@@ -92,14 +95,25 @@ export function createStarter({ service, git, sessions, gitOptions = {} }) {
       } catch (error) {
         throw afterWorktree(error, created.path, newSession)
       }
-      return { sessionId: newSession, worktree: created.path, branch: created.branch, kickoff: await deliver(newSession, task, feedback) }
+      return { sessionId: newSession, worktree: created.path, branch: created.branch, kickoff: await deliver(newSession, task, feedback, projectId) }
     },
   }
 
-  /** @param {string} id @param {any} task @param {unknown} feedback earlier review feedback from the claim */
-  async function deliver(id, task, feedback) {
+  /** The roster as kickoff text; a failure is said, never fatal to the kickoff. @param {string} projectId */
+  async function agentsTextFor(projectId) {
+    if (typeof rosterText !== 'function') return null
     try {
-      const result = await sessions.deliver(id, kickoffMessage(task, Array.isArray(feedback) ? feedback : []))
+      return String(await rosterText(projectId) ?? '')
+    } catch (error) {
+      return `Project agents could not be read (${String(error?.code ?? error?.message ?? error)}); do the work yourself or ask the human.`
+    }
+  }
+
+  /** @param {string} id @param {any} task @param {unknown} feedback earlier review feedback from the claim @param {string} projectId */
+  async function deliver(id, task, feedback, projectId) {
+    try {
+      const message = kickoffMessage(task, Array.isArray(feedback) ? feedback : [], await agentsTextFor(projectId))
+      const result = await sessions.deliver(id, message)
       return result?.ok === true ? { ok: true } : { ok: false, code: String(result?.code ?? 'unknown') }
     } catch (error) {
       return { ok: false, code: String(error?.code ?? error?.message ?? 'delivery-error') }

@@ -19,6 +19,8 @@
  *   session + cwd from the execution, errors as text, output bounded
  * @property {(value: unknown, name: string) => string} requireString
  * @property {object} output the plain-text output schema every tool shares
+ * @property {(text: string, projectId: string) => Promise<string>} appendRoster
+ *   append the project-agent roster to a tool result (M7.3), bounded
  */
 
 import { RoadmapError } from './errors.mjs'
@@ -83,10 +85,11 @@ export function renderError(error) {
 /**
  * The kit every tool module builds on.
  * @param {{ service: import('./service.mjs').RoadmapService, config: ReturnType<import('./config.mjs').resolveConfig>,
- *           cwdOf: (exec: any, strict?: boolean) => string|undefined }} options
+ *           cwdOf: (exec: any, strict?: boolean) => string|undefined,
+ *           rosterText?: ((projectId: string) => Promise<string>) | null }} options
  * @returns {ToolKit}
  */
-export function createToolKit({ service, config, cwdOf }) {
+export function createToolKit({ service, config, cwdOf, rosterText = null }) {
   if (service === undefined || service === null) throw new TypeError('dsh-roadmap-board: createTools needs a service')
   if (typeof cwdOf !== 'function') throw new TypeError('dsh-roadmap-board: createTools needs cwdOf(exec)')
 
@@ -131,5 +134,22 @@ export function createToolKit({ service, config, cwdOf }) {
     render: (_args, value) => [{ type: 'text', text: String(value ?? '') }],
   }
 
-  return { service, run, requireString, output }
+  /**
+   * Append the project-agent roster when the composition root wired one. The
+   * board text gives way first, so the roster stays whole (M7.3).
+   * @param {string} text @param {string} projectId
+   */
+  const appendRoster = async (text, projectId) => {
+    if (typeof rosterText !== 'function') return clampText(text, max)
+    let roster
+    try {
+      roster = String(await rosterText(projectId) ?? '')
+    } catch {
+      return clampText(text, max)
+    }
+    if (roster === '') return clampText(text, max)
+    return `${clampText(text, Math.max(500, max - roster.length - 2))}\n\n${clampText(roster, Math.max(500, max - 2))}`
+  }
+
+  return { service, run, requireString, output, appendRoster }
 }
