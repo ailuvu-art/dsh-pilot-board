@@ -179,6 +179,41 @@ test('resolveCommit finds commits by object name only: a branch or tag named lik
   assert.equal(await resolveCommit(gitDir, '0000000'), null)
   const tree = git('rev-parse', 'HEAD^{tree}')
   assert.equal(await resolveCommit(gitDir, tree), null, 'a tree is not a commit')
+  const headB = git('rev-parse', 'HEAD')
+  assert.equal(await resolveCommit(gitDir, `refs/heads/${a.slice(0, 7)}`), headB, 'refs/heads/<branch> resolves to its 40-char commit sha')
+  assert.equal(await resolveCommit(gitDir, 'refs/heads/missing-branch'), null)
+  assert.equal(await resolveCommit(gitDir, 'refs/heads/main^0'), null, 'revision expressions under refs/heads/ are rejected')
+})
+
+test('taskBranchHead resolves a task branch head or null when absent or on base', async () => {
+  const sha = 'b'.repeat(40)
+  const qa = createQaReports({
+    reports: memoryTable(), evidence: memoryTable(), blobs: memoryBlobTable(),
+    git: {
+      resolveCommit: async (_dir, rev) => (rev === 'refs/heads/task/m1-1' ? sha : null),
+    },
+    port: {
+      projectForCwd: async () => 'p1',
+      projectGitDir: id => { if (id !== 'p1') throw Object.assign(new Error('nope'), { code: 'unknown-project' }); return '/git' },
+      readView: async () => ({
+        project: { projectId: 'p1', baseBranch: 'main' },
+        milestones: [{
+          id: 'M1', tasks: [
+            { id: 'M1.1', status: 'review', target: { branch: 'task/m1-1', worktree: '/wt' } },
+            { id: 'M1.2', status: 'review', target: { branch: 'main', worktree: null } },
+            { id: 'M1.3', status: 'todo', target: null },
+          ],
+        }],
+      }),
+      republish: () => {},
+      serialize: (_id, fn) => fn(),
+    },
+  })
+  assert.equal(await qa.taskBranchHead({ projectId: 'p1', taskId: 'M1.1' }), sha)
+  assert.equal(await qa.taskBranchHead({ projectId: 'p1', taskId: 'M1.2' }), null)
+  assert.equal(await qa.taskBranchHead({ projectId: 'p1', taskId: 'M1.3' }), null)
+  assert.equal(await qa.taskBranchHead({ projectId: 'p1', taskId: 'M9.9' }), null)
+  await assert.rejects(qa.taskBranchHead({ projectId: 'nope', taskId: 'M1.1' }), { code: 'unknown-project' })
 })
 
 test('close waits for a report being filed and refuses new ones', async () => {
