@@ -59,10 +59,12 @@ export function renderRoster(roster) {
 /**
  * Label an activity tree: below the root, a node started through
  * roadmap_delegate gets `delegated: true` and its agent name; any other
- * subagent gets `delegated: false` (shown as "ad hoc"). The root (the claimant,
- * the main agent) is never marked.
+ * subagent gets `delegated: false` (shown as "ad hoc"). A node the registry
+ * cannot classify yet (`undefined`) gets no label, so an unloaded registry
+ * never shows a false "ad hoc". The root (the claimant, the main agent) is
+ * never marked.
  * @param {any} activity M1.2 activity tree, or null
- * @param {(childSessionId: string) => string|undefined} agentOf
+ * @param {(childSessionId: string) => string|null|undefined} agentOf
  */
 export function markDelegated(activity, agentOf) {
   if (activity === null || typeof activity !== 'object') return activity
@@ -70,8 +72,8 @@ export function markDelegated(activity, agentOf) {
     const agent = isRoot ? undefined : agentOf(String(node?.sessionId ?? ''))
     return {
       ...node,
-      ...(isRoot ? {} : { delegated: agent !== undefined }),
-      ...(agent === undefined ? {} : { agent }),
+      ...(isRoot || agent === undefined ? {} : { delegated: agent !== null }),
+      ...(typeof agent === 'string' ? { agent } : {}),
       children: Array.isArray(node?.children) ? node.children.map(child => visit(child, false)) : [],
     }
   }

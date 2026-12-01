@@ -134,9 +134,12 @@ export async function removeAgent(root, name, hash) → void
 export async function projectDir(root, parts, { create }) → string|null ; atomicWrite(dir, fileName, text) ; readRegular(file) → string|null
 
 // src/features/agents/service.mjs
-export function createAgentService({ rootOf }) → {
+export function createAgentService({ rootOf, mappings?, models? }) → {
   list(projectId) → AgentView[] ; create(projectId, { name, description, body }) → AgentView
   update(projectId, name, { description, body, hash }) → AgentView ; remove(projectId, name, { hash }) → { removed }
+  setModel(projectId, name, { selection }) → AgentView ; models(projectId) → Catalog
+  roster(projectId) → { name, description, route }[]   // ready only (M7.3)
+  resolveForDelegation(projectId, name) → { agent, route }   // throws agent-not-found / agent-invalid / model-not-assigned / model-unavailable
 }   // rootOf = RoadmapService.projectRoot (main working tree, null for bare); mutations serialised per project
 ```
 - Shapes and codes: SPEC §10.7. `git.mainWorktreeRoot(commonDir)` → string|null.
@@ -151,14 +154,18 @@ export function renderRoster(roster) → string     // roster = [{ name, descrip
 export function markDelegated(activity, agentOf) → Activity   // delegated: boolean, agent?
 
 // registry.mjs — the subagents the board started, by child session
-export function createDelegationRegistry({ listDelegations, putDelegation }) → { record(row), agentOf(childSessionId), load() }
+export function createDelegationRegistry({ listDelegations, putDelegation }, { onChange?, log? }) → {
+  record(row) ; delegationOf(childSessionId) → string|null|undefined   // delegated | ad hoc | not loaded yet
+  agentOf(childSessionId) ; load() ; isLoaded()
+}
 
 // spawner.mjs — DSH `subagents` adapter
 export function createSpawner(ctx) → { available(): boolean, start({ parent, cwd, label, route, prompt, signal }) → { childId, name } }
 
 // service.mjs — extendService adds to the RoadmapService facade
 rosterText(projectId) → Promise<string>
-delegate({ sessionId, cwd, parent, name, assignment, signal }) → Promise<string>   // code → docs/features/delegate.md
+delegate({ sessionId, cwd, parent, name, assignment, signal })
+  → Promise<{ text: string, taskId: string, note: string, warning: string|null }>   // codes → docs/features/delegate.md
 ```
 - The feature reads the agents service, spawner and registry through `deps.delegate` (late-bound by `index.mjs`); it never imports the agents feature.
 - Details, roster shape, refusal codes and card labels: [docs/features/delegate.md](docs/features/delegate.md).

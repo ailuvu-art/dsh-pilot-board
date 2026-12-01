@@ -30,31 +30,47 @@ test('renderRoster lists ready agents with their model, or says there are none',
   assert.match(long, /… \(omni\/codex\)$/)
 })
 
-test('markDelegated marks children started through roadmap_delegate; the root is untouched', () => {
+test('markDelegated marks delegated and ad hoc children, and leaves unknown rows unlabelled', () => {
   const tree = { sessionId: 's1', name: 'main', state: 'working', children: [
     { sessionId: 'c1', name: 'reviewer', state: 'working', children: [] },
     { sessionId: 'c2', name: 'explore', state: 'idle', children: [{ sessionId: 'c3', name: 'deep', state: 'idle', children: [] }] },
   ] }
-  const marked = markDelegated(tree, id => (id === 'c1' ? 'reviewer' : undefined))
+  const marked = markDelegated(tree, id => (id === 'c1' ? 'reviewer' : id === 'c2' ? null : undefined))
   assert.equal('delegated' in marked, false)
   assert.equal('agent' in marked, false)
   assert.deepEqual(marked.children.map(child => [child.sessionId, child.delegated, child.agent]), [['c1', true, 'reviewer'], ['c2', false, undefined]])
-  assert.equal(marked.children[1].children[0].delegated, false)
+  assert.equal('delegated' in marked.children[1].children[0], false, 'the registry cannot classify c3 yet')
   assert.equal(markDelegated(null, () => undefined), null)
 })
 
-test('the registry records delegations and loads them lazily on the first lookup', async () => {
+test('the registry is tri-state and loads lazily; load and record repaint the card', async () => {
   const tables = agentTables({ mappings: memoryTable(), delegations: memoryTable() })
   await tables.putDelegation({ projectId: 'p1', taskId: 'M1.1', agent: 'qa', parentSessionId: 's1', childSessionId: 'old', childName: 'agent-1', ...ROUTE, at: 1 })
   let lists = 0
-  const registry = createDelegationRegistry({ ...tables, listDelegations: async () => { lists += 1; return tables.listDelegations() } })
+  let changes = 0
+  const registry = createDelegationRegistry({ ...tables, listDelegations: async () => { lists += 1; return tables.listDelegations() } }, { onChange: () => { changes += 1 } })
   assert.equal(lists, 0, 'creating the registry reads nothing')
-  assert.equal(registry.agentOf('old'), undefined, 'the first lookup starts the load')
+  assert.equal(registry.delegationOf('old'), undefined, 'an unloaded row is unknown, not ad hoc')
   await registry.load()
-  assert.equal(registry.agentOf('old'), 'qa')
+  assert.equal(changes, 1, 'a completed load repaints the card')
+  assert.equal(registry.delegationOf('old'), 'qa')
+  assert.equal(registry.delegationOf('missing'), null, 'a loaded registry knows an unknown child is ad hoc')
   await registry.record({ projectId: 'p1', taskId: 'M1.1', agent: 'reviewer', parentSessionId: 's1', childSessionId: 'new', childName: 'agent-2', ...ROUTE, at: 2 })
-  assert.equal(registry.agentOf('new'), 'reviewer')
+  assert.equal(registry.delegationOf('new'), 'reviewer')
+  assert.equal(changes, 2, 'a record repaints the card')
   assert.equal(lists, 1)
+})
+
+test('a cold start never shows a stored delegation as ad hoc', async () => {
+  const tables = agentTables({ mappings: memoryTable(), delegations: memoryTable() })
+  await tables.putDelegation({ projectId: 'p1', taskId: 'M1.1', agent: 'reviewer', parentSessionId: 's1', childSessionId: 'c1', childName: 'agent-1', ...ROUTE, at: 1 })
+  const registry = createDelegationRegistry(tables)
+  const tree = { sessionId: 's1', name: 'main', children: [{ sessionId: 'c1', name: 'reviewer', children: [] }] }
+  const before = markDelegated(tree, id => registry.delegationOf(id))
+  assert.equal('delegated' in before.children[0], false, 'unknown until the stored rows are read')
+  await registry.load()
+  const after = markDelegated(tree, id => registry.delegationOf(id))
+  assert.deepEqual([after.children[0].delegated, after.children[0].agent], [true, 'reviewer'])
 })
 
 test('the spawner starts a spawn-provider child with the mapped route and parent delivery', async () => {
@@ -119,7 +135,7 @@ test('roadmap_delegate starts the mapped agent under the caller in the task work
   const result = await h.run({ name: 'reviewer', assignment: 'Review src/ci.mjs.' })
   assert.match(result.text, /^Started reviewer as subagent agent-1 on omni\/codex in \/wt\./)
   assert.equal(result.taskId, 'M1.1')
-  assert.equal(result.note, 'Delegated to reviewer on omni/codex as agent-1.')
+  assert.equal(result.note, 'Delegated to reviewer on omni/codex as agent-1 (session child-1).')
   assert.equal(result.warning, null)
   assert.equal(h.calls.start.length, 1)
   const [spec] = h.calls.start
@@ -133,7 +149,7 @@ test('roadmap_delegate refuses without a claim, or when the claim ends before ac
   const none = harness({ own: [null] })
   await assert.rejects(none.run({ name: 'reviewer', assignment: 'x' }), error => error instanceof RoadmapError && error.code === 'not-claimant')
   const ended = harness({ own: ['M1.1', null] })
-  await assert.rejects(ended.run({ name: 'reviewer', assignment: 'x' }), error => error.code === 'not-claimant' && /The claim on M1\.1 ended/.test(error.message))
+  await assert.rejects(ended.run({ name: 'reviewer', assignment: 'x' }), error => error.code === 'not-claimant' && /The claim on M1\.1 ended/.test(error.message) && /- reviewer/.test(error.message))
   assert.equal(ended.calls.start.length, 0)
 })
 
@@ -144,7 +160,19 @@ test('roadmap_delegate refusals list the ready agents', async () => {
   const unassigned = harness({ resolve: async () => { throw fail('model-not-assigned', 'Agent qa has no model yet; a human maps it on the board.') } })
   await assert.rejects(unassigned.run({ name: 'qa', assignment: 'x' }), error => error.code === 'model-not-assigned'
     && /- reviewer/.test(error.message))
+  const invalid = harness({ resolve: async () => { throw fail('agent-invalid', '.agent/agents/bad.md is invalid: name is missing') } })
+  await assert.rejects(invalid.run({ name: 'bad', assignment: 'x' }), error => error.code === 'agent-invalid' && /- reviewer/.test(error.message))
   assert.equal(unassigned.calls.start.length, 0)
+  assert.equal(invalid.calls.start.length, 0)
+})
+
+test('every refusal lists the ready agents when the project is readable', async () => {
+  const none = harness({ own: [null] })
+  await assert.rejects(none.run({ name: 'reviewer', assignment: 'x' }), error => error.code === 'not-claimant' && /- reviewer — Reviews diffs\. \(omni\/codex\)/.test(error.message))
+  const h = harness()
+  await assert.rejects(h.run({ assignment: 'x' }), error => error.code === 'invalid-delegation' && /- reviewer — Reviews diffs\. \(omni\/codex\)/.test(error.message))
+  const off = harness({ spawnerAvailable: false })
+  await assert.rejects(off.run({ name: 'reviewer', assignment: 'x' }), error => error.code === 'delegate-unavailable' && /- reviewer — Reviews diffs\. \(omni\/codex\)/.test(error.message))
 })
 
 test('roadmap_delegate validates its arguments and the spawner', async () => {
@@ -152,16 +180,17 @@ test('roadmap_delegate validates its arguments and the spawner', async () => {
   await assert.rejects(h.run({ assignment: 'x' }), error => error.code === 'invalid-delegation')
   await assert.rejects(h.run({ name: 'reviewer' }), error => error.code === 'invalid-delegation')
   await assert.rejects(h.run({ name: 'reviewer', assignment: 'x'.repeat(8 * 1024 + 1) }), error => error.code === 'invalid-delegation' && /8192 bytes/.test(error.message))
+  await assert.rejects(h.run({ name: 'reviewer', assignment: 'é'.repeat(4097) }), error => error.code === 'invalid-delegation' && /8192 bytes/.test(error.message))
   const off = harness({ spawnerAvailable: false })
   await assert.rejects(off.run({ name: 'reviewer', assignment: 'x' }), error => error.code === 'delegate-unavailable')
-  assert.equal(off.calls.refresh, 0)
+  assert.equal(off.calls.refresh, 1, 'the claim is checked before host capability')
 })
 
 test('a failed record still reports the started subagent, with a warning', async () => {
   const h = harness({ record: async () => { throw new Error('disk full') } })
   const result = await h.run({ name: 'reviewer', assignment: 'x' })
   assert.match(result.text, /^Started reviewer as subagent agent-1/)
-  assert.match(result.warning, /Warning: the delegation could not be recorded/)
+  assert.match(result.warning, /Warning: the delegation could not be recorded for the task card/)
 })
 
 test('the service exposes the roster text; an unreadable roster is said, not thrown', async () => {
@@ -179,7 +208,7 @@ test('roadmap_delegate passes the live agent, signal and arguments to the servic
   const service = {
     delegate: async (input) => {
       calls.push(input)
-      return { text: 'Started.', taskId: 'M1.1', note: 'Delegated to reviewer as agent-1.', warning: null }
+      return { text: 'Started.', taskId: 'M1.1', note: 'Delegated to reviewer as agent-1 (session child-1).', warning: null }
     },
     note: async (op) => { notes.push(op) },
   }
@@ -195,7 +224,7 @@ test('roadmap_delegate passes the live agent, signal and arguments to the servic
   assert.equal(calls[0].parent, agent)
   assert.equal(calls[0].signal, signal)
   assert.deepEqual([calls[0].name, calls[0].assignment], ['reviewer', 'Review.'])
-  assert.deepEqual(notes.map(op => [op.sessionId, op.taskId, op.text]), [['s1', 'M1.1', 'Delegated to reviewer as agent-1.']])
+  assert.deepEqual(notes.map(op => [op.sessionId, op.taskId, op.text]), [['s1', 'M1.1', 'Delegated to reviewer as agent-1 (session child-1).']])
 })
 
 test('a failed timeline note is a warning after the started message', async () => {

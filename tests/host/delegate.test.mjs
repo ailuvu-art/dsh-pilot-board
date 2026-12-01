@@ -143,6 +143,10 @@ test('host: a claimed main session delegates to two mapped agents in the worktre
   assert.equal(f.starts.length, 2, 'no child starts on a refusal')
 
   const after = await json('/view?sessionId=s1')
-  assert.equal(after.milestones[0].tasks[0].claim.sessionId, 's1', 'the main agent keeps the claim')
+  const claimTask = after.milestones[0].tasks[0]
+  assert.equal(claimTask.claim.sessionId, 's1', 'the main agent keeps the claim')
+  const notes = claimTask.timeline.filter(event => event.kind === 'note').map(event => event.text)
+  assert.ok(notes.includes('Delegated to reviewer on p/m as agent-1 (session child-1).'), JSON.stringify(notes))
+  assert.ok(notes.includes('Delegated to other on p/m as agent-2 (session child-2).'), JSON.stringify(notes))
   assert.match(await call('roadmap_status', {}, 's1'), /Your active claim: M1\.1/)
 })

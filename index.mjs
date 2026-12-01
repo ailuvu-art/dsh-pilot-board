@@ -119,10 +119,6 @@ export function installHost(ctx, config, domainSpecs) {
     masterPorts.agents = agents
     masterPorts.modelsPort = models
     delegatePorts.agents = agents
-    // Subagents the board starts (M7.3); loaded on first lookup.
-    const registry = store.agents === undefined ? null : createDelegationRegistry(store.agents)
-    host.registry = registry
-    delegatePorts.registry = registry
     delegatePorts.spawner = createSpawner(ctx)
     const tracker = lifecycle.createTurnTracker()
     // In memory only: rebuilt from sessionQuery on the first view after a restart.
@@ -132,11 +128,19 @@ export function installHost(ctx, config, domainSpecs) {
       archived: () => ctx.get('workspaceRegistry')?.archivedSessionIds,
       log,
     })
+    // Subagents the board starts (M7.3); loaded on first lookup. A completed
+    // load or a new record repaints the card, so a cold start corrects its labels.
+    const registry = store.agents === undefined ? null : createDelegationRegistry(store.agents, {
+      onChange: () => activity.touch(),
+      log,
+    })
+    host.registry = registry
+    delegatePorts.registry = registry
     // Below the root, a board-started subagent is labelled with its agent; every
-    // other subagent is ad hoc (M7.3).
+    // other subagent is ad hoc once the registry can tell (M7.3).
     const labelledActivity = registry === null ? activity : {
       ...activity,
-      activityOf: sessionId => markDelegated(activity.activityOf(sessionId), child => registry.agentOf(child)),
+      activityOf: sessionId => markDelegated(activity.activityOf(sessionId), child => registry.delegationOf(child)),
     }
     masterPorts.activityOf = id => labelledActivity.activityOf(id)
     lifecycle.wireLifecycle(ctx, { service, config, log, tracker, activity })

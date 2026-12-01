@@ -192,17 +192,6 @@ test('a claim result shows earlier feedback kept by an undeliverable review', as
   assert.match(again, /Earlier review feedback on this task \(1\) — address all of it:\n {2}1\. Rename the job to build\./)
 })
 
-test('a claimant gets the agent roster in roadmap_claim and roadmap_status; other sessions do not', async () => {
-  const roster = [{ name: 'reviewer', description: 'Reviews diffs.', route: { provider: 'omni', model: 'codex' } }]
-  const { tool, exec } = setup({ agents: { roster: async () => roster } })
-  const claim = await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec('sess-a'))
-  assert.match(claim, /^Claimed M1\.1[\s\S]*Project agents — delegate with roadmap_delegate[\s\S]*- reviewer — Reviews diffs\. \(omni\/codex\)$/)
-  const mine = await tool('roadmap_status').execute({}, exec('sess-a'))
-  assert.match(mine, /\(yours\)[\s\S]*Project agents — delegate with roadmap_delegate[\s\S]*- reviewer — Reviews diffs\. \(omni\/codex\)$/)
-  const other = await tool('roadmap_status').execute({}, exec('sess-b'))
-  assert.doesNotMatch(other, /Project agents/)
-})
-
 test('note / submit / block / unblock confirm and tell the agent to wait for review', async () => {
   const { tool, exec } = setup()
   await tool('roadmap_claim').execute({ task_id: 'M1.1' }, exec())

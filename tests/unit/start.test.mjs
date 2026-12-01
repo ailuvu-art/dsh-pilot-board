@@ -14,7 +14,7 @@ const WORKTREE = '/repos/demo-worktrees/m1-1'
  */
 function harness({
   fail = null, claimError = null, claimable = true, archived = false, busy = false,
-  deliverOk = true, deliverThrows = false, project = { projectId: 'p' }, feedback = [], rosterText = null, ...rest
+  deliverOk = true, deliverThrows = false, project = { projectId: 'p' }, feedback = [], ...rest
 } = {}) {
   // `cwd: undefined` must reach cwdOf as undefined, so no default parameter.
   const cwd = Object.hasOwn(rest, 'cwd') ? rest.cwd : '/repos/demo'
@@ -56,7 +56,7 @@ function harness({
       return deliverOk ? { ok: true } : { ok: false, code: 'session/not-found' }
     },
   }
-  return { calls, delivered, starter: createStarter({ service, git, sessions, rosterText }) }
+  return { calls, delivered, starter: createStarter({ service, git, sessions }) }
 }
 
 test('kickoff text follows the template', () => {
@@ -92,29 +92,6 @@ test('both modes pass the claim feedback into the delivered kickoff', async () =
     assert.match(delivered[0], /Earlier review feedback on this task \(1\)/)
     assert.match(delivered[0], /  1\. fix X/)
   }
-})
-
-test('the kickoff carries the agent roster before the AGENTS.md rule', () => {
-  const text = kickoffMessage(TASK, [], 'Project agents — delegate with roadmap_delegate; …\n- reviewer — Reviews diffs. (omni/codex)')
-  const lines = text.split('\n')
-  assert.ok(lines.indexOf('- reviewer — Reviews diffs. (omni/codex)') < lines.findIndex(line => line.startsWith('Follow AGENTS.md')))
-  assert.equal(kickoffMessage(TASK, []).includes('Project agents'), false, 'no roster without a roster source')
-})
-
-test('both modes read the roster of the project and deliver it in the kickoff', async () => {
-  const seen = []
-  const { delivered, starter } = harness({ rosterText: async (projectId) => { seen.push(projectId); return 'Project agents:\n- reviewer — Reviews diffs. (omni/codex)' } })
-  await starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'new' })
-  await starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'current', sessionId: 'S1' })
-  assert.deepEqual(seen, ['p', 'p'])
-  for (const text of delivered) assert.match(text, /- reviewer — Reviews diffs\. \(omni\/codex\)/)
-})
-
-test('a roster read failure is said in the kickoff, not thrown', async () => {
-  const { delivered, starter } = harness({ rosterText: async () => { const error = new Error('no catalog'); error.code = 'models-unavailable'; throw error } })
-  const result = await starter.start({ projectId: 'p', taskId: 'M1.1', mode: 'new' })
-  assert.deepEqual(result.kickoff, { ok: true })
-  assert.match(delivered[0], /Project agents could not be read \(models-unavailable\)/)
 })
 
 test('new: check → worktree → session in main repo → cd → claim → kickoff', async () => {

@@ -144,11 +144,14 @@ export function createToolKit({ service, config, cwdOf, rosterText = null }) {
     let roster
     try {
       roster = String(await rosterText(projectId) ?? '')
-    } catch {
-      return clampText(text, max)
+    } catch (error) {
+      roster = `Project agents could not be read (${String(error?.code ?? error?.message ?? error)}); do the work yourself or ask the human.`
     }
     if (roster === '') return clampText(text, max)
-    return `${clampText(text, Math.max(500, max - roster.length - 2))}\n\n${clampText(roster, Math.max(500, max - 2))}`
+    // The roster is the useful part: give it the room first, then the board text.
+    const room = Math.max(0, max - 2)
+    const shown = clampText(roster, room)
+    return `${clampText(text, Math.max(0, room - shown.length))}\n\n${shown}`
   }
 
   return { service, run, requireString, output, appendRoster }

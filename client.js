@@ -5776,6 +5776,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         /** The project agents section; `initial` seeds open/agents/models/draft. */
         agentLinks: (props) => AgentLinks(props),
         agentsPanel: (props) => AgentsPanel(props),
+        /** One activity row (M7.3 labels it delegated or ad hoc). */
+        agentRow: (props) => AgentRow(props),
         agentForm: (props) => AgentForm(props),
         agentModelSelect: AgentModelSelect,
         modelOptions,

@@ -14,7 +14,7 @@ Project agents — delegate with roadmap_delegate; keep coordinating, review gat
 - qa — Verifies Done-when as a user. (omni-claude/claude (high))
 ```
 
-The same text is appended to `roadmap_status` and `roadmap_claim` while the session holds a claim, and to every `roadmap_delegate` refusal, so a session that claimed through the tool or lost its kickoff can read it again. `Start` creates the session on DSH's default model; **Claim here** keeps the sidebar session's current model.
+The same text is appended to `roadmap_status` and `roadmap_claim` while the session holds a claim, and to every `roadmap_delegate` refusal whose project is readable, so a session that claimed through the tool or lost its kickoff can read it again. The agent-selection refusals always list it. `Start` creates the session on DSH's default model; **Claim here** keeps the sidebar session's current model.
 
 ## `roadmap_delegate(agent, assignment)`
 
@@ -23,7 +23,7 @@ The same text is appended to `roadmap_status` and `roadmap_claim` while the sess
 
 The Host checks the claim, reads `.agent/agents/<agent>.md`, resolves the mapped route through DSH's live catalog and `llm.resolveCallConfig`, and starts the agent as a local DSH subagent (`provider: 'spawn'`) under the caller, with the task worktree as its working directory and `delivery: 'parent'`. The child's first message is the agent's instructions, then the task id and title, then the assignment, and the instruction not to claim, submit, block or release tasks.
 
-The result names the child (`agent-1`), the route and the worktree. The delegation is recorded in the agents domain's `delegations` table and on the task timeline as `Delegated to <agent> on <provider>/<model> as <child>.`.
+The result names the child (`agent-1`), the route and the worktree. The delegation is recorded in the agents domain's `delegations` table and on the task timeline as `Delegated to <agent> on <provider>/<model> as <child> (session <child-session-id>).`.
 
 The claim is checked again right before activation. A claim released in between refuses the delegation instead of starting an orphan child. The main agent keeps the claim throughout and still calls `roadmap_submit` itself.
 
@@ -34,7 +34,7 @@ The task's **Agents** tree shows each child's agent name and model. Below the ro
 - a child started through `roadmap_delegate` is shown as its agent name and mapped model;
 - any other subagent (DSH's own `subagent`, `subagent_fork`, `workflow`) is labelled **ad hoc**, because its model is not the board's mapping.
 
-A registry of the subagents the board started (table `delegations`) tells the two apart. It loads lazily on the first card render, so normal board loads that show no subagent do not open the agents domain.
+A registry of the subagents the board started (table `delegations`) tells the two apart. It loads lazily on the first card render, so normal board loads that show no subagent do not open the agents domain. Until those rows are read, a child carries no label; a completed load repaints the card, so a cold start never calls a stored delegation "ad hoc".
 
 ## Refusals
 
@@ -48,7 +48,7 @@ A registry of the subagents the board started (table `delegations`) tells the tw
 | `model-not-assigned` | The agent has no model mapping. |
 | `model-unavailable` | The mapped route does not resolve now. |
 
-The last four list the ready agents in their message.
+Every refusal lists the ready agents once the session's project is readable.
 
 ## Limits
 
