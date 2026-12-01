@@ -92,6 +92,11 @@ export function createSessionManager({ table, proposals, ports, port, now }) {
     return { kind: 'route', ...routeOf(selection) }
   }
 
+  async function writeModel(projectId, selection) {
+    const model = await validSelection(projectId, selection)
+    await table.put(projectId, { ...row(projectId), model, updatedAt: now() })
+  }
+
   return {
     info,
     open: projectId => port.serialize(projectId, async () => {
@@ -110,10 +115,13 @@ export function createSessionManager({ table, proposals, ports, port, now }) {
       return info(projectId)
     }),
     setModel: (projectId, selection) => port.serialize(projectId, async () => {
-      const model = await validSelection(projectId, selection)
-      await table.put(projectId, { ...row(projectId), model, updatedAt: now() })
+      await writeModel(projectId, selection)
       return info(projectId)
     }),
+    /** Unserialized: for callers already on the project's write slot (a confirmed model-map proposal). */
+    writeModel,
+    validSelection,
+    modelOf: projectId => row(projectId).model,
     /**
      * Inside a write slot: the gate ran before the slot, so New conversation may
      * have replaced the caller meanwhile. not-master unless it is still the Master.
