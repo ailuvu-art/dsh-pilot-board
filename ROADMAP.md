@@ -163,3 +163,17 @@ Design: `docs/superpowers/specs/2026-12-01-master-agent-design.md`. Plan: `docs/
 ### M10.5: Master pane on the board
 - Done when: the Master button opens the pane on full and compact boards with header, model, New conversation, proposal cards (Confirm / Reject with reason) and error states; the `master` row shows in Subagent configuration; independent QA runs the full flow in en and vi, light and dark, and after a reload. Evidence: recording with proposal, commit and session ids.
 - Depends: M10.3, M10.4
+
+## M11: DSH 0.2.3 compatibility and HTTP admission
+
+Land the DSH 0.2.3 HTTP admission fix from fix/connection-auth onto current main, close remaining peer-abort and doc gaps, and verify the full board (including M10 Master pane and React 19 slots) on DSH >= 0.2.3 and Node 26 LTS.
+
+### M11.1: HTTP admission and peer stream lifecycle for DSH 0.2.3
+Port fix/connection-auth (../dsh-roadmap-board-worktrees/fix-connection-auth, commits 0b60446 and 2db5938) onto current main while keeping M10 Master wiring and English-only rules intact. Register the HTTP prefix with auth: 'required', admit only owner Peers on DSH >= 0.2.3 while keeping connection.requestRejection on DSH <= 0.2.2, fail closed with 401/403 and Cache-Control: no-store, close open SSE streams when peer.signal aborts on logout, and update stale requestRejection snippets in docs/DSH-API.md, SPEC.md, and CONTRACTS.md.
+- Done when: unit and host tests cover DSH <= 0.2.2 requestRejection, DSH >= 0.2.3 owner vs non-owner vs aborted Peer, fail-closed 401 with Cache-Control: no-store, and SSE stream close on peer.signal abort; npm run check and npm test pass on current main and QA approves
+- Depends: —
+
+### M11.2: Verify DSH 0.2.3, Node 26, and React 19 compatibility
+Verify the rebased plugin against DSH >= 0.2.3-alpha.3 on Node 26 LTS and React 19 in an isolated profile without modifying ~/.dsh or the live port 3080 host. Check [data-slot-item] list-slot wrappers, main and compact Kanban panels, Master pane, task drawer, SSE live updates, and package engines/peer metadata, fixing any React 19 or CSS slot regressions.
+- Done when: on an isolated DSH >= 0.2.3 and Node 26 profile, unauthenticated API calls return 401, authenticated Kanban panels, task drawer, and Master pane render on React 19 with zero console errors or slot layout regressions, and a QA report records captures and HTTP status evidence
+- Depends: M11.1
