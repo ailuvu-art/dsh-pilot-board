@@ -450,6 +450,7 @@ export function installApi(ctx, host) {
     res.on('close', close)
     res.on('error', close)
     signal?.addEventListener?.('abort', onAbort, { once: true })
+    if (signal?.aborted) onAbort()
   }
 
   const handler = async (req, res, peer) => {

@@ -487,7 +487,7 @@ index.mjs                    Host entry: name, inject, Config, apply (wiring)
 src/core/                    kernel: never imports a feature
   config, errors, ledger, parser, git, store, lifecycle
   service.mjs                kernel RoadmapService: projects, views, ledger, task lifecycle, Kernel port
-  http.mjs, routes.mjs, sse.mjs     router + request helpers, core routes, live stream
+  http.mjs, admission.mjs, routes.mjs, sse.mjs  router + admission guard, core routes, live stream
   tool-kit.mjs, tools.mjs           tool helpers, core roadmap_* tools
 src/features/<id>/           one folder per feature: index.mjs descriptor (+ routes, tools, service, errors)
   activity, agents, integration, master, milestone-feedback, qa-reports, start
