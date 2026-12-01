@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lean Roadmap Board — Design & Mockup (M8.2 + M5.1 QA, Drop M2/M3/M4/M5.2)</title>
+<style>
+:root{
+  --bg:#0F172A;--layer:#182132;--layer2:#222D42;--col:#131B2B;--border:#2D3B54;--border2:#435473;
+  --fg:#F8FAFC;--fg2:#CBD5E1;--fg3:#94A3B8;--link:#38BDF8;--ring:#E2E8F0;
+  --lock:#64748B;--ready:#4ADE80;--prog:#60A5FA;--rev:#FBBF24;--block:#F87171;--done:#34D399;
+  --primary:#22C55E;--on-primary:#052E16;
+  --danger-bg:rgba(248,113,113,.12);--ok-bg:rgba(52,211,153,.12);--warn-bg:rgba(251,191,36,.12);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;
+}
+html[data-theme=light]{
+  --bg:#F8FAFC;--layer:#FFFFFF;--layer2:#F1F5F9;--col:#EEF2F7;--border:#E2E8F0;--border2:#CBD5E1;
+  --fg:#0F172A;--fg2:#334155;--fg3:#64748B;--link:#0284C7;--ring:#0F172A;
+  --lock:#64748B;--ready:#15803D;--prog:#2563EB;--rev:#B45309;--block:#DC2626;--done:#059669;
+  --primary:#16A34A;--on-primary:#FFFFFF;
+  --danger-bg:rgba(220,38,38,.08);--ok-bg:rgba(5,150,105,.1);--warn-bg:rgba(180,83,9,.1);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.5 var(--sans)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:5px}
+.mono{font-family:var(--mono);font-size:11.5px}
+.cap{color:var(--fg3);font-size:12px}
+
+.page{max-width:1460px;margin:0 auto;padding:18px 22px 36px}
+.top-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.top-head h1{margin:0 0 4px;font-size:19px;letter-spacing:-.01em}
+.top-head p{margin:0;color:var(--fg3);max-width:860px}
+
+.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px;padding:10px 12px;background:var(--layer);border:1px solid var(--border);border-radius:10px}
+.controls .sep{width:1px;height:22px;background:var(--border);margin:0 4px}
+.seg-tabs{display:inline-flex;background:var(--col);padding:3px;border-radius:8px;border:1px solid var(--border);gap:3px;flex-wrap:wrap}
+.seg-tabs button{border:0;background:transparent;padding:5px 11px;border-radius:6px;font-size:12.5px;color:var(--fg2);font-weight:500}
+.seg-tabs button[aria-selected=true]{background:var(--layer2);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.2)}
+
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--border2);background:var(--layer);font-size:12.5px;white-space:nowrap}
+.btn:hover{background:var(--layer2)}
+.btn-primary{background:var(--primary);color:var(--on-primary);border-color:transparent;font-weight:600}
+.btn-primary:hover{filter:brightness(1.06)}
+.btn-ghost{border-color:transparent;background:transparent}
+.btn-ghost:hover{background:var(--layer2)}
+.iconbtn{width:28px;height:28px;display:inline-grid;place-items:center;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--fg2);position:relative}
+.iconbtn:hover,.iconbtn[aria-expanded=true],.iconbtn.active{background:var(--layer2);border-color:var(--border2);color:var(--fg)}
+.badge-dot{position:absolute;top:-3px;right:-3px;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--prog);color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center}
+
+/* Host frame */
+.host{border:1px solid var(--border2);border-radius:12px;overflow:hidden;background:var(--bg);display:flex;flex-direction:column;height:730px;margin:0 auto;transition:width .2s ease}
+.host.wide{width:100%}
+.host.compact{width:390px}
+.host-bar{padding:6px 12px;background:var(--col);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--fg3)}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--border)}
+.pill-ok{background:var(--ok-bg);color:var(--done);border-color:color-mix(in srgb,var(--done) 35%,transparent)}
+.pill-warn{background:var(--warn-bg);color:var(--rev);border-color:color-mix(in srgb,var(--rev) 35%,transparent)}
+.pill-danger{background:var(--danger-bg);color:var(--block);border-color:color-mix(in srgb,var(--block) 35%,transparent)}
+
+/* Board Header */
+.kb-head{padding:10px 12px;border-bottom:1px solid var(--border);background:var(--layer);display:flex;flex-direction:column;gap:8px;position:relative}
+.kb-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.proj-select{background:var(--col);border:1px solid var(--border2);border-radius:6px;padding:4px 8px;font-weight:600;font-size:13px}
+.live{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--fg3)}
+.live i{width:7px;height:7px;border-radius:50%;background:var(--done);box-shadow:0 0 0 3px color-mix(in srgb,var(--done) 22%,transparent)}
+.prog-wrap{display:flex;align-items:center;gap:8px;flex:1;min-width:120px}
+.prog-bar{flex:1;height:6px;background:var(--col);border-radius:999px;overflow:hidden}
+.prog-bar > span{display:block;height:100%;background:var(--done);width:78%}
+.tools{display:flex;align-items:center;gap:4px;margin-left:auto}
+.host.compact .hide-compact{display:none!important}
+.host.wide .only-compact{display:none!important}
+
+/* Popovers */
+.popover{position:absolute;top:46px;right:12px;z-index:20;width:340px;max-width:calc(100% - 24px);background:var(--layer);border:1px solid var(--border2);border-radius:10px;padding:12px;box-shadow:0 14px 34px rgba(0,0,0,.42)}
+.popover h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--fg3)}
+.chip-list{display:flex;flex-direction:column;gap:6px}
+.ms-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:7px;background:var(--col);border:1px solid var(--border)}
+.ms-left{display:flex;align-items:center;gap:7px;min-width:0}
+.swatch{width:9px;height:9px;border-radius:2px;flex:none}
+
+/* Attention banner: ONLY Needs your input & technical blockers (NO M2 questions form!) */
+.attn-strip{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;background:var(--warn-bg);border:1px solid color-mix(in srgb,var(--rev) 40%,var(--border));font-size:12px;flex-wrap:wrap}
+
+/* Compact jump chips */
+.jumps{display:none;gap:5px;padding:6px 10px;border-bottom:1px solid var(--border);overflow-x:auto;background:var(--col)}
+.host.compact .jumps{display:flex}
+.jumps button{border:1px solid var(--border);background:var(--layer);border-radius:999px;padding:3px 9px;font-size:11.5px;white-space:nowrap}
+
+/* Workspace split */
+.workspace{flex:1;min-height:0;display:flex;position:relative;overflow:hidden}
+.board-cols{flex:1;min-width:0;display:flex;gap:10px;padding:10px 12px;overflow-x:auto;align-items:flex-start}
+.col{flex:1 1 0;min-width:205px;max-height:100%;background:var(--col);border:1px solid var(--border);border-radius:10px;display:flex;flex-direction:column}
+.host.compact .col{flex:0 0 295px}
+.col.collapsed{flex:0 0 42px;min-width:42px;align-items:center;padding:10px 0}
+.col-head{padding:8px 10px;display:flex;align-items:center;gap:6px;font-weight:600;font-size:12px;border-bottom:1px solid var(--border)}
+.col-count{margin-left:auto;background:var(--layer2);color:var(--fg2);border-radius:999px;padding:1px 7px;font-size:11px}
+.col-cards{padding:8px;display:flex;flex-direction:column;gap:7px;overflow-y:auto}
+
+/* Lean Card */
+.card{background:var(--layer);border:1px solid var(--border);border-left:3px solid var(--prog);border-radius:8px;padding:8px 9px;display:flex;flex-direction:column;gap:6px;cursor:pointer;transition:border-color .12s,transform .1s}
+.card:hover{border-color:var(--border2)}
+.card.selected{outline:2px solid var(--link);outline-offset:1px}
+.card-top{display:flex;align-items:center;gap:6px;font-size:11.5px}
+.card-id{font-family:var(--mono);font-weight:700;color:var(--fg2)}
+.card-title{font-weight:600;font-size:12.5px;line-height:1.35}
+.activity-row{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--fg3);background:var(--col);padding:4px 6px;border-radius:5px}
+.dot-work{width:7px;height:7px;border-radius:50%;background:var(--prog);box-shadow:0 0 0 3px rgba(96,165,250,.22)}
+.dot-idle{width:7px;height:7px;border-radius:50%;background:var(--fg3)}
+.card-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px}
+
+/* Right Drawer / Pane */
+.side-pane{width:430px;max-width:100%;border-left:1px solid var(--border2);background:var(--layer);display:flex;flex-direction:column;min-height:0}
+.host.compact .side-pane{position:absolute;inset:0;width:100%;border-left:0;z-index:15}
+.pane-head{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;background:var(--col)}
+.pane-body{padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;flex:1}
+.section-box{border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--col);display:flex;flex-direction:column;gap:8px}
+.section-box h4{margin:0;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--fg3);display:flex;align-items:center;justify-content:space-between}
+
+/* Unified M8.2 + M5.1 QA Box */
+.qa-merge-box{border:1px solid color-mix(in srgb,var(--done) 45%,var(--border));background:color-mix(in srgb,var(--done) 6%,var(--col));border-radius:9px;padding:11px;display:flex;flex-direction:column;gap:9px}
+.qa-merge-box.stale{border-color:color-mix(in srgb,var(--rev) 55%,var(--border));background:color-mix(in srgb,var(--rev) 7%,var(--col))}
+.qa-criteria{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;font-size:12px}
+.qa-criteria li{display:flex;align-items:flex-start;gap:6px;padding:4px 6px;border-radius:5px;background:var(--layer)}
+.git-plan{font-size:11.5px;padding:7px 9px;border-radius:6px;background:var(--layer);border:1px solid var(--border);display:flex;flex-direction:column;gap:3px}
+
+/* Chat mock */
+.chat-stream{flex:1;padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;background:var(--bg)}
+.msg{padding:9px 11px;border-radius:9px;max-width:92%;font-size:12.5px;line-height:1.45}
+.msg.agent{background:var(--layer);border:1px solid var(--border);align-self:flex-start}
+.msg.human{background:color-mix(in srgb,var(--prog) 18%,var(--layer));border:1px solid color-mix(in srgb,var(--prog) 40%,var(--border));align-self:flex-end}
+.composer{padding:9px 12px;border-top:1px solid var(--border);background:var(--layer);display:flex;gap:8px}
+.composer input{flex:1;background:var(--col);border:1px solid var(--border2);border-radius:7px;padding:6px 10px}
+
+/* Dropped footer */
+.dropped-bar{padding:7px 12px;border-top:1px solid var(--border);background:var(--col);font-size:11.5px;color:var(--fg3);display:flex;justify-content:space-between;align-items:center}
+
+/* Architecture & Approaches View */
+.doc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px;margin-top:6px}
+.opt-card{background:var(--layer);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.opt-card.rec{border:2px solid var(--primary)}
+.opt-card h3{margin:0;font-size:14.5px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.compare-table{width:100%;border-collapse:collapse;margin-top:14px;background:var(--layer);border:1px solid var(--border);border-radius:10px;overflow:hidden;font-size:12.5px}
+.compare-table th,.compare-table td{padding:9px 12px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+.compare-table th{background:var(--col);color:var(--fg2);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em}
+.del{color:var(--block);text-decoration:line-through;opacity:.85}
+.keep{color:var(--done);font-weight:600}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top-head">
+    <div>
+      <h1>Thiết kế Lean Roadmap Board — Tinh gọn UI, Gộp QA vào M8.2 & Tối ưu Phản hồi</h1>
+      <p>Mockup tương tác mô phỏng trạng thái Board sau khi gỡ bỏ hoàn toàn <b>M2 (Questions)</b>, <b>M3 + M4 (Revisions & Artifacts)</b>, <b>M5.2</b> và <b>Board dọc cũ ("Project tools")</b>, đồng thời gộp bằng chứng QA (M5.1) trực tiếp vào luồng <b>Approve & Merge (M8.2)</b>.</p>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn" id="themeBtn" type="button">Giao diện: Tối / Sáng</button>
+    </div>
+  </div>
+
+  <div class="controls">
+    <span class="cap" style="font-weight:600">Chế độ xem:</span>
+    <div class="seg-tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="true" data-scene="review">1. Kanban + Drawer Duyệt M8.2 & QA</button>
+      <button type="button" role="tab" aria-selected="false" data-scene="chat">2. Embedded Task Chat (Thay M2/M3/M4)</button>
+      <button type="button" role="tab" aria-selected="false" data-scene="toolbar">3. Toolbar mới (Settings & Feedback Inbox)</button>
+      <button type="button" role="tab" aria-selected="false" data-scene="arch">4. So sánh 3 Phương án & Tốc độ Phản hồi</button>
+    </div>
+    <div class="sep"></div>
+    <span class="cap" style="font-weight:600">Khung hiển thị:</span>
+    <div class="seg-tabs" id="sizeTabs">
+      <button type="button" aria-selected="true" data-size="wide">Full Panel</button>
+      <button type="button" aria-selected="false" data-size="compact">Sidebar 390px (Không còn nút Project tools)</button>
+    </div>
+    <div class="sep" id="qaSimSep"></div>
+    <button type="button" class="btn" id="toggleQaState" title="Thử đổi trạng thái báo cáo QA">Đổi thử QA: khớp HEAD / lệch commit</button>
+  </div>
+
+  <!-- INTERACTIVE BOARD HOST -->
+  <div id="boardHost" class="host wide">
+    <div class="host-bar">
+      <span>DSH Web GUI · Lean Kanban Surface (1 giao diện duy nhất cho cả Main Panel & Right Sidebar)</span>
+      <span class="pill pill-ok" id="netBadge">0 background HTTP polls · SSE only + Lazy QA</span>
+    </div>
+
+    <!-- Unified Header -->
+    <header class="kb-head">
+      <div class="kb-row">
+        <select class="proj-select" aria-label="Chọn project">
+          <option>dsh-roadmap-board (main)</option>
+        </select>
+        <span class="live"><i></i>Live SSE</span>
+        <div class="prog-wrap">
+          <div class="prog-bar"><span></span></div>
+          <span class="cap mono">78% (14/18)</span>
+        </div>
+        <div class="tools">
+          <button class="iconbtn" type="button" title="Search (/)">🔍</button>
+          <button class="iconbtn" id="btnFilter" type="button" title="Filter Milestones & Feedback Inbox">
+            🗂️<span class="badge-dot" title="1 Milestone feedback chờ xử lý">1</span>
+          </button>
+          <button class="iconbtn" type="button" title="Reload roadmap">↻</button>
+          <button class="iconbtn" id="btnSettings" type="button" title="Project Settings (verifyCommand cho M8.2)">⚙️</button>
+          <button class="iconbtn hide-compact" type="button" title="Subagent models (.agent/agents)">🤖</button>
+          <button class="iconbtn" type="button" title="Master Agent Chat (M10)">💬</button>
+          <button class="iconbtn only-compact" type="button" title="Open full board">⤢</button>
+        </div>
+      </div>
+
+      <!-- Lean Attention Strip: ONLY Needs your input -> opens Task Chat -->
+      <div class="attn-strip">
+        <span class="pill pill-warn">Needs your input · 1</span>
+        <span><b>M9.2</b> Drag cards through legal transitions — <i>"Cần chốt có cho kéo ngược từ Done về Review không?"</i></span>
+        <button type="button" class="btn" style="height:24px;margin-left:auto" onclick="setScene('chat')">Mở Task Chat →</button>
+      </div>
+
+      <!-- Filter + Milestone Feedback Popover -->
+      <div class="popover" id="popFilter" hidden>
+        <h4>Milestones & Feedback Inbox (M6)</h4>
+        <div class="chip-list">
+          <div class="ms-row">
+            <div class="ms-left"><span class="swatch" style="background:#4ADE80"></span><b>M1</b> <span class="cap">v2 features (2/3)</span></div>
+            <button class="btn" style="height:22px;font-size:11px" type="button">Inbox (0)</button>
+          </div>
+          <div class="ms-row">
+            <div class="ms-left"><span class="swatch" style="background:#38BDF8"></span><b>M6</b> <span class="cap">Feedback inbox (4/4)</span></div>
+            <button class="btn btn-primary" style="height:22px;font-size:11px" type="button">Inbox (1 mới)</button>
+          </div>
+          <div class="ms-row">
+            <div class="ms-left"><span class="swatch" style="background:#A78BFA"></span><b>M8</b> <span class="cap">Approve & Merge (2/2)</span></div>
+            <button class="btn" style="height:22px;font-size:11px" type="button">Inbox (0)</button>
+          </div>
+          <div class="ms-row">
+            <div class="ms-left"><span class="swatch" style="background:#F472B6"></span><b>M10</b> <span class="cap">Master agent (5/5)</span></div>
+            <button class="btn" style="height:22px;font-size:11px" type="button">Inbox (0)</button>
+          </div>
+        </div>
+        <p class="cap" style="margin:8px 0 0">Đã thay thế hoàn toàn giao diện danh sách Milestone dọc cũ ("Project tools").</p>
+      </div>
+
+      <!-- Settings Popover (verifyCommand moved directly onto Kanban!) -->
+      <div class="popover" id="popSettings" hidden>
+        <h4>Project Merge Settings (M8.2)</h4>
+        <label class="cap" style="display:block;margin-bottom:4px">Check command chạy khi rebase đổi commit trước lúc merge:</label>
+        <input type="text" value="npm run check && npm test" class="mono" style="width:100%;padding:6px 8px;border-radius:6px;background:var(--col);border:1px solid var(--border2);margin-bottom:8px">
+        <div style="display:flex;justify-content:flex-end;gap:6px">
+          <button type="button" class="btn" onclick="document.getElementById('popSettings').hidden=true">Đóng</button>
+          <button type="button" class="btn btn-primary" onclick="document.getElementById('popSettings').hidden=true">Lưu cài đặt</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Compact Jump Chips -->
+    <div class="jumps">
+      <button type="button">Locked <b>0</b></button>
+      <button type="button">Ready <b>2</b></button>
+      <button type="button">Running <b>2</b></button>
+      <button type="button">Review <b>1</b></button>
+      <button type="button">Done <b>14</b></button>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <div class="board-cols">
+        <!-- Locked -->
+        <section class="col">
+          <div class="col-head"><span>🔒 Locked</span><span class="col-count">0</span></div>
+          <div class="col-cards"><span class="cap">Không có task bị khóa.</span></div>
+        </section>
+
+        <!-- Ready -->
+        <section class="col">
+          <div class="col-head"><span>🟢 Ready</span><span class="col-count">2</span></div>
+          <div class="col-cards">
+            <article class="card" style="border-left-color:#4ADE80">
+              <div class="card-top"><span class="card-id">M1.3</span><span class="cap">v2 features</span></div>
+              <div class="card-title">Publish package</div>
+              <div class="card-foot">
+                <span class="cap">Depends: M1.2 ✓</span>
+                <button class="btn btn-primary" style="height:24px;padding:0 9px;font-size:11.5px" type="button">▶ Start</button>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Running -->
+        <section class="col">
+          <div class="col-head"><span>🔵 Running</span><span class="col-count">2</span></div>
+          <div class="col-cards">
+            <article class="card" id="cardChat" style="border-left-color:#FBBF24" onclick="setScene('chat')">
+              <div class="card-top">
+                <span class="card-id">M9.2</span>
+                <span class="pill pill-warn" style="margin-left:auto">Needs your input</span>
+              </div>
+              <div class="card-title">Drag cards through legal transitions</div>
+              <div class="activity-row"><span class="dot-idle"></span><span class="mono">main · claude-sonnet-4-5 (idle)</span></div>
+              <div class="card-foot">
+                <span class="cap">Không còn cờ câu hỏi/revision rác</span>
+                <button class="btn" style="height:23px;padding:0 8px;font-size:11px" type="button">💬 Chat</button>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Review -->
+        <section class="col">
+          <div class="col-head"><span>🟣 Review</span><span class="col-count">1</span></div>
+          <div class="col-cards">
+            <article class="card selected" id="cardReview" style="border-left-color:#A78BFA" onclick="setScene('review')">
+              <div class="card-top">
+                <span class="card-id">M7.3</span>
+                <span class="pill pill-ok" id="cardQaPill" style="margin-left:auto">QA Pass</span>
+              </div>
+              <div class="card-title">Main agent delegates work to mapped agents</div>
+              <div class="activity-row">
+                <span class="dot-idle"></span>
+                <span class="mono">lead + 2 subagents (idle)</span>
+              </div>
+              <div class="card-foot">
+                <span class="cap mono">task/m7-3-delegate</span>
+                <button class="btn btn-primary" style="height:23px;padding:0 8px;font-size:11px" type="button">Review & Merge</button>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Done (collapsed) -->
+        <section class="col collapsed" title="Done (14) — bấm để mở">
+          <span style="writing-mode:vertical-rl;transform:rotate(180deg);font-weight:600;font-size:12px;color:var(--fg2)">✓ Done (14)</span>
+        </section>
+      </div>
+
+      <!-- RIGHT PANE A: LEAN REVIEW DRAWER (M8.2 + M5.1 QA MERGED) -->
+      <aside class="side-pane" id="paneReview">
+        <div class="pane-head">
+          <span class="mono" style="font-weight:700">M7.3</span>
+          <span class="pill pill-warn">In Review</span>
+          <span class="cap" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">M7 · Agent directory</span>
+          <button class="btn" style="height:24px;margin-left:auto" type="button" onclick="setScene('chat')">💬 Task Chat</button>
+          <button class="iconbtn" type="button" title="Đóng">✕</button>
+        </div>
+        <div class="pane-body">
+          <div>
+            <div style="font-weight:700;font-size:14px;margin-bottom:4px">Main agent delegates work to mapped agents</div>
+            <div class="cap mono">Branch: task/m7-3-delegate · Worktree: ../dsh-roadmap-board-worktrees/m7-3</div>
+          </div>
+
+          <!-- UNIFIED M8.2 APPROVE & MERGE + M5.1 QA EVIDENCE -->
+          <div class="qa-merge-box" id="qaMergeBox">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <strong style="font-size:12.5px">Nghiệm thu & Merge vào <code>main</code> (M8.2 + M5.1)</strong>
+              <span class="pill pill-ok" id="qaVerdictBadge">✓ QA PASS · 4/4 tiêu chí</span>
+            </div>
+
+            <div class="git-plan" id="qaCommitNote">
+              <div><b>QA Report mới nhất:</b> commit <code class="mono">a91f2e8</code> (build <code class="mono">0.4.0-rc1</code>) — <b>khớp HEAD hiện tại của nhánh</b>.</div>
+              <div class="cap">Lazy-loaded chỉ khi bạn mở Drawer / bấm Approve (không tải ngầm mỗi nhịp SSE).</div>
+            </div>
+
+            <details>
+              <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--link)">Xem 4 tiêu chí & bằng chứng QA đính kèm</summary>
+              <ul class="qa-criteria" style="margin-top:7px">
+                <li><span>✅</span><div><b>Main agent nhận roster & delegate tới 2 subagent đúng model</b><br><span class="cap mono">[Evidence: host-delegation-log.txt] [GUI: card-subagents.png]</span></div></li>
+                <li><span>✅</span><div><b>Từ chối agent chưa gán hoặc model unavailable</b><br><span class="cap mono">[Evidence: refusal-assertions.txt]</span></div></li>
+                <li><span>✅</span><div><b>Claim giữ nguyên ở main agent trong suốt vòng đời</b><br><span class="cap mono">[Evidence: claim-ownership.txt]</span></div></li>
+                <li><span>✅</span><div><b>Check & 312 unit/host tests pass</b><br><span class="cap mono">[Evidence: npm-test-output.txt]</span></div></li>
+              </ul>
+            </details>
+
+            <div class="git-plan">
+              <span><b>Thao tác khi bấm Approve & Merge:</b></span>
+              <span class="cap">1. Rebase <code class="mono">task/m7-3-delegate</code> lên <code class="mono">main</code> → chạy <code class="mono">npm run check && npm test</code> nếu đổi commit</span>
+              <span class="cap">2. Merge <code class="mono">--no-ff</code> vào <code class="mono">main</code>, dọn worktree & xóa branch</span>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-primary">✓ Approve & Merge</button>
+              <button type="button" class="btn">Approve (giữ nhánh)</button>
+            </div>
+
+            <div style="border-top:1px solid var(--border);padding-top:8px;margin-top:2px">
+              <label class="cap" style="display:block;margin-bottom:4px">Hoặc yêu cầu sửa lại (chuyển về Running & gửi thẳng vào session — thay cho M5.2):</label>
+              <div style="display:flex;gap:6px">
+                <input type="text" placeholder="Nhập lý do cần sửa / retest..." style="flex:1;padding:5px 8px;border-radius:6px;background:var(--layer);border:1px solid var(--border2)">
+                <button type="button" class="btn">Request changes</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-box">
+            <h4>Tóm tắt Agent gửi duyệt (Submit summary)</h4>
+            <div style="font-size:12px;color:var(--fg2)">Đã bổ sung tool delegation theo bảng model M7.2, kiểm thử đầy đủ 4 kịch bản từ chối, code review 0 Critical/Important, QA report <code>qar_71bc...</code> đạt 4/4.</div>
+          </div>
+
+          <div class="section-box">
+            <h4>Đã gỡ bỏ khỏi Drawer này</h4>
+            <div class="cap">
+              <span class="del">• Mục Spec/Plan Revisions v1/v2 & Compare diff (M3)</span><br>
+              <span class="del">• Mục Raw HTML/Mermaid Artifacts & Feedback riêng (M4.1)</span><br>
+              <span class="del">• Form trả lời câu hỏi rời bên ngoài chat (M2.2)</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- RIGHT PANE B: EMBEDDED TASK CHAT (REPLACES M2 + M3 + M4) -->
+      <aside class="side-pane" id="paneChat" hidden>
+        <div class="pane-head">
+          <button class="btn only-compact" style="height:24px" type="button" onclick="setScene('review')">← Back</button>
+          <span class="mono" style="font-weight:700">M9.2</span>
+          <span class="pill pill-warn">Needs your input</span>
+          <span class="cap" style="margin-left:auto">DSH Native Session</span>
+          <button class="btn btn-primary" style="height:24px;padding:0 8px;font-size:11.5px" type="button" title="Khi task ở trạng thái Review, nút Approve & Merge nằm ngay trên header chat">Approve & Merge (khi Review)</button>
+        </div>
+        <div class="chat-stream">
+          <div class="msg agent">
+            <b>Agent (task/m9-2):</b> Tôi đã phác thảo luồng kéo-thả card bằng Mermaid ngay trong khung chat (DSH tự render biểu đồ & mở được file HTML mockup trực tiếp, không cần bảng Revision/Artifact riêng của M3/M4):<br><br>
+            <code class="mono" style="display:block;padding:6px;background:var(--col);border-radius:5px">Ready ──drag──▶ Running (Start)<br>Review ──drag──▶ Done (Confirm Approve & Merge)<br>Review ──drag──▶ Running (Feedback modal)</code><br>
+            <b>Câu hỏi cần bạn chốt:</b> Có cho phép kéo ngược từ <code>Done → Running</code> để Reopen không, hay giữ Reopen bằng nút trong Drawer để tránh kéo nhầm?
+          </div>
+          <div class="msg human">
+            Chỉ giữ 3 chiều kéo hợp lệ như spec thôi nhé, Reopen để trong Drawer để tránh trượt tay!
+          </div>
+          <div class="msg agent">
+            Đã rõ! Tôi gọi <code>roadmap_unblock</code> để tắt nhãn <i>Needs your input</i> và tiến hành code luôn.
+          </div>
+        </div>
+        <div class="composer">
+          <input type="text" placeholder="Nhắn trực tiếp trong DSH session của task M9.2...">
+          <button type="button" class="btn btn-primary">Gửi</button>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="dropped-bar">
+      <span>▸ Dropped milestones (3): <b>M2</b> (gộp về Task Chat), <b>M3</b> (Spec/Plan review), <b>M4</b> (Artifacts) — <i>M5.2 đã gỡ khỏi M5, M5 đạt 100%</i></span>
+      <span class="mono">Lean Architecture</span>
+    </footer>
+  </div>
+
+  <!-- SCENE 4: 3 APPROACHES & PERFORMANCE ANALYSIS -->
+  <section id="archSection" hidden style="margin-top:8px">
+    <h2 style="font-size:16px;margin:0 0 8px">3 Phương án Kiến trúc & Lý do chọn Phương án A</h2>
+    <div class="doc-grid">
+      <div class="opt-card rec">
+        <h3>Phương án A — Full Lean Cut + Lazy QA trong M8.2 <span class="pill pill-ok">Khuyên dùng</span></h3>
+        <p class="cap">Xóa hẳn thư mục feature <code>questions</code> (M2) & <code>revisions</code> (M3/M4), xóa giao diện dọc cũ <code>RoadmapBoard</code>, đưa Settings & Milestone Feedback lên thẳng Kanban, gộp hiển thị QA (M5.1) vào hộp <b>Approve & Merge (M8.2)</b> với cơ chế tải lười (lazy-load).</p>
+        <ul style="margin:0;padding-left:18px;font-size:12.5px">
+          <li><b>Ưu điểm:</b> Xóa ~2.200+ dòng code/test dư thừa; <b>0 HTTP polling ngầm</b>; Agent không còn thấy 4 tool thừa (<code>roadmap_ask</code>, <code>roadmap_acknowledge</code>, <code>roadmap_submit_revision</code>, <code>roadmap_attach_artifact</code>); giữ nguyên tương thích schema trên đĩa.</li>
+          <li><b>Nhược điểm:</b> Các câu hỏi/revision cũ trên đĩa không còn hiển thị trên UI (nhưng bản ghi trên đĩa vẫn an toàn, không xóa dữ liệu).</li>
+        </ul>
+      </div>
+
+      <div class="opt-card">
+        <h3>Phương án B — Chỉ ẩn UI & tắt Agent Tools (Soft Deprecate)</h3>
+        <p class="cap">Giữ nguyên <code>src/features/questions</code> và <code>src/features/revisions</code> ở backend, chỉ tháo tools khỏi agent và ẩn khỏi Kanban.</p>
+        <ul style="margin:0;padding-left:18px;font-size:12.5px">
+          <li><b>Ưu điểm:</b> Ít đụng vào test backend cũ.</li>
+          <li><b>Nhược điểm:</b> Để lại ~1.000 dòng dead code ở backend/service/routes phải bảo trì lâu dài, trái với mục tiêu codebase tinh gọn.</li>
+        </ul>
+      </div>
+
+      <div class="opt-card">
+        <h3>Phương án C — Nhúng luôn tóm tắt QA vào payload SSE <code>BoardView</code></h3>
+        <p class="cap">Gỡ M2/M3/M4 như Phương án A, nhưng tính toán và đính kèm tóm tắt QA của mọi task vào mỗi gói tin SSE <code>BoardView</code>.</p>
+        <ul style="margin:0;padding-left:18px;font-size:12.5px">
+          <li><b>Ưu điểm:</b> Có ngay chấm QA trên thẻ card ngoài cột Kanban mà không cần gọi API phụ.</li>
+          <li><b>Nhược điểm:</b> Làm phình kích thước mọi gói SSE khi agent đổi trạng thái <code>working/idle</code> liên tục và phá ranh giới module giữa <code>core</code> và <code>qa-reports</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <table class="compare-table">
+      <thead>
+        <tr>
+          <th>Hạng mục</th>
+          <th>Hiện tại (Trước khi dọn)</th>
+          <th>Sau khi áp dụng Phương án A (Lean Board)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><b>Tải mạng mỗi khi Agent đổi working/idle (SSE frame)</b></td>
+          <td>Bắn thêm <b>3–4 HTTP GET</b> liên tục (<code>/questions</code>, <code>/revisions</code>, <code>/qa-reports</code>, <code>/projects</code>) + <code>setInterval</code> 5 giây/lần cho <code>/questions</code>.</td>
+          <td><span class="keep">0 HTTP request phụ!</span> Chỉ nhận stream SSE nhẹ; <code>/qa-reports?taskId=...</code> chỉ tải đúng 1 lần khi người dùng mở Drawer hoặc hộp <i>Approve & Merge</i> của task đó.</td>
+        </tr>
+        <tr>
+          <td><b>Số giao diện Board phải duy trì</b></td>
+          <td>2 giao diện song song: <code>KanbanBoard</code> + nút <i>"Project tools"</i> mở lại <code>RoadmapBoard</code> dọc cũ (~350 dòng).</td>
+          <td><span class="keep">1 giao diện Kanban duy nhất</span> (Full & Compact). Nút ⚙️ Settings (<code>verifyCommand</code>) và 🗂️ Milestone Feedback Inbox nằm gọn ngay trên thanh công cụ Kanban.</td>
+        </tr>
+        <tr>
+          <td><b>Luồng hỏi-đáp & duyệt thiết kế</b></td>
+          <td>3 nơi chồng chéo: <code>roadmap_ask</code> (M2), <code>revisions/artifacts</code> thô (M3/M4), và Embedded Task Chat.</td>
+          <td><span class="keep">1 luồng duy nhất:</span> <code>roadmap_block(needs_human_input: true)</code> gắn nhãn <i>Needs your input</i> → mở thẳng <b>Embedded Task Chat</b>.</td>
+        </tr>
+        <tr>
+          <td><b>Luồng Nghiệm thu QA & Merge</b></td>
+          <td>Tách rời M5.1, M5.2 (chưa làm) và M8.2.</td>
+          <td><span class="keep">Hợp nhất vào M8.2:</span> Hộp xác nhận <i>Approve & Merge</i> (ở cả Drawer và header Task Chat) hiển thị ngay Verdict + SHA commit của QA report mới nhất (cảnh báo nếu lệch commit HEAD), hoặc cho gửi <i>Request changes</i> ngay tại chỗ.</td>
+        </tr>
+        <tr>
+          <td><b>An toàn dữ liệu trên đĩa (Storage Domain)</b></td>
+          <td>Đang lưu bảng <code>revisions</code>, <code>decisions</code>, <code>artifacts</code>, <code>revision_feedback</code> và trường <code>questions</code>.</td>
+          <td><span class="keep">An toàn 100%, không cần migration:</span> Giữ khai báo schema thụ động trong <code>src/domain.mjs</code> để mở profile cũ không bao giờ lỗi, nhưng gỡ sạch feature/routes/tools/UI.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<script>
+const host = document.getElementById('boardHost');
+const arch = document.getElementById('archSection');
+const paneReview = document.getElementById('paneReview');
+const paneChat = document.getElementById('paneChat');
+const popFilter = document.getElementById('popFilter');
+const popSettings = document.getElementById('popSettings');
+const qaMergeBox = document.getElementById('qaMergeBox');
+const qaVerdictBadge = document.getElementById('qaVerdictBadge');
+const qaCommitNote = document.getElementById('qaCommitNote');
+const cardQaPill = document.getElementById('cardQaPill');
+
+function setScene(scene) {
+  document.querySelectorAll('[data-scene]').forEach(btn => {
+    btn.setAttribute('aria-selected', String(btn.dataset.scene === scene));
+  });
+  popFilter.hidden = true;
+  popSettings.hidden = true;
+  if (scene === 'arch') {
+    host.style.display = 'none';
+    arch.hidden = false;
+    return;
+  }
+  host.style.display = 'flex';
+  arch.hidden = true;
+  if (scene === 'review') {
+    paneReview.hidden = false;
+    paneChat.hidden = true;
+  } else if (scene === 'chat') {
+    paneReview.hidden = true;
+    paneChat.hidden = false;
+  } else if (scene === 'toolbar') {
+    paneReview.hidden = false;
+    paneChat.hidden = true;
+    popFilter.hidden = false;
+  }
+}
+
+document.querySelectorAll('[data-scene]').forEach(btn => {
+  btn.addEventListener('click', () => setScene(btn.dataset.scene));
+});
+
+document.querySelectorAll('#sizeTabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#sizeTabs button').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+    host.className = 'host ' + btn.dataset.size;
+  });
+});
+
+document.getElementById('btnFilter').addEventListener('click', () => {
+  popSettings.hidden = true;
+  popFilter.hidden = !popFilter.hidden;
+});
+document.getElementById('btnSettings').addEventListener('click', () => {
+  popFilter.hidden = true;
+  popSettings.hidden = !popSettings.hidden;
+});
+document.getElementById('themeBtn').addEventListener('click', () => {
+  document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+});
+
+let staleSim = false;
+document.getElementById('toggleQaState').addEventListener('click', () => {
+  staleSim = !staleSim;
+  if (staleSim) {
+    qaMergeBox.classList.add('stale');
+    qaVerdictBadge.className = 'pill pill-warn';
+    qaVerdictBadge.textContent = '⚠ QA trên commit cũ';
+    cardQaPill.className = 'pill pill-warn';
+    cardQaPill.textContent = 'QA Stale';
+    qaCommitNote.innerHTML = '<div><b>Cảnh báo:</b> QA Report mới nhất test commit <code class="mono">81b04c2</code>, nhưng nhánh hiện đang ở <code class="mono">a91f2e8</code> (có commit mới sau QA).</div><div class="cap">Bạn vẫn có thể chủ động bấm Approve & Merge hoặc gửi Request changes yêu cầu chạy lại QA.</div>';
+  } else {
+    qaMergeBox.classList.remove('stale');
+    qaVerdictBadge.className = 'pill pill-ok';
+    qaVerdictBadge.textContent = '✓ QA PASS · 4/4 tiêu chí';
+    cardQaPill.className = 'pill pill-ok';
+    cardQaPill.textContent = 'QA Pass';
+    qaCommitNote.innerHTML = '<div><b>QA Report mới nhất:</b> commit <code class="mono">a91f2e8</code> (build <code class="mono">0.4.0-rc1</code>) — <b>khớp HEAD hiện tại của nhánh</b>.</div><div class="cap">Lazy-loaded chỉ khi bạn mở Drawer / bấm Approve (không tải ngầm mỗi nhịp SSE).</div>';
+  }
+});
+</script>
+</body>
+</html>
