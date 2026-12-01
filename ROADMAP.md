@@ -177,3 +177,27 @@ Port fix/connection-auth (../dsh-roadmap-board-worktrees/fix-connection-auth, co
 Verify the rebased plugin against DSH >= 0.2.3-alpha.3 on Node 26 LTS and React 19 in an isolated profile without modifying ~/.dsh or the live port 3080 host. Check [data-slot-item] list-slot wrappers, main and compact Kanban panels, Master pane, task drawer, SSE live updates, and package engines/peer metadata, fixing any React 19 or CSS slot regressions.
 - Done when: on an isolated DSH >= 0.2.3 and Node 26 profile, unauthenticated API calls return 401, authenticated Kanban panels, task drawer, and Master pane render on React 19 with zero console errors or slot layout regressions, and a QA report records captures and HTTP status evidence
 - Depends: M11.1
+
+## M12: Storage-domain roadmap, agents, and project config
+
+Migrate roadmap definitions, project agents, and per-project config from git-polled files to DSH storage domains (Approach A) with baseVersion optimistic concurrency, instant multi-client SSE sync, and lossless ROADMAP.md / .agent import and export.
+
+### M12.1: Storage-domain architecture spec and migration contract
+Write docs/features/roadmap-store.md defining the DSH storage-domain zod schemas in src/domain.mjs, per-project atomic record layout (accounting for full-table RAM load at open and no cross-table transactions), monotonic version + baseVersion 409 conflict checks inside kernel.serialize, multi-client SSE broadcast replacing 5s git polling, per-project roadmapSource ('git' | 'db') cutover and rollback, lossless ROADMAP.md import/export, and transition rules for M6.2 feedback follow-ups, M7.4 Codex/Claude Code .agent sync, and M10.3 Master proposals. Link the spec from SPEC.md and CONTRACTS.md per ARCHITECTURE.md.
+- Done when: docs/features/roadmap-store.md covers schemas, concurrency, SSE sync, cutover, Markdown/CLI round-trip, and M6.2/M7.4/M10.3 rules with zero open design gaps; architecture and check scripts pass and QA approves
+- Depends: —
+
+### M12.2: Roadmap storage domain, versioned API, and Markdown import/export
+Implement the lazy storage domain in src/domain.mjs and src/core/store.mjs plus src/features/roadmap-store/ (service, HTTP routes, tools, errors) per docs/features/roadmap-store.md. Support milestone and task CRUD, ordering, drop/restore, and dependency validation inside kernel.serialize with baseVersion (409 on stale writes), immediate SSE view updates, one-shot import from ROADMAP.md, deterministic Markdown export, and per-project roadmapSource ('git' | 'db') switching.
+- Done when: unit and host tests verify CRUD, dependency rules, 409 stale-version rejection, restart persistence, SSE push across two clients, ROADMAP.md import/export round-trip, and git/db source switching; npm run check and npm test pass and QA approves
+- Depends: M12.1
+
+### M12.3: Board roadmap editor and Master/feedback cutover on DB roadmaps
+Add client fragments (client/NNN-*.js and COPY keys in client/100-copy.js) to switch roadmapSource, import/export ROADMAP.md, and create, edit, and reorder milestones and tasks on the board with live multi-client SSE updates and 409 conflict recovery. Update M10.3 Master roadmap proposals and M6.2 milestone feedback follow-ups to apply atomically against the storage domain when roadmapSource is 'db' while preserving git commits when roadmapSource is 'git'.
+- Done when: in the live GUI two browser tabs stay in sync via SSE across task/milestone edits, a stale edit surfaces 409 cleanly, Master Confirm and feedback follow-up creation work in db mode and survive restart, and QA records captures and integration evidence
+- Depends: M12.2
+
+### M12.4: Per-project agent definitions and config in storage domain
+Store project agent definitions and per-project board config (roadmapSource, verifyCommand, project defaults) in DSH storage-domain tables with baseVersion concurrency and SSE sync so updates take effect without repo commits, and provide explicit import/export sync to .agent/agents/*.md and CLI link artifacts so M7.4 Codex and Claude Code agent discovery stays intact.
+- Done when: agent definitions and per-project config persist across host restarts, sync live across clients, reject stale baseVersion writes with 409, and export valid .agent/agents/*.md files compatible with M7.4 CLI discovery; npm run check, npm test, and QA pass
+- Depends: M12.2
