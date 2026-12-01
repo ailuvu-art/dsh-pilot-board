@@ -463,6 +463,10 @@ M4.1 (docs/superpowers/specs/2026-11-29-revision-artifacts-design.md). Both name
 
 See [docs/features/qa-reports.md](docs/features/qa-reports.md) (M5.1: `roadmap_report_qa`, `GET /projects/:projectId/qa-reports`, `/qa-evidence/:evidenceId`).
 
+### 10.10 Master agent
+
+See [docs/features/master.md](docs/features/master.md) (M10.2: one Master session per project, `master_*` read tools, `/projects/:projectId/master` routes).
+
 ## 11. Configuration (`cordis.patch.yml`)
 
 | Key | Default | Meaning |

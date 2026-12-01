@@ -1,0 +1,5 @@
+export const id = 'master'
+export { routes } from './routes.mjs'
+export { tools } from './tools.mjs'
+export { extendService } from './service.mjs'
+export { errors } from './errors.mjs'

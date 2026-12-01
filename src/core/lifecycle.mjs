@@ -141,6 +141,28 @@ export function createSessionsPort(ctx, { tracker, deliver, cwdOf }) {
     isBusy: (id) => tracker.isBusy(id),
     cwdOf,
     deliver,
+    /** Live or cold: true unless sessionQuery reports it missing (same call shape as cwdOfSession). */
+    async exists(id) {
+      if (ctx.get?.('sessions')?.get?.(id) !== undefined) return true
+      const query = ctx.get?.('sessionQuery')
+      if (query?.inspectSession === undefined) return true
+      try {
+        await query.inspectSession(id, () => undefined)
+        return true
+      } catch (error) {
+        return error?.code !== 'SESSION_QUERY_SESSION_NOT_FOUND'
+      }
+    },
+    /** Pin a model on one session only (agent.model.select does not save the DSH default). */
+    async selectModel(sessionId, route) {
+      const found = await controller().resolveAgent(sessionId)
+      if (found === undefined || 'error' in found) throw new Error(`cannot resolve session ${sessionId}: ${String(found?.error?.code ?? 'session/not-found')}`)
+      await found.agent.model.select(route)
+    },
+    /** Stop the session's running turn; its inbox is kept. */
+    async cancel(sessionId) {
+      await controller().cancel({ sessionId })
+    },
   }
 }
 

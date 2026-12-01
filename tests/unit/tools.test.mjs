@@ -62,11 +62,11 @@ function setup({ config = {}, cwd = WT_A, deliverFeedback } = {}) {
 
 // ── shape ──────────────────────────────────────────────────────────────────
 
-test('nine tools with the documented shape', () => {
+test('fourteen tools with the documented shape', () => {
   const { tools } = setup()
   assert.deepEqual(tools.map((tool) => tool.name), [
     // Core tools first, then each feature's tools in registry order (src/features/index.mjs).
-    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock', 'roadmap_report_qa', 'roadmap_ask', 'roadmap_acknowledge', 'roadmap_submit_revision', 'roadmap_attach_artifact',
+    'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock', 'master_board_status', 'master_activity', 'master_list_agents', 'roadmap_report_qa', 'roadmap_ask', 'roadmap_acknowledge', 'roadmap_submit_revision', 'roadmap_attach_artifact',
   ])
   for (const tool of tools) {
     assert.equal(typeof tool.description, 'string')

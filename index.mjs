@@ -70,6 +70,8 @@ export function installHost(ctx, config, domainSpecs) {
     store = await openTable(ctx, domainSpecs)
     if (host.disposed) return
     const sessions = ctx.get('sessions')
+    // Master agent ports, filled in below as each DSH service becomes available (M10.2).
+    const masterPorts = {}
     service = createRoadmapService({
       table: store.table,
       archives: store.archives,
@@ -80,6 +82,9 @@ export function installHost(ctx, config, domainSpecs) {
       // M5.1 QA reports: tables, and the session a live sub-agent was delegated from.
       qaReports: store.qaReports,
       qaEvidence: store.qaEvidence,
+      masterSessions: store.masterSessions,
+      masterProposals: store.masterProposals,
+      masterPorts,
       qaBlobs: store.qaBlobs,
       sessionParent: (id) => {
         const header = ctx.get('sessions')?.get?.(id)?.header
@@ -93,6 +98,7 @@ export function installHost(ctx, config, domainSpecs) {
       logger: { info: m => ctx.logger?.info?.(m), warn: log },
     })
     host.service = service
+    masterPorts.questionsOf = projectId => service.listQuestions({ projectId })
     // Approve merges the task branch and cleans up (M8.1).
     const integrator = createIntegrator({ service, config, logger: { warn: log } })
     host.integrator = integrator
@@ -104,12 +110,15 @@ export function installHost(ctx, config, domainSpecs) {
     })
     host.feedback = feedback
     // Main-tree agents with board-owned mappings to live DSH models.
+    const models = createModelsPort(ctx)
     const agents = createAgentService({
       rootOf: projectId => service.projectRoot(projectId),
       mappings: store.agents ?? null,
-      models: createModelsPort(ctx),
+      models,
     })
     host.agents = agents
+    masterPorts.agents = agents
+    masterPorts.modelsPort = models
     const tracker = lifecycle.createTurnTracker()
     // In memory only: rebuilt from sessionQuery on the first view after a restart.
     const activity = createActivityTracker({
@@ -118,6 +127,7 @@ export function installHost(ctx, config, domainSpecs) {
       archived: () => ctx.get('workspaceRegistry')?.archivedSessionIds,
       log,
     })
+    masterPorts.activityOf = id => activity.activityOf(id)
     lifecycle.wireLifecycle(ctx, { service, config, log, tracker, activity })
     // The browser transport sees `activity` on claimed tasks; the tools keep the plain service.
     const boardService = withActivity(service, activity)
@@ -144,6 +154,7 @@ export function installHost(ctx, config, domainSpecs) {
       // start-unavailable while the controller is missing.
       const deliver = lifecycle.createFeedbackDelivery(ctx, log)
       const sessionsPort = lifecycle.createSessionsPort(ctx, { tracker, deliver, cwdOf: (id) => cwdOfSession(ctx, id) })
+      masterPorts.sessions = sessionsPort
       const starter = createStarter({ service, git: gitModule, sessions: sessionsPort, gitOptions: { timeoutMs: config.gitTimeoutMs } })
       // Sending feedback can open a new session in the main working tree (M6.4).
       const feedbackSessions = createFeedbackSessions({
@@ -226,6 +237,8 @@ async function openTable(ctx, domainSpecs) {
       revisionFeedback: memoryTable(),
       qaReports: memoryTable(),
       qaEvidence: memoryTable(),
+      masterSessions: memoryTable(),
+      masterProposals: memoryTable(),
       qaBlobs: memoryBlobTable(),
       agents: agentTables({ mappings: memoryTable(), delegations: memoryTable() }),
     }
