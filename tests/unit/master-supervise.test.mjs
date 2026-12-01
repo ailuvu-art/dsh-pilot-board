@@ -76,14 +76,14 @@ test('only the Master may supervise; blank text is refused; a failed delivery is
 test('stop reports what the tracker saw instead of claiming a stop that did not happen', async () => {
   const f = fixture({ isBusy: () => false })
   await f.master.open('p1')
-  assert.equal(await f.master.stop(caller, { sessionId: 'w1' }), 'Asked w1 to stop; it had no running turn.')
+  assert.equal(await f.master.stop(caller, { sessionId: 'w1' }), 'Asked w1 to stop; it did not look busy.')
   assert.deepEqual(f.cancelled, ['w1'], 'an idle-looking target is still asked to stop')
 })
 
 test('stop answers a vanished target and an unavailable sessions port with coded results', async () => {
   const f = fixture({ cancel: async () => { throw Object.assign(new Error('gone'), { code: 'session/not-found' }) } })
   await f.master.open('p1')
-  assert.equal(await f.master.stop(caller, { sessionId: 'w1' }), 'Nothing to stop: w1 no longer exists.')
+  assert.equal(await f.master.stop(caller, { sessionId: 'w1' }), 'Nothing to stop: w1 has no running turn (not loaded).')
 
   const g = fixture()
   await g.master.open('p1')
@@ -93,4 +93,10 @@ test('stop answers a vanished target and an unavailable sessions port with coded
   g.master.__ports.sessions.available = () => false
   await assert.rejects(g.master.stop(caller, { sessionId: 'w1' }), { code: 'master-unavailable' })
   assert.deepEqual(g.cancelled, [])
+})
+
+test('stop on a sub-agent session that its parent owns answers with a coded result', async () => {
+  const f = fixture({ cancel: async () => { throw Object.assign(new Error('owned by subagent routing'), { code: 'session/agent-busy' }) } })
+  await f.master.open('p1')
+  assert.equal(await f.master.stop(caller, { sessionId: 'c1' }), 'Not stopped: c1 is a sub-agent session owned by its parent; stop the parent session instead.')
 })

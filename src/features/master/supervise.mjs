@@ -34,10 +34,13 @@ export function createSupervisor({ port, ports }) {
       try {
         await ports.sessions.cancel(id)
       } catch (error) {
-        if (error?.code === 'session/not-found') return `Nothing to stop: ${id} no longer exists.`
+        // DSH answers not-found for any session that is not loaded (idle after a restart, or
+        // gone), and agent-busy for a sub-agent session its parent's routing owns.
+        if (error?.code === 'session/not-found') return `Nothing to stop: ${id} has no running turn (not loaded).`
+        if (error?.code === 'session/agent-busy') return `Not stopped: ${id} is a sub-agent session owned by its parent; stop the parent session instead.`
         throw error
       }
-      return running === false ? `Asked ${id} to stop; it had no running turn.` : `Stopped the running turn of ${id}.`
+      return running === false ? `Asked ${id} to stop; it did not look busy.` : `Stopped the running turn of ${id}.`
     },
   }
 }
