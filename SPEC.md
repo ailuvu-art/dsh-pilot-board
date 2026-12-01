@@ -319,7 +319,7 @@ interface Activity {
 
 ## 10. HTTP API (web composition)
 
-Base path `/api/roadmap-board`. Every route first applies `ctx.connection.requestRejection`.
+Base path `/api/roadmap-board`. The route registers with `auth: 'required'`, and every request first passes the guard in `src/core/admission.mjs`: on DSH ≥ 0.2.3 the web server admits the request and only a live `owner` Peer passes (401 without a live Peer or when `peer.signal` is aborted, 403 for another principal); on DSH ≤ 0.2.2 the guard applies `ctx.connection.requestRejection`; when neither is available the guard fails closed with 401. Every admission refusal sets `Cache-Control: no-store`. On DSH ≥ 0.2.3 an open `/stream` response closes immediately when `peer.signal` aborts on logout.
 
 | Method | Path | Body / query | Response |
 |---|---|---|---|
@@ -463,7 +463,7 @@ Verified in the installed DSH source (0.2.2-rc.5) or in the working `dsh-working
 
 - Storage: `ctx.storageDomain.open(spec)` → `domain.table(name)` with `get/put/entries`.
 - Tools: `ctx.tools.register({ name, description, parameters, output, presentCall, execute(args, exec) })`; the session from `exec.agent.session.header.id`.
-- HTTP: `ctx.webServer` + `ctx.connection.requestRejection`.
+- HTTP: `ctx.webServer.register({ ..., auth: 'required' })`; the handler receives the admitted Peer on DSH ≥ 0.2.3 (live `owner` Peer required, open SSE streams closed when `peer.signal` aborts), or the guard falls back to `ctx.connection.requestRejection` on DSH ≤ 0.2.2.
 - Follow-up turn: `agent.followup(createUserMessage({ content: [{type:'text', text}], source: {kind:'user'} }))`; returns void.
 - Resume a non-live session: `ctx.sessionController.resolveAgent(sessionId)` → `{agent} | {error}` (web composition only; skip archived ids via `ctx.workspaceRegistry.archivedSessionIds`).
 - Session cwd: `ctx.workingDirectory.get(exec.agent.session)`.

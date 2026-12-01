@@ -352,53 +352,55 @@ export async function openBoard(ctx) {
 
 ---
 
-## 6. `ctx.webServer` routes with SSE, and `ctx.connection.requestRejection`
+## 6. `ctx.webServer` routes with SSE, Peer admission (DSH ≥ 0.2.3), and legacy `requestRejection` (DSH ≤ 0.2.2)
 
-**Verified** (copied from `dsh-working-note/src/api.mjs`, which is copied from the shipped routes).
+**Verified** against `packages/host/webserver/src/index.ts`, `packages/host/open-in-app/src/index.ts`, and upgrade guide `v0.2.2-rc.2/connection-page-peer`.
 
-- Service: `ctx.webServer` (`packages/host/webserver/src/index.ts:30-33`).
-- Register: `register(route: WebRoute | WebResourceRoute): () => void`
-  (`packages/host/webserver/src/index.ts:445-452`), `WebRoute` at `:52-58`:
+- Service: `ctx.webServer` (`packages/host/webserver/src/index.ts:41-44`).
+- Register: `register(route: WebRoute | WebResourceRoute): () => void`, `WebRoute` (`packages/host/webserver/src/index.ts:119-127`):
   ```ts
   interface WebRoute {
     kind: 'exact' | 'prefix'
     path: string   // absolute, no trailing slash
-    handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>   // owns the full response, may stay open (SSE)
+    handler: (req: IncomingMessage, res: ServerResponse, peer?: PeerScope) => void | Promise<void>   // owns the full response, may stay open (SSE)
+    auth?: 'anonymous' | 'required' | 'deny' | ((request: WebAuthRequest) => WebAuthPolicy)   // defaults to 'required' on DSH >= 0.2.3; ignored on DSH <= 0.2.2
   }
   ```
-  Duplicate `(kind, path)` **throws** (`:447-449`). The disposer removes the route.
-- Guard: `ctx.connection.requestRejection(request: { headers }): 401 | 403 | undefined`
-  (`packages/client/connection/src/rpc-host.ts:123-126`; `rpc.ts:98-104`). It combines the Host/Origin
-  trust check (`isTrusted`, `:130`) with the browser cookie auth (`:131-136`). `ctx.connection` exists only in
-  the web composition: `HostConnectionHandle`, `packages/client/connection/src/rpc-host.ts:63-66`.
-  **Browser requests succeed with no header work**: the page already holds the signed `dsh-auth-<authority>`
-  cookie (`packages/client/connection/src/browser-auth.ts:356-361`, set by `:330-347`), so a plain
-  `fetch('/api/roadmap-board/...')` from `client.js` is authenticated. A non-browser caller needs the API
-  cookie/token; the plugin should not implement that.
-- Copy the `dsh-working-note` pattern verbatim: `rejected()` helper (`src/api.mjs:43-49`), `sendJson`
-  (`:51-56`), `openStream` with `res.writeHead(200, {...text/event-stream...})`, one `data: <json>\n\n` frame
-  per view plus the initial frame, a `: ping\n\n` keep-alive, `res.on('close'|'error', close)` cleanup, and
-  per-stream unsubscribe (`:67-114`), dispatcher (`:155-181`), handler that runs `rejected` first (`:183-206`),
-  and registration `webServer.register({ kind: 'prefix', path: BASE_PATH, handler })` (`:213`).
-  Same shape in the shipped `packages/host/open-in-app/src/index.ts:185-215`.
+  Duplicate `(kind, path)` **throws**. The disposer removes the route.
+- Admission across Host generations (`src/core/admission.mjs`):
+  - **DSH ≥ 0.2.3** (`v0.2.2-rc.2/connection-page-peer`): `ctx.connection.requestRejection` is removed. Routes registered with `auth: 'required'` are admitted by `webServer` (`webserver/authorize`) and receive the authenticated `PeerScope` as the handler's trailing `peer` argument (`packages/host/open-in-app/src/index.ts:189-195`). Administrative board actions require a live `owner` Peer (`peer !== undefined && !peer.signal?.aborted` → else `401`; `peer.principal?.kind === 'owner'` → else `403`). When a Peer logs out or disposes, `peer.signal` (`AbortSignal`) aborts (`packages/client/connection/src/peer.ts:46`), so open SSE streams listen on `peer.signal` and end the response immediately.
+  - **DSH ≤ 0.2.2**: `webServer` ignores `auth` and passes no `peer`; when `typeof ctx.connection?.requestRejection === 'function'`, the guard calls `connection.requestRejection(req)` (`401 | 403 | undefined`), combining the Host/Origin trust check with browser cookie auth (`dsh-auth-<authority>`).
+  - **Fail-closed**: never write `connection?.requestRejection?.(req)` alone — on DSH ≥ 0.2.3 that optional call returns `undefined` and silently admits unauthenticated traffic if `peer` is unchecked. When neither `requestRejection` nor a live `Peer` is present, return `401`. Always send `Cache-Control: no-store` on admission refusals.
+  - **Browser requests succeed with no header work**: same-origin `fetch('/api/roadmap-board/...')` and `new EventSource('/api/roadmap-board/stream?...')` carry the signed cookie automatically.
 
-Minimal usage (SPEC §10's `/stream`):
+Minimal usage (SPEC §10's `/stream` + dual-Host guard):
 
 ```js
 export const inject = ['connection', 'webServer']
 export const BASE_PATH = '/api/roadmap-board'
 const PING_MS = 15_000
 
+export function createRequestGuard(connection) {
+  return (req, peer) => {
+    const legacy = connection?.requestRejection
+    if (typeof legacy === 'function') return legacy.call(connection, req) ?? undefined
+    if (peer === undefined || peer === null || peer.signal?.aborted === true) return 401
+    if (peer.principal?.kind !== 'owner') return 403
+    return undefined
+  }
+}
+
 export function installApi(ctx, host) {
   const webServer = ctx.get('webServer')
-  const connection = ctx.get('connection')
+  const guard = createRequestGuard(ctx.get('connection'))
   /** @type {Map<string, Set<(text: string) => void>>} */
   const streams = new Map()
 
-  const rejected = (req, res) => {
-    const rejection = connection?.requestRejection?.(req)
-    if (rejection === undefined) return false
-    res.statusCode = rejection
+  const rejected = (req, res, peer) => {
+    const status = guard(req, peer)
+    if (status === undefined) return false
+    res.statusCode = status
+    res.setHeader('cache-control', 'no-store')
     res.end()
     return true
   }
@@ -409,7 +411,7 @@ export function installApi(ctx, host) {
     res.end(JSON.stringify(body))
   }
 
-  const openStream = (res, projectId) => {
+  const openStream = (res, projectId, signal) => {
     res.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',
       'cache-control': 'no-cache, no-transform',
@@ -430,8 +432,13 @@ export function installApi(ctx, host) {
     write(`data: ${JSON.stringify(host.service.view(projectId))}\n\n`)
     const ping = setInterval(() => { try { res.write(': ping\n\n') } catch { clearInterval(ping) } }, PING_MS)
     ping.unref?.()
+    let closed = false
+    const onAbort = () => { close(); try { res.end() } catch {} }
     const close = () => {
+      if (closed) return
+      closed = true
       clearInterval(ping)
+      signal?.removeEventListener?.('abort', onAbort)
       const current = streams.get(projectId)
       if (current === undefined) return
       current.delete(write)
@@ -442,17 +449,18 @@ export function installApi(ctx, host) {
     }
     res.on('close', close)
     res.on('error', close)
+    signal?.addEventListener?.('abort', onAbort, { once: true })
   }
 
-  const handler = async (req, res) => {
-    if (rejected(req, res)) return
+  const handler = async (req, res, peer) => {
+    if (rejected(req, res, peer)) return
     const url = new URL(String(req.url), 'http://localhost')
     const rest = url.pathname.startsWith(BASE_PATH) ? url.pathname.slice(BASE_PATH.length) : url.pathname
     try {
       if (req.method === 'GET' && rest === '/stream') {
         const projectId = url.searchParams.get('projectId')
         if (projectId === null) return sendJson(res, 400, { code: 'missing-project' })
-        return openStream(res, projectId)
+        return openStream(res, projectId, peer?.signal)
       }
       if (req.method === 'GET' && rest === '/view') {
         return sendJson(res, 200, host.service.viewBy(url.searchParams))
@@ -463,7 +471,7 @@ export function installApi(ctx, host) {
     }
   }
 
-  ctx.effect(() => webServer.register({ kind: 'prefix', path: BASE_PATH, handler }), 'roadmap-board: HTTP API')
+  ctx.effect(() => webServer.register({ kind: 'prefix', path: BASE_PATH, auth: 'required', handler }), 'roadmap-board: HTTP API')
 }
 ```
 
@@ -624,7 +632,7 @@ window.__ModuleLoader__.load({
 5. **Opening a session link from the client uses `ctx.uiWorkspace.openSession`**, which has no third-party
    precedent here — needs a browser check in P1 (§7).
 6. Everything else in SPEC §12 is confirmed: storage domain, tools + `exec.agent.session.header.id`,
-   `ctx.webServer` + `ctx.connection.requestRejection`, `ctx.workingDirectory.get` (not
+   `ctx.webServer` (`auth: 'required'` + owner `Peer` on DSH ≥ 0.2.3, `ctx.connection.requestRejection` fallback on DSH ≤ 0.2.2), `ctx.workingDirectory.get` (not
    "`dsh-working-directory`"), `workspace/session-archived`, `sidebar.right.pane.tab` +
    `ctx.sidebarRightTabs.register`.
 

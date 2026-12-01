@@ -1,12 +1,13 @@
 /**
  * The browser transport: authenticated HTTP + SSE (SPEC §10). Composition root.
  *
- * Every request passes `rejection(req)` (the Host's
- * `ctx.connection.requestRejection`) before a route is read. Routes are not
+ * Every request passes `rejection(req, peer)` (see `src/core/admission.mjs`:
+ * the legacy `ctx.connection.requestRejection`, or the Peer the DSH >= 0.2.3
+ * web server admitted) before a route is read. Routes are not
  * written here: the core registers its own (`src/core/routes.mjs`) and every
  * feature in `src/features/index.mjs` registers its `routes(router, deps)`.
  * The board's live view arrives on one SSE stream per project, shared by every
- * open tab and ended by `close()` when the plugin unloads.
+ * open tab and ended by `close()` on unload or when the Peer's signal aborts.
  */
 
 import { RoadmapError } from './core/errors.mjs'
@@ -22,7 +23,7 @@ export { BASE_PATH, BOARD_ACTOR, MAX_BODY_BYTES, PING_MS }
  * does not provide them; a route answers its feature's `*-unavailable` error.
  * @typedef {{
  *   service: import('./core/service.mjs').RoadmapService,
- *   rejection?: (req: import('node:http').IncomingMessage) => 401 | 403 | undefined,
+ *   rejection?: import('./core/admission.mjs').RequestGuard,
  *   cwdOfSession?: (sessionId: string) => string | undefined | Promise<string | undefined>,
  *   starter?: { start: (input: { projectId: string, taskId: string, mode: string, sessionId?: string }) => Promise<object> } | null,
  *   startAvailable?: () => boolean,
@@ -47,7 +48,7 @@ export function createApiRouter(deps) {
 /**
  * Mount the routes.
  * @param {ApiDeps} options
- * @returns {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>) & { close: () => void, openStreams: () => number }}
+ * @returns {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, peer?: import('./core/admission.mjs').AdmittedPeer) => Promise<void>) & { close: () => void, openStreams: () => number }}
  */
 export function createApiHandler(options = {}) {
   const { service, rejection } = options
@@ -55,10 +56,11 @@ export function createApiHandler(options = {}) {
   const streams = createStreamHub(service)
   const router = createApiRouter({ ...options, streams })
 
-  const rejected = (req, res) => {
-    const status = rejection?.(req)
+  const rejected = (req, res, peer) => {
+    const status = rejection?.(req, peer)
     if (status === undefined || status === null) return false
     res.statusCode = status
+    res.setHeader('cache-control', 'no-store')
     res.end()
     return true
   }
@@ -71,8 +73,8 @@ export function createApiHandler(options = {}) {
     res.end(JSON.stringify(body))
   }
 
-  const handler = async (req, res) => {
-    if (rejected(req, res)) return
+  const handler = async (req, res, peer) => {
+    if (rejected(req, res, peer)) return
     const method = (req.method ?? 'GET').toUpperCase()
     let rest = ''
     const methodNotAllowed = (allow) => sendJson(res, 405, { code: 'method-not-allowed', message: `Method ${method} is not allowed on ${rest}.` }, allow)
@@ -94,7 +96,7 @@ export function createApiHandler(options = {}) {
       if (found === null) return sendJson(res, 404, { code: 'not-found', message: `No route ${method} ${route}.` })
       if ('allow' in found) return methodNotAllowed(found.allow)
       await found.route.handler({
-        method, rest: route, url, req, res, params: found.params,
+        method, rest: route, url, req, res, peer, params: found.params,
         body: () => readBody(req),
         send: (status, body) => sendJson(res, status, body),
         methodNotAllowed,

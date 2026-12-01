@@ -49,25 +49,39 @@ export function createStreamHub(service) {
   /**
    * Open one SSE response; the service subscription is shared per project.
    *
-   * Cleanup (unsubscribe, entry removal, ping) is registered before any
-   * fallible work, and a failure while setting the stream up rolls it back.
-   * The first thing set up is the current view, so a service failure still
-   * gets an ordinary JSON error response.
-   * @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {string} projectId
+   * Cleanup (unsubscribe, entry removal, ping, peer-abort listener) is
+   * registered before any fallible work, and a failure while setting the stream
+   * up rolls it back. When `signal` (the admitted Peer's lifetime on DSH >= 0.2.3)
+   * aborts on logout, the response ends immediately. The first thing set up is
+   * the current view, so a service failure still gets an ordinary JSON error response.
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:http').ServerResponse} res
+   * @param {string} projectId
+   * @param {import('./admission.mjs').PeerSignal} [signal]
    * @returns {{ responded: boolean, error?: unknown }}
    */
-  const openStream = (req, res, projectId) => {
+  const openStream = (req, res, projectId, signal) => {
+    if (signal?.aborted === true) {
+      res.statusCode = 401
+      res.setHeader?.('cache-control', 'no-store')
+      res.end()
+      return { responded: true }
+    }
     const channel = channelFor(projectId)
     const sink = (view) => {
       res.write(`data: ${JSON.stringify(view)}\n\n`)
     }
     let ping
     let closed = false
+    const onAbort = () => {
+      entry.end()
+    }
     const close = () => {
       if (closed) return
       closed = true
       if (ping !== undefined) clearInterval(ping)
       ping = undefined
+      signal?.removeEventListener?.('abort', onAbort)
       channel.listeners.delete(sink)
       open.delete(entry)
       releaseChannel(projectId, channel)
@@ -75,13 +89,18 @@ export function createStreamHub(service) {
     const entry = {
       end() {
         close()
-        res.end()
+        try {
+          res.end()
+        } catch {
+          // The socket is already gone.
+        }
       },
     }
     channel.listeners.add(sink)
     open.add(entry)
     res.on?.('close', close)
     res.on?.('error', close)
+    signal?.addEventListener?.('abort', onAbort, { once: true })
     let initial
     try {
       // The initial frame is the last known view: resolve it before any byte is sent.
@@ -115,6 +134,7 @@ export function createStreamHub(service) {
       }
       return { responded, error }
     }
+    if (signal?.aborted === true) entry.end()
     return { responded: true }
   }
 
