@@ -56,6 +56,7 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
       const { projectId, sessionId } = await sessions.gate(caller)
       const agents = agentsPort()
       return port.serialize(projectId, async () => {
+        sessions.requireCurrent(projectId, sessionId)
         const draft = await agentProposal({ agents, projectId, input: input ?? {}, validSelection: sessions.validSelection, masterModel: sessions.modelOf })
         const created = await proposals.create({ projectId, sessionId, ...draft })
         port.republish(projectId)

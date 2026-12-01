@@ -10,7 +10,7 @@ const hashOf = a => createHash('sha256').update(`${a.description}\n${a.body}`).d
 const conflict = message => Object.assign(new Error(message), { code: 'agent-conflict' })
 const notFound = message => Object.assign(new Error(message), { code: 'agent-not-found' })
 
-function fixture() {
+function fixture({ serialize = (_p, fn) => fn() } = {}) {
   const files = new Map()
   const mappings = new Map()
   const put = a => { const row = { ...a, error: a.error ?? null }; row.hash = a.hash ?? hashOf(row); files.set(row.name, row); return row }
@@ -59,7 +59,7 @@ function fixture() {
   const master = createMaster({
     sessionsTable, proposalsTable: memoryTable(), now: () => 5, createId: () => `q${++ids}`,
     ports: { sessions, agents, modelsPort: { check: async () => null }, activityOf: () => null },
-    port: { rootOf: () => '/repo', projectForCwd: async () => 'p1', readView: async () => ({ milestones: [] }), serialize: (_p, fn) => fn(), republish: () => {}, refresh: async () => {} },
+    port: { rootOf: () => '/repo', projectForCwd: async () => 'p1', readView: async () => ({ milestones: [] }), serialize: (p, fn) => serialize(p, fn), republish: () => {}, refresh: async () => {} },
   })
   return { master, files, mappings, calls, delivered, put, sessionsTable }
 }
@@ -232,4 +232,15 @@ test('the proposed agent name is trimmed like the agents service does on create'
   assert.equal(p.summary, 'Create agent qa')
   await f.master.confirm('p1', p.id)
   assert.ok(f.files.has('qa'))
+})
+
+test('proposeAgent re-checks the Master inside the write slot: a replacement queued first wins', async () => {
+  let before = null
+  const f = fixture({ serialize: async (_p, fn) => { const hook = before; before = null; if (hook) await hook(); return fn() } })
+  await f.master.open('p1')
+  // A New conversation that ran in the slot ahead of this call made another session the Master.
+  before = () => f.sessionsTable.put('p1', { ...f.sessionsTable.get('p1'), sessionId: 'm2', previous: ['m1'] })
+  await assert.rejects(f.master.proposeAgent(caller, { kind: 'agent-remove', name: 'reviewer' }), { code: 'not-master' })
+  assert.equal(f.master.proposals.list('p1').length, 0)
+  assert.deepEqual(f.calls, [])
 })
