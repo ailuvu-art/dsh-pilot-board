@@ -48,3 +48,19 @@
       return payload
     }
 
+    /** Cancel or time out the entire response (including JSON), not just the headers. */
+    function boundedAttentionRequest(path, timeoutMs, options = {}) {
+      const controller = new AbortController()
+      let cancel
+      const stopped = new Promise((_, reject) => {
+        cancel = () => {
+          reject(new BoardError('network', 'Attention request stopped.'))
+          controller.abort()
+        }
+      })
+      const timer = setTimeout(cancel, timeoutMs)
+      const result = Promise.race([stopped, request(path, { ...options, signal: controller.signal })])
+        .finally(() => clearTimeout(timer))
+      return { result, cancel }
+    }
+

@@ -23,11 +23,13 @@ All GET only; other methods 405 `Allow: GET`.
 
 | Method | Path | Answer |
 |---|---|---|
-| GET | `/projects/:projectId/qa-reports[?taskId=]` | `{ reports: QaReportSummary[] }`, newest first within a task, no evidence content |
+| GET | `/projects/:projectId/qa-reports` | `{ reports: QaReportSummary[] }`, newest first within a task, no evidence content |
+| GET | `/projects/:projectId/qa-reports?taskId=<id>` | `{ reports: QaReportSummary[], branchHead: string\|null }`: that task's reports, plus the full sha of the task's own branch head (`null` when the task has no branch of its own, its branch is the base branch, or the branch does not resolve) |
 | GET | `/projects/:projectId/qa-reports/:reportId` | `QaReportSummary` |
 | GET | `/projects/:projectId/qa-evidence/:evidenceId` | `QaEvidence & { content, report: { id, taskId, commit, build, at, latest, supersededBy } }` |
 
 - `QaReport` = `{ id, projectId, taskId, commit, build: string|null, branch: string|null, summary: string|null, results: [{ criterion, result: 'pass'|'fail'|'not-checked', note: string|null, evidence: [{ id, title, kind: 'text'|'image', mediaType, length }] }], author, at }`.
+- `branchHead` lets the Approve & Merge confirmation compare the latest report's tested commit with the branch it would merge. The board requests it lazily, per task: for the task selected in the drawer, or for the open task chat while that task is in review; never for the whole board.
 - `QaReportSummary` = `QaReport & { verdict: 'fail'|'incomplete'|'pass', latest: boolean, supersededBy: { id, commit, build, at }|null }`.
 
 ## Agent tools
@@ -53,4 +55,4 @@ All GET only; other methods 405 `Allow: GET`.
 
 ## Copy
 
-`locale/src/{en,vi}/qa-reports.json` (`qa.*` keys and the feature's `error.*` texts).
+English only: the `qa.*` and `integrate.qa*` keys and the feature's `error.*` texts in `COPY` (`client/100-copy.js`).

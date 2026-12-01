@@ -2,7 +2,7 @@
  * Unit tests for the M9.1 Kanban board (client.js): the column rules from
  * docs/superpowers/specs/2026-11-29-kanban-board-design.md, the filters
  * (search, milestone chips, collapsed Done), the card flags, the drawer's
- * reuse of the existing task controls, and the en/vi copy.
+ * reuse of the existing task controls, and the English copy.
  *
  * The bundle loads through a stub module loader and a stub `react` whose
  * hooks return their initial value, as in client.test.mjs.
@@ -15,10 +15,6 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const source = readFileSync(resolve(root, 'client.js'), 'utf8')
-const locales = {
-  en: JSON.parse(readFileSync(resolve(root, 'locale/en.json'), 'utf8')),
-  vi: JSON.parse(readFileSync(resolve(root, 'locale/vi.json'), 'utf8')),
-}
 
 function createElement(type, props, ...children) {
   const flat = children.flat(Infinity).filter(child => child !== null && child !== undefined && typeof child !== 'boolean')
@@ -43,16 +39,7 @@ const face = registered.factory((specifier) => {
   throw new Error(`unexpected module request: ${specifier}`)
 })
 const hooks = face.testHooks()
-
-/** `t` over the English copy, with `{name}` interpolation; a missing key fails. */
-function translate(dict) {
-  return (key, params) => {
-    const template = dict[key]
-    assert.notEqual(template, undefined, `missing copy key ${key}`)
-    return params === undefined ? template : template.replace(/\{(\w+)\}/g, (m, name) => (name in params ? String(params[name]) : m))
-  }
-}
-const t = translate(locales.en)
+const t = hooks.t
 
 function walk(node, out = []) {
   if (Array.isArray(node)) {
@@ -172,19 +159,9 @@ test('milestone colours come from a fixed palette by milestone order', () => {
 
 /* ── flags ────────────────────────────────────────────────────────────────── */
 
-test('flags: open questions, undecided revisions, blocked, and waiting-for on locked cards', () => {
-  const questions = [
-    { id: 'q1', taskId: 'M2.1', text: '?', reply: null },
-    { id: 'q2', taskId: 'M2.1', text: '?', reply: { text: 'r', status: 'failed', reason: 'x' } },
-    { id: 'q3', taskId: 'M2.1', text: '?', reply: { text: 'r', status: 'delivered', reason: null } },
-  ]
-  const revisions = [
-    { id: 'r1', taskId: 'M2.1', type: 'spec', version: 1, decision: { version: 1, current: { decision: 'approve' } } },
-    { id: 'r2', taskId: 'M2.1', type: 'spec', version: 2, decision: { version: 0, current: null } },
-    { id: 'r3', taskId: 'M2.1', type: 'plan', version: 1, decision: { version: 1, current: { decision: 'request-changes' } } },
-  ]
-  const model = hooks.kanbanModel(VIEW, { questions, revisions })
-  assert.deepEqual(model.cards.get('M2.1').flags, { questions: 2, revisions: 1, blocked: false, waiting: [], droppedDeps: [] })
+test('flags: blocked and waiting-for on locked cards', () => {
+  const model = hooks.kanbanModel(VIEW)
+  assert.deepEqual(model.cards.get('M2.1').flags, { blocked: false, waiting: [], droppedDeps: [] })
   assert.equal(model.cards.get('M2.2').flags.blocked, true)
   assert.deepEqual(model.cards.get('M1.4').flags.waiting, ['M1.3', 'M2.1'])
   assert.deepEqual(model.cards.get('M2.3').flags.waiting, ['M9.9'])
@@ -240,9 +217,7 @@ test('an empty column says so', () => {
 })
 
 test('a card shows milestone colour, id, clamped title, claimant and its flags', () => {
-  const questions = [{ id: 'q1', taskId: 'M2.2', text: '?', reply: null }]
-  const revisions = [{ id: 'r1', taskId: 'M2.2', type: 'spec', version: 1, decision: { version: 0, current: null } }]
-  const card = hooks.kanbanModel(VIEW, { questions, revisions }).cards.get('M2.2')
+  const card = hooks.kanbanModel(VIEW).cards.get('M2.2')
   const opened = []
   const element = hooks.kanbanCard({ card, selected: true, busy: false, startingId: null, onOpen: id => opened.push(id), t })
   assert.match(element.props.className, /rb-kb-card rb-kb-m1/)
@@ -253,8 +228,6 @@ test('a card shows milestone colour, id, clamped title, claimant and its flags',
   assert.ok(nodes.some(node => node.props.className === 'rb-kb-tag' && textOf(node) === 'M2.2'))
   assert.ok(nodes.some(node => node.props.className === 'rb-kb-cardtitle' && textOf(node) === 'Task M2.2'))
   assert.ok(nodes.some(node => node.props.className === 'rb-kb-avatar' && node.props.title === 'Claimed by session-cc33'))
-  assert.ok(nodes.some(node => /flag-question/.test(node.props.className ?? '') && node.props['aria-label'] === '1 open questions'))
-  assert.ok(nodes.some(node => /flag-revision/.test(node.props.className ?? '') && textOf(node) === '1 awaiting decision'))
   assert.ok(nodes.some(node => /flag-blocked/.test(node.props.className ?? '') && textOf(node) === 'Blocked'))
   // Status is shape + text too: every flag carries an SVG glyph.
   for (const flag of nodes.filter(node => /rb-kb-flag /.test(node.props.className ?? ''))) {
@@ -294,46 +267,39 @@ test('a locked card says what it waits for; ready offers Start; review offers Re
   assert.match(done.props.className, /rb-kb-card-done/)
 })
 
-test('the attention strip lists open questions and blockers, each opening its task', () => {
+test('the attention strip lists blockers, each opening its task', () => {
   const model = hooks.kanbanModel(VIEW)
   const opened = []
-  const questions = [{ id: 'q1', taskId: 'M2.1', reply: null }, { id: 'q2', taskId: 'M1.5', reply: { status: 'delivered' } }]
-  const strip = hooks.kanbanAttention({ questions, model, onOpen: id => opened.push(id), t })
-  assert.match(textOf(strip), /Needs your attention1 open questions · 1 blocked/)
+  const strip = hooks.kanbanAttention({ model, onOpen: id => opened.push(id), t })
+  assert.match(textOf(strip), /Needs your attention1 blocked/)
   const buttons = walk(strip).filter(node => node.type === 'button')
-  assert.deepEqual(buttons.map(node => textOf(node)), ['M2.1', 'M2.2'])
-  buttons[1].props.onClick()
+  assert.deepEqual(buttons.map(node => textOf(node)), ['M2.2'])
+  buttons[0].props.onClick()
   assert.deepEqual(opened, ['M2.2'])
   const calm = { ...VIEW, milestones: [VIEW.milestones[0]] }
-  assert.equal(hooks.kanbanAttention({ questions: [], model: hooks.kanbanModel(calm), onOpen() {}, t }), null)
+  assert.equal(hooks.kanbanAttention({ model: hooks.kanbanModel(calm), onOpen() {}, t }), null)
 })
 
-test('the drawer reuses the reply, task card (review, revisions, criteria, deps, timeline, actions) and a close button', () => {
+test('the drawer reuses the blocker notice, task card (review, criteria, deps, timeline, actions) and a close button', () => {
   const view = { ...VIEW }
   const model = hooks.kanbanModel(view)
   const card = model.cards.get('M1.5')
-  const attention = {
-    state: { questions: [{ id: 'q9', taskId: 'M1.5', text: 'Which DB?', reply: null }, { id: 'q8', taskId: 'M2.1', text: 'Other', reply: null }], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null },
-    controls: null,
-  }
   const closed = []
   const drawer = hooks.kanbanDrawer({
     card, model, view, projectId: 'p1', now: 10, busy: false, t,
     handlers: { approve: () => Promise.resolve(), feedback: () => Promise.resolve(), run() {} },
-    attention, feedback: null, notice: null, actionError: null, onClose: () => closed.push(true), onFeedbackLinked() {},
+    feedback: null, notice: null, actionError: null, onClose: () => closed.push(true), onFeedbackLinked() {},
   })
   assert.equal(drawer.type, 'aside')
   assert.equal(drawer.props.role, 'dialog')
   assert.equal(drawer.props['aria-label'], 'Task M1.5: Task M1.5')
   const nodes = walk(drawer)
   const attentionNode = nodes.find(node => node.type?.name === 'AttentionContent')
-  assert.deepEqual(attentionNode.props.state.questions.map(q => q.id), ['q9'], 'only this task’s questions')
+  assert.deepEqual([...attentionNode.props.index.keys()], ['M1.5'], 'scoped to this task only')
   const taskCard = nodes.find(node => node.type?.name === 'TaskCard')
   assert.equal(taskCard.props.expanded, true)
   assert.equal(taskCard.props.task.id, 'M1.5')
   const text = textOf(drawer)
-  assert.match(text, /Which DB\?/)
-  assert.doesNotMatch(text, /Other/)
   assert.match(text, /Summary from the agent/, 'ReviewBox')
   assert.match(text, /Approve/)
   assert.match(text, /Hide timeline/, 'timeline shown open in the drawer')
@@ -347,7 +313,6 @@ test('the drawer of a done task offers Give feedback and, once asked, the milest
   const props = {
     card: model.cards.get('M1.1'), model, view: VIEW, projectId: 'p1', now: 10, busy: false, t,
     handlers: { openFeedback() {}, run() {} },
-    attention: { state: { questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null }, controls: null },
     notice: null, actionError: null, onClose() {}, onFeedbackLinked() {},
   }
   assert.match(textOf(hooks.kanbanDrawer({ ...props, feedback: null })), /Give feedback/)
@@ -420,8 +385,7 @@ test('compact Open full board: a refused selectPanel is reported, never thrown',
     onOpenFull: () => { throw new Error('layout.selectPanel: main panel "dsh-roadmap-board" is not registered') } })
   const open = expand(board).find(node => node.type === 'button' && node.props['aria-label'] === 'Open full board')
   assert.doesNotThrow(() => open.props.onClick())
-  assert.equal(locales.en['error.open-board-failed'], 'Could not open the full board.')
-  assert.equal(typeof locales.vi['error.open-board-failed'], 'string')
+  assert.equal(hooks.copy['error.open-board-failed'], 'Could not open the full board.')
   hooks.clear()
 })
 
@@ -479,25 +443,396 @@ test('keys: Escape closes the drawer, leaves a field first, and never fires mid-
   assert.equal(hooks.kanbanKeyAction(key('a'), { selected: 'M1.1' }), null)
 })
 
-test('the attention strip counts only questions on tasks the board shows', () => {
-  const model = hooks.kanbanModel({ ...VIEW, milestones: [VIEW.milestones[0]] })
-  const strip = hooks.kanbanAttention({ questions: [{ id: 'q', taskId: 'M0.1', reply: null }], model, onOpen() {}, t })
-  assert.equal(strip, null, 'a removed task’s question has no reply path here')
+test('the attention strip ignores removed tasks even when blocked', () => {
+  const model = hooks.kanbanModel({ ...VIEW, milestones: [VIEW.milestones[0]], removedTasks: [task('M0.1', 'blocked')] })
+  const strip = hooks.kanbanAttention({ model, onOpen() {}, t })
+  assert.equal(strip, null, 'a removed task is not on the Kanban attention strip')
+})
+
+const loadClient = () => ({ hooks })
+const SAMPLE_VIEW = VIEW
+
+test('CompactRoadmap renders KanbanBoard directly with no Project tools toggle', () => {
+  const { hooks } = loadClient()
+  const tree = hooks.compactRoadmap({ sessionId: 's1', openSession: async () => ({ ok: true }), onOpenFull: () => {}, chat: null, t: hooks.t })
+  const text = textOf(tree)
+  assert.doesNotMatch(text, /Project tools|Back to board/)
+  assert.ok(walk(tree).some(node => node.type === hooks.kanbanBoard))
+})
+
+test('KanbanModel carries only blocker and dependency flags (no questions or revisions flags)', () => {
+  const { hooks } = loadClient()
+  const model = hooks.kanbanModel(SAMPLE_VIEW)
+  for (const card of model.cards.values()) {
+    assert.equal('questions' in card.flags, false)
+    assert.equal('revisions' in card.flags, false)
+  }
+})
+
+test('KanbanBoard neither polls /questions on a 5s interval nor refreshes projects on view.updatedAt', () => {
+  const slots = []
+  let cursor = 0
+  let queue = []
+  const changed = (before, deps) => before === undefined || deps === undefined || deps.length !== before.length || deps.some((dep, i) => !Object.is(dep, before[i]))
+  const intervals = []
+  const oldSetInterval = globalThis.setInterval
+  const oldClearInterval = globalThis.clearInterval
+  globalThis.setInterval = (_fn, ms) => { intervals.push(ms); return ms }
+  globalThis.clearInterval = () => {}
+  const localFace = registered.factory((specifier) => {
+    if (specifier !== 'react') throw new Error(`unexpected module request: ${specifier}`)
+    return {
+      ...stubReact,
+      useState(initial) {
+        const at = cursor++
+        if (!(at in slots)) slots[at] = { value: typeof initial === 'function' ? initial() : initial }
+        return [slots[at].value, (next) => { slots[at].value = typeof next === 'function' ? next(slots[at].value) : next }]
+      },
+      useRef(initial) {
+        const at = cursor++
+        if (!(at in slots)) slots[at] = { current: initial }
+        return slots[at]
+      },
+      useCallback(fn, deps) {
+        const at = cursor++
+        if (!(at in slots) || changed(slots[at].deps, deps)) slots[at] = { fn, deps }
+        return slots[at].fn
+      },
+      useEffect(fn, deps) {
+        const at = cursor++
+        const before = slots[at]
+        if (before !== undefined && !changed(before.deps, deps)) return
+        slots[at] = { deps, cleanup: before?.cleanup }
+        queue.push(() => {
+          before?.cleanup?.()
+          const cleanup = fn()
+          slots[at].cleanup = typeof cleanup === 'function' ? cleanup : undefined
+        })
+      },
+    }
+  })
+  const h = localFace.testHooks()
+  const flushEffects = () => {
+    const run = queue
+    queue = []
+    for (const fn of run) fn()
+  }
+  const oldFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ start: false, reports: [], projects: [] }) })
+  let projectRefreshes = 0
+  try {
+    const store = h.pickedStore('p1')
+    h.seedView(store, { ...VIEW, updatedAt: 10 })
+    cursor = 0
+    h.kanbanBoard({ store, projects: [{ projectId: 'p1', repoName: 'repo' }], onSelectProject() {}, onRefreshProjects: () => { projectRefreshes += 1 }, t: h.t })
+    flushEffects()
+    assert.equal(intervals.includes(5_000), false, 'no 5s attention polling timer')
+    assert.equal(projectRefreshes, 1, 'initial mount refreshes once')
+    h.seedView(store, { ...VIEW, updatedAt: 20 })
+    cursor = 0
+    h.kanbanBoard({ store, projects: [{ projectId: 'p1', repoName: 'repo' }], onSelectProject() {}, onRefreshProjects: () => { projectRefreshes += 1 }, t: h.t })
+    flushEffects()
+    assert.equal(projectRefreshes, 1, 'SSE view.updatedAt change must not re-fetch projects')
+  } finally {
+    for (const slot of slots) slot?.cleanup?.()
+    h.clear()
+    globalThis.setInterval = oldSetInterval
+    globalThis.clearInterval = oldClearInterval
+    globalThis.fetch = oldFetch
+  }
+})
+
+test('KanbanBoard fires 0 HTTP requests across 3 consecutive SSE activity frames when idle, and loads QA lazily per task', async () => {
+  const slots = []
+  let cursor = 0
+  let queue = []
+  const changed = (before, deps) => before === undefined || deps === undefined || deps.length !== before.length || deps.some((dep, i) => !Object.is(dep, before[i]))
+  const localFace = registered.factory((specifier) => {
+    if (specifier !== 'react') throw new Error(`unexpected module request: ${specifier}`)
+    return {
+      ...stubReact,
+      useState(initial) {
+        const at = cursor++
+        if (!(at in slots)) slots[at] = { value: typeof initial === 'function' ? initial() : initial }
+        return [slots[at].value, (next) => { slots[at].value = typeof next === 'function' ? next(slots[at].value) : next }]
+      },
+      useRef(initial) {
+        const at = cursor++
+        if (!(at in slots)) slots[at] = { current: initial }
+        return slots[at]
+      },
+      useCallback(fn, deps) {
+        const at = cursor++
+        if (!(at in slots) || changed(slots[at].deps, deps)) slots[at] = { fn, deps }
+        return slots[at].fn
+      },
+      useEffect(fn, deps) {
+        const at = cursor++
+        const before = slots[at]
+        if (before !== undefined && !changed(before.deps, deps)) return
+        slots[at] = { deps, cleanup: before?.cleanup }
+        queue.push(() => {
+          before?.cleanup?.()
+          const cleanup = fn()
+          slots[at].cleanup = typeof cleanup === 'function' ? cleanup : undefined
+        })
+      },
+    }
+  })
+  const h = localFace.testHooks()
+  const flushEffects = () => {
+    while (queue.length > 0) {
+      const run = queue
+      queue = []
+      for (const fn of run) fn()
+    }
+  }
+  const calls = []
+  const oldFetch = globalThis.fetch
+  const oldSetInterval = globalThis.setInterval
+  const oldClearInterval = globalThis.clearInterval
+  globalThis.setInterval = () => 1
+  globalThis.clearInterval = () => {}
+  globalThis.fetch = async (url, init) => {
+    calls.push([String(url), init?.method ?? 'GET'])
+    return { ok: true, status: 200, json: async () => ({ start: false, reports: [], branchHead: null, counts: {}, projects: [] }) }
+  }
+  try {
+    const store = h.pickedStore('p1')
+    h.seedView(store, { ...VIEW, updatedAt: 1 })
+    const render = () => {
+      cursor = 0
+      const tree = expand(h.kanbanBoard({ store, projects: [{ projectId: 'p1', repoName: 'repo' }], onSelectProject() {}, onRefreshProjects() {}, t: h.t }))
+      flushEffects()
+      return tree
+    }
+    render()
+    await new Promise(resolve => setImmediate(resolve))
+    // Initial mount must not fire /qa-reports or /feedback when no drawer or popover is open.
+    assert.equal(calls.some(([url]) => url.includes('/qa-reports')), false, '0 /qa-reports on idle mount')
+    assert.equal(calls.some(([url]) => url.includes('/feedback')), false, '0 /feedback on idle mount')
+    calls.length = 0
+
+    // Push 3 consecutive SSE BoardView frames with changing activity.
+    for (const [step, state] of [[2, 'working'], [3, 'idle'], [4, 'working']]) {
+      const nextView = {
+        ...VIEW,
+        updatedAt: step,
+        milestones: VIEW.milestones.map(ms => ms.id !== 'M2' ? ms : {
+          ...ms,
+          tasks: ms.tasks.map(tk => tk.id !== 'M2.1' ? tk : {
+            ...tk,
+            activity: { sessionId: 'session-bb22', name: 'lead', state, children: [] },
+          }),
+        }),
+      }
+      h.seedView(store, nextView)
+      render()
+    }
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(calls, [], '0 HTTP requests across 3 SSE activity frames')
+
+    // Opening a task drawer fetches task-scoped QA reports once, and further activity frames do not re-fetch.
+    const tree = render()
+    tree.find(node => node.props?.['data-kanban-task'] === 'M1.5').props.onClick()
+    render()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(calls, [['/api/roadmap-board/projects/p1/qa-reports?taskId=M1.5', 'GET']])
+    calls.length = 0
+
+    h.seedView(store, {
+      ...VIEW,
+      updatedAt: 5,
+      milestones: VIEW.milestones.map(ms => ms.id !== 'M1' ? ms : {
+        ...ms,
+        tasks: ms.tasks.map(tk => tk.id !== 'M1.5' ? tk : {
+          ...tk,
+          activity: { sessionId: 'session-aa11', name: 'lead', state: 'working', children: [] },
+        }),
+      }),
+    })
+    render()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(calls, [], '0 /qa-reports re-fetches when only activity changes on open task')
+  } finally {
+    for (const slot of slots) slot?.cleanup?.()
+    h.clear()
+    globalThis.setInterval = oldSetInterval
+    globalThis.clearInterval = oldClearInterval
+    globalThis.fetch = oldFetch
+  }
+})
+
+test('KanbanBoard toolbar renders Settings popover and Filter popover per-milestone Inbox drawer triggers', async () => {
+  const instances = new Map()
+  let active = null
+  let queue = []
+  const changed = (before, deps) => before === undefined || deps === undefined || deps.length !== before.length || deps.some((dep, i) => !Object.is(dep, before[i]))
+  const localFace = registered.factory((specifier) => {
+    if (specifier !== 'react') throw new Error(`unexpected module request: ${specifier}`)
+    return {
+      ...stubReact,
+      useState(initial) {
+        const { slots } = active
+        const at = active.cursor++
+        if (!(at in slots)) slots[at] = { value: typeof initial === 'function' ? initial() : initial }
+        const slot = slots[at]
+        return [slot.value, (next) => { slot.value = typeof next === 'function' ? next(slot.value) : next }]
+      },
+      useRef(initial) {
+        const { slots } = active
+        const at = active.cursor++
+        if (!(at in slots)) slots[at] = { current: initial }
+        return slots[at]
+      },
+      useCallback(fn, deps) {
+        const { slots } = active
+        const at = active.cursor++
+        if (!(at in slots) || changed(slots[at].deps, deps)) slots[at] = { fn, deps }
+        return slots[at].fn
+      },
+      useEffect(fn, deps) {
+        const { slots } = active
+        const at = active.cursor++
+        const before = slots[at]
+        if (before !== undefined && !changed(before.deps, deps)) return
+        slots[at] = { deps, cleanup: before?.cleanup }
+        queue.push(() => {
+          before?.cleanup?.()
+          const cleanup = fn()
+          slots[at].cleanup = typeof cleanup === 'function' ? cleanup : undefined
+        })
+      },
+    }
+  })
+  const h = localFace.testHooks()
+  function renderTree(node, path = 'root', out = [], depth = 0) {
+    if (node === null || node === undefined || typeof node !== 'object' || depth > 60) return out
+    if (Array.isArray(node)) {
+      node.forEach((child, idx) => renderTree(child, `${path}.${idx}`, out, depth))
+      return out
+    }
+    out.push(node)
+    if (typeof node.type === 'function') {
+      const id = `${path}:${node.type.name || 'fn'}:${node.props?.key ?? ''}`
+      if (!instances.has(id)) instances.set(id, { slots: [], cursor: 0 })
+      const prev = active
+      active = instances.get(id)
+      active.cursor = 0
+      let rendered
+      try { rendered = node.type(node.props ?? {}) } finally { active = prev }
+      return renderTree(rendered, id, out, depth + 1)
+    }
+    return renderTree(node.props?.children, `${path}>${String(node.type)}`, out, depth + 1)
+  }
+  const flushEffects = () => {
+    while (queue.length > 0) {
+      const run = queue
+      queue = []
+      for (const fn of run) fn()
+    }
+  }
+  const calls = []
+  const oldFetch = globalThis.fetch
+  const oldSetInterval = globalThis.setInterval
+  const oldClearInterval = globalThis.clearInterval
+  globalThis.setInterval = () => 1
+  globalThis.clearInterval = () => {}
+  globalThis.fetch = async (url, init) => {
+    calls.push([String(url), init?.method ?? 'GET', init?.body ? JSON.parse(init.body) : null])
+    if (String(url).endsWith('/feedback')) {
+      return { ok: true, status: 200, json: async () => ({ counts: { M1: { pending: 2, linked: 0, closed: 0, prepared: 0 }, M2: { pending: 0, linked: 0, closed: 0, prepared: 0 } } }) }
+    }
+    if (String(url).includes('/milestones/') && String(url).endsWith('/feedback')) {
+      return { ok: true, status: 200, json: async () => ({ feedback: [] }) }
+    }
+    if (String(url).endsWith('/settings')) {
+      return { ok: true, status: 200, json: async () => ({ ...VIEW, project: { ...VIEW.project, verifyCommand: 'npm test' } }) }
+    }
+    return { ok: true, status: 200, json: async () => ({ start: false, reports: [], branchHead: null, projects: [] }) }
+  }
+  let projectRefreshes = 0
+  try {
+    const store = h.pickedStore('p1')
+    h.seedView(store, VIEW)
+    const render = () => {
+      const rootNode = { type: h.kanbanBoard, props: { store, projects: [{ projectId: 'p1', repoName: 'repo' }], onSelectProject() {}, onRefreshProjects() { projectRefreshes += 1 }, t: h.t } }
+      const tree = renderTree(rootNode)
+      flushEffects()
+      return tree
+    }
+
+    // 1. Settings button in toolbar toggles SettingsForm popover and saves settings.
+    let tree = render()
+    const settingsBtn = tree.find(node => node.type === 'button' && node.props?.['aria-label'] === 'Roadmap settings')
+    assert.ok(settingsBtn, 'toolbar renders Roadmap settings button')
+    assert.equal(settingsBtn.props['aria-expanded'], false)
+    settingsBtn.props.onClick()
+    tree = render()
+    const settingsPop = tree.find(node => node.props?.role === 'dialog' && node.props?.['aria-label'] === 'Roadmap settings')
+    assert.ok(settingsPop, 'Settings popover opens')
+    const verifyInput = tree.find(node => node.props?.name === 'verifyCommand')
+    assert.ok(verifyInput, 'SettingsForm verifyCommand input is inside Settings popover')
+    verifyInput.props.onChange({ target: { value: 'npm test' } })
+    tree = render()
+    const form = tree.find(node => node.type === 'form')
+    form.props.onSubmit({ preventDefault() {} })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(calls.some(([url, method, body]) => url === '/api/roadmap-board/projects/p1/settings' && method === 'PUT' && body?.verifyCommand === 'npm test'))
+
+    // 2. Filter popover loads feedback counts and renders per-milestone Inbox buttons opening FeedbackInbox drawer.
+    tree = render()
+    const filterBtn = tree.find(node => node.type === 'button' && node.props?.['aria-label'] === 'Filters')
+    filterBtn.props.onClick()
+    tree = render()
+    await new Promise(resolve => setImmediate(resolve))
+    tree = render()
+    const filterPop = tree.find(node => node.props?.role === 'dialog' && node.props?.['aria-label'] === 'Filters')
+    assert.ok(filterPop, 'Filter popover opens')
+    const m1InboxBtn = walk(filterPop).find(node => node.type === 'button' && node.props?.['data-kanban-inbox'] === 'M1')
+    const m2InboxBtn = walk(filterPop).find(node => node.type === 'button' && node.props?.['data-kanban-inbox'] === 'M2')
+    assert.ok(m1InboxBtn && m2InboxBtn, 'Filter popover includes per-milestone Inbox triggers')
+    assert.equal(textOf(m1InboxBtn), 'Inbox (2)')
+    assert.equal(textOf(m2InboxBtn), 'Inbox (0)')
+    // WCAG 2.5.3: the accessible name contains the visible label, count included.
+    assert.equal(m1InboxBtn.props['aria-label'], 'Inbox (2) — open M1 feedback inbox')
+    assert.equal(m2InboxBtn.props['aria-label'], 'Inbox (0) — open M2 feedback inbox')
+
+    m1InboxBtn.props.onClick()
+    tree = render()
+    assert.equal(tree.some(node => node.props?.role === 'dialog' && node.props?.['aria-label'] === 'Filters'), false, 'Filter popover closes when opening milestone inbox')
+    const inboxDrawer = tree.find(node => node.type === 'aside' && node.props?.['aria-label'] === 'Feedback inbox — M1')
+    assert.ok(inboxDrawer, 'Milestone FeedbackInbox drawer opens on KanbanBoard')
+
+    // 3. The toolbar Reload refreshes the project list as well as the board.
+    const refreshesBefore = projectRefreshes
+    const reloadBtn = tree.find(node => node.type === 'button' && node.props?.['aria-label'] === 'Reload')
+    assert.ok(reloadBtn, 'toolbar renders Reload')
+    reloadBtn.props.onClick()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(calls.some(([url, method]) => url === '/api/roadmap-board/reload' && method === 'POST'), 'Reload re-reads the board')
+    assert.equal(projectRefreshes - refreshesBefore, 1, 'Reload refreshes the project list once')
+  } finally {
+    for (const inst of instances.values()) for (const slot of inst.slots) slot?.cleanup?.()
+    h.clear()
+    globalThis.setInterval = oldSetInterval
+    globalThis.clearInterval = oldClearInterval
+    globalThis.fetch = oldFetch
+  }
 })
 
 /* ── copy and colours ─────────────────────────────────────────────────────── */
 
-test('every kanban string exists in en and vi with the same placeholders', () => {
-  const keys = Object.keys(locales.en).filter(key => key.startsWith('kanban.'))
-  assert.ok(keys.length >= 30)
-  const placeholders = value => [...String(value).matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort()
+test('every kanban string exists in English copy', () => {
+  const keys = Object.keys(hooks.copy).filter(key => key.startsWith('kanban.'))
+  assert.ok(keys.length >= 25)
   for (const key of keys) {
-    assert.equal(typeof locales.vi[key], 'string', `vi ${key}`)
-    assert.deepEqual(placeholders(locales.vi[key]), placeholders(locales.en[key]), key)
+    assert.equal(typeof hooks.copy[key], 'string', key)
+    assert.notEqual(hooks.copy[key].trim(), '', key)
   }
-  for (const key of source.matchAll(/t\('(kanban\.[\w.]+)'/g)) assert.ok(key[1] in locales.en, `${key[1]} in en`)
+  for (const key of source.matchAll(/t\('(kanban\.[\w.]+)'/g)) assert.ok(key[1] in hooks.copy, `${key[1]} in copy`)
   for (const column of hooks.kanbanColumns()) {
-    assert.ok(`kanban.column.${column}` in locales.vi && `kanban.hint.${column}` in locales.vi, column)
+    assert.ok(`kanban.column.${column}` in hooks.copy && `kanban.hint.${column}` in hooks.copy, column)
   }
 })
 

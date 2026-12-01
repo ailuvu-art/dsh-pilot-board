@@ -1,9 +1,0 @@
-{
-  "timeline.title": "Project timeline",
-  "timeline.empty": "Nothing has happened yet.",
-  "timeline.filter": "Filter by milestone",
-  "timeline.all": "All milestones",
-  "timeline.count": "{count} events",
-  "timeline.show": "Show timeline ({count})",
-  "timeline.hide": "Hide timeline ({count})"
-}

@@ -11,7 +11,6 @@ import { FEATURES } from './features/index.mjs'
 
 export { clampText, renderError } from './core/tool-kit.mjs'
 export { renderClaim, renderStatus, renderWrite } from './core/tools.mjs'
-export { renderArtifact, renderRevision } from './features/revisions/tools.mjs'
 
 /**
  * Create the tool definitions: the core tools, then each feature's in registry order.

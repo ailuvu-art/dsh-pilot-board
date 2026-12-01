@@ -16,10 +16,6 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const source = readFileSync(resolve(root, 'client.js'), 'utf8')
-const locales = {
-  en: JSON.parse(readFileSync(resolve(root, 'locale/en.json'), 'utf8')),
-  vi: JSON.parse(readFileSync(resolve(root, 'locale/vi.json'), 'utf8')),
-}
 
 function createElement(type, props, ...children) {
   const flat = children.flat(Infinity).filter(child => child !== null && child !== undefined && typeof child !== 'boolean')
@@ -129,14 +125,12 @@ test('an empty list renders nothing', () => {
   assert.equal(hooks.droppedGroup({ milestones: [], t: k => k }), null)
 })
 
-test('the dropped copy exists in en and vi', () => {
-  for (const lang of ['en', 'vi']) {
-    for (const key of ['dropped.title', 'dropped.meta', 'status.dropped']) {
-      assert.equal(typeof locales[lang][key], 'string', `${lang} ${key}`)
-    }
-    assert.match(locales[lang]['dropped.title'], /\{count\}/)
-    assert.match(locales[lang]['dropped.meta'], /\{date\}.*\{reason\}/)
+test('the dropped copy exists in English copy', () => {
+  for (const key of ['dropped.title', 'dropped.meta', 'status.dropped']) {
+    assert.equal(typeof hooks.copy[key], 'string', key)
   }
+  assert.match(hooks.copy['dropped.title'], /\{count\}/)
+  assert.match(hooks.copy['dropped.meta'], /\{date\}.*\{reason\}/)
 })
 
 test('header progress counts only milestones that are not dropped', () => {
@@ -161,9 +155,7 @@ test('a task depending on a dropped task carries a dropped-dependency warning', 
   assert.match(JSON.stringify(hooks.kanbanCard({ card, t, onOpen: () => {} })), /dropped\.dependency\{\\"ids\\":\\"M2\.1\\"\}/)
 })
 
-test('the dropped-dependency and milestone-dropped error copy exist in en and vi', () => {
-  for (const lang of ['en', 'vi']) {
-    assert.match(locales[lang]['dropped.dependency'], /\{ids\}/)
-    assert.equal(typeof locales[lang]['error.milestone-dropped'], 'string')
-  }
+test('the dropped-dependency and milestone-dropped error copy exist in English copy', () => {
+  assert.match(hooks.copy['dropped.dependency'], /\{ids\}/)
+  assert.equal(typeof hooks.copy['error.milestone-dropped'], 'string')
 })

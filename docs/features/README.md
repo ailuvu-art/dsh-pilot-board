@@ -17,5 +17,5 @@ Roadmap task: Mx.y · Code: src/features/<feature-id>/ · UI: client/NNN-<featur
 ## Agent tools        (name, parameters, result text)
 ## Error codes        (code → status, when)
 ## Storage            (tables / record fields, migration notes)
-## Copy               (locale/src/<lang>/<feature-id>.json)
+## Copy               (keys added to COPY in client/100-copy.js; English only)
 ```

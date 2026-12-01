@@ -39,7 +39,7 @@
       // Every service this apply REQUIRES is declared: Cordis throws on an
       // undeclared read and waits for an injected one that is missing.
       // `uiWorkspace` is optional, so it is resolved lazily in bindOpenSession.
-      inject: ['slots', 'locale', 'sidebarRightTabs', 'layout'],
+      inject: ['slots', 'sidebarRightTabs', 'layout'],
       apply(ctx) {
         // The module system reports activation failures without the reason.
         try {
@@ -58,19 +58,6 @@
     function install(ctx) {
       ensureStyles()
       ctx.effect(() => () => removeStyles(), 'roadmap-board: styles')
-      const locale = ctx.locale
-      // A duplicate (namespace, locale) throws; during an HMR replacement the
-      // previous instance may still hold ours for a few ticks, so a collision
-      // means "already registered". Only that is swallowed — the binding below
-      // happens either way, so a collision still gets real translations.
-      try {
-        ctx.effect(() => locale.register(NS, DICT), 'roadmap-board: copy')
-      } catch (error) {
-        if (!/already has locale/.test(String(error?.message ?? error))) throw error
-        console.warn('[roadmap-board] copy already registered by a previous instance; reusing it')
-      }
-      // Bound translate: reads the active locale at call time. Never a key echo.
-      const t = locale.bind(NS)
 
       if (ctx.sidebarRightTabs?.register !== undefined) ctx.effect(() => ctx.sidebarRightTabs.register({
         id: TAB_ID,
@@ -150,7 +137,7 @@
       })
 
       ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-        name: 'sidebar.right.pane.tab', key: TAB_ID, locale: NS,
+        name: 'sidebar.right.pane.tab', key: TAB_ID,
         // The renderer injects SessionProvider + renderSlot for a session-scoped child.
         children: { [CHAT_SLOT_SIDEBAR]: { kind: 'single', scope: 'session' } },
       }, (props) => h(CompactRoadmap, {
@@ -161,19 +148,19 @@
       ctx.slots.inject(CHAT_SLOT_SIDEBAR, () => ctx.slots.register({ name: CHAT_SLOT_SIDEBAR }, TaskConversation))
 
       ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
-        name: 'sidebar.right.pane.tab.title', key: TAB_ID, locale: NS,
+        name: 'sidebar.right.pane.tab.title', key: TAB_ID,
       }, (props) => h(TabTitle, { sessionId: props?.sessionId, t })))
 
       // M9.1: the Kanban board as a root-scoped main panel, opened from its
       // left-sidebar entry (the same id addresses both, as ui-schedule does).
       ctx.slots.inject('main', () => ctx.slots.register({
-        name: 'main', key: PANEL_ID, locale: NS,
+        name: 'main', key: PANEL_ID,
         children: { [CHAT_SLOT_MAIN]: { kind: 'single', scope: 'session' } },
       }, (props) => h(MainBoard, { chat: chatSeat(props, CHAT_SLOT_MAIN) })))
       ctx.slots.inject(CHAT_SLOT_MAIN, () => ctx.slots.register({ name: CHAT_SLOT_MAIN }, TaskConversation))
 
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-        name: 'sidebar.panellist', id: PANEL_ID, order: 40, locale: NS, label: () => t('kanban.panel'),
+        name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => t('kanban.panel'),
       }, KanbanIcon))
     }
 

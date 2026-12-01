@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "Bảng lộ trình",
-    "description": "Một bảng cho lộ trình của dự án: cột mốc và nhiệm vụ đọc từ ROADMAP.md trên nhánh gốc, kèm lượt nhận việc, ghi chú và bài nộp trực tiếp từ agent ở bất kỳ worktree git nào. Duyệt bài nộp, gửi phản hồi tới agent, thu hồi hoặc mở lại lượt nhận việc, và theo dõi dòng thời gian ai đã làm gì, mới nhất trước."
-  }
-}

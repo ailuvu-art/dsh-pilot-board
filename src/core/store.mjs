@@ -4,10 +4,9 @@
  * Storage domains:
  * - `dsh_roadmap_board_v2` (active): table `projects`, key = projectId, value =
  *   ProjectRecord with the retained events and compact checkpoints.
- *   Table `revisions` holds immutable spec/plan rows keyed by UUID.
- *   Table `decisions` holds the human decisions on one revision, keyed by its UUID.
- *   Table `artifacts` holds immutable artifacts, each on one revision, keyed by UUID.
- *   Table `revision_feedback` holds append-only feedback, each on one revision, keyed by UUID.
+ *   Tables `revisions`, `decisions`, `artifacts` and `revision_feedback` are
+ *   passive legacy tables: still declared only so existing stores open; the
+ *   board no longer reads or writes them.
  * - `dsh_roadmap_board_archive_v2`: table `archives`, key = a deterministic
  *   encoding of `[projectId, taskId, seq]`, value = the archived LedgerEvent.
  *
@@ -358,10 +357,6 @@ export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlo
 
   return {
     table: active,
-    revisions: domain.table('revisions'),
-    decisions: domain.table('decisions'),
-    artifacts: domain.table('artifacts'),
-    revisionFeedback: domain.table('revision_feedback'),
     qaReports: domain.table('qa_reports'),
     qaEvidence: domain.table('qa_evidence'),
     masterSessions: domain.table('master_sessions'),
@@ -388,18 +383,6 @@ export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlo
       await domain.close?.()
     },
   }
-}
-
-/** Upsert an exchange without mutating or dropping fields from the current record.
- * @param {import('./service.mjs').ProjectRecord} record
- * @param {import('../features/questions/model.mjs').Question} question
- */
-export function withQuestion(record, question) {
-  const questions = [...(record.questions ?? [])]
-  const index = questions.findIndex(item => item.id === question.id)
-  if (index < 0) questions.push(question)
-  else questions[index] = question
-  return { ...record, questions }
 }
 
 /** Build a fresh ProjectRecord. */

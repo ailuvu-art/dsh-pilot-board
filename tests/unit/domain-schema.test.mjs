@@ -8,7 +8,7 @@ import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ledgerEventSchema, projectRecordSchema, agentMappingSchema, agentDelegationSchema } from '../../src/domain.mjs'
+import { ledgerEventSchema, projectRecordSchema, agentMappingSchema, agentDelegationSchema, legacyRevisionSchemas } from '../../src/domain.mjs'
 import { fold } from '../../src/core/ledger.mjs'
 
 /**
@@ -121,4 +121,30 @@ test('agent mapping and delegation rows keep every field', { skip }, () => {
   assert.deepEqual(agentMappingSchema(z).parse(fallback), fallback)
   const delegation = { projectId: 'p', taskId: 'M1.1', agent: 'coder', parentSessionId: 's1', childSessionId: 's2', childName: 'coder-1', provider: 'x', model: 'm', reasoningEffort: 'low', at: 3 }
   assert.deepEqual(agentDelegationSchema(z).parse(delegation), delegation)
+})
+
+test('passive schemas keep legacy questions and revision/artifact tables readable on disk', { skip }, () => {
+  const withQuestions = {
+    ...record([claim]),
+    questions: [{
+      id: 'q1', taskId: 'M1.1', sessionId: 's1', text: 'Old question?', at: 1,
+      reply: { text: 'Answered', messageId: 'm1', status: 'delivered', reason: null },
+      acknowledgment: { text: 'ack', at: 2 },
+    }],
+  }
+  const parsed = projectRecordSchema(z).parse(withQuestions)
+  assert.deepEqual(parsed.questions, withQuestions.questions)
+  for (const status of ['in_progress', 'failed', 'uncertain', 'delivered']) {
+    const question = { ...withQuestions.questions[0], reply: { ...withQuestions.questions[0].reply, status } }
+    assert.deepEqual(projectRecordSchema(z).parse({ ...withQuestions, questions: [question] }).questions, [question])
+  }
+
+  const legacy = legacyRevisionSchemas(z)
+  const revId = '11111111-1111-4111-8111-111111111111'
+  const artId = '22222222-2222-4222-8222-222222222222'
+  const fbId = '33333333-3333-4333-8333-333333333333'
+  assert.equal(legacy.revision.parse({ id: revId, projectId: 'p', taskId: 'M1.1', type: 'spec', author: 's1', content: '# Spec', number: 1, at: 1 }).id, revId)
+  assert.equal(legacy.decision.parse({ revisionId: revId, projectId: 'p', taskId: 'M1.1', entries: [{ version: 1, decision: 'approve', reason: null, actor: 'human', at: 2 }] }).revisionId, revId)
+  assert.equal(legacy.artifact.parse({ id: artId, projectId: 'p', taskId: 'M1.1', revisionId: revId, kind: 'html', title: 'Mock', content: '<p>ok</p>', author: 's1', at: 3 }).id, artId)
+  assert.equal(legacy.revisionFeedback.parse({ id: fbId, projectId: 'p', taskId: 'M1.1', revisionId: revId, artifactId: artId, text: 'Looks good', actor: 'human', at: 4 }).id, fbId)
 })

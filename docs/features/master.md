@@ -27,7 +27,7 @@ All `master_*` tools answer only the project's registered Master session: the ca
 
 | Tool | Answer |
 |---|---|
-| `master_board_status` | Live milestones with progress; tasks with status, claimant, needs-input and blocker reason; dropped milestones with date and reason, plus their tasks that are not `dropped` (running work keeps its status); **Waiting for you:** unanswered questions (no reply or a failed reply; task, short id, text on one line clipped to 200 characters) and blocked tasks that need input without a question; roadmap errors. |
+| `master_board_status` | Live milestones with progress; tasks with status, claimant, needs-input and blocker reason; dropped milestones with date and reason, plus their tasks that are not `dropped` (running work keeps its status); **Waiting for you:** tasks blocked with `needs_human_input` (task id and blocker reason, on one line clipped to 200 characters); roadmap errors. |
 | `master_activity` | For each claimed task (`in_progress`, `blocked`, `review`), its agent tree: session id, name, preset, `provider/model/effort` (`model?` when unknown), working or idle; sub-agents indented. |
 | `master_list_agents` | Project agents in `.agent/agents`: name, description, mapped route (or DSH default / not assigned), readiness and reason; invalid files with their error. |
 
@@ -108,7 +108,7 @@ They act at once (no proposal): they change no repository file or board record. 
 
 ## Board pane (M10.5)
 
-Code: client/660-master.js (pane, proposal cards, master model row); wired in client/630-task-chat.js (toolbar, chat seat) and client/640-agents.js. Copy: locale/src/{en,vi}/master.json.
+Code: client/660-master.js (pane, proposal cards, master model row); wired in client/630-task-chat.js (toolbar, chat seat) and client/640-agents.js. Copy: `master.*` keys in `COPY` (client/100-copy.js, English only).
 
 - **Master button** — a toolbar icon button (chat bubble, "Master agent") on the full board and the compact sidebar, after Subagent configuration. It puts the Master in the board's chat seat (pseudo id `@master`) instead of a task chat: a right-hand pane on the full board (covering the board when narrower than 900px), in place with **Back to board** in the compact sidebar. `aria-pressed` shows it is open; Escape, close or Back return to the board like a task chat.
 - **Opening** — mounting the pane POSTs `…/master/open` once (the Host creates the session only when none is stored), then retains the returned session and renders its native DSH conversation, as the task chat does. Every board frame re-reads `GET …/master`, so new proposals and closed ones appear live. Errors stay in the pane: a failed open shows the localized error with **Try again**; a stored session that is gone (`state: 'unavailable'`) shows its reason with **Try again** and **Start new**; a conversation that cannot open or crashes shows Try again and Open in DSH.

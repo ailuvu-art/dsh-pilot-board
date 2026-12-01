@@ -1,23 +1,56 @@
     /* ── QA reports (M5.1) ────────────────────────────────────────────────── */
 
     const emptyQaReports = (projectId = null) => ({ projectId, list: [], loaded: false, loadError: null, evidence: new Map() })
+    const emptyTaskQaReports = (projectId = null, taskId = null) => ({
+      projectId, taskId, list: [], branchHead: null, loaded: false, loading: false, loadError: null, evidence: new Map(),
+    })
+
+    /** Shared on-demand evidence reader for project-wide and task-scoped QA stores. */
+    function createEvidenceLoader(base, state, publish, isActive, timeoutMs) {
+      const loads = new Map()
+      function loadEvidence(id) {
+        if (!isActive()) return Promise.resolve()
+        const known = state.evidence.get(id)
+        if (typeof known?.content === 'string') return Promise.resolve()
+        if (loads.has(id)) return loads.get(id).done
+        const read = boundedAttentionRequest(`${base}/qa-evidence/${encodeURIComponent(id)}`, timeoutMs)
+        loads.set(id, read)
+        state.evidence.set(id, { loading: true })
+        publish()
+        read.done = read.result.then((row) => {
+          if (!isActive()) return
+          if (row?.id !== id || typeof row.content !== 'string' || typeof row.report?.id !== 'string') throw new BoardError('request', 'Invalid evidence.')
+          state.evidence.set(id, row)
+        }).catch((error) => {
+          if (isActive()) state.evidence.set(id, { error })
+        }).finally(() => {
+          loads.delete(id)
+          publish()
+        })
+        return read.done
+      }
+      function cancelAll() {
+        for (const read of loads.values()) read.cancel()
+        loads.clear()
+      }
+      return { loadEvidence, cancelAll }
+    }
 
     /**
      * One project's QA reports on the board: the summaries (GET
-     * /projects/:id/qa-reports, newest first per task) re-read on every
-     * BoardView, and each evidence item's content on demand. Reports and
-     * evidence are immutable, so a loaded item is kept.
+     * /projects/:id/qa-reports, newest first per task) and each evidence item's
+     * content on demand. Reports and evidence are immutable, so a loaded item is kept.
      */
     function createQaReportStore(projectId, onChange, timeoutMs = 10_000) {
       const state = emptyQaReports(projectId)
       const base = `/projects/${encodeURIComponent(projectId)}`
-      const loads = new Map()
       let active = true
       let listing = null
       let dirty = false
       const publish = () => {
         if (active) onChange({ ...state, evidence: new Map(state.evidence) })
       }
+      const { loadEvidence, cancelAll } = createEvidenceLoader(base, state, publish, () => active, timeoutMs)
 
       function refresh() {
         if (!active) return Promise.resolve()
@@ -47,25 +80,61 @@
         return read.done
       }
 
-      /** Read one evidence item once; a failure can be retried by asking again. */
-      function loadEvidence(id) {
+      return { refresh, loadEvidence, dispose: () => {
+        active = false
+        listing?.cancel()
+        listing = null
+        cancelAll()
+      } }
+    }
+
+    /**
+     * Lazy task-scoped QA store: queries `/projects/:id/qa-reports?taskId=:taskId`
+     * and records `branchHead` so the merge confirmation can flag stale QA commits.
+     */
+    function createTaskQaStore(projectId, taskId, onChange, timeoutMs = 10_000) {
+      const state = emptyTaskQaReports(projectId, taskId)
+      const base = `/projects/${encodeURIComponent(projectId)}`
+      const path = `${base}/qa-reports?taskId=${encodeURIComponent(taskId)}`
+      let active = true
+      let listing = null
+      let dirty = false
+      const publish = () => {
+        if (active) onChange({ ...state, evidence: new Map(state.evidence) })
+      }
+      const { loadEvidence, cancelAll } = createEvidenceLoader(base, state, publish, () => active, timeoutMs)
+
+      function refresh() {
         if (!active) return Promise.resolve()
-        const known = state.evidence.get(id)
-        if (typeof known?.content === 'string') return Promise.resolve()
-        if (loads.has(id)) return loads.get(id).done
-        const read = boundedAttentionRequest(`${base}/qa-evidence/${encodeURIComponent(id)}`, timeoutMs)
-        loads.set(id, read)
-        state.evidence.set(id, { loading: true })
+        if (listing !== null) {
+          dirty = true
+          return listing.done
+        }
+        dirty = false
+        // A refresh keeps the loaded report and branchHead on screen; only a first load shows loading.
+        state.loading = !state.loaded
+        state.loadError = null
         publish()
-        read.done = read.result.then((row) => {
-          if (!active) return
-          if (row?.id !== id || typeof row.content !== 'string' || typeof row.report?.id !== 'string') throw new BoardError('request', 'Invalid evidence.')
-          state.evidence.set(id, row)
-        }).catch((error) => {
-          if (active) state.evidence.set(id, { error })
-        }).finally(() => {
-          loads.delete(id)
+        const read = boundedAttentionRequest(path, timeoutMs)
+        listing = read
+        read.done = read.result.then((payload) => {
+          if (listing !== read) return
+          if (!Array.isArray(payload?.reports)) throw new BoardError('request', 'Invalid QA report list.')
+          state.list = payload.reports
+          state.branchHead = typeof payload.branchHead === 'string' && payload.branchHead !== '' ? payload.branchHead : null
+          state.loaded = true
+          state.loading = false
+          state.loadError = null
           publish()
+        }).catch((error) => {
+          if (listing !== read) return
+          state.loading = false
+          state.loadError = error
+          publish()
+        }).finally(() => {
+          if (listing !== read) return
+          listing = null
+          if (dirty) return refresh()
         })
         return read.done
       }
@@ -74,8 +143,7 @@
         active = false
         listing?.cancel()
         listing = null
-        for (const read of loads.values()) read.cancel()
-        loads.clear()
+        cancelAll()
       } }
     }
 
@@ -198,24 +266,69 @@
       return h(QaSectionView, { reports, open, state, controls, t, onToggle: () => setOpen(value => !value) })
     }
 
-    /** One project's QA reports while mounted, re-read on every BoardView (M5.1). */
-    function useQaReports(projectId, view) {
-      const [state, setState] = useState(emptyQaReports)
+    /** Compact QA summary banner inside `IntegrationConfirmation` (M8.2 + M5.1). */
+    function QaMergeBanner({ qa, t }) {
+      if (qa === null || qa === undefined || qa.state === null || qa.state === undefined) return null
+      const { state, controls } = qa
+      if (state.loadError !== null && state.loadError !== undefined) {
+        return h('div', { className: 'rb-qa-banner', 'data-qa': 'banner-error' },
+          h(ErrorLine, { error: state.loadError, t }),
+          typeof controls?.refresh === 'function'
+            ? h('div', { className: 'rb-row' },
+                h('button', { type: 'button', className: 'rb-btn', onClick: () => { void controls.refresh() } }, t('integrate.qaRetry')))
+            : null)
+      }
+      if (state.loading === true || !state.loaded) {
+        return h('p', { className: 'rb-qa-banner rb-caption', role: 'status', 'data-qa': 'banner-loading' }, t('integrate.qaLoading'))
+      }
+      const reports = typeof state.taskId === 'string' && state.taskId !== ''
+        ? qaReportsOf(state.list, state.taskId)
+        : (Array.isArray(state.list) ? state.list : [])
+      if (reports.length === 0) {
+        return h('p', { className: 'rb-notice rb-qa-banner', role: 'status', 'data-qa': 'banner-none' }, t('integrate.qaNone'))
+      }
+      const latest = reports.find(row => row?.latest === true) ?? reports[0]
+      const results = Array.isArray(latest.results) ? latest.results : []
+      const passed = results.filter(row => row?.result === 'pass').length
+      const total = results.length
+      const commit = shortSha(latest.commit)
+      const branchHead = typeof state.branchHead === 'string' && state.branchHead !== '' ? state.branchHead : null
+      const stale = branchHead !== null && branchHead !== latest.commit
+      const matches = branchHead !== null && branchHead === latest.commit
+      return h('div', { className: `rb-qa-banner${stale ? ' rb-qa-stale' : ''}`, 'data-qa': 'banner-report' },
+        h('div', { className: 'rb-row rb-wrap' },
+          h(QaBadge, { kind: 'verdict', value: latest.verdict, t }),
+          h('span', { className: 'rb-caption' }, t('integrate.qaCounts', { passed, total })),
+          h('span', { className: 'rb-chip', title: latest.commit }, t('qa.commit', { commit })),
+          typeof latest.build === 'string' && latest.build !== '' ? h('span', { className: 'rb-chip' }, t('qa.build', { build: latest.build })) : null),
+        matches ? h('p', { className: 'rb-caption', style: { margin: 0 }, 'data-qa': 'head-match' }, t('integrate.qaMatchesHead', { commit })) : null,
+        stale ? h('p', { className: 'rb-notice rb-qa-stale', role: 'note', 'data-qa': 'head-stale' }, t('integrate.qaStaleHead', { commit, head: shortSha(branchHead) })) : null)
+    }
+
+    /** Lazy task-scoped QA reports: zero network calls while no task is active; refreshes only on `[projectId, taskId, refreshKey]`. */
+    function useTaskQaReports(projectId, taskId, refreshKey) {
+      const [state, setState] = useState(emptyTaskQaReports)
       const control = useRef(null)
+      const active = typeof projectId === 'string' && projectId !== '' && typeof taskId === 'string' && taskId !== ''
       useEffect(() => {
-        if (typeof projectId !== 'string' || projectId === '') return undefined
-        const active = createQaReportStore(projectId, setState)
-        control.current = active
-        setState(emptyQaReports(projectId))
+        if (!active) return undefined
+        const store = createTaskQaStore(projectId, taskId, setState)
+        control.current = store
+        setState({ ...emptyTaskQaReports(projectId, taskId), loading: true })
         return () => {
-          active.dispose()
-          if (control.current === active) control.current = null
+          store.dispose()
+          if (control.current === store) control.current = null
         }
-      }, [projectId])
+      }, [projectId, taskId])
       useEffect(() => {
+        if (!active) return
         void control.current?.refresh()
-      }, [projectId, view])
-      return { state, controls: control.current }
+      }, [projectId, taskId, refreshKey])
+      if (!active) return undefined
+      const currentState = state.projectId === projectId && state.taskId === taskId
+        ? state
+        : { ...emptyTaskQaReports(projectId, taskId), loading: true }
+      return { state: currentState, controls: control.current }
     }
 
     /** The card handler for a project's QA reports, or undefined while the list belongs to another project. */

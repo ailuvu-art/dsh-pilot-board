@@ -6,14 +6,14 @@
      * hooks return their initial value). Every element reached must build
      * without throwing.
      * @param {object | null} view a BoardView as the HTTP API sends it
-     * @param {(key: string, params?: Record<string, unknown>) => string} t
+     * @param {(key: string, params?: Record<string, unknown>) => string} [customT]
      * @param {string} [sessionId] whose store to seed
      * @param {{ code: string, message: string } | null} [loadError]
      * @param {(sessionId: string) => unknown} [openSession]
      * @param {{ start: boolean }} [capabilities] seeds the page-load capabilities cache
      * @returns {number} how many elements were rendered
      */
-    function renderSnapshot(view, t, sessionId = 'render-session', loadError = null, openSession = (id) => id, capabilities = { start: true }) {
+    function renderSnapshot(view, customT = t, sessionId = 'render-session', loadError = null, openSession = (id) => id, capabilities = { start: true }) {
       CAPABILITIES = capabilities?.start === true ? { start: true } : null
       const store = storeFor(sessionId)
       if (view === null) {
@@ -46,7 +46,7 @@
         }
         visit(node.props?.children, depth + 1)
       }
-      visit(RoadmapBoard({ sessionId, openSession, t }), 0)
+      visit(KanbanBoard({ store, projects: [], onSelectProject: () => {}, sessionStore: store, sessionId, openSession, t: customT }), 0)
       return count
     }
 
@@ -64,6 +64,8 @@
     /** Pieces the unit test drives through `face.testHooks`; `apply` stays the only entry the module system acts on. */
     function testHooks() {
       return {
+        copy: COPY,
+        t,
         /** The project agents section; `initial` seeds open/agents/models/draft. */
         agentLinks: (props) => AgentLinks(props),
         agentsPanel: (props) => AgentsPanel(props),
@@ -79,11 +81,10 @@
           save: (projectId, draft) => saveAgent(projectId, draft),
           remove: (projectId, name, hash) => removeAgentRequest(projectId, name, hash),
         },
-        renderSnapshot: (view, t, sessionId, loadError, openSession, capabilities) => renderSnapshot(view, t, sessionId, loadError, openSession, capabilities),
+        renderSnapshot: (view, customT, sessionId, loadError, openSession, capabilities) => renderSnapshot(view, customT, sessionId, loadError, openSession, capabilities),
         /** Open a just-started session, retrying while the client does not list it; `wait` replaces the timer. */
         openWithRetry: (openSession, sessionId, options) => openWithRetry(openSession, sessionId, options),
         startNotice: (t, id, result) => startNotice(t, id, result),
-        attention: createAttention,
         attentionContent: AttentionContent,
         /** A milestone inbox controller: `(projectId, milestoneId, onChange, { onLinked, onChanged })`. */
         feedbackInbox: createFeedbackInbox,
@@ -98,23 +99,17 @@
         },
         /** Call the mounted inbox component itself (for a hook harness). */
         feedbackInboxComponent: (props) => FeedbackInbox(props),
-        /** Call the board component itself (for a hook harness). */
-        boardComponent: (props) => RoadmapBoard(props),
-        revisions: createRevisions,
-        emptyRevisions: (projectId) => emptyRevisions(projectId),
-        revisionGroups: (list, taskId) => revisionGroups(list, taskId),
-        revisionSection: RevisionSectionView,
-        revisionRow: RevisionRowView,
-        revisionAttachments: RevisionAttachments,
-        artifactItem: ArtifactItemView,
+        compactRoadmap: CompactRoadmap,
         /** M5.1 QA reports: the controller, the task filter and the views. */
         qaReportStore: createQaReportStore,
+        taskQaStore: createTaskQaStore,
         emptyQaReports: (projectId) => emptyQaReports(projectId),
+        emptyTaskQaReports: (projectId, taskId) => emptyTaskQaReports(projectId, taskId),
         qaReportsOf: (list, taskId) => qaReportsOf(list, taskId),
+        qaMergeBanner: QaMergeBanner,
         qaSection: QaSectionView,
         qaReport: QaReportView,
         qaEvidenceItem: QaEvidenceItemView,
-        compareView: CompareView,
         taskCard: TaskCard,
         /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */
         chatTarget: (getSessions, onChange) => createChatTarget(getSessions, onChange),
@@ -127,9 +122,6 @@
         settingsForm: SettingsForm,
         integrationConfirmation: IntegrationConfirmation,
         integrationStatus: IntegrationStatus,
-        lineDiff: (before, after) => lineDiff(before, after),
-        /** The board element itself; `initialProjectId` opens it on a picked project. */
-        board: (props) => h(RoadmapBoard, props),
         /** Seed any store (a picked one too) with a BoardView and publish it. */
         seedView: (store, view) => {
           store.view = view
@@ -156,7 +148,6 @@
         droppedMilestones,
         droppedGroup: DroppedGroup,
         claimScope: (sessionStore, store, sessionId) => claimScope(sessionStore, store, sessionId),
-        projectTimeline: (index, milestoneId) => projectTimeline(index, milestoneId),
         actionsAllowed: (status) => actionsAllowed(status),
         relativeTime: (at, now, t) => relativeTime(at, now, t),
         timelineOfTask: (task) => timelineOfTask(task),

@@ -28,7 +28,7 @@
      * surrounding Session: without a seat, a service or an open reference,
      * the pane says so and offers Retry and Open in DSH.
      */
-    function TaskChatPane({ task, chat, openSession, compact = false, onClose, t, project = null, integrating = null, onApprove, disabled = false, onOpenTask }) {
+    function TaskChatPane({ task, chat, openSession, compact = false, onClose, t, project = null, integrating = null, onApprove, disabled = false, onOpenTask, qa }) {
       const ids = chatIdsOf(task)
       const [picked, setPicked] = useState(null)
       const selected = picked !== null && ids.includes(picked) ? picked : (ids[0] ?? null)
@@ -209,7 +209,7 @@
           cancelConfirm()
         },
       }, h(IntegrationConfirmation, {
-        ...confirming, mode: 'approve', busy: approveLocked, t,
+        ...confirming, mode: 'approve', busy: approveLocked, qa, t,
         onConfirm: () => {
           if (!approveLocked) approve({ confirmation: confirming.task.integrationToken })
         },
@@ -229,66 +229,12 @@
       body)
     }
 
-    /** Header: project picker, title, base, live status, progress by column, then the toolbar (children). */
-    function KanbanHeader({ state, projects, model, onSelectProject, t, children }) {
-      const view = state.view
-      const projectId = state.projectId
-      const known = projectId === null || projects.some(project => project.projectId === projectId) ? projects
-        : [{ projectId, repoName: String(view?.project?.repoName ?? '') }, ...projects]
-      const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
-      const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
-      const { done, total } = model.progress
-      const percent = total === 0 ? 0 : Math.round((done / total) * 100)
-      const summary = KANBAN_COLUMNS.map(id => `${t(`kanban.column.${id}`)} ${model.totals[id]}`).join(', ')
-      const commit = shortCommit(view?.project?.baseCommit)
-      return h('div', { className: 'rb-kb-top' },
-        h('select', {
-          className: 'rb-select rb-kb-project', value: projectId ?? '', 'aria-label': t('header.project'), title: t('header.project'),
-          disabled: known.length <= 1,
-          onChange: (event) => onSelectProject(String(event.target.value ?? '')),
-        }, known.map(project => h('option', { key: project.projectId, value: project.projectId },
-          t('header.projectOption', { repo: String(project.repoName ?? ''), id: project.projectId })))),
-        h('h2', { className: 'rb-kb-title', title: String(view?.title ?? '') }, String(view?.title ?? t('header.untitled'))),
-        view === null ? null : h('span', { className: 'rb-mono rb-caption', title: String(view.project?.baseCommit ?? '') },
-          `${String(view.project?.baseBranch ?? '—')} @ ${commit ?? '—'}`),
-        h('span', {
-          className: `rb-status${statusClass}`, role: 'status',
-          title: state.streamError === null ? statusText
-            : `${statusText}${state.reconnectDelayMs === null ? '' : ` (${Math.round(state.reconnectDelayMs / 1000)}s)`}`,
-        }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), statusText),
-        h('span', { className: 'rb-grow' }),
-        view === null ? null : h('span', { className: 'rb-kb-seg', role: 'img', 'aria-label': t('kanban.segments', { summary }), title: summary },
-          [...KANBAN_COLUMNS].reverse().map(id => (model.totals[id] > 0
-            ? h('span', { key: id, className: `rb-kb-c-${id}`, style: { flex: `${model.totals[id]} 1 0` } })
-            : null))),
-        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total, percent })),
-        children)
-    }
-
-    /** Ids that tie each board's toolbar buttons to what they control (several boards can be mounted). */
-    let toolbarIds = 0
-
-    /**
-     * The board for one project store: header, filters, five columns, drawer.
-     * Live: the store streams BoardViews; questions and revisions are re-read
-     * on every view, so cards and flags follow the Host.
-     */
-    /** Move only the local horizontal scroller; scrollIntoView can move the shell too. */
-    function jumpToColumn(scroller, id) {
-      const column = scroller?.querySelector(`[data-kanban-column="${id}"]`)
-      if (column === null || column === undefined) return
-      column.focus({ preventScroll: true })
-      scroller.scrollBy({ left: column.getBoundingClientRect().left - scroller.getBoundingClientRect().left - scroller.clientLeft })
-    }
-
     function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t,
       compact = false, onOpenFull, sessionStore, sessionId, focusOnMount = false, chat }) {
       const state = useBoard(store)
       const projectId = state.projectId
       const view = state.view
       const viewProject = view !== null && view?.project?.projectId === projectId ? projectId : null
-      const attention = useAttention(viewProject, view)
-      const revisions = useRevisions(viewProject, view), qaReports = useQaReports(viewProject, view)
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState(null)
       const [actionError, setActionError] = useState(null)
@@ -301,6 +247,8 @@
       const [selectedId, setSelectedId] = useState(null)
       // Give feedback from the drawer: `{ taskId, milestoneId, nonce }` opens that milestone's capture form.
       const [feedback, setFeedback] = useState(null)
+      const [milestoneInbox, setMilestoneInbox] = useState(null)
+      const [, setFeedbackCountsTick] = useState(0)
       const startRun = useRef({ cancelled: false })
       const rootRef = useRef(null)
       const scrollerRef = useRef(null)
@@ -310,16 +258,20 @@
       // The task whose chat pane is open; the drawer selection, filters and scroll survive it.
       const [chatId, setChatId] = useState(null)
       const chatReturn = useRef(null)
-      // Toolbar: Search reveals its field, Filter opens a popover of milestone chips.
+      // Toolbar: Search reveals its field, Filter opens milestone chips + inbox triggers, Settings opens SettingsForm.
       const [searchOpen, setSearchOpen] = useState(false)
       const [filterOpen, setFilterOpen] = useState(false)
+      const [settingsProjectId, setSettingsProjectId] = useState(null)
+      const settingsOpen = projectId !== null && settingsProjectId === projectId
       const [toolIds] = useState(() => {
         toolbarIds += 1
-        return { search: `rb-kb-search-${toolbarIds}`, filter: `rb-kb-filter-${toolbarIds}` }
+        return { search: `rb-kb-search-${toolbarIds}`, filter: `rb-kb-filter-${toolbarIds}`, settings: `rb-kb-settings-${toolbarIds}` }
       })
       const searchButtonRef = useRef(null)
       const filterButtonRef = useRef(null)
       const popoverRef = useRef(null)
+      const settingsButtonRef = useRef(null)
+      const settingsPopRef = useRef(null)
       const focusSearch = useRef(false)
       /** Reveal the search field and focus it (now if it is mounted, else once it is). */
       const openSearch = () => {
@@ -336,18 +288,19 @@
         setFilterOpen(false)
         if (restore) filterButtonRef.current?.focus?.()
       }
-      // An open popover closes on a pointer press anywhere outside it and its button.
+      const closeSettings = (restore) => {
+        setSettingsProjectId(null)
+        if (restore) settingsButtonRef.current?.focus?.()
+      }
+      useOutsidePointerDown(filterOpen, popoverRef, filterButtonRef, () => setFilterOpen(false))
+      useOutsidePointerDown(settingsOpen, settingsPopRef, settingsButtonRef, () => setSettingsProjectId(null))
+      const refreshFeedbackCounts = useCallback(() => {
+        if (projectId === null) return
+        loadFeedbackCounts(projectId).then(() => setFeedbackCountsTick(value => value + 1), () => {})
+      }, [projectId])
       useEffect(() => {
-        const doc = globalThis.document
-        if (!filterOpen || typeof doc?.addEventListener !== 'function') return undefined
-        const onDown = (event) => {
-          const target = event?.target
-          if (popoverRef.current?.contains?.(target) || filterButtonRef.current?.contains?.(target)) return
-          setFilterOpen(false)
-        }
-        doc.addEventListener('pointerdown', onDown, true)
-        return () => doc.removeEventListener?.('pointerdown', onDown, true)
-      }, [filterOpen])
+        if (filterOpen && projectId !== null) refreshFeedbackCounts()
+      }, [filterOpen, projectId, refreshFeedbackCounts])
       const [agentsProjectId, setAgentsProjectId] = useState(null)
       const agentsButtonRef = useRef(null)
       const agentsDialogRef = useRef(null)
@@ -401,6 +354,7 @@
           chatReturn.current.focus = false
           setChatId(null)
         }
+        setMilestoneInbox(null)
         setFeedback(current => (current !== null && current.taskId !== id ? null : current))
         setSelectedId(id)
       }, [])
@@ -408,6 +362,21 @@
         setSelectedId(null)
         setFeedback(null)
       }, [])
+      const closeMilestoneInbox = useCallback(() => {
+        setMilestoneInbox(null)
+        filterButtonRef.current?.focus?.()
+      }, [])
+      const openMilestoneInbox = (milestoneId) => {
+        setFilterOpen(false)
+        setSettingsProjectId(null)
+        setSelectedId(null)
+        setFeedback(null)
+        if (chatReturn.current !== null) {
+          chatReturn.current.focus = false
+          setChatId(null)
+        }
+        setMilestoneInbox({ projectId, milestoneId })
+      }
       /** Open a task's chat, remembering what Back/close restores: scroll positions and the opener. */
       const openChat = useCallback((id) => {
         // Switching chats keeps the snapshot of the first open until the pane finally closes.
@@ -429,8 +398,13 @@
         setChatId(id)
       }, [])
       const closeChat = useCallback(() => setChatId(null), [])
+      const activeInboxId = projectId !== null && milestoneInbox?.projectId === projectId ? milestoneInbox.milestoneId : null
       useEffect(() => {
-        keys.current = chatId !== null ? { selected: chatId, close: closeChat, chat: true } : { selected: selectedId, close }
+        keys.current = chatId !== null
+          ? { selected: chatId, close: closeChat, chat: true }
+          : selectedId !== null
+            ? { selected: selectedId, close }
+            : { selected: activeInboxId, close: closeMilestoneInbox }
       })
       // A closed chat restores the board's scroll if the pane hid the board (compact, narrow);
       // beside a wide pane the board stayed visible, so the user's own scrolling is kept.
@@ -511,13 +485,10 @@
         }
       }, [selectedId])
 
-      const model = kanbanModel(view, {
-        query, hidden,
-        questions: viewProject === null ? [] : attention.state.questions,
-        revisions: viewProject !== null && revisions.state.projectId === viewProject ? revisions.state.list : [],
-      })
+      const model = kanbanModel(view, { query, hidden })
+      const selected = selectedId === null ? undefined : model.cards.get(selectedId)
       // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
-      const selectionGone = selectedId !== null && view !== null && !model.cards.has(selectedId)
+      const selectionGone = selectedId !== null && view !== null && selected === undefined
       useEffect(() => {
         if (selectionGone) close()
       }, [selectionGone])
@@ -527,13 +498,21 @@
       useEffect(() => {
         if (chatGone) closeChat()
       }, [chatGone])
+      const chatOpen = view !== null && (chatTask !== undefined || masterOpen)
+      const activeQaTask = chatOpen
+        ? (chatTask?.status === 'review' ? chatTask : null)
+        : (selected?.task ?? null)
+      const qaRefreshKey = activeQaTask !== null
+        ? `${activeQaTask.status}:${activeQaTask.lastSummary ?? ''}:${updatedAtOf(activeQaTask) ?? ''}`
+        : ''
+      const qaReports = useTaskQaReports(viewProject, activeQaTask?.id ?? null, qaRefreshKey)
       // The picker follows the projects the Host knows.
       useEffect(() => {
-        if (view !== null) onRefreshProjects?.()
-      }, [projectId, view?.updatedAt])
+        if (projectId !== null) onRefreshProjects?.()
+      }, [projectId])
       const { handlers, begin } = taskHandlers({
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-        startingId, setStartingId, startRun, revisions, qaReports,
+        startingId, setStartingId, startRun, qaReports,
         openFeedback: (milestoneId, taskId) => setFeedback({ milestoneId, taskId: taskId ?? null, nonce: ++captureRequests }),
       })
       if (compact && begin !== null) {
@@ -543,9 +522,8 @@
           handlers.claimHere = id => { begin(id, { mode: 'current', sessionId }).catch(() => {}) }
         }
       }
-      const reload = () => {
-        perform(() => reloadProject(store, projectId)).catch(() => {})
-      }
+      // Manual Reload re-reads the board and the projects the Host knows.
+      const reload = () => perform(() => { onRefreshProjects?.(); return reloadProject(store, projectId) }).catch(() => {})
       // Native modal handles focus containment and Escape, even when a task drawer is open.
       // DSH's global shortcut dispatcher listens on window and does not treat a native
       // <dialog> as modal, so keys typed here must not bubble past it.
@@ -600,6 +578,12 @@
         event.stopPropagation?.()
         closeFilter(true)
       }
+      const onSettingsKey = (event) => {
+        if (event?.key !== 'Escape' || !settingsOpen) return
+        event.preventDefault?.()
+        event.stopPropagation?.()
+        closeSettings(true)
+      }
       // The board's Clear filters (status row, no-results line) unmounts itself: hand focus to the Filter button, which stays.
       const clearOnBoard = () => {
         clearFilters()
@@ -613,9 +597,6 @@
         if (chip !== null && chip !== undefined) chip.focus?.()
         else filterButtonRef.current?.focus?.()
       }
-      // Focus that leaves both the popover and its button (Tab onto a card) closes it, and stays where it went.
-      // A null relatedTarget (a click that focuses nothing) is not a departure; outside presses close it anyway.
-      // Nor is focus falling back to an ancestor: a click on popover padding (or, in Safari, on a chip) focuses the board root.
       const onFilterBlur = (event) => {
         const next = event?.relatedTarget
         if (next === null || next === undefined) return
@@ -623,6 +604,8 @@
         if (popoverRef.current != null && next.contains?.(popoverRef.current)) return
         setFilterOpen(false)
       }
+      const onSettingsBlur = popoverBlurHandler(settingsPopRef, settingsButtonRef, () => setSettingsProjectId(null))
+      const feedbackCounts = projectId === null ? undefined : FEEDBACK_COUNTS.get(projectId)
       const tools = h('div', { className: 'rb-kb-tools' },
         view === null ? null : h('button', {
           type: 'button', ref: searchButtonRef, className: `rb-btn rb-kb-tool${searchVisible ? ' rb-kb-tool-active' : ''}`,
@@ -635,24 +618,17 @@
           type: 'button', ref: filterButtonRef, className: `rb-btn rb-kb-tool${activeFilters > 0 ? ' rb-kb-tool-active' : ''}`,
           'aria-label': filterName, title: filterName, 'aria-expanded': filterOpen, 'aria-haspopup': 'dialog',
           'aria-controls': toolIds.filter, onKeyDown: onFilterKey, onBlur: onFilterBlur,
-          onClick: () => setFilterOpen(value => !value),
+          onClick: () => {
+            setSettingsProjectId(null)
+            setFilterOpen(value => !value)
+          },
         }, h(Glyph, { name: 'filter', size: 16 }),
         activeFilters === 0 ? null : h('span', { className: 'rb-kb-badge', 'aria-hidden': 'true' }, String(activeFilters))),
-        view === null || !filterOpen ? null : h('div', {
-          id: toolIds.filter, ref: popoverRef, className: 'rb-kb-pop', role: 'dialog', 'aria-label': t('kanban.filters'),
-          onKeyDown: onFilterKey, onBlur: onFilterBlur,
-        },
-        h('div', { className: 'rb-kb-chips', role: 'group', 'aria-label': t('kanban.milestones') },
-          model.chips.map(chip => h('button', {
-            key: chip.id, type: 'button', className: `rb-kb-chip ${chip.swatch}`, 'aria-pressed': !chip.hidden,
-            title: `${chip.id}: ${chip.title}`,
-            'aria-label': t('kanban.chipLabel', { id: chip.id, title: chip.title, done: chip.done, total: chip.total }),
-            onClick: () => setHidden(current => (current.includes(chip.id) ? current.filter(id => id !== chip.id) : [...current, chip.id])),
-          },
-          h('span', { className: 'rb-kb-swatch', 'aria-hidden': 'true' }),
-          h('span', null, chip.id),
-          h('span', { className: 'rb-caption' }, `${chip.done}/${chip.total}`)))),
-        activeFilters === 0 ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: clearInPopover }, t('kanban.clearFilters'))),
+        view === null || !filterOpen ? null : kanbanFilterPopover({
+          id: toolIds.filter, popoverRef, chips: model.chips, counts: feedbackCounts, activeFilters,
+          onToggleChip: id => setHidden(current => (current.includes(id) ? current.filter(item => item !== id) : [...current, id])),
+          onOpenInbox: openMilestoneInbox, onClear: clearInPopover, onKeyDown: onFilterKey, onBlur: onFilterBlur, t,
+        }),
         h('button', {
           // Busy keeps it focusable (aria-disabled, not disabled) so focus is not dropped and Reloading… is announced.
           type: 'button', className: 'rb-btn rb-kb-tool', disabled: projectId === null, 'aria-busy': busy,
@@ -660,6 +636,22 @@
           'aria-label': reloadName, title: reloadName, onClick: () => { if (!busy) reload() },
         }, h('span', { className: busy ? 'rb-kb-toolglyph rb-kb-spin' : 'rb-kb-toolglyph', 'aria-hidden': 'true' },
           h(Glyph, { name: 'refresh', size: 16 }))),
+        h('button', {
+          type: 'button', ref: settingsButtonRef, className: `rb-btn rb-kb-tool${settingsOpen ? ' rb-kb-tool-active' : ''}`,
+          disabled: projectId === null, 'aria-label': t('kanban.settings'), title: t('kanban.settings'),
+          'aria-expanded': settingsOpen, 'aria-haspopup': 'dialog', 'aria-controls': settingsOpen ? toolIds.settings : undefined,
+          onKeyDown: onSettingsKey, onBlur: onSettingsBlur,
+          onClick: () => {
+            setFilterOpen(false)
+            setSettingsProjectId(current => (current === projectId ? null : projectId))
+          },
+        }, h(Glyph, { name: 'settings', size: 16 })),
+        !settingsOpen ? null : kanbanSettingsPopover({
+          id: toolIds.settings, popoverRef: settingsPopRef, view, busy,
+          onClose: () => closeSettings(true),
+          onSave: patch => perform(() => saveSettings(store, projectId, patch)),
+          onKeyDown: onSettingsKey, onBlur: onSettingsBlur, t,
+        }),
         compact ? null : h('button', {
           type: 'button', ref: agentsButtonRef, className: 'rb-btn rb-kb-tool', disabled: projectId === null,
           'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
@@ -700,9 +692,8 @@
           !filtered ? null : h('span', { className: 'rb-row' },
             h('span', { className: 'rb-caption', role: 'status' }, t('kanban.filtered', { shown: model.shown, total: model.total })),
             clearButton())),
-        view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, onChat: openChat, t }))
+        view === null ? null : h(KanbanAttention, { model, onOpen: open, onChat: openChat, t }))
 
-      const chatOpen = view !== null && (chatTask !== undefined || masterOpen)
       const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
         'data-roadmap-kanban': '', onKeyDown: compact ? onBoardKey : undefined }
       if (view === null) {
@@ -722,9 +713,10 @@
               : h('p', { className: 'rb-notice', role: 'status' }, t('loading'))))
       }
 
-      const selected = selectedId === null ? undefined : model.cards.get(selectedId)
+      const inboxMilestone = activeInboxId === null ? undefined : validMilestones(view).find(item => item.id === activeInboxId)
+      const inboxChip = activeInboxId === null ? undefined : model.chips.find(chip => chip.id === activeInboxId)
       // The full board reserves its header beside an open drawer (see .rb-kb-draweropen).
-      if (!compact && selected !== undefined && !chatOpen) rootProps.className += ' rb-kb-draweropen'
+      if (!compact && (selected !== undefined || inboxMilestone !== undefined) && !chatOpen) rootProps.className += ' rb-kb-draweropen'
       return h('div', rootProps,
         header, agentsDialog,
         selected !== undefined ? null : h(ErrorLine, { error: actionError, t }),
@@ -756,66 +748,26 @@
             }))),
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
-          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, attention, t,
+          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
           notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
+        }),
+        selected !== undefined || chatOpen || inboxMilestone === undefined || projectId === null ? null : h(KanbanMilestoneInboxDrawer, {
+          key: `ms-inbox:${projectId}:${inboxMilestone.id}`, milestone: inboxMilestone,
+          swatch: inboxChip?.swatch ?? 'rb-kb-m0', model, view, projectId,
+          openSession: handlers?.openSession, sessions: capabilities?.start === true,
+          onClose: closeMilestoneInbox,
+          onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
+          onFeedbackChanged: refreshFeedbackCounts, t,
         }),
         chatOpen && masterOpen ? h(MasterPane, { key: `master:${projectId}`, projectId, projectName: String(view?.project?.repoName || projectId), chat, openSession, compact, onClose: closeChat, t, version: view }) : null,
         chatOpen && !masterOpen ? h(TaskChatPane, {
           key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
           project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,
+          qa: handlers.qaReports,
           // Approve without merging lives in the drawer: open it as a card click does (closes the chat).
           onOpenTask: open,
         }) : null)
-    }
-
-    /**
-     * The root-scoped main panel (no Session in scope): the project comes from
-     * GET /projects, the last pick is remembered per browser, and each project
-     * renders on its own project-keyed store.
-     */
-    function KanbanPanel({ openSession, t, requestedProject = null, onManualProject, chat }) {
-      const [projects, setProjects] = useState(null)
-      const [loadError, setLoadError] = useState(null)
-      const [projectId, setProjectId] = useState(() => requestedProject ?? rememberedProject())
-      const [attempt, setAttempt] = useState(0)
-      useEffect(() => {
-        let cancelled = false
-        setLoadError(null)
-        loadProjects().then((list) => {
-          if (cancelled) return
-          setProjects(list)
-          if (requestedProject === null) setProjectId(current => pickProject(list, current))
-        }, (error) => {
-          if (cancelled) return
-          setLoadError(failure(error))
-        })
-        return () => {
-          cancelled = true
-        }
-      }, [attempt])
-      const refresh = useCallback(() => setAttempt(value => value + 1), [])
-      const choose = useCallback((next) => {
-        if (typeof next !== 'string' || next === '') return
-        setProjectId(next)
-        rememberProject(next)
-        onManualProject?.(next)
-      }, [onManualProject])
-      const known = Array.isArray(projects) ? projects : []
-      const active = requestedProject === null ? pickProject(known, projectId) : projectId
-      if (active === null) {
-        return h('div', { className: 'rb-kb', 'data-roadmap-kanban': '' },
-          h('div', { className: 'rb-kb-status' },
-            loadError !== null
-              ? h('div', { className: 'rb-card' },
-                  h('h3', { className: 'rb-section-title' }, t('error.title')),
-                  h(ErrorLine, { error: loadError, t }),
-                  h('button', { type: 'button', className: 'rb-btn', style: { marginTop: '6px' }, onClick: () => setAttempt(value => value + 1) }, t('retry')))
-              : h('p', { className: 'rb-notice', role: 'status' }, projects === null ? t('loading') : t('error.noProjects'))))
-      }
-      const store = storeForProject(active)
-      return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t,
-        focusOnMount: requestedProject !== null, chat })
     }
 

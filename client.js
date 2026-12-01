@@ -24,8 +24,8 @@
  * Task mutations POST to the same API. The body and
  * the tab title are the only surfaces, so the live view is one module store.
  *
- * Every colour is a `--dsw-alias-*` theme token and every string comes from the
- * `roadmapBoard` locale namespace, so light/dark and language follow the host.
+ * Every colour is a `--dsw-alias-*` theme token so light and dark follow the
+ * host, and UI copy comes from the inline English `COPY` table.
  * The only module-table dependency is `react`; `react-dom` (for portals) is
  * requested optionally.
  */
@@ -42,1095 +42,463 @@ window.__ModuleLoader__.load({
       createPortal = undefined
     }
 
-    const NS = 'roadmapBoard'
     const BASE = '/api/roadmap-board'
-
-    /**
-     * The locale namespace, in the bundle: a client cannot load JSON assets.
-     * `locale/en.json` and `locale/vi.json` carry the same key sets (plus the
-     * `meta` block for the plugin directory) and the unit test pins them equal.
-     * Same shape as dsh-working-note/client.js:235.
-     */
-    const DICT = { en: enDict(), vi: viDict() }
 
     /* ── copy ─────────────────────────────────────────────────────────────── */
 
-    /** English copy: the `roadmapBoard` namespace (generated from locale/src/en/*.json; edit those, then npm run build). */
-    function enDict() {
-      return {
-        "loading": "Loading the board…",
-        "retry": "Try again",
-        "reload": "Reload",
-        "reloading": "Reloading…",
-        "refresh": "Refresh project list",
-        "activity.title": "Agents",
-        "activity.working": "working",
-        "activity.idle": "idle",
-        "activity.preset": "preset: {preset}",
-        "activity.open": "Open session {name}",
-        "actor.agent": "Agent",
-        "actor.human": "Human",
-        "actor.system": "System",
-        "agents.title": "Project agents",
-        "agents.count": "{count} agents",
-        "agents.hint": "Agents live in .agent/agents of the main working tree. In each task, the main agent delegates work to them.",
-        "agents.loading": "Loading agents…",
-        "agents.empty": "No agents yet. Add one with New agent.",
-        "agents.new": "New agent",
-        "agents.edit": "Edit",
-        "agents.remove": "Remove",
-        "agents.removeConfirm": "Remove the file",
-        "agents.removeCancel": "Keep",
-        "agents.invalid": "Invalid file: {reason}",
-        "agents.reason": "Reason: {reason}",
-        "agents.model.label": "Model for {name}",
-        "agents.model.loading": "Loading model choices…",
-        "agents.model.saving": "Saving model…",
-        "agents.model.none": "Not assigned",
-        "agents.model.default": "DSH default ({model})",
-        "agents.model.defaultMissing": "DSH default (none set)",
-        "agents.model.unlisted": "{model} (not available)",
-        "agents.status.ready": "ready",
-        "agents.status.not-assigned": "no model — cannot be delegated to",
-        "agents.status.model-unavailable": "model unavailable",
-        "agents.status.invalid": "invalid",
-        "agents.form.newTitle": "New agent",
-        "agents.form.editTitle": "Edit {name}",
-        "agents.form.name": "Name (a-z, 0-9, -)",
-        "agents.form.description": "Purpose — when the main agent should use it",
-        "agents.form.body": "Instructions",
-        "agents.form.save": "Save",
-        "agents.form.cancel": "Cancel",
-        "agents.links.title": "Codex and Claude Code",
-        "agents.links.preview": "Link for Codex and Claude Code",
-        "agents.links.apply": "Create links",
-        "agents.links.state.missing": "will be created",
-        "agents.links.state.linked": "linked",
-        "agents.links.state.conflict": "conflict: {detail}",
-        "artifact.section": "Artifacts",
-        "artifact.none": "No artifacts on this revision.",
-        "artifact.listLabel": "Artifacts on {label}",
-        "artifact.kind.html": "HTML mockup",
-        "artifact.kind.mermaid": "Mermaid diagram",
-        "artifact.id": "Artifact ID",
-        "artifact.showSource": "Show source of {title}",
-        "artifact.hideSource": "Hide source of {title}",
-        "artifact.showShort": "Show source",
-        "artifact.hideShort": "Hide source",
-        "artifact.count": "Artifacts: {count}",
-        "attention.title": "Needs your attention",
-        "attention.question": "Agent question",
-        "attention.blocker": "Blocker",
-        "attention.task": "{id} — {title}",
-        "attention.replyLabel": "Reply to {task}: {question}",
-        "attention.send": "Send reply",
-        "attention.sending": "Sending…",
-        "attention.retry": "Retry delivery",
-        "attention.check": "Check delivery",
-        "attention.saved": "Saved reply:",
-        "attention.unsent": "Unsent draft (copy to keep)",
-        "attention.acknowledgment": "Acknowledgment:",
-        "attention.in_progress": "Delivery in progress",
-        "attention.failed": "Delivery failed before reaching the agent’s inbox",
-        "attention.uncertain": "Delivery uncertain — the inbox could not be verified",
-        "attention.delivered": "Delivered to the agent’s inbox (not a read receipt)",
-        "attention.noReason": "No blocker reason recorded.",
-        "chat.action": "Chat",
-        "chat.open": "Open chat for {id}",
-        "chat.pane": "Chat for {id}: {title}",
-        "chat.close": "Close chat",
-        "chat.back": "Back to board",
-        "chat.session": "Conversation",
-        "chat.sessionLatest": "Latest · {id}",
-        "chat.sessionEarlier": "Earlier · {id}",
-        "chat.loading": "Opening the task chat…",
-        "chat.none": "This task has no linked chat yet.",
-        "chat.error.unavailable": "Chat is not available in this DSH window.",
-        "chat.error.failed": "The task chat could not be opened ({code}).",
-        "chat.error.crashed": "The task chat stopped. Its session may have ended.",
-        "chat.openInDsh": "Open in DSH",
-        "chat.openFailed": "Could not open the session in DSH ({code}).",
-        "chat.approveMerge": "Approve & Merge",
-        "chat.approveMergeLabel": "Approve & Merge {id}",
-        "chat.approveLabel": "Approve {id}",
-        "chat.approvingLabel": "Approving… {id}",
-        "chat.approveElsewhere": "Approve without merging is in the task details.",
-        "chat.openTaskDetails": "Open task details",
-        "connection.live": "Live",
-        "connection.reconnecting": "Reconnecting…",
-        "connection.offline": "Offline",
-        "dropped.title": "Dropped milestones ({count})",
-        "dropped.meta": "dropped {date}: {reason}",
-        "dropped.dependency": "Depends on dropped {ids}",
-        "error.milestone-dropped": "This task's milestone was dropped; restore the milestone first.",
-        "error.reply-conflict": "A different reply was already saved.",
-        "error.integration-confirmation-required": "The merge details changed. Review the confirmation again.",
-        "error.integration-running": "Another task is being merged; wait for it to finish.",
-        "error.not-integrable": "This task has no branch of its own to merge.",
-        "error.integration-unavailable": "Merging is unavailable while the board shuts down.",
-        "error.title": "The board could not load",
-        "error.unknown": "Something went wrong ({code}).",
-        "error.noProjects": "No roadmap project is known yet. Open a session inside a git repository with a ROADMAP.md, or add one through the roadmap agent tools.",
-        "error.not-a-project": "This session’s directory is not inside a git repository with the roadmap on the base branch.",
-        "error.unknown-project": "The project is no longer known to the board.",
-        "error.missing-session": "This tab needs a Session to resolve its project.",
-        "error.unknown-session": "The Host has no working directory for this Session.",
-        "error.open-failed": "That session could not be opened; it may no longer exist.",
-        "error.open-board-failed": "Could not open the full board.",
-        "error.worktree-exists": "A worktree or branch for this task already exists.",
-        "error.session-busy": "This session is running; try again when it is idle.",
-        "error.session-archived": "This session is archived.",
-        "error.start-unavailable": "Starting sessions is not available on this Host.",
-        "error.start-failed": "Starting failed; any created worktree or session was kept.",
-        "error.roadmap-invalid": "ROADMAP.md has problems; see the list above.",
-        "error.unknown-task": "That task is not in the roadmap.",
-        "error.already-claimed": "This task is already claimed.",
-        "error.dependencies-open": "Dependencies are not done yet.",
-        "error.session-has-claim": "That session already holds another claim.",
-        "error.not-claim-holder": "Only the claimant can do this.",
-        "error.invalid-transition": "This action is not allowed in the current state.",
-        "error.missing-project": "No project selected.",
-        "error.network": "The Host did not answer.",
-        "error.request": "The request failed ({code}).",
-        "error.load": "Could not load the board: {message}",
-        "error.action": "Could not complete the action: {message}",
-        "error.no-working-tree": "This project has no main working tree to open a session in.",
-        "error.feedback-unavailable": "Feedback storage could not be reached; try again.",
-        "error.roadmap-missing": "The roadmap on the base branch cannot be read right now; try again.",
-        "error.feedback-conflict": "This item changed meanwhile and now shows its latest state. Your text is kept.",
-        "error.invalid-feedback": "The Host rejected this input.",
-        "error.unknown-feedback": "This feedback item no longer exists.",
-        "error.unknown-milestone": "That milestone is not in the roadmap.",
-        "error.unknown-artifact": "That artifact is not on this revision.",
-        "error.invalid-artifact-id": "That artifact ID is not valid.",
-        "error.stale-decision": "The decision changed since you loaded it. The latest one is shown; decide again if needed.",
-        "error.decision-reason-required": "Requesting changes needs a reason.",
-        "error.invalid-decision": "The decision was not accepted; check the reason.",
-        "error.unknown-revision": "That revision is no longer known to the board.",
-        "error.invalid-revision-id": "That revision ID is not valid.",
-        "error.unavailable": "Storage on this Host is not available right now.",
-        "error.invalid-model": "The model choice is not valid.",
-        "error.model-unavailable": "That model is not available now; pick another.",
-        "error.model-not-assigned": "The agent has no model yet.",
-        "error.models-unavailable": "The DSH model list is not available.",
-        "error.invalid-agent": "The agent is not valid.",
-        "error.agent-invalid": "The agent file is invalid.",
-        "error.agent-not-found": "The agent no longer exists.",
-        "error.agent-conflict": "The file changed on disk or already exists; the board now shows the current file. Review it and try again.",
-        "error.agents-unavailable": "Project agents are not available on this Host.",
-        "error.link-conflict": "A link path is taken; nothing was changed.",
-        "errors.title": "Roadmap problems",
-        "errors.line": "line {line}",
-        "event.claim": "claimed",
-        "event.note": "noted",
-        "event.submit": "submitted for review",
-        "event.block": "blocked",
-        "event.unblock": "unblocked",
-        "event.integrate": "merge",
-        "event.approve": "approved",
-        "event.feedback": "sent feedback",
-        "event.release": "released",
-        "event.reopen": "reopened",
-        "feedback.entry": "Feedback inbox",
-        "feedback.pendingCount": "{count} pending",
-        "feedback.title": "Feedback inbox — {id}",
-        "feedback.hint": "Feedback on accepted work. It is not scheduled until you create or link a task.",
-        "feedback.add": "Add feedback",
-        "feedback.give": "Give feedback",
-        "feedback.giveHint": "Report a bug, an addition or a change for this accepted task",
-        "feedback.tabPending": "Pending ({count})",
-        "feedback.tabHistory": "History ({count})",
-        "feedback.emptyPending": "No pending feedback.",
-        "feedback.emptyHistory": "No linked or closed feedback yet.",
-        "feedback.loading": "Loading feedback…",
-        "feedback.textLabel": "Feedback",
-        "feedback.textPlaceholder": "What should change?",
-        "feedback.sourceLabel": "Source task",
-        "feedback.sourceNone": "None (the whole milestone)",
-        "feedback.categoryLabel": "Category (optional)",
-        "feedback.categoryNone": "No category",
-        "feedback.category.bug": "Bug",
-        "feedback.category.addition": "Addition",
-        "feedback.category.change": "Change",
-        "feedback.save": "Save feedback",
-        "feedback.saving": "Saving…",
-        "feedback.working": "Working…",
-        "feedback.cancelForm": "Cancel",
-        "feedback.status.pending": "Pending",
-        "feedback.status.linked": "Linked",
-        "feedback.status.closed": "Closed",
-        "feedback.fromTask": "From {id}",
-        "feedback.created": "added {time}",
-        "feedback.convert": "Create follow-up",
-        "feedback.link": "Link to task",
-        "feedback.close": "Close",
-        "feedback.linkLabel": "Existing task",
-        "feedback.linkPick": "Pick a task…",
-        "feedback.linkOption": "{id}: {title} ({status})",
-        "feedback.linkSubmit": "Link task",
-        "feedback.closeLabel": "Reason for closing",
-        "feedback.closeSubmit": "Close item",
-        "feedback.reason": "Reason:",
-        "feedback.convertHint": "Prepares an ordinary todo task with no dependencies. Nothing is written to the repository: you publish it.",
-        "feedback.convertTitle": "Task title (one line)",
-        "feedback.convertCriteria": "Done when (one criterion per line)",
-        "feedback.convertDestination": "Destination milestone",
-        "feedback.convertSubmit": "Prepare task",
-        "feedback.draftTitle": "Follow-up task {id} in {milestone}",
-        "feedback.draftBase": "Prepared against base commit {commit}",
-        "feedback.draftNoBase": "Prepared without a base commit",
-        "feedback.draftSteps": "To publish: on a branch from {base}, add this block under milestone {milestone} in {path}, keep the marker line exactly as it is, and merge it into {base} through your normal Git process. Then press Check publication.",
-        "feedback.copy": "Copy Markdown",
-        "feedback.copied": "Copied.",
-        "feedback.copyFailed": "Could not copy; select the text and copy it yourself.",
-        "feedback.check": "Check publication",
-        "feedback.checked": "Checked the base branch just now.",
-        "feedback.regenerate": "Regenerate task id",
-        "feedback.cancelDraft": "Cancel draft",
-        "feedback.awaiting": "Not on {base} yet — waiting for publication.",
-        "feedback.conflict": "Publication conflict ({kind})",
-        "feedback.collision": "Task id {id} is already taken on {base}. If that task is this follow-up, add the marker line inside it and check again; otherwise regenerate a new id.",
-        "feedback.marker": "Marker line:",
-        "feedback.likelySame": "The task on {base} has the same title, so it is probably this follow-up: add the marker line inside it.",
-        "feedback.publicationError": "Could not check publication ({code}); try again.",
-        "feedback.linkedTo": "Linked to {id}",
-        "feedback.targetGone": "Linked to {id}, which is no longer in the roadmap.",
-        "feedback.targetUnknown": "Linked to {id} — status unknown while the roadmap cannot be read.",
-        "feedback.unsent": "Unsent text (copy to keep)",
-        "feedback.openSession": "Open an agent session with this feedback",
-        "feedback.saveAndOpen": "Send and open session",
-        "feedback.sessionOpen": "Open a session",
-        "feedback.sessionChip": "Session {session}",
-        "feedback.sessionOpened": "Opened session {session} with this feedback.",
-        "feedback.sessionKickoffFailed": "Opened session {session}, but its first prompt was not delivered ({code}).",
-        "feedback.sessionFailed": "Feedback saved; the session did not open.",
-        "feedback.kind.collision": "Task id collision",
-        "feedback.kind.duplicate-marker": "Duplicate marker",
-        "feedback.kind.misplaced-marker": "Misplaced marker",
-        "feedback.kind.duplicate-task": "Duplicate task id",
-        "feedback.keptDrafts": "Unsent feedback drafts are kept for {milestones}; they come back when the roadmap can be read again.",
-        "header.project": "Project",
-        "header.untitled": "Untitled roadmap",
-        "header.baseBranch": "Base branch {branch}",
-        "header.commit": "Commit {commit}",
-        "header.noCommit": "No base commit",
-        "header.overall": "Overall progress",
-        "header.milestones": "{done} of {total} tasks done",
-        "header.settings": "Roadmap settings",
-        "header.settingsTitle": "Roadmap settings",
-        "header.settingsHint": "Where the board reads this project’s ROADMAP.md.",
-        "header.baseBranchLabel": "Base branch",
-        "header.roadmapPathLabel": "Roadmap path",
-        "header.settingsSave": "Save",
-        "header.settingsClose": "Close",
-        "header.projectOption": "{repo} · {id}",
-        "header.verifyCommandLabel": "Check command (runs before merging)",
-        "input.badge": "Needs your input",
-        "input.open": "{id} needs your input: open its chat",
-        "input.noChat": "no chat yet — open the task",
-        "input.noChatHere": "no linked chat yet",
-        "integrate.confirmTitle": "Approve merges the branch",
-        "integrate.rebaseAndMerge": "Rebase {branch} onto {base}, then merge it with a merge commit.",
-        "integrate.confirmCheck": "Run the check if the rebase changes commits: {command}",
-        "integrate.confirmNoCheck": "No check command is set (Settings); no check runs.",
-        "integrate.confirmRemove": "Remove worktree {path}.",
-        "integrate.confirmDelete": "Delete branch {branch}.",
-        "integrate.confirmStop": "On a conflict or a failed check nothing is merged and nothing is removed.",
-        "integrate.confirmApprove": "Approve and merge",
-        "integrate.confirmMerge": "Merge",
-        "integrate.cancel": "Cancel",
-        "integrate.approveWithoutMerge": "Approve without merging",
-        "integrate.merge": "Merge",
-        "integrate.mergeHint": "This branch is not in {base} yet.",
-        "integrate.started": "Merging started; the card shows the progress.",
-        "integrate.running": "Merging: {step}…",
-        "integrate.step.preflight": "checking",
-        "integrate.step.rebase": "rebasing",
-        "integrate.step.check": "running the check",
-        "integrate.step.merge": "merging",
-        "integrate.step.cleanup": "cleaning up",
-        "integrate.outcome.merged": "Merged as {commit}",
-        "integrate.outcome.conflict": "Conflict — not merged",
-        "integrate.outcome.check-failed": "Check failed — not merged",
-        "integrate.outcome.blocked": "Not merged",
-        "integrate.mergeTitle": "Merge the branch",
-        "kanban.subagents": "Subagent configuration",
-        "kanban.subagentsClose": "Close",
-        "kanban.subagentsUnsaved": "Save or cancel the open agent form before closing.",
-        "kanban.panel": "Roadmap board",
-        "kanban.openFull": "Open full board",
-        "kanban.projectTools": "Project tools",
-        "kanban.backToBoard": "Back to board",
-        "kanban.jumpColumns": "Jump to a column",
-        "kanban.column.locked": "Locked",
-        "kanban.column.ready": "Ready",
-        "kanban.column.running": "Running",
-        "kanban.column.review": "Review",
-        "kanban.column.done": "Done",
-        "kanban.hint.locked": "Waiting for dependencies",
-        "kanban.hint.ready": "Can start now",
-        "kanban.hint.running": "Agent working or blocked",
-        "kanban.hint.review": "Waiting for your review",
-        "kanban.hint.done": "Approved",
-        "kanban.columnLabel": "{name}, {count} tasks",
-        "kanban.empty": "No tasks",
-        "kanban.doneShow": "Show the Done column ({count})",
-        "kanban.doneHide": "Collapse the Done column",
-        "kanban.search": "Search tasks",
-        "kanban.searchPlaceholder": "Search id or title… ( / )",
-        "kanban.milestones": "Filter by milestone",
-        "kanban.chipLabel": "{id} {title}, {done} of {total} done",
-        "kanban.filtered": "Showing {shown} of {total} tasks",
-        "kanban.clearFilters": "Clear filters",
-        "kanban.filters": "Filters",
-        "kanban.filtersActive": "Filters, {count} active",
-        "kanban.noResults": "No tasks match these filters.",
-        "kanban.progress": "{done}/{total} done · {percent}%",
-        "kanban.segments": "Tasks by column: {summary}",
-        "kanban.cardLabel": "{id}: {title} ({column})",
-        "kanban.cardLabelInput": "{id}: {title} ({column}, needs your input)",
-        "kanban.flag.questions": "{count} open questions",
-        "kanban.flag.revisions": "{count} awaiting decision",
-        "kanban.flag.blocked": "Blocked",
-        "kanban.flag.waiting": "Waiting for {ids}",
-        "kanban.flag.more": "+{count}",
-        "kanban.review": "Review",
-        "kanban.drawer": "Task {id}: {title}",
-        "kanban.close": "Close task details",
-        "kanban.attentionQuestions": "{count} open questions",
-        "kanban.attentionBlockers": "{count} blocked",
-        "master.open": "Master agent",
-        "master.title": "Master · {project}",
-        "master.pane": "Master agent chat · {project}",
-        "master.loading": "Opening the Master…",
-        "master.none": "No Master conversation yet.",
-        "master.newConversation": "New conversation",
-        "master.modelDefault": "DSH default",
-        "master.modelPending": "applies after New conversation",
-        "master.modelPendingRow": "The running Master keeps its model until New conversation.",
-        "master.unavailable": "The Master session is unavailable: {reason}",
-        "master.startNew": "Start new",
-        "master.error.failed": "The Master chat could not be opened ({code}).",
-        "master.error.crashed": "The Master chat stopped. Its session may have ended.",
-        "master.pending": "{count} proposal(s) waiting for you",
-        "master.history": "Earlier proposals ({count})",
-        "master.confirm": "Confirm",
-        "master.reject": "Reject",
-        "master.cancel": "Cancel",
-        "master.rejectReason": "Reason (optional)",
-        "master.warnings": "Warnings",
-        "master.diff": "Proposed change",
-        "master.commit": "Committed as {commit}",
-        "master.builtin": "built-in",
-        "master.builtinHint": "The Master agent of this board. Only its model can be changed.",
-        "master.state.pending": "Waiting for you",
-        "master.state.applied": "Applied",
-        "master.state.rejected": "Rejected",
-        "master.state.stale": "Stale",
-        "master.closedList": "Earlier proposals",
-        "master.kind.milestone-add": "Add milestone",
-        "master.kind.milestone-drop": "Drop milestone",
-        "master.kind.milestone-restore": "Restore milestone",
-        "master.kind.agent-upsert": "Create or edit agent",
-        "master.kind.agent-remove": "Remove agent",
-        "master.kind.model-map": "Change model",
-        "error.not-master": "Only this project's Master session can do that.",
-        "error.invalid-master-model": "That is not a valid model selection for the Master.",
-        "error.master-model-unavailable": "That model is not available now; pick another.",
-        "error.master-unavailable": "The Master agent is not available on this DSH yet.",
-        "error.master-session-unavailable": "The Master session could not be set up; archive it in DSH and try again.",
-        "error.proposal-invalid": "The proposal is not valid.",
-        "error.proposal-stale": "The board changed since this was proposed, so nothing was applied. Ask the Master to redraft it.",
-        "error.proposal-closed": "This proposal was already applied, rejected or marked stale.",
-        "error.unknown-proposal": "This proposal no longer exists.",
-        "error.base-busy": "The main checkout is busy (uncommitted changes, a merge or rebase, or another commit). Nothing was applied; try again when it is clean.",
-        "milestones.empty": "No milestones in ROADMAP.md yet.",
-        "milestones.expand": "Expand milestone {id}",
-        "milestones.collapse": "Collapse milestone {id}",
-        "milestones.progress": "{done} of {total} done",
-        "milestones.tasks": "{count} tasks",
-        "milestones.noTasks": "No tasks in this milestone.",
-        "qa.sectionShow": "QA reports ({count})",
-        "qa.sectionHide": "Hide QA reports ({count})",
-        "qa.listLabel": "QA reports, newest first",
-        "qa.verdict.pass": "Passed",
-        "qa.verdict.fail": "Failed",
-        "qa.verdict.incomplete": "Incomplete",
-        "qa.result.pass": "Pass",
-        "qa.result.fail": "Fail",
-        "qa.result.not-checked": "Not checked",
-        "qa.latest": "Latest",
-        "qa.supersededBy": "Superseded by {commit}",
-        "qa.supersededByBuild": "Superseded by {commit} ({build})",
-        "qa.commit": "Commit {commit}",
-        "qa.build": "Build {build}",
-        "qa.branch": "Branch {branch}",
-        "qa.reportId": "QA report ID",
-        "qa.author": "by {author}",
-        "qa.resultsLabel": "Results on commit {commit}",
-        "qa.kind.text": "Text",
-        "qa.kind.image": "Image",
-        "qa.evidenceOpen": "Open evidence: {title}",
-        "qa.evidenceClose": "Close evidence: {title}",
-        "qa.evidenceFrom": "Evidence from report {id} · commit {commit}",
-        "qa.evidenceFromBuild": "Evidence from report {id} · commit {commit} · build {build}",
-        "qa.evidenceSuperseded": "Superseded — this is not the latest report. The latest is on {commit}.",
-        "qa.evidenceCurrent": "From the latest report.",
-        "qa.evidenceLoading": "Loading evidence…",
-        "qa.imageAlt": "{title} (capture from commit {commit})",
-        "error.unknown-evidence": "That evidence was not found.",
-        "error.invalid-evidence-id": "That evidence ID is not valid.",
-        "error.invalid-qa-report": "The QA report is not valid.",
-        "error.unknown-commit": "That commit is not in this repository.",
-        "error.invalid-qa-report-id": "That QA report ID is not valid.",
-        "error.unknown-qa-report": "That QA report was not found.",
-        "removed.title": "Removed tasks",
-        "removed.hint": "Tasks the ledger still tracks but ROADMAP.md no longer lists.",
-        "removed.release": "Release task {id}",
-        "review.summary": "Summary from the agent",
-        "review.approve": "Approve",
-        "review.approving": "Approving…",
-        "review.approved": "Approved",
-        "review.feedbackLabel": "Feedback for the agent",
-        "review.feedbackSend": "Send feedback",
-        "review.feedbackSending": "Sending…",
-        "review.feedbackSent": "Feedback sent",
-        "review.empty": "Write what needs to change.",
-        "revision.sectionShow": "Spec & plan revisions ({count}, {waiting} awaiting decision)",
-        "revision.sectionHide": "Hide spec & plan revisions ({count}, {waiting} awaiting decision)",
-        "revision.type.spec": "Spec",
-        "revision.type.plan": "Plan",
-        "revision.label": "{type} v{version}",
-        "revision.status.undecided": "Undecided",
-        "revision.status.approve": "Approved",
-        "revision.status.request-changes": "Changes requested",
-        "revision.show": "Show {label}",
-        "revision.hide": "Hide {label}",
-        "revision.showShort": "Show",
-        "revision.hideShort": "Hide",
-        "revision.id": "Revision ID",
-        "revision.author": "by {author}",
-        "revision.loading": "Loading…",
-        "revision.history": "Decisions",
-        "revision.noDecision": "No decision yet.",
-        "revision.noReason": "No reason given.",
-        "revision.reasonHint": "Reason: required to request changes, optional to approve",
-        "revision.reasonLabel": "Reason for {label}",
-        "revision.approve": "Approve {label}",
-        "revision.requestChanges": "Request changes to {label}",
-        "revision.deciding": "Saving…",
-        "revision.decided.approve": "Approved {label}.",
-        "revision.decided.request-changes": "Requested changes to {label}.",
-        "revision.compare.from": "From",
-        "revision.compare.to": "To",
-        "revision.compare.show": "Compare",
-        "revision.compare.hide": "Hide comparison",
-        "revision.compare.same": "Pick two different revisions to compare.",
-        "revision.diffSummary": "{added} lines added, {removed} lines removed",
-        "revision.diffSame": "No changes between these revisions.",
-        "revision.diffTooLarge": "These revisions are too large to compare line by line here.",
-        "revision.diffLabel": "Changes from {from} to {to}",
-        "revision.diff.add": "added",
-        "revision.diff.del": "removed",
-        "revision.diff.same": "unchanged",
-        "revisionFeedback.section": "Feedback",
-        "revisionFeedback.none": "No feedback on this revision yet.",
-        "revisionFeedback.listLabel": "Feedback on {label}",
-        "revisionFeedback.count": "Feedback: {count}",
-        "revisionFeedback.about": "On {title}",
-        "revisionFeedback.target": "About",
-        "revisionFeedback.targetRevision": "This revision ({label})",
-        "revisionFeedback.label": "Feedback on {label}",
-        "revisionFeedback.placeholder": "Feedback stays on this revision",
-        "revisionFeedback.send": "Send feedback on {label}",
-        "revisionFeedback.sending": "Sending…",
-        "revisionFeedback.sent": "Feedback saved on {label}.",
-        "status.todo": "To do",
-        "status.in_progress": "In progress",
-        "status.blocked": "Blocked",
-        "status.review": "In review",
-        "status.done": "Done",
-        "status.dropped": "Dropped",
-        "tab.title": "Roadmap",
-        "tab.guide": "Roadmap board",
-        "tab.guideDescription": "Milestones, tasks, claims, and review of this project’s ROADMAP.md",
-        "task.updated": "updated {time}",
-        "task.branch": "Branch {branch}",
-        "task.worktree": "Worktree {path}",
-        "task.noBranch": "No branch recorded",
-        "task.claimant": "Claimed by {id}",
-        "task.claimantOpen": "Open session {id}",
-        "task.depends": "Depends on",
-        "task.blocks": "Blocks",
-        "task.doneWhen": "Done when",
-        "task.descriptionShow": "Show description",
-        "task.descriptionHide": "Hide description",
-        "task.timelineShow": "Show timeline ({count})",
-        "task.timelineHide": "Hide timeline ({count})",
-        "task.actions": "Actions for {id}",
-        "task.release": "Release",
-        "task.reopen": "Reopen",
-        "task.notes": "Notes",
-        "task.start": "Start",
-        "task.startHint": "New session in a new worktree, task claimed",
-        "task.starting": "Starting…",
-        "task.claimHere": "Claim here",
-        "task.claimHereHint": "Claim in this session and start the agent",
-        "task.claimHereHasClaim": "This session already holds {id}",
-        "task.started": "{id} started in session {session}",
-        "task.kickoffFailed": "Claimed, but the kickoff message was not delivered ({code})",
-        "time.now": "just now",
-        "time.minutes": "{count}m ago",
-        "time.hours": "{count}h ago",
-        "time.days": "{count}d ago",
-        "time.date": "{date}",
-        "timeline.title": "Project timeline",
-        "timeline.empty": "Nothing has happened yet.",
-        "timeline.filter": "Filter by milestone",
-        "timeline.all": "All milestones",
-        "timeline.count": "{count} events",
-        "timeline.show": "Show timeline ({count})",
-        "timeline.hide": "Hide timeline ({count})",
-      }
-    }
+    /** English UI copy for the roadmap board (`{name}` placeholders interpolated by `t`). */
+    const COPY = Object.freeze({
+      'loading': 'Loading the board…',
+      'retry': 'Try again',
+      'reload': 'Reload',
+      'reloading': 'Reloading…',
+      'refresh': 'Refresh project list',
+      'activity.title': 'Agents',
+      'activity.working': 'working',
+      'activity.idle': 'idle',
+      'activity.preset': 'preset: {preset}',
+      'activity.open': 'Open session {name}',
+      'actor.agent': 'Agent',
+      'actor.human': 'Human',
+      'actor.system': 'System',
+      'agents.title': 'Project agents',
+      'agents.count': '{count} agents',
+      'agents.hint': 'Agents live in .agent/agents of the main working tree. In each task, the main agent delegates work to them.',
+      'agents.loading': 'Loading agents…',
+      'agents.empty': 'No agents yet. Add one with New agent.',
+      'agents.new': 'New agent',
+      'agents.edit': 'Edit',
+      'agents.remove': 'Remove',
+      'agents.removeConfirm': 'Remove the file',
+      'agents.removeCancel': 'Keep',
+      'agents.invalid': 'Invalid file: {reason}',
+      'agents.reason': 'Reason: {reason}',
+      'agents.model.label': 'Model for {name}',
+      'agents.model.loading': 'Loading model choices…',
+      'agents.model.saving': 'Saving model…',
+      'agents.model.none': 'Not assigned',
+      'agents.model.default': 'DSH default ({model})',
+      'agents.model.defaultMissing': 'DSH default (none set)',
+      'agents.model.unlisted': '{model} (not available)',
+      'agents.status.ready': 'ready',
+      'agents.status.not-assigned': 'no model — cannot be delegated to',
+      'agents.status.model-unavailable': 'model unavailable',
+      'agents.status.invalid': 'invalid',
+      'agents.form.newTitle': 'New agent',
+      'agents.form.editTitle': 'Edit {name}',
+      'agents.form.name': 'Name (a-z, 0-9, -)',
+      'agents.form.description': 'Purpose — when the main agent should use it',
+      'agents.form.body': 'Instructions',
+      'agents.form.save': 'Save',
+      'agents.form.cancel': 'Cancel',
+      'agents.links.title': 'Codex and Claude Code',
+      'agents.links.preview': 'Link for Codex and Claude Code',
+      'agents.links.apply': 'Create links',
+      'agents.links.state.missing': 'will be created',
+      'agents.links.state.linked': 'linked',
+      'agents.links.state.conflict': 'conflict: {detail}',
+      'attention.title': 'Needs your attention',
+      'attention.blocker': 'Blocker',
+      'attention.task': '{id} — {title}',
+      'attention.noReason': 'No blocker reason recorded.',
+      'chat.action': 'Chat',
+      'chat.open': 'Open chat for {id}',
+      'chat.pane': 'Chat for {id}: {title}',
+      'chat.close': 'Close chat',
+      'chat.back': 'Back to board',
+      'chat.session': 'Conversation',
+      'chat.sessionLatest': 'Latest · {id}',
+      'chat.sessionEarlier': 'Earlier · {id}',
+      'chat.loading': 'Opening the task chat…',
+      'chat.none': 'This task has no linked chat yet.',
+      'chat.error.unavailable': 'Chat is not available in this DSH window.',
+      'chat.error.failed': 'The task chat could not be opened ({code}).',
+      'chat.error.crashed': 'The task chat stopped. Its session may have ended.',
+      'chat.openInDsh': 'Open in DSH',
+      'chat.openFailed': 'Could not open the session in DSH ({code}).',
+      'chat.approveMerge': 'Approve & Merge',
+      'chat.approveMergeLabel': 'Approve & Merge {id}',
+      'chat.approveLabel': 'Approve {id}',
+      'chat.approvingLabel': 'Approving… {id}',
+      'chat.approveElsewhere': 'Approve without merging is in the task details.',
+      'chat.openTaskDetails': 'Open task details',
+      'connection.live': 'Live',
+      'connection.reconnecting': 'Reconnecting…',
+      'connection.offline': 'Offline',
+      'dropped.title': 'Dropped milestones ({count})',
+      'dropped.meta': 'dropped {date}: {reason}',
+      'dropped.dependency': 'Depends on dropped {ids}',
+      'error.milestone-dropped': "This task's milestone was dropped; restore the milestone first.",
+      'error.integration-confirmation-required': 'The merge details changed. Review the confirmation again.',
+      'error.integration-running': 'Another task is being merged; wait for it to finish.',
+      'error.not-integrable': 'This task has no branch of its own to merge.',
+      'error.integration-unavailable': 'Merging is unavailable while the board shuts down.',
+      'error.title': 'The board could not load',
+      'error.unknown': 'Something went wrong ({code}).',
+      'error.noProjects': 'No roadmap project is known yet. Open a session inside a git repository with a ROADMAP.md, or add one through the roadmap agent tools.',
+      'error.not-a-project': 'This session’s directory is not inside a git repository with the roadmap on the base branch.',
+      'error.unknown-project': 'The project is no longer known to the board.',
+      'error.missing-session': 'This tab needs a Session to resolve its project.',
+      'error.unknown-session': 'The Host has no working directory for this Session.',
+      'error.open-failed': 'That session could not be opened; it may no longer exist.',
+      'error.open-board-failed': 'Could not open the full board.',
+      'error.worktree-exists': 'A worktree or branch for this task already exists.',
+      'error.session-busy': 'This session is running; try again when it is idle.',
+      'error.session-archived': 'This session is archived.',
+      'error.start-unavailable': 'Starting sessions is not available on this Host.',
+      'error.start-failed': 'Starting failed; any created worktree or session was kept.',
+      'error.roadmap-invalid': 'ROADMAP.md has problems; see the list above.',
+      'error.unknown-task': 'That task is not in the roadmap.',
+      'error.already-claimed': 'This task is already claimed.',
+      'error.dependencies-open': 'Dependencies are not done yet.',
+      'error.session-has-claim': 'That session already holds another claim.',
+      'error.not-claim-holder': 'Only the claimant can do this.',
+      'error.invalid-transition': 'This action is not allowed in the current state.',
+      'error.missing-project': 'No project selected.',
+      'error.network': 'The Host did not answer.',
+      'error.request': 'The request failed ({code}).',
+      'error.load': 'Could not load the board: {message}',
+      'error.action': 'Could not complete the action: {message}',
+      'error.no-working-tree': 'This project has no main working tree to open a session in.',
+      'error.feedback-unavailable': 'Feedback storage could not be reached; try again.',
+      'error.roadmap-missing': 'The roadmap on the base branch cannot be read right now; try again.',
+      'error.feedback-conflict': 'This item changed meanwhile and now shows its latest state. Your text is kept.',
+      'error.invalid-feedback': 'The Host rejected this input.',
+      'error.unknown-feedback': 'This feedback item no longer exists.',
+      'error.unknown-milestone': 'That milestone is not in the roadmap.',
+      'error.unavailable': 'Storage on this Host is not available right now.',
+      'error.invalid-model': 'The model choice is not valid.',
+      'error.model-unavailable': 'That model is not available now; pick another.',
+      'error.model-not-assigned': 'The agent has no model yet.',
+      'error.models-unavailable': 'The DSH model list is not available.',
+      'error.invalid-agent': 'The agent is not valid.',
+      'error.agent-invalid': 'The agent file is invalid.',
+      'error.agent-not-found': 'The agent no longer exists.',
+      'error.agent-conflict': 'The file changed on disk or already exists; the board now shows the current file. Review it and try again.',
+      'error.agents-unavailable': 'Project agents are not available on this Host.',
+      'error.link-conflict': 'A link path is taken; nothing was changed.',
+      'errors.title': 'Roadmap problems',
+      'errors.line': 'line {line}',
+      'event.claim': 'claimed',
+      'event.note': 'noted',
+      'event.submit': 'submitted for review',
+      'event.block': 'blocked',
+      'event.unblock': 'unblocked',
+      'event.integrate': 'merge',
+      'event.approve': 'approved',
+      'event.feedback': 'sent feedback',
+      'event.release': 'released',
+      'event.reopen': 'reopened',
+      'feedback.entry': 'Feedback inbox',
+      'feedback.pendingCount': '{count} pending',
+      'feedback.title': 'Feedback inbox — {id}',
+      'feedback.hint': 'Feedback on accepted work. It is not scheduled until you create or link a task.',
+      'feedback.add': 'Add feedback',
+      'feedback.give': 'Give feedback',
+      'feedback.giveHint': 'Report a bug, an addition or a change for this accepted task',
+      'feedback.tabPending': 'Pending ({count})',
+      'feedback.tabHistory': 'History ({count})',
+      'feedback.emptyPending': 'No pending feedback.',
+      'feedback.emptyHistory': 'No linked or closed feedback yet.',
+      'feedback.loading': 'Loading feedback…',
+      'feedback.textLabel': 'Feedback',
+      'feedback.textPlaceholder': 'What should change?',
+      'feedback.sourceLabel': 'Source task',
+      'feedback.sourceNone': 'None (the whole milestone)',
+      'feedback.categoryLabel': 'Category (optional)',
+      'feedback.categoryNone': 'No category',
+      'feedback.category.bug': 'Bug',
+      'feedback.category.addition': 'Addition',
+      'feedback.category.change': 'Change',
+      'feedback.save': 'Save feedback',
+      'feedback.saving': 'Saving…',
+      'feedback.working': 'Working…',
+      'feedback.cancelForm': 'Cancel',
+      'feedback.status.pending': 'Pending',
+      'feedback.status.linked': 'Linked',
+      'feedback.status.closed': 'Closed',
+      'feedback.fromTask': 'From {id}',
+      'feedback.created': 'added {time}',
+      'feedback.convert': 'Create follow-up',
+      'feedback.link': 'Link to task',
+      'feedback.close': 'Close',
+      'feedback.linkLabel': 'Existing task',
+      'feedback.linkPick': 'Pick a task…',
+      'feedback.linkOption': '{id}: {title} ({status})',
+      'feedback.linkSubmit': 'Link task',
+      'feedback.closeLabel': 'Reason for closing',
+      'feedback.closeSubmit': 'Close item',
+      'feedback.reason': 'Reason:',
+      'feedback.convertHint': 'Prepares an ordinary todo task with no dependencies. Nothing is written to the repository: you publish it.',
+      'feedback.convertTitle': 'Task title (one line)',
+      'feedback.convertCriteria': 'Done when (one criterion per line)',
+      'feedback.convertDestination': 'Destination milestone',
+      'feedback.convertSubmit': 'Prepare task',
+      'feedback.draftTitle': 'Follow-up task {id} in {milestone}',
+      'feedback.draftBase': 'Prepared against base commit {commit}',
+      'feedback.draftNoBase': 'Prepared without a base commit',
+      'feedback.draftSteps': 'To publish: on a branch from {base}, add this block under milestone {milestone} in {path}, keep the marker line exactly as it is, and merge it into {base} through your normal Git process. Then press Check publication.',
+      'feedback.copy': 'Copy Markdown',
+      'feedback.copied': 'Copied.',
+      'feedback.copyFailed': 'Could not copy; select the text and copy it yourself.',
+      'feedback.check': 'Check publication',
+      'feedback.checked': 'Checked the base branch just now.',
+      'feedback.regenerate': 'Regenerate task id',
+      'feedback.cancelDraft': 'Cancel draft',
+      'feedback.awaiting': 'Not on {base} yet — waiting for publication.',
+      'feedback.conflict': 'Publication conflict ({kind})',
+      'feedback.collision': 'Task id {id} is already taken on {base}. If that task is this follow-up, add the marker line inside it and check again; otherwise regenerate a new id.',
+      'feedback.marker': 'Marker line:',
+      'feedback.likelySame': 'The task on {base} has the same title, so it is probably this follow-up: add the marker line inside it.',
+      'feedback.publicationError': 'Could not check publication ({code}); try again.',
+      'feedback.linkedTo': 'Linked to {id}',
+      'feedback.targetGone': 'Linked to {id}, which is no longer in the roadmap.',
+      'feedback.targetUnknown': 'Linked to {id} — status unknown while the roadmap cannot be read.',
+      'feedback.unsent': 'Unsent text (copy to keep)',
+      'feedback.openSession': 'Open an agent session with this feedback',
+      'feedback.saveAndOpen': 'Send and open session',
+      'feedback.sessionOpen': 'Open a session',
+      'feedback.sessionChip': 'Session {session}',
+      'feedback.sessionOpened': 'Opened session {session} with this feedback.',
+      'feedback.sessionKickoffFailed': 'Opened session {session}, but its first prompt was not delivered ({code}).',
+      'feedback.sessionFailed': 'Feedback saved; the session did not open.',
+      'feedback.kind.collision': 'Task id collision',
+      'feedback.kind.duplicate-marker': 'Duplicate marker',
+      'feedback.kind.misplaced-marker': 'Misplaced marker',
+      'feedback.kind.duplicate-task': 'Duplicate task id',
+      'feedback.keptDrafts': 'Unsent feedback drafts are kept for {milestones}; they come back when the roadmap can be read again.',
+      'header.project': 'Project',
+      'header.untitled': 'Untitled roadmap',
+      'header.baseBranch': 'Base branch {branch}',
+      'header.commit': 'Commit {commit}',
+      'header.noCommit': 'No base commit',
+      'header.overall': 'Overall progress',
+      'header.milestones': '{done} of {total} tasks done',
+      'header.settings': 'Roadmap settings',
+      'header.settingsTitle': 'Roadmap settings',
+      'header.settingsHint': 'Where the board reads this project’s ROADMAP.md.',
+      'header.baseBranchLabel': 'Base branch',
+      'header.roadmapPathLabel': 'Roadmap path',
+      'header.settingsSave': 'Save',
+      'header.settingsClose': 'Close',
+      'header.projectOption': '{repo} · {id}',
+      'header.verifyCommandLabel': 'Check command (runs before merging)',
+      'input.badge': 'Needs your input',
+      'input.open': '{id} needs your input: open its chat',
+      'input.noChat': 'no chat yet — open the task',
+      'input.noChatHere': 'no linked chat yet',
+      'integrate.confirmTitle': 'Approve merges the branch',
+      'integrate.rebaseAndMerge': 'Rebase {branch} onto {base}, then merge it with a merge commit.',
+      'integrate.confirmCheck': 'Run the check if the rebase changes commits: {command}',
+      'integrate.confirmNoCheck': 'No check command is set (Settings); no check runs.',
+      'integrate.confirmRemove': 'Remove worktree {path}.',
+      'integrate.confirmDelete': 'Delete branch {branch}.',
+      'integrate.confirmStop': 'On a conflict or a failed check nothing is merged and nothing is removed.',
+      'integrate.confirmApprove': 'Approve and merge',
+      'integrate.confirmMerge': 'Merge',
+      'integrate.cancel': 'Cancel',
+      'integrate.approveWithoutMerge': 'Approve without merging',
+      'integrate.merge': 'Merge',
+      'integrate.mergeHint': 'This branch is not in {base} yet.',
+      'integrate.started': 'Merging started; the card shows the progress.',
+      'integrate.running': 'Merging: {step}…',
+      'integrate.step.preflight': 'checking',
+      'integrate.step.rebase': 'rebasing',
+      'integrate.step.check': 'running the check',
+      'integrate.step.merge': 'merging',
+      'integrate.step.cleanup': 'cleaning up',
+      'integrate.outcome.merged': 'Merged as {commit}',
+      'integrate.outcome.conflict': 'Conflict — not merged',
+      'integrate.outcome.check-failed': 'Check failed — not merged',
+      'integrate.outcome.blocked': 'Not merged',
+      'integrate.mergeTitle': 'Merge the branch',
+      'integrate.qaLoading': 'Checking QA reports…',
+      'integrate.qaNone': 'No QA report filed for this task yet.',
+      'integrate.qaCounts': '{passed}/{total} criteria passed',
+      'integrate.qaMatchesHead': 'Commit {commit} matches branch HEAD.',
+      'integrate.qaStaleHead': 'Tested commit {commit}; branch HEAD is now {head}.',
+      'integrate.qaRetry': 'Retry QA check',
+      'kanban.subagents': 'Subagent configuration',
+      'kanban.subagentsClose': 'Close',
+      'kanban.subagentsUnsaved': 'Save or cancel the open agent form before closing.',
+      'kanban.panel': 'Roadmap board',
+      'kanban.openFull': 'Open full board',
+      'kanban.jumpColumns': 'Jump to a column',
+      'kanban.column.locked': 'Locked',
+      'kanban.column.ready': 'Ready',
+      'kanban.column.running': 'Running',
+      'kanban.column.review': 'Review',
+      'kanban.column.done': 'Done',
+      'kanban.hint.locked': 'Waiting for dependencies',
+      'kanban.hint.ready': 'Can start now',
+      'kanban.hint.running': 'Agent working or blocked',
+      'kanban.hint.review': 'Waiting for your review',
+      'kanban.hint.done': 'Approved',
+      'kanban.columnLabel': '{name}, {count} tasks',
+      'kanban.empty': 'No tasks',
+      'kanban.doneShow': 'Show the Done column ({count})',
+      'kanban.doneHide': 'Collapse the Done column',
+      'kanban.search': 'Search tasks',
+      'kanban.searchPlaceholder': 'Search id or title… ( / )',
+      'kanban.milestones': 'Filter by milestone',
+      'kanban.chipLabel': '{id} {title}, {done} of {total} done',
+      'kanban.filtered': 'Showing {shown} of {total} tasks',
+      'kanban.clearFilters': 'Clear filters',
+      'kanban.filters': 'Filters',
+      'kanban.filtersActive': 'Filters, {count} active',
+      'kanban.noResults': 'No tasks match these filters.',
+      'kanban.progress': '{done}/{total} done · {percent}%',
+      'kanban.segments': 'Tasks by column: {summary}',
+      'kanban.cardLabel': '{id}: {title} ({column})',
+      'kanban.cardLabelInput': '{id}: {title} ({column}, needs your input)',
+      'kanban.flag.blocked': 'Blocked',
+      'kanban.flag.waiting': 'Waiting for {ids}',
+      'kanban.flag.more': '+{count}',
+      'kanban.review': 'Review',
+      'kanban.drawer': 'Task {id}: {title}',
+      'kanban.close': 'Close task details',
+      'kanban.attentionBlockers': '{count} blocked',
+      'kanban.settings': 'Roadmap settings',
+      'kanban.inboxCount': 'Inbox ({count})',
+      'kanban.inboxOpen': 'Inbox ({count}) — open {id} feedback inbox',
+      'kanban.inboxClose': 'Close feedback inbox',
+      'master.open': 'Master agent',
+      'master.title': 'Master · {project}',
+      'master.pane': 'Master agent chat · {project}',
+      'master.loading': 'Opening the Master…',
+      'master.none': 'No Master conversation yet.',
+      'master.newConversation': 'New conversation',
+      'master.modelDefault': 'DSH default',
+      'master.modelPending': 'applies after New conversation',
+      'master.modelPendingRow': 'The running Master keeps its model until New conversation.',
+      'master.unavailable': 'The Master session is unavailable: {reason}',
+      'master.startNew': 'Start new',
+      'master.error.failed': 'The Master chat could not be opened ({code}).',
+      'master.error.crashed': 'The Master chat stopped. Its session may have ended.',
+      'master.pending': '{count} proposal(s) waiting for you',
+      'master.history': 'Earlier proposals ({count})',
+      'master.confirm': 'Confirm',
+      'master.reject': 'Reject',
+      'master.cancel': 'Cancel',
+      'master.rejectReason': 'Reason (optional)',
+      'master.warnings': 'Warnings',
+      'master.diff': 'Proposed change',
+      'master.commit': 'Committed as {commit}',
+      'master.builtin': 'built-in',
+      'master.builtinHint': 'The Master agent of this board. Only its model can be changed.',
+      'master.state.pending': 'Waiting for you',
+      'master.state.applied': 'Applied',
+      'master.state.rejected': 'Rejected',
+      'master.state.stale': 'Stale',
+      'master.closedList': 'Earlier proposals',
+      'master.kind.milestone-add': 'Add milestone',
+      'master.kind.milestone-drop': 'Drop milestone',
+      'master.kind.milestone-restore': 'Restore milestone',
+      'master.kind.agent-upsert': 'Create or edit agent',
+      'master.kind.agent-remove': 'Remove agent',
+      'master.kind.model-map': 'Change model',
+      'error.not-master': "Only this project's Master session can do that.",
+      'error.invalid-master-model': 'That is not a valid model selection for the Master.',
+      'error.master-model-unavailable': 'That model is not available now; pick another.',
+      'error.master-unavailable': 'The Master agent is not available on this DSH yet.',
+      'error.master-session-unavailable': 'The Master session could not be set up; archive it in DSH and try again.',
+      'error.proposal-invalid': 'The proposal is not valid.',
+      'error.proposal-stale': 'The board changed since this was proposed, so nothing was applied. Ask the Master to redraft it.',
+      'error.proposal-closed': 'This proposal was already applied, rejected or marked stale.',
+      'error.unknown-proposal': 'This proposal no longer exists.',
+      'error.base-busy': 'The main checkout is busy (uncommitted changes, a merge or rebase, or another commit). Nothing was applied; try again when it is clean.',
+      'milestones.empty': 'No milestones in ROADMAP.md yet.',
+      'milestones.progress': '{done} of {total} done',
+      'qa.sectionShow': 'QA reports ({count})',
+      'qa.sectionHide': 'Hide QA reports ({count})',
+      'qa.listLabel': 'QA reports, newest first',
+      'qa.verdict.pass': 'Passed',
+      'qa.verdict.fail': 'Failed',
+      'qa.verdict.incomplete': 'Incomplete',
+      'qa.result.pass': 'Pass',
+      'qa.result.fail': 'Fail',
+      'qa.result.not-checked': 'Not checked',
+      'qa.latest': 'Latest',
+      'qa.supersededBy': 'Superseded by {commit}',
+      'qa.supersededByBuild': 'Superseded by {commit} ({build})',
+      'qa.commit': 'Commit {commit}',
+      'qa.build': 'Build {build}',
+      'qa.branch': 'Branch {branch}',
+      'qa.reportId': 'QA report ID',
+      'qa.author': 'by {author}',
+      'qa.resultsLabel': 'Results on commit {commit}',
+      'qa.kind.text': 'Text',
+      'qa.kind.image': 'Image',
+      'qa.evidenceOpen': 'Open evidence: {title}',
+      'qa.evidenceClose': 'Close evidence: {title}',
+      'qa.evidenceFrom': 'Evidence from report {id} · commit {commit}',
+      'qa.evidenceFromBuild': 'Evidence from report {id} · commit {commit} · build {build}',
+      'qa.evidenceSuperseded': 'Superseded — this is not the latest report. The latest is on {commit}.',
+      'qa.evidenceCurrent': 'From the latest report.',
+      'qa.evidenceLoading': 'Loading evidence…',
+      'qa.imageAlt': '{title} (capture from commit {commit})',
+      'error.unknown-evidence': 'That evidence was not found.',
+      'error.invalid-evidence-id': 'That evidence ID is not valid.',
+      'error.invalid-qa-report': 'The QA report is not valid.',
+      'error.unknown-commit': 'That commit is not in this repository.',
+      'error.invalid-qa-report-id': 'That QA report ID is not valid.',
+      'error.unknown-qa-report': 'That QA report was not found.',
+      'review.summary': 'Summary from the agent',
+      'review.approve': 'Approve',
+      'review.approving': 'Approving…',
+      'review.approved': 'Approved',
+      'review.feedbackLabel': 'Feedback for the agent',
+      'review.feedbackSend': 'Send feedback',
+      'review.feedbackSending': 'Sending…',
+      'review.feedbackSent': 'Feedback sent',
+      'review.empty': 'Write what needs to change.',
+      'status.todo': 'To do',
+      'status.in_progress': 'In progress',
+      'status.blocked': 'Blocked',
+      'status.review': 'In review',
+      'status.done': 'Done',
+      'status.dropped': 'Dropped',
+      'tab.title': 'Roadmap',
+      'tab.guide': 'Roadmap board',
+      'tab.guideDescription': 'Milestones, tasks, claims, and review of this project’s ROADMAP.md',
+      'task.updated': 'updated {time}',
+      'task.branch': 'Branch {branch}',
+      'task.worktree': 'Worktree {path}',
+      'task.noBranch': 'No branch recorded',
+      'task.claimant': 'Claimed by {id}',
+      'task.claimantOpen': 'Open session {id}',
+      'task.depends': 'Depends on',
+      'task.blocks': 'Blocks',
+      'task.doneWhen': 'Done when',
+      'task.descriptionShow': 'Show description',
+      'task.descriptionHide': 'Hide description',
+      'task.timelineShow': 'Show timeline ({count})',
+      'task.timelineHide': 'Hide timeline ({count})',
+      'task.actions': 'Actions for {id}',
+      'task.release': 'Release',
+      'task.reopen': 'Reopen',
+      'task.notes': 'Notes',
+      'task.start': 'Start',
+      'task.startHint': 'New session in a new worktree, task claimed',
+      'task.starting': 'Starting…',
+      'task.claimHere': 'Claim here',
+      'task.claimHereHint': 'Claim in this session and start the agent',
+      'task.claimHereHasClaim': 'This session already holds {id}',
+      'task.started': '{id} started in session {session}',
+      'task.kickoffFailed': 'Claimed, but the kickoff message was not delivered ({code})',
+      'time.now': 'just now',
+      'time.minutes': '{count}m ago',
+      'time.hours': '{count}h ago',
+      'time.days': '{count}d ago',
+      'time.date': '{date}',
+      'timeline.empty': 'Nothing has happened yet.',
+    })
 
-    /** Vietnamese copy: the `roadmapBoard` namespace (generated from locale/src/vi/*.json; edit those, then npm run build). */
-    function viDict() {
-      return {
-        "loading": "Đang tải bảng…",
-        "retry": "Thử lại",
-        "reload": "Tải lại",
-        "reloading": "Đang tải lại…",
-        "refresh": "Làm mới danh sách dự án",
-        "activity.title": "Tác tử",
-        "activity.working": "đang chạy",
-        "activity.idle": "rảnh",
-        "activity.preset": "preset: {preset}",
-        "activity.open": "Mở phiên {name}",
-        "actor.agent": "Agent",
-        "actor.human": "Người dùng",
-        "actor.system": "Hệ thống",
-        "agents.title": "Tác tử của dự án",
-        "agents.count": "{count} tác tử",
-        "agents.hint": "Tác tử nằm trong .agent/agents của working tree chính. Trong mỗi task, agent chính giao việc cho chúng.",
-        "agents.loading": "Đang tải tác tử…",
-        "agents.empty": "Chưa có tác tử nào. Thêm bằng nút Tác tử mới.",
-        "agents.new": "Tác tử mới",
-        "agents.edit": "Sửa",
-        "agents.remove": "Xoá",
-        "agents.removeConfirm": "Xoá file",
-        "agents.removeCancel": "Giữ lại",
-        "agents.invalid": "File không hợp lệ: {reason}",
-        "agents.reason": "Lý do: {reason}",
-        "agents.model.label": "Model cho {name}",
-        "agents.model.loading": "Đang tải danh sách model…",
-        "agents.model.saving": "Đang lưu model…",
-        "agents.model.none": "Chưa gán",
-        "agents.model.default": "Mặc định của DSH ({model})",
-        "agents.model.defaultMissing": "Mặc định của DSH (chưa đặt)",
-        "agents.model.unlisted": "{model} (không khả dụng)",
-        "agents.status.ready": "sẵn sàng",
-        "agents.status.not-assigned": "chưa gán model — chưa nhận việc được",
-        "agents.status.model-unavailable": "model không khả dụng",
-        "agents.status.invalid": "không hợp lệ",
-        "agents.form.newTitle": "Tác tử mới",
-        "agents.form.editTitle": "Sửa {name}",
-        "agents.form.name": "Tên (a-z, 0-9, -)",
-        "agents.form.description": "Mục đích — khi nào agent chính nên dùng",
-        "agents.form.body": "Hướng dẫn",
-        "agents.form.save": "Lưu",
-        "agents.form.cancel": "Huỷ",
-        "agents.links.title": "Codex và Claude Code",
-        "agents.links.preview": "Liên kết cho Codex và Claude Code",
-        "agents.links.apply": "Tạo liên kết",
-        "agents.links.state.missing": "sẽ được tạo",
-        "agents.links.state.linked": "đã liên kết",
-        "agents.links.state.conflict": "xung đột: {detail}",
-        "artifact.section": "Bản thiết kế",
-        "artifact.none": "Bản sửa đổi này chưa có bản thiết kế.",
-        "artifact.listLabel": "Bản thiết kế của {label}",
-        "artifact.kind.html": "Mockup HTML",
-        "artifact.kind.mermaid": "Sơ đồ Mermaid",
-        "artifact.id": "Mã bản thiết kế",
-        "artifact.showSource": "Xem mã nguồn của {title}",
-        "artifact.hideSource": "Ẩn mã nguồn của {title}",
-        "artifact.showShort": "Xem mã nguồn",
-        "artifact.hideShort": "Ẩn mã nguồn",
-        "artifact.count": "Bản thiết kế: {count}",
-        "attention.title": "Cần bạn xử lý",
-        "attention.question": "Câu hỏi của tác nhân",
-        "attention.blocker": "Vướng mắc",
-        "attention.task": "{id} — {title}",
-        "attention.replyLabel": "Trả lời câu hỏi về {task}: {question}",
-        "attention.send": "Gửi câu trả lời",
-        "attention.sending": "Đang gửi…",
-        "attention.retry": "Thử gửi lại",
-        "attention.check": "Kiểm tra việc gửi",
-        "attention.saved": "Câu trả lời đã lưu:",
-        "attention.unsent": "Bản nháp chưa gửi (sao chép để giữ lại)",
-        "attention.acknowledgment": "Phản hồi xác nhận:",
-        "attention.in_progress": "Đang chuyển câu trả lời",
-        "attention.failed": "Không gửi được đến hộp thư của tác nhân",
-        "attention.uncertain": "Chưa rõ đã gửi hay chưa — không xác minh được hộp thư",
-        "attention.delivered": "Đã gửi đến hộp thư của tác nhân (chưa xác nhận đã đọc)",
-        "attention.noReason": "Chưa ghi lý do bị chặn.",
-        "chat.action": "Trò chuyện",
-        "chat.open": "Mở trò chuyện của {id}",
-        "chat.pane": "Trò chuyện của {id}: {title}",
-        "chat.close": "Đóng trò chuyện",
-        "chat.back": "Quay lại bảng",
-        "chat.session": "Cuộc trò chuyện",
-        "chat.sessionLatest": "Mới nhất · {id}",
-        "chat.sessionEarlier": "Trước đó · {id}",
-        "chat.loading": "Đang mở trò chuyện của nhiệm vụ…",
-        "chat.none": "Nhiệm vụ này chưa có trò chuyện liên kết.",
-        "chat.error.unavailable": "Trò chuyện không khả dụng trong cửa sổ DSH này.",
-        "chat.error.failed": "Không mở được trò chuyện của nhiệm vụ ({code}).",
-        "chat.error.crashed": "Trò chuyện của nhiệm vụ đã dừng. Phiên có thể đã kết thúc.",
-        "chat.openInDsh": "Mở trong DSH",
-        "chat.openFailed": "Không mở được phiên trong DSH ({code}).",
-        "chat.approveMerge": "Duyệt & Merge",
-        "chat.approveMergeLabel": "Duyệt & Merge {id}",
-        "chat.approveLabel": "Duyệt {id}",
-        "chat.approvingLabel": "Đang duyệt… {id}",
-        "chat.approveElsewhere": "Phê duyệt mà không hợp nhất có trong chi tiết nhiệm vụ.",
-        "chat.openTaskDetails": "Mở chi tiết nhiệm vụ",
-        "connection.live": "Trực tiếp",
-        "connection.reconnecting": "Đang kết nối lại…",
-        "connection.offline": "Mất kết nối",
-        "dropped.title": "Milestone đã bỏ ({count})",
-        "dropped.meta": "bỏ ngày {date}: {reason}",
-        "dropped.dependency": "Phụ thuộc task đã bỏ {ids}",
-        "error.milestone-dropped": "Milestone của task này đã bị bỏ; hãy khôi phục milestone trước.",
-        "error.reply-conflict": "Một câu trả lời khác đã được lưu.",
-        "error.integration-confirmation-required": "Thông tin merge đã thay đổi. Hãy xem lại bước xác nhận.",
-        "error.integration-running": "Đang merge một task khác; hãy chờ xong.",
-        "error.not-integrable": "Task này không có branch riêng để merge.",
-        "error.integration-unavailable": "Không thể merge khi bảng đang tắt.",
-        "error.title": "Chưa tải được bảng",
-        "error.unknown": "Đã xảy ra lỗi ({code}).",
-        "error.noProjects": "Chưa biết dự án lộ trình nào. Hãy mở phiên trong một kho git có ROADMAP.md, hoặc thêm dự án qua các công cụ lộ trình của agent.",
-        "error.not-a-project": "Thư mục của phiên này không nằm trong kho git có lộ trình trên nhánh gốc.",
-        "error.unknown-project": "Bảng không còn biết dự án này.",
-        "error.missing-session": "Thẻ này cần một phiên để xác định dự án.",
-        "error.unknown-session": "Host không có thư mục làm việc cho phiên này.",
-        "error.open-failed": "Không mở được phiên này; có thể phiên đã không còn.",
-        "error.open-board-failed": "Không thể mở bảng đầy đủ.",
-        "error.worktree-exists": "Worktree hoặc nhánh cho nhiệm vụ này đã tồn tại.",
-        "error.session-busy": "Phiên này đang chạy; thử lại khi phiên rảnh.",
-        "error.session-archived": "Phiên này đã được lưu trữ.",
-        "error.start-unavailable": "Host này không hỗ trợ bắt đầu phiên.",
-        "error.start-failed": "Bắt đầu thất bại; worktree hoặc phiên đã tạo vẫn được giữ.",
-        "error.missing-project": "Chưa chọn dự án.",
-        "error.roadmap-invalid": "ROADMAP.md có lỗi; xem danh sách phía trên.",
-        "error.unknown-task": "Nhiệm vụ này không có trong lộ trình.",
-        "error.already-claimed": "Nhiệm vụ này đã có người nhận.",
-        "error.dependencies-open": "Các nhiệm vụ phụ thuộc chưa xong.",
-        "error.session-has-claim": "Phiên đó đang giữ một lượt nhận việc khác.",
-        "error.not-claim-holder": "Chỉ người nhận việc mới được làm thao tác này.",
-        "error.invalid-transition": "Không được phép thao tác này ở trạng thái hiện tại.",
-        "error.network": "Host không phản hồi.",
-        "error.request": "Yêu cầu thất bại ({code}).",
-        "error.load": "Không tải được bảng: {message}",
-        "error.action": "Không hoàn tất được thao tác: {message}",
-        "error.no-working-tree": "Dự án này không có cây làm việc chính để mở phiên.",
-        "error.feedback-unavailable": "Không kết nối được kho lưu phản hồi; hãy thử lại.",
-        "error.roadmap-missing": "Hiện không đọc được lộ trình trên nhánh gốc; hãy thử lại.",
-        "error.feedback-conflict": "Mục này vừa thay đổi và đang hiển thị trạng thái mới nhất. Nội dung bạn nhập vẫn được giữ.",
-        "error.invalid-feedback": "Host từ chối dữ liệu này.",
-        "error.unknown-feedback": "Mục phản hồi này không còn tồn tại.",
-        "error.unknown-milestone": "Cột mốc đó không có trong lộ trình.",
-        "error.unknown-artifact": "Bản thiết kế này không thuộc bản sửa đổi này.",
-        "error.invalid-artifact-id": "Mã bản thiết kế không hợp lệ.",
-        "error.stale-decision": "Quyết định đã thay đổi kể từ khi bạn tải. Quyết định mới nhất đang được hiển thị; hãy quyết định lại nếu cần.",
-        "error.decision-reason-required": "Yêu cầu sửa cần có lý do.",
-        "error.invalid-decision": "Quyết định không được chấp nhận; hãy kiểm tra lý do.",
-        "error.unknown-revision": "Bảng không còn biết bản sửa đổi này.",
-        "error.invalid-revision-id": "Mã bản sửa đổi không hợp lệ.",
-        "error.unavailable": "Nơi lưu trữ trên Host này hiện không dùng được.",
-        "error.invalid-model": "Lựa chọn model không hợp lệ.",
-        "error.model-unavailable": "Model này hiện không khả dụng; hãy chọn model khác.",
-        "error.model-not-assigned": "Tác tử chưa được gán model.",
-        "error.models-unavailable": "Không đọc được danh sách model của DSH.",
-        "error.invalid-agent": "Tác tử không hợp lệ.",
-        "error.agent-invalid": "File tác tử không hợp lệ.",
-        "error.agent-not-found": "Tác tử không còn tồn tại.",
-        "error.agent-conflict": "File đã đổi trên đĩa hoặc đã tồn tại; bảng đang hiển thị file hiện tại. Hãy xem lại rồi thử lại.",
-        "error.agents-unavailable": "Host này chưa hỗ trợ tác tử của dự án.",
-        "error.link-conflict": "Đường dẫn liên kết đã bị chiếm; không thay đổi gì.",
-        "errors.title": "Lỗi lộ trình",
-        "errors.line": "dòng {line}",
-        "event.claim": "đã nhận việc",
-        "event.note": "ghi chú",
-        "event.submit": "đã gửi duyệt",
-        "event.block": "đã chặn",
-        "event.unblock": "đã bỏ chặn",
-        "event.integrate": "merge",
-        "event.approve": "đã duyệt",
-        "event.feedback": "đã gửi phản hồi",
-        "event.release": "đã thu hồi",
-        "event.reopen": "đã mở lại",
-        "feedback.entry": "Hộp phản hồi",
-        "feedback.pendingCount": "{count} đang chờ",
-        "feedback.title": "Hộp phản hồi — {id}",
-        "feedback.hint": "Phản hồi về phần việc đã nghiệm thu. Chưa thành việc cần làm cho đến khi bạn tạo hoặc liên kết một nhiệm vụ.",
-        "feedback.add": "Thêm phản hồi",
-        "feedback.give": "Gửi phản hồi",
-        "feedback.giveHint": "Báo lỗi, bổ sung hoặc thay đổi cho nhiệm vụ đã nghiệm thu này",
-        "feedback.tabPending": "Đang chờ ({count})",
-        "feedback.tabHistory": "Lịch sử ({count})",
-        "feedback.emptyPending": "Không có phản hồi đang chờ.",
-        "feedback.emptyHistory": "Chưa có phản hồi nào đã liên kết hoặc đã đóng.",
-        "feedback.loading": "Đang tải phản hồi…",
-        "feedback.textLabel": "Phản hồi",
-        "feedback.textPlaceholder": "Cần thay đổi gì?",
-        "feedback.sourceLabel": "Nhiệm vụ nguồn",
-        "feedback.sourceNone": "Không có (cả cột mốc)",
-        "feedback.categoryLabel": "Loại (không bắt buộc)",
-        "feedback.categoryNone": "Không phân loại",
-        "feedback.category.bug": "Lỗi",
-        "feedback.category.addition": "Bổ sung",
-        "feedback.category.change": "Thay đổi",
-        "feedback.save": "Lưu phản hồi",
-        "feedback.saving": "Đang lưu…",
-        "feedback.working": "Đang xử lý…",
-        "feedback.cancelForm": "Hủy",
-        "feedback.status.pending": "Đang chờ",
-        "feedback.status.linked": "Đã liên kết",
-        "feedback.status.closed": "Đã đóng",
-        "feedback.fromTask": "Từ {id}",
-        "feedback.created": "thêm {time}",
-        "feedback.convert": "Tạo nhiệm vụ tiếp theo",
-        "feedback.link": "Liên kết nhiệm vụ",
-        "feedback.close": "Đóng",
-        "feedback.linkLabel": "Nhiệm vụ có sẵn",
-        "feedback.linkPick": "Chọn một nhiệm vụ…",
-        "feedback.linkOption": "{id}: {title} ({status})",
-        "feedback.linkSubmit": "Liên kết",
-        "feedback.closeLabel": "Lý do đóng",
-        "feedback.closeSubmit": "Đóng mục này",
-        "feedback.reason": "Lý do:",
-        "feedback.convertHint": "Chuẩn bị một nhiệm vụ cần làm bình thường, không có phụ thuộc. Không ghi gì vào kho mã: bạn tự công bố nó.",
-        "feedback.convertTitle": "Tên nhiệm vụ (một dòng)",
-        "feedback.convertCriteria": "Hoàn thành khi (mỗi dòng một tiêu chí)",
-        "feedback.convertDestination": "Cột mốc đích",
-        "feedback.convertSubmit": "Chuẩn bị nhiệm vụ",
-        "feedback.draftTitle": "Nhiệm vụ tiếp theo {id} trong {milestone}",
-        "feedback.draftBase": "Chuẩn bị trên commit gốc {commit}",
-        "feedback.draftNoBase": "Chuẩn bị khi chưa có commit gốc",
-        "feedback.draftSteps": "Để công bố: trên một nhánh tách từ {base}, thêm khối này dưới cột mốc {milestone} trong {path}, giữ nguyên dòng đánh dấu, rồi gộp vào {base} theo quy trình Git thông thường. Sau đó bấm Kiểm tra công bố.",
-        "feedback.copy": "Sao chép Markdown",
-        "feedback.copied": "Đã sao chép.",
-        "feedback.copyFailed": "Không sao chép được; hãy tự chọn và sao chép văn bản.",
-        "feedback.check": "Kiểm tra công bố",
-        "feedback.checked": "Vừa kiểm tra nhánh gốc.",
-        "feedback.regenerate": "Tạo lại mã nhiệm vụ",
-        "feedback.cancelDraft": "Hủy bản nháp",
-        "feedback.awaiting": "Chưa có trên {base} — đang chờ công bố.",
-        "feedback.conflict": "Xung đột khi công bố ({kind})",
-        "feedback.collision": "Mã nhiệm vụ {id} đã được dùng trên {base}. Nếu đó chính là nhiệm vụ này, hãy thêm dòng đánh dấu vào bên trong rồi kiểm tra lại; nếu không, hãy tạo lại mã mới.",
-        "feedback.marker": "Dòng đánh dấu:",
-        "feedback.likelySame": "Nhiệm vụ trên {base} có cùng tên, nên nhiều khả năng chính là nhiệm vụ này: hãy thêm dòng đánh dấu vào bên trong nó.",
-        "feedback.publicationError": "Không kiểm tra được việc công bố ({code}); hãy thử lại.",
-        "feedback.linkedTo": "Đã liên kết với {id}",
-        "feedback.targetGone": "Đã liên kết với {id}, nhưng nhiệm vụ này không còn trong lộ trình.",
-        "feedback.targetUnknown": "Đã liên kết với {id} — chưa rõ trạng thái vì hiện không đọc được lộ trình.",
-        "feedback.unsent": "Nội dung chưa gửi (sao chép để giữ lại)",
-        "feedback.openSession": "Mở một phiên agent với phản hồi này",
-        "feedback.saveAndOpen": "Gửi và mở phiên",
-        "feedback.sessionOpen": "Mở phiên",
-        "feedback.sessionChip": "Phiên {session}",
-        "feedback.sessionOpened": "Đã mở phiên {session} với phản hồi này.",
-        "feedback.sessionKickoffFailed": "Đã mở phiên {session}, nhưng chưa gửi được lời nhắc đầu tiên ({code}).",
-        "feedback.sessionFailed": "Đã lưu phản hồi; phiên chưa mở được.",
-        "feedback.kind.collision": "Trùng mã nhiệm vụ",
-        "feedback.kind.duplicate-marker": "Dòng đánh dấu bị trùng",
-        "feedback.kind.misplaced-marker": "Dòng đánh dấu sai chỗ",
-        "feedback.kind.duplicate-task": "Mã nhiệm vụ bị trùng",
-        "feedback.keptDrafts": "Bản nháp phản hồi chưa gửi của {milestones} vẫn được giữ; chúng sẽ hiện lại khi đọc được lộ trình.",
-        "header.project": "Dự án",
-        "header.untitled": "Lộ trình chưa có tên",
-        "header.baseBranch": "Nhánh gốc {branch}",
-        "header.commit": "Commit {commit}",
-        "header.noCommit": "Chưa có commit gốc",
-        "header.overall": "Tiến độ tổng",
-        "header.milestones": "{done}/{total} nhiệm vụ đã xong",
-        "header.settings": "Cài đặt lộ trình",
-        "header.settingsTitle": "Cài đặt lộ trình",
-        "header.settingsHint": "Nơi bảng đọc ROADMAP.md của dự án này.",
-        "header.baseBranchLabel": "Nhánh gốc",
-        "header.roadmapPathLabel": "Đường dẫn lộ trình",
-        "header.settingsSave": "Lưu",
-        "header.settingsClose": "Đóng",
-        "header.projectOption": "{repo} · {id}",
-        "header.verifyCommandLabel": "Lệnh kiểm tra (chạy trước khi merge)",
-        "input.badge": "Cần bạn phản hồi",
-        "input.open": "{id} cần bạn phản hồi: mở trò chuyện của nhiệm vụ",
-        "input.noChat": "chưa có trò chuyện — mở nhiệm vụ",
-        "input.noChatHere": "chưa có trò chuyện liên kết",
-        "integrate.confirmTitle": "Duyệt sẽ merge branch",
-        "integrate.rebaseAndMerge": "Rebase {branch} lên {base}, rồi merge bằng một merge commit.",
-        "integrate.confirmCheck": "Chạy lệnh kiểm tra nếu rebase đổi commit: {command}",
-        "integrate.confirmNoCheck": "Chưa đặt lệnh kiểm tra (Cài đặt); bỏ qua bước kiểm tra.",
-        "integrate.confirmRemove": "Xoá worktree {path}.",
-        "integrate.confirmDelete": "Xoá branch {branch}.",
-        "integrate.confirmStop": "Nếu conflict hoặc kiểm tra lỗi thì không merge và không xoá gì.",
-        "integrate.confirmApprove": "Duyệt và merge",
-        "integrate.confirmMerge": "Merge",
-        "integrate.cancel": "Huỷ",
-        "integrate.approveWithoutMerge": "Phê duyệt mà không hợp nhất",
-        "integrate.merge": "Merge",
-        "integrate.mergeHint": "Branch này chưa vào {base}.",
-        "integrate.started": "Đã bắt đầu merge; tiến độ hiện trên card.",
-        "integrate.running": "Đang merge: {step}…",
-        "integrate.step.preflight": "kiểm tra điều kiện",
-        "integrate.step.rebase": "rebase",
-        "integrate.step.check": "chạy lệnh kiểm tra",
-        "integrate.step.merge": "merge",
-        "integrate.step.cleanup": "dọn dẹp",
-        "integrate.outcome.merged": "Đã merge: {commit}",
-        "integrate.outcome.conflict": "Conflict — chưa merge",
-        "integrate.outcome.check-failed": "Kiểm tra lỗi — chưa merge",
-        "integrate.outcome.blocked": "Chưa merge",
-        "integrate.mergeTitle": "Merge branch",
-        "kanban.subagents": "Cấu hình tác tử phụ",
-        "kanban.subagentsClose": "Đóng",
-        "kanban.subagentsUnsaved": "Hãy lưu hoặc hủy biểu mẫu tác tử đang mở trước khi đóng.",
-        "kanban.panel": "Bảng lộ trình",
-        "kanban.openFull": "Mở bảng đầy đủ",
-        "kanban.projectTools": "Công cụ dự án",
-        "kanban.backToBoard": "Quay lại bảng",
-        "kanban.jumpColumns": "Chuyển đến cột",
-        "kanban.column.locked": "Bị khóa",
-        "kanban.column.ready": "Sẵn sàng",
-        "kanban.column.running": "Đang chạy",
-        "kanban.column.review": "Chờ duyệt",
-        "kanban.column.done": "Xong",
-        "kanban.hint.locked": "Chờ phụ thuộc",
-        "kanban.hint.ready": "Bắt đầu được ngay",
-        "kanban.hint.running": "Agent đang làm hoặc bị chặn",
-        "kanban.hint.review": "Chờ bạn duyệt",
-        "kanban.hint.done": "Đã duyệt",
-        "kanban.columnLabel": "{name}, {count} nhiệm vụ",
-        "kanban.empty": "Không có nhiệm vụ",
-        "kanban.doneShow": "Hiện cột Xong ({count})",
-        "kanban.doneHide": "Thu gọn cột Xong",
-        "kanban.search": "Tìm nhiệm vụ",
-        "kanban.searchPlaceholder": "Tìm mã hoặc tiêu đề… ( / )",
-        "kanban.milestones": "Lọc theo cột mốc",
-        "kanban.chipLabel": "{id} {title}, đã xong {done}/{total}",
-        "kanban.filtered": "Đang hiện {shown}/{total} nhiệm vụ",
-        "kanban.clearFilters": "Xóa bộ lọc",
-        "kanban.filters": "Bộ lọc",
-        "kanban.filtersActive": "Bộ lọc, {count} đang bật",
-        "kanban.noResults": "Không có nhiệm vụ nào khớp bộ lọc.",
-        "kanban.progress": "{done}/{total} đã xong · {percent}%",
-        "kanban.segments": "Nhiệm vụ theo cột: {summary}",
-        "kanban.cardLabel": "{id}: {title} ({column})",
-        "kanban.cardLabelInput": "{id}: {title} ({column}, cần bạn phản hồi)",
-        "kanban.flag.questions": "{count} câu hỏi chưa trả lời",
-        "kanban.flag.revisions": "{count} chờ quyết định",
-        "kanban.flag.blocked": "Bị chặn",
-        "kanban.flag.waiting": "Chờ {ids}",
-        "kanban.flag.more": "+{count}",
-        "kanban.review": "Duyệt",
-        "kanban.drawer": "Nhiệm vụ {id}: {title}",
-        "kanban.close": "Đóng chi tiết nhiệm vụ",
-        "kanban.attentionQuestions": "{count} câu hỏi chưa trả lời",
-        "kanban.attentionBlockers": "{count} bị chặn",
-        "master.open": "Master agent",
-        "master.title": "Master · {project}",
-        "master.pane": "Trò chuyện với Master agent · {project}",
-        "master.loading": "Đang mở Master…",
-        "master.none": "Chưa có cuộc trò chuyện Master.",
-        "master.newConversation": "Cuộc trò chuyện mới",
-        "master.modelDefault": "Mặc định của DSH",
-        "master.modelPending": "áp dụng sau Cuộc trò chuyện mới",
-        "master.modelPendingRow": "Master đang chạy giữ mô hình cũ cho đến Cuộc trò chuyện mới.",
-        "master.unavailable": "Phiên Master không khả dụng: {reason}",
-        "master.startNew": "Bắt đầu mới",
-        "master.error.failed": "Không mở được cuộc trò chuyện Master ({code}).",
-        "master.error.crashed": "Cuộc trò chuyện Master đã dừng. Phiên của nó có thể đã kết thúc.",
-        "master.pending": "{count} đề xuất đang chờ bạn",
-        "master.history": "Đề xuất trước ({count})",
-        "master.confirm": "Xác nhận",
-        "master.reject": "Từ chối",
-        "master.cancel": "Huỷ",
-        "master.rejectReason": "Lý do (không bắt buộc)",
-        "master.warnings": "Cảnh báo",
-        "master.diff": "Thay đổi đề xuất",
-        "master.commit": "Đã commit {commit}",
-        "master.builtin": "tích hợp sẵn",
-        "master.builtinHint": "Master agent của bảng này. Chỉ có thể đổi mô hình của nó.",
-        "master.state.pending": "Đang chờ bạn",
-        "master.state.applied": "Đã áp dụng",
-        "master.state.rejected": "Đã từ chối",
-        "master.state.stale": "Hết hiệu lực",
-        "master.closedList": "Đề xuất trước",
-        "master.kind.milestone-add": "Thêm milestone",
-        "master.kind.milestone-drop": "Bỏ milestone",
-        "master.kind.milestone-restore": "Khôi phục milestone",
-        "master.kind.agent-upsert": "Tạo hoặc sửa agent",
-        "master.kind.agent-remove": "Xoá agent",
-        "master.kind.model-map": "Đổi model",
-        "error.not-master": "Chỉ phiên Master của dự án này mới làm được việc đó.",
-        "error.invalid-master-model": "Lựa chọn mô hình cho Master không hợp lệ.",
-        "error.master-model-unavailable": "Mô hình đó hiện không khả dụng; hãy chọn mô hình khác.",
-        "error.master-unavailable": "Master agent chưa khả dụng trên DSH này.",
-        "error.master-session-unavailable": "Không thiết lập được phiên Master; hãy lưu trữ nó trong DSH rồi thử lại.",
-        "error.proposal-invalid": "Đề xuất không hợp lệ.",
-        "error.proposal-stale": "Bảng đã thay đổi kể từ khi đề xuất, nên không có gì được áp dụng. Hãy nhờ Master soạn lại.",
-        "error.proposal-closed": "Đề xuất này đã được áp dụng, từ chối hoặc đánh dấu hết hiệu lực.",
-        "error.unknown-proposal": "Đề xuất này không còn tồn tại.",
-        "error.base-busy": "Bản checkout chính đang bận (thay đổi chưa commit, đang merge hoặc rebase, hoặc ở commit khác). Không có gì được áp dụng; hãy thử lại khi nó sạch.",
-        "milestones.empty": "ROADMAP.md chưa có cột mốc nào.",
-        "milestones.expand": "Mở rộng cột mốc {id}",
-        "milestones.collapse": "Thu gọn cột mốc {id}",
-        "milestones.progress": "{done}/{total} đã xong",
-        "milestones.tasks": "{count} nhiệm vụ",
-        "milestones.noTasks": "Cột mốc này chưa có nhiệm vụ nào.",
-        "qa.sectionShow": "Báo cáo QA ({count})",
-        "qa.sectionHide": "Ẩn báo cáo QA ({count})",
-        "qa.listLabel": "Báo cáo QA, mới nhất trước",
-        "qa.verdict.pass": "Đạt",
-        "qa.verdict.fail": "Không đạt",
-        "qa.verdict.incomplete": "Chưa đầy đủ",
-        "qa.result.pass": "Đạt",
-        "qa.result.fail": "Không đạt",
-        "qa.result.not-checked": "Chưa kiểm tra",
-        "qa.latest": "Mới nhất",
-        "qa.supersededBy": "Đã được thay bằng {commit}",
-        "qa.supersededByBuild": "Đã được thay bằng {commit} ({build})",
-        "qa.commit": "Commit {commit}",
-        "qa.build": "Bản build {build}",
-        "qa.branch": "Nhánh {branch}",
-        "qa.reportId": "Mã báo cáo QA",
-        "qa.author": "bởi {author}",
-        "qa.resultsLabel": "Kết quả trên commit {commit}",
-        "qa.kind.text": "Văn bản",
-        "qa.kind.image": "Hình ảnh",
-        "qa.evidenceOpen": "Mở bằng chứng: {title}",
-        "qa.evidenceClose": "Đóng bằng chứng: {title}",
-        "qa.evidenceFrom": "Bằng chứng từ báo cáo {id} · commit {commit}",
-        "qa.evidenceFromBuild": "Bằng chứng từ báo cáo {id} · commit {commit} · bản build {build}",
-        "qa.evidenceSuperseded": "Đã bị thay thế — đây không phải báo cáo mới nhất. Báo cáo mới nhất là trên {commit}.",
-        "qa.evidenceCurrent": "Thuộc báo cáo mới nhất.",
-        "qa.evidenceLoading": "Đang tải bằng chứng…",
-        "qa.imageAlt": "{title} (ảnh chụp từ commit {commit})",
-        "error.unknown-evidence": "Không tìm thấy bằng chứng này.",
-        "error.invalid-evidence-id": "Mã bằng chứng không hợp lệ.",
-        "error.invalid-qa-report": "Báo cáo QA không hợp lệ.",
-        "error.unknown-commit": "Commit này không có trong kho mã.",
-        "error.invalid-qa-report-id": "Mã báo cáo QA không hợp lệ.",
-        "error.unknown-qa-report": "Không tìm thấy báo cáo QA này.",
-        "removed.title": "Nhiệm vụ đã gỡ",
-        "removed.hint": "Các nhiệm vụ mà sổ vẫn theo dõi nhưng ROADMAP.md không còn liệt kê.",
-        "removed.release": "Thu hồi nhiệm vụ {id}",
-        "review.summary": "Tóm tắt từ agent",
-        "review.approve": "Duyệt",
-        "review.approving": "Đang duyệt…",
-        "review.approved": "Đã duyệt",
-        "review.feedbackLabel": "Phản hồi cho agent",
-        "review.feedbackSend": "Gửi phản hồi",
-        "review.feedbackSending": "Đang gửi…",
-        "review.feedbackSent": "Đã gửi phản hồi",
-        "review.empty": "Ghi rõ cần sửa những gì.",
-        "revision.sectionShow": "Bản đặc tả & kế hoạch ({count}, {waiting} chờ quyết định)",
-        "revision.sectionHide": "Ẩn bản đặc tả & kế hoạch ({count}, {waiting} chờ quyết định)",
-        "revision.type.spec": "Đặc tả",
-        "revision.type.plan": "Kế hoạch",
-        "revision.label": "{type} v{version}",
-        "revision.status.undecided": "Chưa quyết định",
-        "revision.status.approve": "Đã duyệt",
-        "revision.status.request-changes": "Yêu cầu sửa",
-        "revision.show": "Xem {label}",
-        "revision.hide": "Ẩn {label}",
-        "revision.showShort": "Xem",
-        "revision.hideShort": "Ẩn",
-        "revision.id": "Mã bản sửa đổi",
-        "revision.author": "bởi {author}",
-        "revision.loading": "Đang tải…",
-        "revision.history": "Các quyết định",
-        "revision.noDecision": "Chưa có quyết định.",
-        "revision.noReason": "Không có lý do.",
-        "revision.reasonHint": "Lý do: bắt buộc khi yêu cầu sửa, không bắt buộc khi duyệt",
-        "revision.reasonLabel": "Lý do cho {label}",
-        "revision.approve": "Duyệt {label}",
-        "revision.requestChanges": "Yêu cầu sửa {label}",
-        "revision.deciding": "Đang lưu…",
-        "revision.decided.approve": "Đã duyệt {label}.",
-        "revision.decided.request-changes": "Đã yêu cầu sửa {label}.",
-        "revision.compare.from": "Từ",
-        "revision.compare.to": "Đến",
-        "revision.compare.show": "So sánh",
-        "revision.compare.hide": "Ẩn so sánh",
-        "revision.compare.same": "Chọn hai bản khác nhau để so sánh.",
-        "revision.diffSummary": "Thêm {added} dòng, bỏ {removed} dòng",
-        "revision.diffSame": "Hai bản này không khác nhau.",
-        "revision.diffTooLarge": "Hai bản này quá lớn để so sánh từng dòng tại đây.",
-        "revision.diffLabel": "Thay đổi từ {from} đến {to}",
-        "revision.diff.add": "thêm",
-        "revision.diff.del": "bỏ",
-        "revision.diff.same": "không đổi",
-        "revisionFeedback.section": "Góp ý",
-        "revisionFeedback.none": "Chưa có góp ý cho bản sửa đổi này.",
-        "revisionFeedback.listLabel": "Góp ý cho {label}",
-        "revisionFeedback.count": "Góp ý: {count}",
-        "revisionFeedback.about": "Về {title}",
-        "revisionFeedback.target": "Về",
-        "revisionFeedback.targetRevision": "Bản sửa đổi này ({label})",
-        "revisionFeedback.label": "Góp ý cho {label}",
-        "revisionFeedback.placeholder": "Góp ý được giữ trên bản sửa đổi này",
-        "revisionFeedback.send": "Gửi góp ý cho {label}",
-        "revisionFeedback.sending": "Đang gửi…",
-        "revisionFeedback.sent": "Đã lưu góp ý cho {label}.",
-        "status.todo": "Cần làm",
-        "status.in_progress": "Đang làm",
-        "status.blocked": "Bị chặn",
-        "status.review": "Chờ duyệt",
-        "status.done": "Hoàn thành",
-        "status.dropped": "Đã bỏ",
-        "tab.title": "Lộ trình",
-        "tab.guide": "Bảng lộ trình",
-        "tab.guideDescription": "Cột mốc, nhiệm vụ, lượt nhận việc và duyệt của ROADMAP.md dự án này",
-        "task.updated": "cập nhật {time}",
-        "task.branch": "Nhánh {branch}",
-        "task.worktree": "Worktree {path}",
-        "task.noBranch": "Không ghi nhận nhánh",
-        "task.claimant": "Người nhận: {id}",
-        "task.claimantOpen": "Mở phiên {id}",
-        "task.depends": "Phụ thuộc",
-        "task.blocks": "Chặn",
-        "task.doneWhen": "Hoàn thành khi",
-        "task.descriptionShow": "Hiện mô tả",
-        "task.descriptionHide": "Ẩn mô tả",
-        "task.timelineShow": "Hiện dòng thời gian ({count})",
-        "task.timelineHide": "Ẩn dòng thời gian ({count})",
-        "task.actions": "Thao tác cho {id}",
-        "task.release": "Thu hồi",
-        "task.reopen": "Mở lại",
-        "task.notes": "Ghi chú",
-        "task.start": "Bắt đầu",
-        "task.startHint": "Phiên mới trong worktree mới, đã nhận nhiệm vụ",
-        "task.starting": "Đang bắt đầu…",
-        "task.claimHere": "Nhận tại đây",
-        "task.claimHereHint": "Nhận trong phiên này và cho agent bắt đầu",
-        "task.claimHereHasClaim": "Phiên này đang giữ {id}",
-        "task.started": "Đã bắt đầu {id} trong phiên {session}",
-        "task.kickoffFailed": "Đã nhận, nhưng chưa gửi được tin nhắn bắt đầu ({code})",
-        "time.now": "vừa xong",
-        "time.minutes": "{count} phút trước",
-        "time.hours": "{count} giờ trước",
-        "time.days": "{count} ngày trước",
-        "time.date": "{date}",
-        "timeline.title": "Dòng thời gian dự án",
-        "timeline.empty": "Chưa có hoạt động nào.",
-        "timeline.filter": "Lọc theo cột mốc",
-        "timeline.all": "Tất cả cột mốc",
-        "timeline.count": "{count} sự kiện",
-        "timeline.show": "Hiện dòng thời gian ({count})",
-        "timeline.hide": "Ẩn dòng thời gian ({count})",
-      }
+    /** Interpolate `{name}` placeholders against the English `COPY` table. */
+    function t(key, params) {
+      const template = Object.hasOwn(COPY, key) ? COPY[key] : key
+      if (!params || typeof params !== 'object') return template
+      return template.replace(/\{(\w+)\}/g, (_, name) => (params[name] === undefined || params[name] === null ? '' : String(params[name])))
     }
 
     /**
@@ -1142,7 +510,6 @@ window.__ModuleLoader__.load({
       setTimeout: (handler, delay) => globalThis.setTimeout(handler, delay),
       clearTimeout: (handle) => globalThis.clearTimeout(handle),
     }
-
 
     /* ── transport ────────────────────────────────────────────────────────── */
 
@@ -1192,6 +559,22 @@ window.__ModuleLoader__.load({
         )
       }
       return payload
+    }
+
+    /** Cancel or time out the entire response (including JSON), not just the headers. */
+    function boundedAttentionRequest(path, timeoutMs, options = {}) {
+      const controller = new AbortController()
+      let cancel
+      const stopped = new Promise((_, reject) => {
+        cancel = () => {
+          reject(new BoardError('network', 'Attention request stopped.'))
+          controller.abort()
+        }
+      })
+      const timer = setTimeout(cancel, timeoutMs)
+      const result = Promise.race([stopped, request(path, { ...options, signal: controller.signal })])
+        .finally(() => clearTimeout(timer))
+      return { result, cancel }
     }
 
     /* ── pure helpers ─────────────────────────────────────────────────────── */
@@ -1263,11 +646,6 @@ window.__ModuleLoader__.load({
       return validMilestones(view).filter(milestone => milestone.dropped === null || milestone.dropped === undefined)
     }
 
-    /** Milestone id + title in file order, for the timeline filter. */
-    function milestoneChoices(view) {
-      return usableMilestones(view).map(milestone => ({ id: milestone.id, title: String(milestone.title ?? '') }))
-    }
-
     /** Header bar: every milestone's done ÷ every task. */
     function overallProgress(view) {
       let done = 0
@@ -1277,17 +655,6 @@ window.__ModuleLoader__.load({
         total += Number(milestone?.progress?.total ?? 0)
       }
       return { done, total, percent: total === 0 ? 0 : Math.round((done / total) * 100) }
-    }
-
-    /** Status counts of one milestone's tasks. */
-    function statusCounts(tasks) {
-      const counts = { todo: 0, in_progress: 0, blocked: 0, review: 0, done: 0 }
-      for (const task of Array.isArray(tasks) ? tasks : []) {
-        if (task !== null && typeof task === 'object' && Object.prototype.hasOwnProperty.call(counts, task.status)) {
-          counts[task.status] += 1
-        }
-      }
-      return counts
     }
 
     /** `a1b2c3d4e5f6…` → `a1b2c3d`. */
@@ -1361,22 +728,6 @@ window.__ModuleLoader__.load({
     function timelineOfTask(task) {
       const list = Array.isArray(task?.timeline) ? task.timeline : []
       return [...list].reverse()
-    }
-
-    /** Every event on the board, newest first, optionally one milestone. */
-    function projectTimeline(index, milestoneId) {
-      const rows = []
-      for (const task of index.values()) {
-        if (milestoneId !== null && milestoneId !== '' && task.milestoneId !== milestoneId) continue
-        for (const event of Array.isArray(task.timeline) ? task.timeline : []) {
-          if (event !== null && typeof event === 'object') rows.push({ event, task })
-        }
-      }
-      rows.sort((a, b) => {
-        const delta = Number(b.event.at ?? 0) - Number(a.event.at ?? 0)
-        return delta !== 0 ? delta : Number(b.event.seq ?? 0) - Number(a.event.seq ?? 0)
-      })
-      return rows
     }
 
     /** A task's "updated" stamp: its newest event, else its claim time. */
@@ -1840,132 +1191,121 @@ window.__ModuleLoader__.load({
       return state
     }
 
-    const emptyAttention = () => ({ questions: [], drafts: new Map(), pending: new Set(), errors: new Map(), loadError: null })
-
-    /** Cancel or time out the entire response (including JSON), not just the headers. */
-    function boundedAttentionRequest(path, timeoutMs, options = {}) {
-      const controller = new AbortController()
-      let cancel
-      const stopped = new Promise((_, reject) => {
-        cancel = () => {
-          reject(new BoardError('network', 'Attention request stopped.'))
-          controller.abort()
-        }
+    /** POST a task action and adopt the returned view (the stream confirms it). */
+    function taskRequest(store, taskId, action, body, projectId) {
+      return mutate(store, projectId, `/tasks/${encodeURIComponent(taskId)}/${action}`, {
+        body: { projectId, ...body },
       })
-      const timer = setTimeout(cancel, timeoutMs)
-      const result = Promise.race([stopped, request(path, { ...options, signal: controller.signal })])
-        .finally(() => clearTimeout(timer))
-      return { result, cancel }
     }
 
-    /** The lifetime of one mounted project attention section. */
-    const canCheckDelivery = reply => reply?.status === 'in_progress' || reply?.status === 'uncertain'
-
-    function createAttention(projectId, onChange, timeoutMs = 10_000) {
-      const state = emptyAttention()
-      const unconfirmed = new Map()
-      let active = true
-      let listing = null
-      let mutation = null
-      let submitting = false
-      const publish = () => {
-        if (active) onChange({ ...state, drafts: new Map(state.drafts), pending: new Set(state.pending), errors: new Map(state.errors) })
+    /**
+     * POST /tasks/:id/start. The answer is `{ sessionId, worktree?, branch?,
+     * kickoff }`, not a BoardView, so the store keeps its view (the stream
+     * brings the claim). Reports work like `taskRequest`.
+     * @param {any} store
+     * @param {string} taskId
+     * @param {{ mode: 'new' | 'current', sessionId?: string }} body
+     * @param {string | null} projectId
+     */
+    async function startRequest(store, taskId, body, projectId) {
+      if (store === null || projectId === null || projectId === '') throw new BoardError('missing-project', 'No project selected.')
+      report(store, true)
+      try {
+        return await request(`/tasks/${encodeURIComponent(taskId)}/start`, { method: 'POST', body: { projectId, ...body } })
+      } finally {
+        report(store, false)
       }
+    }
 
-      function stopListing() {
-        const old = listing
-        listing = null
-        old?.cancel()
+    /**
+     * `{ start: true }` from GET /capabilities, kept for the page load. Only a
+     * yes is cached: a no or a failure is asked again on the next mount.
+     */
+    let CAPABILITIES = null
+
+    /** @param {{ refresh?: boolean }} [options] @returns {Promise<{ start: boolean }>} */
+    async function loadCapabilities({ refresh = false } = {}) {
+      if (CAPABILITIES !== null && !refresh) return CAPABILITIES
+      let start = false
+      try {
+        const payload = await request('/capabilities')
+        start = payload?.start === true
+      } catch {
+        start = false
       }
+      CAPABILITIES = start ? { start: true } : null
+      return { start }
+    }
 
-      function refresh() {
-        if (!active || submitting) return
-        if (listing !== null) return listing.done
-        const read = boundedAttentionRequest(`/questions?projectId=${encodeURIComponent(projectId)}`, timeoutMs)
-        listing = read
-        read.done = read.result.then((payload) => {
-          if (listing !== read) return
-          if (!Array.isArray(payload.questions)) throw new BoardError('request', 'Invalid question list.')
-          state.questions = payload.questions
-          for (const { id, reply } of state.questions) {
-            const before = unconfirmed.get(id)
-            if (!before || !reply || (before.action === 'retry' && reply.status === 'failed'
-              && reply.reason === before.reason)) continue
-            unconfirmed.delete(id)
-            if (before.action === 'reply' && reply.text !== before.text) {
-              state.errors.set(id, new BoardError('reply-conflict', 'A different reply was already saved.'))
-              continue
-            }
-            state.errors.delete(id)
-            if (before.action === 'reply' && state.drafts.get(id) === before.text) state.drafts.delete(id)
-          }
-          state.loadError = null
-          publish()
-        }).catch((error) => {
-          if (listing !== read) return
-          state.loadError = error
-          publish()
-        }).finally(() => {
-          if (listing === read) listing = null
-        })
-        return read.done
-      }
+    const START_OPEN_ATTEMPTS = 5
+    const START_OPEN_DELAY_MS = 400
+    const sleep = (ms) => new Promise(resolve => globalThis.setTimeout(resolve, ms))
 
-      function draft(id, text) {
-        if (!active || state.pending.has(id)) return
-        state.drafts.set(id, text)
-        publish()
-      }
-
-      async function submit(id, action) {
-        if (!active || submitting) return
-        const text = state.drafts.get(id) ?? ''
-        const allowed = () => {
-          const question = state.questions.find(item => item.id === id)
-          return action === 'reply' ? question?.reply === null && text.trim() !== ''
-            : action === 'retry' ? question?.reply?.status === 'failed'
-              : action === 'reconcile' && canCheckDelivery(question?.reply)
-        }
-        if (!allowed()) return
-        submitting = true
-        stopListing()
-        const before = state.questions.find(item => item.id === id).reply
-        unconfirmed.delete(id)
-        state.pending.add(id)
-        state.errors.delete(id)
-        publish()
+    /**
+     * Open a session the Host just created: the client may not list it yet, so
+     * `{ ok: false }` is retried up to five attempts, 400 ms apart. Never rejects.
+     * Once `isCancelled()` is true no further attempt is made, and the answer is
+     * `{ ok: false, code: 'cancelled' }`, which callers do not report.
+     * @param {(sessionId: string) => Promise<{ ok: boolean, code?: string }>} openSession
+     * @param {string} sessionId
+     * @param {{ wait?: (ms: number) => Promise<unknown>, isCancelled?: () => boolean }} [options]
+     */
+    async function openWithRetry(openSession, sessionId, { wait = sleep, isCancelled = () => false } = {}) {
+      let result = { ok: false, code: 'open-failed' }
+      for (let attempt = 1; attempt <= START_OPEN_ATTEMPTS; attempt += 1) {
+        if (isCancelled()) return { ok: false, code: 'cancelled' }
         try {
-          mutation = boundedAttentionRequest(`/questions/${encodeURIComponent(id)}/${action}`, timeoutMs, {
-            method: 'POST', body: action === 'reply' ? { projectId, text } : { projectId },
-          })
-          const result = await mutation.result
-          if (!active) return
-          if (result.id !== id || !result.reply) throw new BoardError('request', 'Invalid question reply.')
-          state.questions = state.questions.map(item => item.id === id ? result : item)
-          if (action === 'reply') {
-            if (result.reply.text !== text) throw new BoardError('reply-conflict', 'A different reply was already saved.')
-            state.drafts.delete(id)
-          }
+          result = await openSession(sessionId)
         } catch (error) {
-          if (active) {
-            state.errors.set(id, error)
-            unconfirmed.set(id, action === 'reply' ? { action, text } : { action, reason: before?.reason })
-          }
-        } finally {
-          mutation = null
-          submitting = false
-          state.pending.delete(id)
-          publish()
-          // Also refresh on errors: a response may have been lost after saving.
-          await refresh()
+          result = { ok: false, code: String(error?.message ?? 'open-failed') }
         }
+        if (result?.ok !== false || attempt === START_OPEN_ATTEMPTS) return result
+        await wait(START_OPEN_DELAY_MS)
       }
+      return result
+    }
 
-      return { refresh, draft, submit, dispose: () => {
-        active = false
-        stopListing()
-        mutation?.cancel()
-      } }
+    /** POST /reload: re-read the base branch now. */
+    function reloadProject(store, projectId) {
+      return mutate(store, projectId, '/reload', { body: { projectId } })
+    }
+
+    /** PUT /projects/:projectId/settings. */
+    function saveSettings(store, projectId, settings) {
+      return mutate(store, projectId, `/projects/${encodeURIComponent(projectId)}/settings`, {
+        method: 'PUT',
+        body: settings,
+      })
+    }
+
+    /** GET /projects. */
+    async function loadProjects() {
+      const payload = await request('/projects')
+      return (Array.isArray(payload?.projects) ? payload.projects : []).filter(project => (
+        project !== null && typeof project === 'object' && typeof project.projectId === 'string'
+      ))
+    }
+
+    /** What a surface with no Session and no picked project reads. */
+    const NO_STORE = Object.freeze({
+      key: 'none', sessionId: null, projectId: null, view: null,
+      loadError: new BoardError('missing-session', 'This tab needs a Session to resolve its project.'),
+      streamError: null, connected: false, reconnectDelayMs: null, attached: false,
+    })
+
+    /** The React seat over one store; attaches for the component's lifetime. */
+    function useBoard(store) {
+      const state = useSyncExternalStore(
+        (listener) => store === null ? () => {} : subscribeTo(store, listener),
+        () => store?.snapshot ?? NO_STORE,
+        () => store?.snapshot ?? NO_STORE,
+      )
+      useEffect(() => {
+        if (store === null) return undefined
+        attach(store)
+        return () => detach(store)
+      }, [store])
+      return state
     }
 
     /* ── milestone feedback inbox (SPEC §10.2) ───────────────────────────── */
@@ -2366,424 +1706,6 @@ window.__ModuleLoader__.load({
       return nonBlank(values?.title) && !/[\r\n]/.test(values.title) && nonBlank(values?.criteria)
     }
 
-    /* ── revisions (M3.3) ─────────────────────────────────────────────────── */
-
-    /** Revision types in board order; also the copy keys `revision.type.*`. */
-    const REVISION_TYPES = ['spec', 'plan']
-    /** Above this many line pairs the comparison shows a notice instead of a diff. */
-    const MAX_DIFF_CELLS = 4_000_000
-
-    const emptyRevisions = (projectId = null) => ({
-      projectId, list: [], loaded: false, pendingDecision: null, loadError: null, contents: new Map(), drafts: new Map(), pending: null, errors: new Map(), decided: new Map(),
-      // M4.1: artifact sources by artifact ID; feedback drafts, targets, errors and confirmations by revision ID.
-      artifacts: new Map(), feedbackDrafts: new Map(), feedbackTargets: new Map(), pendingFeedback: null, feedbackErrors: new Map(), feedbackSent: new Map(),
-    })
-
-    /**
-     * The lifetime of one project's revision list on the board: the summaries
-     * (GET /projects/:id/revisions), each revision's content on demand, the
-     * reason drafts, and one decision at a time. A decision carries the
-     * decision version its row showed, so a stale row is refused (409) and the
-     * list is re-read instead of overwriting a newer decision. Artifacts and
-     * feedback (M4.1) belong to the revision row that lists them.
-     */
-    function createRevisions(projectId, onChange, timeoutMs = 10_000) {
-      const state = emptyRevisions(projectId)
-      const base = `/projects/${encodeURIComponent(projectId)}/revisions`
-      const artifactBase = `/projects/${encodeURIComponent(projectId)}/artifacts`
-      const loading = new Map()
-      const artifactLoads = new Map()
-      let feedbackMutation = null
-      let active = true
-      let listing = null
-      // A refresh asked for while a read is in flight: that read may predate the change.
-      let dirty = false
-      let mutation = null
-      const publish = () => {
-        if (active) {
-          onChange({
-            ...state, contents: new Map(state.contents), drafts: new Map(state.drafts), errors: new Map(state.errors), decided: new Map(state.decided),
-            artifacts: new Map(state.artifacts), feedbackDrafts: new Map(state.feedbackDrafts), feedbackTargets: new Map(state.feedbackTargets),
-            feedbackErrors: new Map(state.feedbackErrors), feedbackSent: new Map(state.feedbackSent),
-          })
-        }
-      }
-
-      function stopListing() {
-        const old = listing
-        listing = null
-        old?.cancel()
-      }
-
-      function refresh() {
-        if (!active || state.pending !== null || state.pendingFeedback !== null) return Promise.resolve()
-        if (listing !== null) {
-          dirty = true
-          return listing.done
-        }
-        dirty = false
-        const read = boundedAttentionRequest(base, timeoutMs)
-        listing = read
-        read.done = read.result.then((payload) => {
-          if (listing !== read) return
-          if (!Array.isArray(payload?.revisions)) throw new BoardError('request', 'Invalid revision list.')
-          state.list = payload.revisions
-          state.loaded = true
-          state.loadError = null
-          publish()
-        }).catch((error) => {
-          if (listing !== read) return
-          state.loadError = error
-          publish()
-        }).finally(() => {
-          if (listing !== read) return
-          listing = null
-          if (dirty) return refresh()
-        })
-        return read.done
-      }
-
-      /** Read one revision's content once; a failure can be retried by asking again. */
-      function load(id) {
-        if (!active) return Promise.resolve()
-        const known = state.contents.get(id)
-        if (typeof known?.content === 'string') return Promise.resolve()
-        if (loading.has(id)) return loading.get(id).done
-        const read = boundedAttentionRequest(`${base}/${encodeURIComponent(id)}`, timeoutMs)
-        loading.set(id, read)
-        state.contents.set(id, { loading: true })
-        publish()
-        read.done = read.result.then((row) => {
-          if (!active) return
-          if (row?.id !== id || typeof row.content !== 'string') throw new BoardError('request', 'Invalid revision.')
-          state.contents.set(id, { content: row.content })
-        }).catch((error) => {
-          if (active) state.contents.set(id, { error })
-        }).finally(() => {
-          loading.delete(id)
-          publish()
-        })
-        return read.done
-      }
-
-      function draft(id, text) {
-        if (!active || state.pending === id) return
-        state.drafts.set(id, String(text))
-        publish()
-      }
-
-      /** Approve or request changes on one exact revision, as its row showed it. */
-      async function decide(id, decision) {
-        if (!active || state.pending !== null) return
-        const row = state.list.find(item => item.id === id)
-        const version = row?.decision?.version
-        if (!Number.isSafeInteger(version)) return
-        const reason = state.drafts.get(id) ?? ''
-        if (decision !== 'approve' && (decision !== 'request-changes' || reason.trim() === '')) return
-        stopListing()
-        state.pending = id
-        state.pendingDecision = decision
-        state.errors.delete(id)
-        state.decided.delete(id)
-        publish()
-        try {
-          mutation = boundedAttentionRequest(`${base}/${encodeURIComponent(id)}/decision`, timeoutMs, {
-            method: 'POST',
-            body: reason.trim() === '' ? { decision, expectedVersion: version } : { decision, reason, expectedVersion: version },
-          })
-          const result = await mutation.result
-          if (!active) return
-          if (result?.revisionId !== id) throw new BoardError('request', 'Invalid decision.')
-          state.list = state.list.map(item => item.id === id ? { ...item, decision: result } : item)
-          state.decided.set(id, decision)
-          if (state.drafts.get(id) === reason) state.drafts.delete(id)
-        } catch (error) {
-          if (active) state.errors.set(id, error)
-        } finally {
-          mutation = null
-          state.pending = null
-          state.pendingDecision = null
-          publish()
-          // Also after an error: a stale row needs the newer decision; a lost answer may have saved.
-          await refresh()
-        }
-      }
-
-      /** Read one artifact's source once (M4.1); a failure can be retried by asking again. */
-      function loadArtifact(id) {
-        if (!active) return Promise.resolve()
-        const known = state.artifacts.get(id)
-        if (typeof known?.content === 'string') return Promise.resolve()
-        if (artifactLoads.has(id)) return artifactLoads.get(id).done
-        const read = boundedAttentionRequest(`${artifactBase}/${encodeURIComponent(id)}`, timeoutMs)
-        artifactLoads.set(id, read)
-        state.artifacts.set(id, { loading: true })
-        publish()
-        read.done = read.result.then((row) => {
-          if (!active) return
-          if (row?.id !== id || typeof row.content !== 'string') throw new BoardError('request', 'Invalid artifact.')
-          state.artifacts.set(id, { content: row.content })
-        }).catch((error) => {
-          if (active) state.artifacts.set(id, { error })
-        }).finally(() => {
-          artifactLoads.delete(id)
-          publish()
-        })
-        return read.done
-      }
-
-      function draftFeedback(id, text) {
-        if (!active || state.pendingFeedback === id) return
-        state.feedbackDrafts.set(id, String(text))
-        state.feedbackSent.delete(id)
-        publish()
-      }
-
-      /** Point the feedback draft of a revision at one of its artifacts, or ('') at the revision itself. */
-      function targetFeedback(id, artifactId) {
-        if (!active || state.pendingFeedback === id) return
-        if (artifactId === '' || artifactId === null || artifactId === undefined) state.feedbackTargets.delete(id)
-        else state.feedbackTargets.set(id, String(artifactId))
-        publish()
-      }
-
-      /** Save the feedback draft on exactly this revision (M4.1). */
-      async function sendFeedback(id) {
-        if (!active || state.pendingFeedback !== null) return
-        const row = state.list.find(item => item.id === id)
-        if (row === undefined) return
-        const text = state.feedbackDrafts.get(id) ?? ''
-        if (text.trim() === '') return
-        // The target is picked from this row's own artifacts; the Host refuses any other.
-        const artifactId = state.feedbackTargets.get(id) ?? ''
-        stopListing()
-        state.pendingFeedback = id
-        state.feedbackErrors.delete(id)
-        state.feedbackSent.delete(id)
-        publish()
-        try {
-          feedbackMutation = boundedAttentionRequest(`${base}/${encodeURIComponent(id)}/feedback`, timeoutMs, {
-            method: 'POST',
-            body: artifactId === '' ? { text } : { text, artifactId },
-          })
-          const result = await feedbackMutation.result
-          if (!active) return
-          const entry = result?.feedback
-          if (entry?.revisionId !== id || typeof entry.id !== 'string') throw new BoardError('request', 'Invalid feedback.')
-          state.list = state.list.map(item => item.id === id
-            ? { ...item, feedback: [...(Array.isArray(item.feedback) ? item.feedback : []).filter(other => other?.id !== entry.id), entry] }
-            : item)
-          state.feedbackSent.set(id, true)
-          if (state.feedbackDrafts.get(id) === text) state.feedbackDrafts.delete(id)
-        } catch (error) {
-          if (active) state.feedbackErrors.set(id, error)
-        } finally {
-          feedbackMutation = null
-          state.pendingFeedback = null
-          publish()
-          // Also after an error: a lost answer may have saved.
-          await refresh()
-        }
-      }
-
-      return { refresh, load, draft, decide, loadArtifact, draftFeedback, targetFeedback, sendFeedback, dispose: () => {
-        active = false
-        stopListing()
-        mutation?.cancel()
-        feedbackMutation?.cancel()
-        for (const read of loading.values()) read.cancel()
-        loading.clear()
-        for (const read of artifactLoads.values()) read.cancel()
-        artifactLoads.clear()
-      } }
-    }
-
-    /** The card handler for a project's revisions, or undefined while the list belongs to another project. */
-    function revisionsHandle(projectId, view, revisions) {
-      return projectId !== null && view?.project?.projectId === projectId && revisions?.state?.projectId === projectId
-        ? { state: revisions.state, controls: revisions.controls } : undefined
-    }
-
-    /** One task's revisions, grouped by type in board order (the list arrives sorted by version). */
-    function revisionGroups(list, taskId) {
-      const rows = (Array.isArray(list) ? list : []).filter(row => row?.taskId === taskId && REVISION_TYPES.includes(row.type))
-      return REVISION_TYPES.map(type => ({ type, rows: rows.filter(row => row.type === type) })).filter(group => group.rows.length > 0)
-    }
-
-    /** `approve`, `request-changes`, or `undecided` for a summary row. */
-    function decisionState(row) {
-      const current = row?.decision?.current?.decision
-      return current === 'approve' || current === 'request-changes' ? current : 'undecided'
-    }
-
-    /**
-     * A line diff of two texts (LCS over the lines between the common prefix
-     * and suffix). `null` when the middle is too large to compare.
-     * @param {string} before @param {string} after
-     * @returns {{ kind: 'same'|'add'|'del', text: string }[] | null}
-     */
-    function lineDiff(before, after) {
-      const a = String(before).split('\n')
-      const b = String(after).split('\n')
-      let start = 0
-      while (start < a.length && start < b.length && a[start] === b[start]) start += 1
-      let endA = a.length
-      let endB = b.length
-      while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
-        endA -= 1
-        endB -= 1
-      }
-      const n = endA - start
-      const m = endB - start
-      if (n * m > MAX_DIFF_CELLS) return null
-      const width = m + 1
-      const table = new Uint32Array((n + 1) * width)
-      for (let i = n - 1; i >= 0; i -= 1) {
-        for (let j = m - 1; j >= 0; j -= 1) {
-          table[i * width + j] = a[start + i] === b[start + j]
-            ? table[(i + 1) * width + j + 1] + 1
-            : Math.max(table[(i + 1) * width + j], table[i * width + j + 1])
-        }
-      }
-      const ops = a.slice(0, start).map(text => ({ kind: 'same', text }))
-      let i = 0
-      let j = 0
-      while (i < n && j < m) {
-        if (a[start + i] === b[start + j]) {
-          ops.push({ kind: 'same', text: a[start + i] })
-          i += 1
-          j += 1
-        } else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) {
-          ops.push({ kind: 'del', text: a[start + i] })
-          i += 1
-        } else {
-          ops.push({ kind: 'add', text: b[start + j] })
-          j += 1
-        }
-      }
-      for (; i < n; i += 1) ops.push({ kind: 'del', text: a[start + i] })
-      for (; j < m; j += 1) ops.push({ kind: 'add', text: b[start + j] })
-      for (const text of a.slice(endA)) ops.push({ kind: 'same', text })
-      return ops
-    }
-
-    /** POST a task action and adopt the returned view (the stream confirms it). */
-    function taskRequest(store, taskId, action, body, projectId) {
-      return mutate(store, projectId, `/tasks/${encodeURIComponent(taskId)}/${action}`, {
-        body: { projectId, ...body },
-      })
-    }
-
-    /**
-     * POST /tasks/:id/start. The answer is `{ sessionId, worktree?, branch?,
-     * kickoff }`, not a BoardView, so the store keeps its view (the stream
-     * brings the claim). Reports work like `taskRequest`.
-     * @param {any} store
-     * @param {string} taskId
-     * @param {{ mode: 'new' | 'current', sessionId?: string }} body
-     * @param {string | null} projectId
-     */
-    async function startRequest(store, taskId, body, projectId) {
-      if (store === null || projectId === null || projectId === '') throw new BoardError('missing-project', 'No project selected.')
-      report(store, true)
-      try {
-        return await request(`/tasks/${encodeURIComponent(taskId)}/start`, { method: 'POST', body: { projectId, ...body } })
-      } finally {
-        report(store, false)
-      }
-    }
-
-    /**
-     * `{ start: true }` from GET /capabilities, kept for the page load. Only a
-     * yes is cached: a no or a failure is asked again on the next mount.
-     */
-    let CAPABILITIES = null
-
-    /** @param {{ refresh?: boolean }} [options] @returns {Promise<{ start: boolean }>} */
-    async function loadCapabilities({ refresh = false } = {}) {
-      if (CAPABILITIES !== null && !refresh) return CAPABILITIES
-      let start = false
-      try {
-        const payload = await request('/capabilities')
-        start = payload?.start === true
-      } catch {
-        start = false
-      }
-      CAPABILITIES = start ? { start: true } : null
-      return { start }
-    }
-
-    const START_OPEN_ATTEMPTS = 5
-    const START_OPEN_DELAY_MS = 400
-    const sleep = (ms) => new Promise(resolve => globalThis.setTimeout(resolve, ms))
-
-    /**
-     * Open a session the Host just created: the client may not list it yet, so
-     * `{ ok: false }` is retried up to five attempts, 400 ms apart. Never rejects.
-     * Once `isCancelled()` is true no further attempt is made, and the answer is
-     * `{ ok: false, code: 'cancelled' }`, which callers do not report.
-     * @param {(sessionId: string) => Promise<{ ok: boolean, code?: string }>} openSession
-     * @param {string} sessionId
-     * @param {{ wait?: (ms: number) => Promise<unknown>, isCancelled?: () => boolean }} [options]
-     */
-    async function openWithRetry(openSession, sessionId, { wait = sleep, isCancelled = () => false } = {}) {
-      let result = { ok: false, code: 'open-failed' }
-      for (let attempt = 1; attempt <= START_OPEN_ATTEMPTS; attempt += 1) {
-        if (isCancelled()) return { ok: false, code: 'cancelled' }
-        try {
-          result = await openSession(sessionId)
-        } catch (error) {
-          result = { ok: false, code: String(error?.message ?? 'open-failed') }
-        }
-        if (result?.ok !== false || attempt === START_OPEN_ATTEMPTS) return result
-        await wait(START_OPEN_DELAY_MS)
-      }
-      return result
-    }
-
-    /** POST /reload: re-read the base branch now. */
-    function reloadProject(store, projectId) {
-      return mutate(store, projectId, '/reload', { body: { projectId } })
-    }
-
-    /** PUT /projects/:projectId/settings. */
-    function saveSettings(store, projectId, settings) {
-      return mutate(store, projectId, `/projects/${encodeURIComponent(projectId)}/settings`, {
-        method: 'PUT',
-        body: settings,
-      })
-    }
-
-    /** GET /projects. */
-    async function loadProjects() {
-      const payload = await request('/projects')
-      return (Array.isArray(payload?.projects) ? payload.projects : []).filter(project => (
-        project !== null && typeof project === 'object' && typeof project.projectId === 'string'
-      ))
-    }
-
-    /** What a surface with no Session and no picked project reads. */
-    const NO_STORE = Object.freeze({
-      key: 'none', sessionId: null, projectId: null, view: null,
-      loadError: new BoardError('missing-session', 'This tab needs a Session to resolve its project.'),
-      streamError: null, connected: false, reconnectDelayMs: null, attached: false,
-    })
-
-    /** The React seat over one store; attaches for the component's lifetime. */
-    function useBoard(store) {
-      const state = useSyncExternalStore(
-        (listener) => store === null ? () => {} : subscribeTo(store, listener),
-        () => store?.snapshot ?? NO_STORE,
-        () => store?.snapshot ?? NO_STORE,
-      )
-      useEffect(() => {
-        if (store === null) return undefined
-        attach(store)
-        return () => detach(store)
-      }, [store])
-      return state
-    }
-
     /* ── styles (theme tokens only, one <style> id) ───────────────────────── */
 
     const STYLE_ID = 'dsh-roadmap-board-style'
@@ -2795,7 +1717,7 @@ window.__ModuleLoader__.load({
 .rb-row{display:flex;align-items:center;gap:6px;min-width:0}
 .rb-wrap{flex-wrap:wrap;row-gap:4px}
 .rb-start{margin-top:6px;gap:8px}
-.rb-attention,.rb-attention-item,.rb-attention-form{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.rb-attention,.rb-attention-item{display:flex;flex-direction:column;gap:6px;align-items:stretch}
 .rb-attention-item{border-top:1px solid var(--dsw-alias-border-l1);padding-top:6px}
 .rb-attention-item .rb-btn{align-self:flex-start}
 .rb-attention-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -2807,7 +1729,7 @@ window.__ModuleLoader__.load({
 .rb-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:24px;padding:0 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:12px;white-space:nowrap}
 .rb-btn:hover:not(:disabled):not([aria-disabled=true]){background:var(--dsw-alias-interactive-bg-hover)}
 .rb-btn:disabled{cursor:not-allowed;opacity:.45}
-.rb-btn:focus-visible,.rb-milestone-head:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
+.rb-btn:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
 .rb-btn-primary{background:var(--dsw-alias-button-primary-fill);border-color:transparent;color:var(--dsw-alias-label-primary-foreground);padding:0 10px}
 .rb-btn-primary:hover:not(:disabled):not([aria-disabled=true]){background:var(--dsw-alias-button-primary-hover)}
 .rb-btn-link{height:auto;padding:0;border:0;background:transparent;color:var(--dsw-alias-link);max-width:100%;overflow:hidden;text-overflow:ellipsis;justify-content:flex-start}
@@ -2833,16 +1755,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-st-dropped{color:var(--dsw-alias-label-tertiary)}
 .rb-dropped{margin:8px 12px;flex:none}.rb-dropped-list{margin:6px 0 0;padding-left:18px;max-height:200px;overflow:auto}.rb-dropped-open .rb-kb-glyph{transform:rotate(90deg)}.rb-kb-flag-dropped{color:var(--dsw-alias-state-warn-primary)}
 .rb-dot{display:inline-block;width:6px;height:6px;border-radius:999px;flex:none;background:currentColor}
-.rb-counts{display:inline-flex;gap:6px;flex-wrap:wrap;font-size:11px}
-.rb-count{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
 .rb-chip{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-tertiary);font-size:10px;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .rb-chip-done{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-secondary)}
-.rb-milestone{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
-.rb-milestone-head{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:8px 10px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.rb-milestone-head:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.rb-milestone-body{display:flex;flex-direction:column;gap:8px;padding:0 10px 10px}
-.rb-caret{display:inline-block;width:10px;flex:none;color:var(--dsw-alias-label-secondary)}
-.rb-caret-open{transform:rotate(90deg)}
 .rb-task{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);padding:8px 9px}
 .rb-task-review{border-color:var(--dsw-alias-state-warn-secondary)}
 .rb-task-head{display:flex;align-items:flex-start;gap:6px}
@@ -2901,7 +1815,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-criteria{flex-direction:column;gap:1px}
 .rb-criteria-lines{display:flex;flex-direction:column;min-width:0;color:var(--dsw-alias-label-primary)}
 .rb-criteria-line{white-space:pre-wrap}
-.rb-feedback-entry{padding:0 10px 8px}
 .rb-feedback,.rb-feedback-form,.rb-feedback-draft,.rb-feedback-error{display:flex;flex-direction:column;gap:6px;align-items:stretch}
 .rb-feedback-item{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:6px}
 .rb-feedback-item .rb-btn,.rb-feedback-error .rb-btn{align-self:flex-start}
@@ -2910,13 +1823,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-feedback-markdown{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);padding:6px}
 .rb-revisions{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin-top:4px}
 .rb-revisions>.rb-btn-link{align-self:flex-start}
-.rb-revision-group{display:flex;flex-direction:column;gap:6px}
 .rb-revision-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .rb-revision{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);padding:6px 8px}
-.rb-revision-open{display:flex;flex-direction:column;gap:6px;margin-top:6px}
-.rb-revision-open .rb-btn{align-self:flex-start}
 .rb-revision-body{max-height:320px;padding:6px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
-.rb-compare{display:flex;flex-direction:column;gap:6px}
 .rb-qa-results{margin:6px 0 0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:6px}
 .rb-qa-result{display:flex;flex-direction:column;gap:4px}
 .rb-qa-criterion{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -2924,14 +1833,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-qa-evidence{display:flex;flex-direction:column;gap:4px;margin-top:4px}
 .rb-qa-image{display:block;max-width:100%;height:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base)}
 .rb-qa-stale{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
+.rb-qa-banner{display:flex;flex-direction:column;gap:4px;margin:6px 0;padding:6px 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}
 .rb-qa-superseded{color:var(--dsw-alias-state-warn-primary)}
 .rb-qa-old{opacity:.92}
-.rb-diff{list-style:none;margin:0;padding:4px 0;max-height:360px;overflow:auto;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
-.rb-diff-line{display:grid;grid-template-columns:16px 1fr;padding:0 6px;white-space:pre-wrap}
-.rb-diff-mark{user-select:none;color:var(--dsw-alias-label-tertiary)}
 .rb-diff-add{color:var(--dsw-alias-state-success-primary);background:var(--dsw-alias-fill-l1)}
-.rb-diff-del{color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-fill-l1);text-decoration:line-through}
-.rb-diff-add .rb-diff-mark,.rb-diff-del .rb-diff-mark{color:inherit}
+.rb-diff-del{color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-fill-l1)}
 .rb-kb{position:relative;box-sizing:border-box;display:flex;flex-direction:column;flex:1 1 auto;height:100%;min-height:0;min-width:0;overflow:hidden;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);overflow-wrap:anywhere}
 .rb-kb-head{display:flex;flex-direction:column;gap:8px;padding:12px 16px;padding-top:calc(12px + var(--dsh-frame-top-clearance, 0px));border-bottom:1px solid var(--dsw-alias-border-l1)}
 .rb-kb-top{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
@@ -2944,6 +1850,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-toolglyph{display:inline-flex}
 .rb-kb-badge{position:absolute;top:-6px;right:-6px;box-sizing:border-box;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-on-color);font-size:10px;font-weight:700;line-height:16px;text-align:center}
 .rb-kb-pop{position:absolute;top:calc(100% + 6px);right:0;z-index:6;box-sizing:border-box;width:min(360px,100%);max-height:min(320px,60vh);overflow:auto;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px;border-radius:var(--dsw-radius-md);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-overlay);box-shadow:0 8px 24px var(--dsw-alias-bg-mask-1)}
+.rb-kb-settings-pop{width:min(380px,100%);max-height:min(420px,70vh);align-items:stretch}
+.rb-kb-settings-pop .rb-card{border:0;padding:0;background:transparent}
 .rb-kb-noresults{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .rb-kb-project{max-width:240px}
 .rb-kb-title{margin:0;font-size:15px;font-weight:600;line-height:1.3;min-width:0;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2954,7 +1862,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-search{display:flex;align-items:center;gap:6px;box-sizing:border-box;height:28px;padding:0 8px;flex:1 1 200px;max-width:300px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-tertiary)}
 .rb-kb-search:focus-within{border-color:var(--dsw-alias-border-selected);outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
 .rb-kb-search input{flex:1 1 auto;min-width:0;border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;outline:none}
-.rb-kb-chips{display:flex;gap:4px;flex-wrap:wrap}
+.rb-kb-chips{display:flex;flex-direction:column;gap:6px;width:100%}
+.rb-kb-msrow{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%}
+.rb-kb-inbox{height:24px;font-size:11px;padding:0 7px}
 .rb-kb-chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}
 .rb-kb-chip:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .rb-kb-chip[aria-pressed=false]{background:transparent;color:var(--dsw-alias-label-tertiary);text-decoration:line-through}
@@ -3004,8 +1914,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-avatar{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;flex:none;font-size:9px;font-weight:700;letter-spacing:.02em;background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-on-color)}
 .rb-kb-flags{display:flex;flex-wrap:wrap;gap:4px}
 .rb-kb-flag{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:999px;border:1px solid currentColor;font-size:11px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.rb-kb-flag-question{color:var(--dsw-alias-state-business-primary)}
-.rb-kb-flag-revision{color:var(--dsw-alias-state-warn-primary)}
 .rb-kb-flag-blocked{color:var(--dsw-alias-state-error-primary)}
 .rb-kb-flag-waiting{color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l2)}
 .rb-kb-input{display:inline-flex;align-items:center;gap:4px;color:var(--dsw-alias-state-warn-primary);border-color:currentColor;font-weight:600}
@@ -3021,7 +1929,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-agents-dialog::backdrop{background:var(--dsw-alias-bg-mask-1)}
 .rb-kb-drawerbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .rb-kb-sidebar{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:clip}
-.rb-kb-sidebar-tools{flex:none;display:flex;justify-content:flex-end;padding:4px 10px}
 .rb-kb-compact{width:100%;height:auto;overflow:clip auto;overscroll-behavior-x:contain}
 .rb-kb-compact .rb-kb-head{padding:8px 10px}
 .rb-kb-sidebar .rb-btn,.rb-kb-compact .rb-select,.rb-kb-compact .rb-kb-search,.rb-kb-compact .rb-kb-chip,.rb-kb-compact .rb-kb-expand{min-height:32px}
@@ -3035,7 +1942,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-sidebar{position:relative}
 .rb-kb-sidebar .rb-kb-compact{position:static}
 .rb-kb-compact .rb-kb-expand{writing-mode:horizontal-tb;padding:6px 10px}
-.rb-kb-compact:focus-visible,.rb-kb-compact .rb-kb-col:focus,.rb-kb-compact button:focus-visible,.rb-kb-sidebar-tools button:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:-2px}
+.rb-kb-compact:focus-visible,.rb-kb-compact .rb-kb-col:focus,.rb-kb-compact button:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:-2px}
 .rb-kb-chatopen:not(.rb-kb-compact)>:not(.rb-kb-chat):not(dialog){margin-right:min(440px,48%)}
 .rb-kb-chat{position:absolute;top:0;right:0;bottom:0;z-index:4;box-sizing:border-box;width:min(440px,48%);display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--dsw-alias-bg-base);border-left:1px solid var(--dsw-alias-border-l2)}
 .rb-kb-chathead{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
@@ -3110,16 +2017,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
     function StatusBadge({ status, t }) {
       const known = ['todo', 'in_progress', 'blocked', 'review', 'done', 'dropped'].includes(status) ? status : 'todo'
       return h('span', { className: `rb-badge rb-st-${known}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`status.${known}`))
-    }
-
-    /** in_progress / review / blocked counts next to a milestone bar. */
-    function Counts({ tasks, t }) {
-      const counts = statusCounts(tasks)
-      return h('span', { className: 'rb-counts' }, ['in_progress', 'review', 'blocked'].map(status => h('span', {
-        key: status, className: `rb-count rb-st-${status}`, title: t(`status.${status}`),
-      },
-      h('span', { className: 'rb-dot', 'aria-hidden': 'true' }),
-      h('span', { 'aria-label': t(`status.${status}`) }, String(counts[status])))))
     }
 
     /** The user's copy for a failure code; the Host's message is the tooltip. */
@@ -3223,13 +2120,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** What Approve or Merge will do; confirming is the human's consent to the deletions (spec §1). */
-    function IntegrationConfirmation({ task, project, mode, busy, t, onConfirm, onCancel }) {
+    function IntegrationConfirmation({ task, project, mode, busy, qa, t, onConfirm, onCancel }) {
       const branch = String(task.target?.branch ?? '')
       const worktree = typeof task.target?.worktree === 'string' && task.target.worktree !== '' ? task.target.worktree : null
       const command = typeof project?.verifyCommand === 'string' ? project.verifyCommand : ''
       const base = String(project?.baseBranch ?? 'main')
+      // Opening rereads QA once so the HEAD comparison is current; the loaded report stays on screen meanwhile.
+      useEffect(() => { void qa?.controls?.refresh?.() }, [])
       return h('div', { className: 'rb-card rb-integrate-confirm', role: 'group', 'aria-label': t(mode === 'approve' ? 'integrate.confirmTitle' : 'integrate.mergeTitle') },
         h('h4', { className: 'rb-section-title' }, t(mode === 'approve' ? 'integrate.confirmTitle' : 'integrate.mergeTitle')),
+        qa ? h(QaMergeBanner, { qa, t }) : null,
         h('ul', { className: 'rb-integrate-steps' },
           h('li', null, t('integrate.rebaseAndMerge', { branch, base })),
           h('li', null, command === '' ? t('integrate.confirmNoCheck') : t('integrate.confirmCheck', { command })),
@@ -3266,7 +2166,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** Review block: the agent's summary, Approve, and a feedback box. */
-    function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating }) {
+    function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating, qa }) {
       const [feedback, setFeedback] = useState('')
       const [busy, setBusy] = useState(null)
       const [notice, setNotice] = useState(null)
@@ -3304,7 +2204,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
             ? h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => approve({ merge: false }) }, t('integrate.approveWithoutMerge')) : null,
           notice === null || (notice === t('integrate.started') && integrating?.taskId !== task.id)
             ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
-        confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'approve', busy: locked, t, onConfirm: () => approve({ confirmation: confirming.task.integrationToken }), onCancel: () => setConfirming(false) }) : null,
+        confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'approve', busy: locked, qa, t, onConfirm: () => approve({ confirmation: confirming.task.integrationToken }), onCancel: () => setConfirming(false) }) : null,
         h('label', { className: 'rb-label' }, t('review.feedbackLabel'),
           h('textarea', {
             className: 'rb-input', rows: 3, value: feedback, placeholder: t('review.empty'), disabled: locked,
@@ -3319,7 +2219,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** Merge for a done task whose branch never reached the base branch. */
-    function MergeBox({ task, project, integrating, disabled, onMerge, t }) {
+    function MergeBox({ task, project, integrating, disabled, onMerge, qa, t }) {
       const [confirming, setConfirming] = useState(false)
       const [busy, setBusy] = useState(false)
       const locked = disabled === true || busy || (integrating !== null && integrating !== undefined)
@@ -3333,286 +2233,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('span', { className: 'rb-caption' }, t('integrate.mergeHint', { base: String(project?.baseBranch ?? 'main') })),
           h('span', { className: 'rb-grow' }),
           confirming ? null : h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => setConfirming({ task, project }) }, t('integrate.merge'))),
-        confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'merge', busy: locked, t, onConfirm: merge, onCancel: () => setConfirming(false) }) : null)
-    }
-
-    /** Undecided / Approved / Changes requested, as a badge. */
-    function DecisionBadge({ row, t }) {
-      const known = decisionState(row)
-      const tone = known === 'approve' ? 'done' : known === 'request-changes' ? 'review' : 'todo'
-      return h('span', { className: `rb-badge rb-st-${tone}` }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t(`revision.status.${known}`))
-    }
-
-    /** The type label and version, e.g. `Spec v1`. */
-    const revisionLabel = (row, t) => t('revision.label', { type: t(`revision.type.${row.type}`), version: row.version })
-
-    /** A loaded revision body, its loading state, or its load error. */
-    function RevisionBody({ entry, t }) {
-      if (entry === undefined || entry.loading === true) return h('p', { className: 'rb-caption', role: 'status' }, t('revision.loading'))
-      if (entry.error !== undefined) return h(ErrorLine, { error: entry.error, t })
-      return h('pre', { className: 'rb-pre rb-revision-body' }, entry.content)
-    }
-
-    /** `HTML mockup` / `Mermaid diagram`; an unknown kind shows as stored. */
-    const artifactKind = (kind, t) => (kind === 'html' || kind === 'mermaid' ? t(`artifact.kind.${kind}`) : String(kind ?? ''))
-
-    /** M4.1: the artifacts and feedback a summary row lists (never another revision's). */
-    const artifactsOf = row => (Array.isArray(row?.artifacts) ? row.artifacts.filter(item => typeof item?.id === 'string') : [])
-    const feedbackOf = row => (Array.isArray(row?.feedback) ? row.feedback.filter(item => typeof item?.id === 'string') : [])
-
-    /** One artifact of a revision: kind, title, full ID, author and time; opened, its source as plain text. */
-    function ArtifactItemView({ artifact, open, onToggle, state, t }) {
-      const title = typeof artifact.title === 'string' ? artifact.title : ''
-      const author = typeof artifact.author === 'string' ? artifact.author : ''
-      const at = Number.isFinite(artifact.at) ? artifact.at : null
-      const entry = state.artifacts?.get(artifact.id)
-      return h('li', { className: 'rb-revision rb-artifact', 'data-artifact-id': artifact.id },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('span', { className: 'rb-chip' }, artifactKind(artifact.kind, t)),
-          h('span', { className: 'rb-task-title' }, title),
-          h('span', { className: 'rb-grow' }),
-          h('button', {
-            type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open,
-            'aria-label': open ? t('artifact.hideSource', { title }) : t('artifact.showSource', { title }),
-            onClick: onToggle,
-          }, open ? t('artifact.hideShort') : t('artifact.showShort'))),
-        h('div', { className: 'rb-task-meta' },
-          h('span', { className: 'rb-mono', title: t('artifact.id') }, artifact.id),
-          author === '' ? null : h('span', { className: 'rb-mono rb-caption', title: author }, t('revision.author', { author: shortSession(author) })),
-          at === null ? null : h('span', { className: 'rb-caption', title: new Date(at).toISOString?.() ?? '' }, clockTime(at))),
-        open ? h(RevisionBody, { entry, t }) : null)
-    }
-
-    function ArtifactItem({ artifact, state, controls, t }) {
-      const [open, setOpen] = useState(false)
-      return h(ArtifactItemView, {
-        artifact, open, state, t,
-        onToggle: () => {
-          if (!open) void controls?.loadArtifact?.(artifact.id)
-          setOpen(value => !value)
-        },
-      })
-    }
-
-    /**
-     * M4.1: a revision's artifacts and its feedback (newest first), with the
-     * feedback form. Everything here belongs to this revision only.
-     */
-    function RevisionAttachments({ row, label, state, controls, t }) {
-      const artifacts = artifactsOf(row)
-      const feedback = [...feedbackOf(row)].reverse()
-      const titleOf = id => {
-        const artifact = artifacts.find(item => item.id === id)
-        return artifact === undefined ? String(id).slice(0, 8) : artifact.title
-      }
-      const pending = state.pendingFeedback === row.id
-      const locked = state.pendingFeedback !== null
-      const draft = state.feedbackDrafts?.get(row.id) ?? ''
-      const target = state.feedbackTargets?.get(row.id) ?? ''
-      return h('div', { className: 'rb-revision-open' },
-        h('h5', { className: 'rb-section-title' }, t('artifact.section')),
-        artifacts.length === 0
-          ? h('p', { className: 'rb-caption' }, t('artifact.none'))
-          : h('ul', { className: 'rb-revision-list', 'aria-label': t('artifact.listLabel', { label }) },
-              artifacts.map(artifact => h(ArtifactItem, { key: artifact.id, artifact, state, controls, t }))),
-        h('h5', { className: 'rb-section-title' }, t('revisionFeedback.section')),
-        feedback.length === 0
-          ? h('p', { className: 'rb-caption' }, t('revisionFeedback.none'))
-          : h('ul', { className: 'rb-timeline', 'aria-label': t('revisionFeedback.listLabel', { label }) }, feedback.map(entry => h('li', {
-              key: entry.id, className: 'rb-timeline-row', 'data-feedback-id': entry.id,
-            },
-              h('span', { className: 'rb-mono rb-caption', title: Number.isFinite(entry.at) ? new Date(entry.at).toISOString() : '' }, clockTime(entry.at)),
-              h('span', null, entry.actor === 'human' ? t('actor.human') : String(entry.actor ?? '')),
-              h('span', { className: 'rb-caption' }, typeof entry.artifactId === 'string' ? t('revisionFeedback.about', { title: titleOf(entry.artifactId) }) : ''),
-              h('span', { className: 'rb-timeline-text' }, String(entry.text ?? ''))))),
-        h('form', { className: 'rb-attention-form', onSubmit: (event) => {
-          event?.preventDefault?.()
-          void controls?.sendFeedback?.(row.id)
-        } },
-          artifacts.length === 0 ? null : h('label', { className: 'rb-label' }, t('revisionFeedback.target'),
-            h('select', {
-              className: 'rb-select', value: target, disabled: pending,
-              onChange: (event) => controls?.targetFeedback?.(row.id, String(event.target.value ?? '')),
-            },
-              h('option', { value: '' }, t('revisionFeedback.targetRevision', { label })),
-              artifacts.map(artifact => h('option', { key: artifact.id, value: artifact.id }, `${artifactKind(artifact.kind, t)} · ${artifact.title}`)))),
-          h('textarea', {
-            className: 'rb-input', rows: 2, value: draft, disabled: pending, placeholder: t('revisionFeedback.placeholder'),
-            'aria-label': t('revisionFeedback.label', { label }),
-            onChange: (event) => controls?.draftFeedback?.(row.id, String(event.target.value ?? '')),
-          }),
-          h('div', { className: 'rb-row rb-wrap' },
-            h('button', { type: 'submit', className: 'rb-btn', disabled: locked || draft.trim() === '' },
-              pending ? t('revisionFeedback.sending') : t('revisionFeedback.send', { label })))),
-        h('p', { className: 'rb-caption', role: 'status' }, state.feedbackSent?.get(row.id) === true ? t('revisionFeedback.sent', { label }) : ''),
-        h(ErrorLine, { error: state.feedbackErrors?.get(row.id) ?? null, t }))
-    }
-
-    /**
-     * One revision: label, decision, full ID, author and time; opened, its
-     * content, artifacts and feedback (M4.1), decision history (newest first)
-     * and the decision form.
-     */
-    function RevisionRowView({ row, expanded, onToggle, state, controls, t }) {
-      const pending = state.pending === row.id
-      // Without decision storage there is no version to decide against.
-      const decidable = Number.isSafeInteger(row.decision?.version)
-      const locked = state.pending !== null || !decidable
-      const draft = state.drafts.get(row.id) ?? ''
-      const label = revisionLabel(row, t)
-      const history = Array.isArray(row.decision?.history) ? [...row.decision.history].reverse() : []
-      const decided = state.decided.get(row.id)
-      const author = typeof row.author === 'string' ? row.author : ''
-      const at = Number.isFinite(row.at) ? row.at : null
-      const artifactCount = artifactsOf(row).length
-      const feedbackCount = feedbackOf(row).length
-      return h('li', { className: 'rb-revision', 'data-revision-id': row.id },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('span', { className: 'rb-task-title' }, label),
-          h(DecisionBadge, { row, t }),
-          h('span', { className: 'rb-grow' }),
-          h('button', {
-            type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': expanded,
-            'aria-label': expanded ? t('revision.hide', { label }) : t('revision.show', { label }),
-            onClick: onToggle,
-          }, expanded ? t('revision.hideShort') : t('revision.showShort'))),
-        h('div', { className: 'rb-task-meta' },
-          h('span', { className: 'rb-mono', title: t('revision.id') }, row.id),
-          author === '' ? null : h('span', { className: 'rb-mono rb-caption', title: author }, t('revision.author', { author: shortSession(author) })),
-          at === null ? null : h('span', { className: 'rb-caption', title: new Date(at).toISOString?.() ?? '' }, clockTime(at)),
-          artifactCount === 0 ? null : h('span', { className: 'rb-chip' }, t('artifact.count', { count: artifactCount })),
-          feedbackCount === 0 ? null : h('span', { className: 'rb-chip' }, t('revisionFeedback.count', { count: feedbackCount }))),
-        expanded ? h('div', { className: 'rb-revision-open' },
-          h(RevisionBody, { entry: state.contents.get(row.id), t }),
-          h(RevisionAttachments, { row, label, state, controls, t }),
-          h('h5', { className: 'rb-section-title' }, t('revision.history')),
-          history.length === 0
-            ? h('p', { className: 'rb-caption' }, t('revision.noDecision'))
-            : h('ul', { className: 'rb-timeline' }, history.map(entry => h('li', { key: `d-${entry.version}`, className: 'rb-timeline-row' },
-                h('span', { className: 'rb-mono rb-caption', title: Number.isFinite(entry.at) ? new Date(entry.at).toISOString() : '' }, clockTime(entry.at)),
-                h('span', null, `${t('actor.human')} · ${t(`revision.status.${entry.decision === 'approve' ? 'approve' : 'request-changes'}`)}`),
-                h('span'),
-                h('span', { className: 'rb-timeline-text' }, typeof entry.reason === 'string' && entry.reason !== '' ? entry.reason : t('revision.noReason'))))),
-          h('form', { className: 'rb-attention-form', onSubmit: (event) => {
-            event?.preventDefault?.()
-            void controls?.decide(row.id, 'request-changes')
-          } },
-            h('textarea', {
-              className: 'rb-input', rows: 2, value: draft, disabled: pending, placeholder: t('revision.reasonHint'),
-              'aria-label': t('revision.reasonLabel', { label }),
-              onChange: (event) => controls?.draft(row.id, String(event.target.value ?? '')),
-            }),
-            h('div', { className: 'rb-row rb-wrap' },
-              h('button', {
-                type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked,
-                onClick: () => { void controls?.decide(row.id, 'approve') },
-              }, pending && state.pendingDecision === 'approve' ? t('revision.deciding') : t('revision.approve', { label })),
-              h('button', { type: 'submit', className: 'rb-btn', disabled: locked || draft.trim() === '' },
-                pending && state.pendingDecision === 'request-changes' ? t('revision.deciding') : t('revision.requestChanges', { label })))),
-          h('p', { className: 'rb-caption', role: 'status' }, decided === undefined ? '' : t(`revision.decided.${decided}`, { label })),
-          h(ErrorLine, { error: state.errors.get(row.id) ?? null, t })) : null)
-    }
-
-    function RevisionRow({ row, state, controls, t }) {
-      const [expanded, setExpanded] = useState(false)
-      return h(RevisionRowView, {
-        row, expanded, state, controls, t,
-        onToggle: () => {
-          if (!expanded) void controls?.load(row.id)
-          setExpanded(value => !value)
-        },
-      })
-    }
-
-    /** Revisions never change, so a diff is cached by its two IDs (a few recent pairs). */
-    const DIFF_CACHE = new Map()
-    function cachedDiff(from, to, before, after) {
-      const key = `${from.id}>${to.id}`
-      const hit = DIFF_CACHE.get(key)
-      if (hit !== undefined && hit.before === before && hit.after === after) return hit.ops
-      const ops = lineDiff(before, after)
-      DIFF_CACHE.set(key, { before, after, ops })
-      if (DIFF_CACHE.size > 8) DIFF_CACHE.delete(DIFF_CACHE.keys().next().value)
-      return ops
-    }
-
-    /** The changes from one revision to another of the same type. */
-    function DiffView({ from, to, state, t }) {
-      const before = state.contents.get(from.id)
-      const after = state.contents.get(to.id)
-      if (typeof before?.content !== 'string' || typeof after?.content !== 'string') {
-        const failed = before?.error ?? after?.error
-        return failed === undefined ? h('p', { className: 'rb-caption', role: 'status' }, t('revision.loading')) : h(ErrorLine, { error: failed, t })
-      }
-      const ops = cachedDiff(from, to, before.content, after.content)
-      if (ops === null) return h('p', { className: 'rb-notice' }, t('revision.diffTooLarge'))
-      const added = ops.filter(op => op.kind === 'add').length
-      const removed = ops.filter(op => op.kind === 'del').length
-      const mark = { add: '+', del: '−', same: ' ' }
-      return h('div', { className: 'rb-diff-wrap' },
-        h('p', { className: 'rb-caption', role: 'status' }, added === 0 && removed === 0
-          ? t('revision.diffSame') : t('revision.diffSummary', { added, removed })),
-        h('ol', { className: 'rb-diff', 'aria-label': t('revision.diffLabel', { from: revisionLabel(from, t), to: revisionLabel(to, t) }) },
-          ops.map((op, position) => h('li', { key: `l-${position}`, className: `rb-diff-line rb-diff-${op.kind}` },
-            h('span', { className: 'rb-diff-mark', 'aria-label': t(`revision.diff.${op.kind}`) }, mark[op.kind]),
-            h('span', null, op.text === '' ? ' ' : op.text)))))
-    }
-
-    /** Pick two revisions of one type and show what changed. */
-    function CompareView({ rows, fromId, toId, open, onPick, onToggle, state, t }) {
-      const from = rows.find(row => row.id === fromId) ?? rows.at(-2)
-      const to = rows.find(row => row.id === toId) ?? rows.at(-1)
-      const select = (which, value) => h('label', { className: 'rb-label' }, t(`revision.compare.${which}`),
-        h('select', {
-          className: 'rb-select', value: value.id,
-          onChange: (event) => onPick(which, String(event.target.value ?? '')),
-        }, rows.map(row => h('option', { key: row.id, value: row.id }, `${revisionLabel(row, t)} · ${row.id.slice(0, 8)}`))))
-      return h('div', { className: 'rb-compare' },
-        h('div', { className: 'rb-row rb-wrap', style: { alignItems: 'flex-end' } },
-          select('from', from),
-          select('to', to),
-          h('button', { type: 'button', className: 'rb-btn', 'aria-expanded': open, onClick: () => onToggle(from, to) },
-            open ? t('revision.compare.hide') : t('revision.compare.show'))),
-        open ? (from.id === to.id
-          ? h('p', { className: 'rb-caption' }, t('revision.compare.same'))
-          : h(DiffView, { from, to, state, t })) : null)
-    }
-
-    function CompareBox({ rows, state, controls, t }) {
-      const [pick, setPick] = useState({ from: null, to: null, open: false })
-      return h(CompareView, {
-        rows, state, t, fromId: pick.from, toId: pick.to, open: pick.open,
-        onPick: (which, id) => {
-          void controls?.load(id)
-          setPick(current => ({ ...current, [which]: id }))
-        },
-        onToggle: (from, to) => {
-          if (!pick.open) {
-            void controls?.load(from.id)
-            void controls?.load(to.id)
-          }
-          setPick(current => ({ ...current, from: from.id, to: to.id, open: !current.open }))
-        },
-      })
-    }
-
-    /** A task's revisions of every type: collapsed to a count until opened. */
-    function RevisionSectionView({ groups, open, onToggle, state, controls, t }) {
-      const count = groups.reduce((sum, group) => sum + group.rows.length, 0)
-      const waiting = groups.reduce((sum, group) => sum + group.rows.filter(row => decisionState(row) === 'undecided').length, 0)
-      return h('div', { className: 'rb-revisions' },
-        h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': open, onClick: onToggle },
-          open ? t('revision.sectionHide', { count, waiting }) : t('revision.sectionShow', { count, waiting })),
-        open ? groups.map(group => h('section', { key: group.type, className: 'rb-revision-group', 'aria-label': t(`revision.type.${group.type}`) },
-          h('h4', { className: 'rb-section-title' }, t(`revision.type.${group.type}`)),
-          h('ul', { className: 'rb-revision-list' }, group.rows.map(row => h(RevisionRow, { key: row.id, row, state, controls, t }))),
-          group.rows.length >= 2 ? h(CompareBox, { rows: group.rows, state, controls, t }) : null)) : null,
-        open ? h(ErrorLine, { error: state.loadError, t }) : null)
-    }
-
-    function RevisionSection({ groups, state, controls, t }) {
-      const [open, setOpen] = useState(false)
-      return h(RevisionSectionView, { groups, open, state, controls, t, onToggle: () => setOpen(value => !value) })
+        confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'merge', busy: locked, qa, t, onConfirm: merge, onCancel: () => setConfirming(false) }) : null)
     }
 
     /** Bounds for a rendered agent tree (a damaged payload must not hang the card). */
@@ -3685,7 +2306,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** One task: ID, title, badge, claim facts, dependencies, text, timeline. */
-    function TaskCard({ task, milestoneId, index, now, disabled, handlers, t, expanded }) {
+    function TaskCard({ task, milestoneId, index, now, disabled, handlers, t, expanded, qa }) {
+      const taskQa = qa ?? handlers?.qaReports
       // The Kanban drawer opens a card with its description and timeline shown.
       const [showDescription, setShowDescription] = useState(expanded === true)
       const [showTimeline, setShowTimeline] = useState(expanded === true)
@@ -3801,7 +2423,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       children.push(status)
 
       if (task.status === 'done' && task.mergeable === true && typeof handlers?.merge === 'function') {
-        children.push(h(MergeBox, { key: 'merge', task, project: handlers.project, integrating: handlers.integrating ?? null, disabled, onMerge: handlers.merge, t }))
+        children.push(h(MergeBox, { key: 'merge', task, project: handlers.project, integrating: handlers.integrating ?? null, disabled, onMerge: handlers.merge, qa: taskQa, t }))
       }
 
       children.push(h('div', { key: 'timeline', style: { marginTop: '4px' } },
@@ -3819,14 +2441,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
                 }))))
           : null))
 
-      const revisions = handlers?.revisions
-      const groups = revisions === undefined ? [] : revisionGroups(revisions.state.list, task.id)
-      if (groups.length > 0) children.push(h(RevisionSection, { key: 'revisions', groups, state: revisions.state, controls: revisions.controls, t }))
-      children.push(...qaCardChildren(handlers, task, t)) // M5.1: client/650-qa-reports.js
+      children.push(...qaCardChildren({ ...handlers, qaReports: taskQa }, task, t)) // M5.1: client/650-qa-reports.js
 
       if (task.status === 'review') {
         children.push(h(ReviewBox, {
-          key: 'review', task, disabled, t, project: handlers.project, integrating: handlers.integrating,
+          key: 'review', task, disabled, t, project: handlers.project, integrating: handlers.integrating, qa: taskQa,
           onApprove: handlers.approve,
           onFeedback: (id, text) => handlers.feedback(id, text),
         }))
@@ -3836,47 +2455,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         className: `rb-task${task.status === 'review' ? ' rb-task-review' : ''}`,
         'aria-label': `${task.id}: ${title}`,
       }, children)
-    }
-
-    /** An expandable milestone row. */
-    function MilestoneRow({ milestone, index, now, open, disabled, onToggle, handlers, feedbackCount, inboxOpen, onToggleInbox, inbox, t }) {
-      const tasks = Array.isArray(milestone.tasks) ? milestone.tasks : []
-      const done = Number(milestone.progress?.done ?? statusCounts(tasks).done)
-      const total = Number(milestone.progress?.total ?? tasks.length)
-      const label = open ? t('milestones.collapse', { id: milestone.id }) : t('milestones.expand', { id: milestone.id })
-      const bodyId = `rb-milestone-${String(milestone.id).replace(/[^\w-]/g, '_')}`
-      return h('section', { className: 'rb-milestone' },
-        h('button', {
-          type: 'button', className: 'rb-milestone-head', 'aria-expanded': open, 'aria-controls': bodyId,
-          'aria-label': label, title: label, onClick: () => onToggle(milestone.id),
-        },
-        h('span', { className: `rb-caret${open ? ' rb-caret-open' : ''}`, 'aria-hidden': 'true' }, '▸'),
-        h('span', { className: 'rb-grow' },
-          h('span', { className: 'rb-row rb-wrap' },
-            h('span', { className: 'rb-mono rb-caption' }, String(milestone.id)),
-            h('span', { className: 'rb-task-title' }, String(milestone.title ?? ''))),
-          h('span', { className: 'rb-row', style: { marginTop: '4px' } },
-            h(ProgressBar, { done, total, small: true, label: t('milestones.progress', { done, total }) }),
-            h('span', { className: 'rb-caption' }, t('milestones.progress', { done, total })),
-            h(Counts, { tasks, t }))),
-        h('span', { className: 'rb-caption' }, t('milestones.tasks', { count: tasks.length }))),
-        // Every milestone, 100% ones included, has its inbox entry point and pending count.
-        h('div', { className: 'rb-row rb-feedback-entry' },
-          h('button', {
-            type: 'button', className: 'rb-btn', 'aria-expanded': inboxOpen === true,
-            onClick: () => onToggleInbox?.(milestone.id),
-          },
-          t('feedback.entry'),
-          typeof feedbackCount === 'number'
-            ? h('span', { className: 'rb-caption' }, t('feedback.pendingCount', { count: feedbackCount }))
-            : null)),
-        inboxOpen === true && inbox !== null && inbox !== undefined ? h('div', { className: 'rb-milestone-body' }, inbox) : null,
-        open
-          ? h('div', { className: 'rb-milestone-body', id: bodyId },
-              tasks.length === 0
-                ? h('p', { className: 'rb-notice' }, t('milestones.noTasks'))
-                : tasks.map(task => h(TaskCard, { key: task.id, task, milestoneId: String(milestone.id), index, now, disabled, handlers, t })))
-          : null)
     }
 
     /** ROADMAP.md validation errors (code, message, line). */
@@ -3893,91 +2471,20 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('span', null, ` — ${String(error?.message ?? '')}`)))))
     }
 
-    /** Ledger state for task IDs ROADMAP.md no longer lists (`orphan-state`). */
-    /** BoardView does not change when just a question or acknowledgment is saved. */
-    const ATTENTION_REFRESH_MS = 5_000
-
-    /**
-     * One project's questions while mounted: polled every
-     * {@link ATTENTION_REFRESH_MS} and re-read on every BoardView. No project
-     * (null) reads nothing.
-     */
-    function useAttention(projectId, view) {
-      const [state, setState] = useState(emptyAttention)
-      const control = useRef(null)
-      useEffect(() => {
-        if (typeof projectId !== 'string' || projectId === '') return undefined
-        const active = createAttention(projectId, setState)
-        control.current = active
-        const timer = setInterval(active.refresh, ATTENTION_REFRESH_MS)
-        return () => {
-          clearInterval(timer)
-          active.dispose()
-          if (control.current === active) control.current = null
-        }
-      }, [projectId])
-      // A new BoardView (including a manual reload or SSE frame) also refreshes attention.
-      useEffect(() => {
-        void control.current?.refresh()
-      }, [projectId, view])
-      return { state, controls: control.current }
-    }
-
-    function AttentionSection({ projectId, view, index, t }) {
-      const { state, controls } = useAttention(projectId, view)
-      return h(AttentionContent, { index, t, state, controls })
-    }
-
-    function AttentionContent({ index, t, state, controls, onChat, inTask = false }) {
+    function AttentionContent({ index, t, onChat, inTask = false }) {
       const blockers = [...index.values()].filter(task => task.status === 'blocked' && !task.removed)
-      if (blockers.length === 0 && state.questions.length === 0 && state.loadError === null) return null
+      if (blockers.length === 0) return null
       const taskLabel = (id) => {
         const title = index.get(id)?.title
         return title ? t('attention.task', { id, title }) : id
       }
-      const paragraph = (text) => h('p', { className: 'rb-attention-text' }, text)
       return h('section', { className: 'rb-card rb-attention', 'aria-label': t('attention.title') },
         h('h3', { className: 'rb-section-title' }, t('attention.title')),
-        h(ErrorLine, { error: state.loadError, t }),
-        state.questions.map(question => {
-          const reply = question.reply
-          const pending = state.pending.has(question.id)
-          const locked = state.pending.size > 0
-          const draft = state.drafts.get(question.id) ?? ''
-          const task = taskLabel(question.taskId)
-          return h('article', { key: question.id, className: 'rb-attention-item' },
-            h('h4', { className: 'rb-section-title' }, `${t('attention.question')} · ${task}`),
-            paragraph(question.text),
-            reply === null ? h('form', { className: 'rb-attention-form', onSubmit: (event) => {
-              event.preventDefault()
-              void controls?.submit(question.id, 'reply')
-            } },
-              h('textarea', { className: 'rb-input', rows: 2, disabled: pending, value: draft,
-                'aria-label': t('attention.replyLabel', { task, question: question.text }),
-                onChange: (event) => controls?.draft(question.id, event.target.value),
-              }),
-              h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: locked || draft.trim() === '' }, t('attention.send')))
-              : paragraph(`${t('attention.saved')} ${reply.text}`),
-            reply !== null && draft !== '' && draft !== reply.text ? h('label', { className: 'rb-attention-form' },
-              t('attention.unsent'), h('textarea', { className: 'rb-input', rows: 2, readOnly: true, value: draft })) : null,
-            h('p', { className: 'rb-attention-text', role: 'status' }, pending ? t('attention.sending')
-              : reply === null ? '' : t(`attention.${reply.status}`)),
-            h('p', { className: 'rb-attention-text', 'aria-live': 'polite', 'aria-atomic': true },
-              question.acknowledgment ? `${t('attention.acknowledgment')} ${question.acknowledgment.text}` : ''),
-            reply?.status === 'failed' ? h('button', { type: 'button', className: 'rb-btn', disabled: locked,
-              onClick: () => { void controls?.submit(question.id, 'retry') },
-            }, t('attention.retry')) : canCheckDelivery(reply) ? h('button', { type: 'button', className: 'rb-btn', disabled: locked,
-               onClick: () => { void controls?.submit(question.id, 'reconcile') },
-             }, t('attention.check')) : null,
-            h(ErrorLine, { error: state.errors.get(question.id) ?? null, t }))
-        }),
-        blockers.map(task => {
-          return h('article', { key: task.id, className: 'rb-attention-item' },
-            h('h4', { className: 'rb-section-title' }, `${t('attention.blocker')} · ${taskLabel(task.id)}`),
-            // Inside the task drawer the user is already in the task, so the no-chat note says only that.
-            inputBadge({ task, onChat, t, noChatKey: inTask ? 'input.noChatHere' : 'input.noChat' }),
-            paragraph(task.blockerReason || t('attention.noReason')))
-        }))
+        blockers.map(task => h('article', { key: task.id, className: 'rb-attention-item' },
+          h('h4', { className: 'rb-section-title' }, `${t('attention.blocker')} · ${taskLabel(task.id)}`),
+          // Inside the task drawer the user is already in the task, so the no-chat note says only that.
+          inputBadge({ task, onChat, t, noChatKey: inTask ? 'input.noChatHere' : 'input.noChat' }),
+          h('p', { className: 'rb-attention-text' }, task.blockerReason || t('attention.noReason')))))
     }
 
     /* ── milestone feedback inbox ─────────────────────────────────────────── */
@@ -4347,138 +2854,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h(FeedbackInboxContent, { milestone, milestones, index, baseBranch, roadmapPath, state, controls: control.current, captureRef, sessions, openSession, t })
     }
 
-    function RemovedTasks({ tasks, now, disabled, handlers, t }) {
-      const [open, setOpen] = useState(false)
-      const list = Array.isArray(tasks) ? tasks : []
-      if (list.length === 0) return null
-      return h('section', { className: 'rb-card' },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('h3', { className: 'rb-section-title' }, t('removed.title')),
-          h('span', { className: 'rb-caption' }, `(${list.length})`),
-          h('span', { className: 'rb-grow' }),
-          h('button', {
-            type: 'button', className: 'rb-btn', 'aria-expanded': open, title: t('removed.hint'),
-            onClick: () => setOpen(value => !value),
-          }, t('removed.hint'))),
-        open
-          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' } },
-              list.map(task => h('div', { key: task.id, className: 'rb-task' },
-                h('div', { className: 'rb-row rb-wrap' },
-                  h('span', { className: 'rb-mono rb-caption' }, String(task.id)),
-                  h('span', { className: 'rb-task-title' }, String(task.title ?? '')),
-                  h('span', { className: 'rb-grow' }),
-                  h(StatusBadge, { status: task.status, t }),
-                  h(TaskActions, { task, disabled, run: handlers?.run, t })),
-                h('div', { className: 'rb-task-meta' },
-                  typeof task.claim?.sessionId === 'string'
-                    ? h('span', { className: 'rb-mono', title: task.claim.sessionId }, shortSession(task.claim.sessionId))
-                    : null,
-                  h('span', { className: 'rb-caption' }, t('task.updated', { time: relativeTime(updatedAtOf(task), now, t) }))))))
-          : null)
-    }
-
-    /** Project-wide timeline: newest first, filter by milestone. */
-    function ProjectTimeline({ index, milestones, t }) {
-      const [milestoneId, setMilestoneId] = useState('')
-      const [open, setOpen] = useState(false)
-      const rows = projectTimeline(index, milestoneId)
-      return h('section', { className: 'rb-card' },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('h3', { className: 'rb-section-title' }, t('timeline.title')),
-          h('span', { className: 'rb-caption' }, t('timeline.count', { count: rows.length })),
-          h('span', { className: 'rb-grow' }),
-          h('button', {
-            type: 'button', className: 'rb-btn', 'aria-expanded': open,
-            onClick: () => setOpen(value => !value),
-          }, open ? t('timeline.hide', { count: rows.length }) : t('timeline.show', { count: rows.length }))),
-        open
-          ? h('div', { style: { marginTop: '6px' } },
-              h('label', { className: 'rb-label', style: { maxWidth: '220px' } }, t('timeline.filter'),
-                h('select', {
-                  className: 'rb-select', value: milestoneId, 'aria-label': t('timeline.filter'),
-                  onChange: (event) => setMilestoneId(String(event.target.value ?? '')),
-                },
-                h('option', { value: '' }, t('timeline.all')),
-                milestones.map(milestone => h('option', { key: milestone.id, value: milestone.id }, `${milestone.id}: ${milestone.title}`)))),
-              rows.length === 0
-                ? h('p', { className: 'rb-notice', style: { marginTop: '6px' } }, t('timeline.empty'))
-                : h('ul', { className: 'rb-timeline' }, rows.map(row => h(TimelineRow, {
-                    key: `${row.task.id}-${row.event.seq}`, event: row.event, task: row.task, t, showTask: true,
-                  }))))
-          : null)
-    }
-
-    function Header({ state, projects, openSession, busy, settingsOpen, onSelectProject, onReload, onToggleSettings, onSaveSettings, onCloseSettings, onError, t }) {
-      const view = state.view
-      const projectId = state.projectId
-      const overall = overallProgress(view)
-      const commit = shortCommit(view?.project?.baseCommit)
-      const canOpen = typeof openSession === 'function'
-      const known = projects.length > 0
-        ? projects
-        : (projectId === null ? [] : [{ projectId, repoName: String(view?.project?.repoName ?? '') }])
-      const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
-      const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
-      // A Load button is useless on a project that cannot be resolved: say why.
-      const loadError = state.view === null && state.loadError !== null ? state.loadError : null
-      return h('header', { className: 'rb-card' },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('label', { className: 'rb-label', style: { flex: '1 1 160px' } }, t('header.project'),
-            h('select', {
-              className: 'rb-select', value: projectId ?? '', 'aria-label': t('header.project'),
-              disabled: busy || known.length <= 1,
-              onChange: (event) => onSelectProject(String(event.target.value ?? '')),
-            }, known.map(project => h('option', { key: project.projectId, value: project.projectId },
-              t('header.projectOption', { repo: String(project.repoName ?? ''), id: project.projectId }))))),
-          h('span', {
-            className: `rb-status${statusClass}`, role: 'status',
-            title: state.streamError === null ? statusText
-              : `${statusText}${state.reconnectDelayMs === null ? '' : ` (${Math.round(state.reconnectDelayMs / 1000)}s)`}`,
-          }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), statusText),
-          h('button', {
-            type: 'button', className: 'rb-btn', disabled: busy || projectId === null,
-            onClick: () => onReload(),
-          }, busy ? t('reloading') : t('reload')),
-          h('button', {
-            type: 'button', className: 'rb-btn rb-btn-icon', 'aria-expanded': settingsOpen,
-            'aria-controls': 'rb-settings', 'aria-label': t('header.settings'), title: t('header.settings'),
-            disabled: view === null, onClick: onToggleSettings,
-          }, '⚙')),
-        h('h2', { className: 'rb-title', style: { marginTop: '6px' } }, String(view?.title ?? t('header.untitled'))),
-        h('div', { className: 'rb-row rb-wrap', style: { marginTop: '2px' } },
-          h('span', { className: 'rb-mono rb-caption' }, t('header.baseBranch', { branch: String(view?.project?.baseBranch ?? '—') })),
-          h('span', { className: 'rb-mono rb-caption', title: String(view?.project?.baseCommit ?? '') },
-            commit === null ? t('header.noCommit') : t('header.commit', { commit })),
-          h('span', { className: 'rb-grow' }),
-          h('span', { className: 'rb-caption' }, t('header.milestones', { done: overall.done, total: overall.total }))),
-        view === null ? null : h('div', { className: 'rb-row', style: { marginTop: '6px' } },
-          h(ProgressBar, { done: overall.done, total: overall.total, label: t('header.overall') }),
-          h('span', { className: 'rb-caption rb-mono' }, `${overall.percent}%`)),
-        settingsOpen && view !== null
-          ? h(SettingsForm, { view, busy, t, onClose: onCloseSettings, onError, onSave: onSaveSettings })
-          : null)
-    }
-
-    /** One project's revision list while mounted, re-read on every BoardView. No project (null) reads nothing. */
-    function useRevisions(projectId, view) {
-      const [state, setState] = useState(emptyRevisions)
-      const control = useRef(null)
-      useEffect(() => {
-        if (typeof projectId !== 'string' || projectId === '') return undefined
-        const active = createRevisions(projectId, setState)
-        control.current = active
-        setState(emptyRevisions(projectId))
-        return () => {
-          active.dispose()
-          if (control.current === active) control.current = null
-        }
-      }, [projectId])
-      useEffect(() => {
-        void control.current?.refresh()
-      }, [projectId, view])
-      return { state, controls: control.current }
-    }
-
     /** Whether this Host can start sessions: asked once per mount, cached per page load. */
     function useCapabilities(setCapabilities) {
       useEffect(() => {
@@ -4521,7 +2896,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      */
     function taskHandlers({
       store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-      startingId, setStartingId, startRun, revisions, qaReports, openFeedback,
+      startingId, setStartingId, startRun, qaReports, openFeedback,
     }) {
       const canOpen = typeof openSession === 'function'
       const handlers = {
@@ -4542,7 +2917,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         ownTaskId: null,
         startingId,
         openFeedback,
-        revisions: revisionsHandle(projectId, view, revisions),
         qaReports: qaHandle(projectId, view, qaReports), // M5.1: client/650-qa-reports.js
       }
       if (capabilities?.start !== true) return { handlers, begin: null }
@@ -4570,223 +2944,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return { handlers, begin }
     }
 
-    /**
-     * The whole board for the Session's project.
-     * @param {{
-     *   sessionId?: string,
-     *   openSession?: (request: { sessionId: string }) => Promise<{ ok: boolean, code?: string }>,
-     *   t: (key: string, params?: Record<string, unknown>) => string,
-     * }} props
-     */
-    function RoadmapBoard({ sessionId, openSession, t, initialProjectId, onProjectChange }) {
-      // One store per Session (attach/detach rides useBoard's effect); a project
-      // picked from the header lives in its own project-keyed store, remembered here.
-      const sessionStore = typeof sessionId === 'string' && sessionId !== '' ? storeFor(sessionId) : null
-      const [pickedStore, setPickedStore] = useState(() => (
-        typeof initialProjectId === 'string' && initialProjectId !== '' ? storeForProject(initialProjectId) : null))
-      const store = pickedStore ?? sessionStore
-      const state = useBoard(store)
-      const [projects, setProjects] = useState([])
-      const [busy, setBusy] = useState(false)
-      const [notice, setNotice] = useState(null)
-      const [actionError, setActionError] = useState(null)
-      const [settingsOpen, setSettingsOpen] = useState(false)
-      const [openMilestones, setOpenMilestones] = useState({})
-      const [now, setNow] = useState(() => Date.now())
-      const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
-      const [startingId, setStartingId] = useState(null)
-      // Open feedback inboxes by milestone id: `{ nonce, sourceTaskId }` (nonce > 0 opens the capture form).
-      // Open inboxes are remembered per project: another project has its own set.
-      // (the open map itself lives in OPEN_INBOXES; this state only re-renders on a change)
-      const [, setInboxState] = useState(null)
-      const [, setCountsVersion] = useState(0)
-      // The navigation retry of the latest Start; cancelled by the next Start or on unmount.
-      const startRun = useRef({ cancelled: false })
-      const projectId = state.projectId
-
-      useEffect(() => () => {
-        startRun.current.cancelled = true
-      }, [])
-
-      // M3.3: the project's revisions, re-read on every BoardView
-      // (the Host republishes after a submission or a decision).
-      const revisions = useRevisions(projectId, state.view), qaReports = useQaReports(projectId, state.view)
-
-      // Whether this Host can start sessions: asked once per mount, cached per page load.
-      useCapabilities(setCapabilities)
-
-      /** Explicit pick: switch this surface to the project's store. */
-      const chooseProject = useCallback((next) => {
-        setPickedStore(storeForProject(next))
-        onProjectChange?.(next)
-      }, [onProjectChange])
-
-      // The picker lists what the ledger knows; refreshed once a project resolves.
-      useEffect(() => {
-        if (state.projectId === null) return undefined
-        let cancelled = false
-        loadProjects().then((list) => {
-          if (!cancelled) setProjects(list)
-        }).catch(() => {
-          if (!cancelled) setProjects([])
-        })
-        return () => {
-          cancelled = true
-        }
-      }, [state.projectId, state.view?.updatedAt])
-
-      // Inbox counts: one storage-only request per board view, never a list per milestone.
-      const refreshCounts = useCallback(() => {
-        if (state.projectId === null) return
-        loadFeedbackCounts(state.projectId).then(() => setCountsVersion(value => value + 1), () => {})
-      }, [state.projectId])
-      useEffect(() => {
-        refreshCounts()
-      }, [refreshCounts, state.view?.updatedAt])
-
-      // Relative ages tick without asking the Host anything.
-      useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 30_000)
-        return () => clearInterval(timer)
-      }, [])
-
-      /** One in-flight request at a time; every button is disabled meanwhile. */
-      const perform = usePerform(setBusy, setActionError, setNotice)
-
-      // Open inboxes live in page memory per project, so a board remount or a
-      // project switch and back restores them; the state only re-renders.
-      const inboxes = projectId === null ? {} : (OPEN_INBOXES.get(projectId) ?? {})
-      /** Change this project's open inboxes. */
-      const updateInboxes = (change) => {
-        if (projectId === null) return
-        const next = change(OPEN_INBOXES.get(projectId) ?? {})
-        OPEN_INBOXES.set(projectId, next)
-        setInboxState({ projectId, open: next })
-      }
-      const view = state.view
-      const index = taskIndex(view)
-      const milestones = usableMilestones(view)
-      const { handlers, begin } = taskHandlers({
-        store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-        startingId, setStartingId, startRun, revisions, qaReports,
-        openFeedback: (milestoneId, taskId) => updateInboxes(current => ({
-          ...current, [milestoneId]: { nonce: ++captureRequests, sourceTaskId: taskId ?? null },
-        })),
-      })
-      const scope = claimScope(sessionStore, store, sessionId)
-      if (begin !== null && scope.allowed) {
-        handlers.ownTaskId = scope.ownTaskId
-        handlers.claimHere = (id) => {
-          begin(id, { mode: 'current', sessionId }).catch(() => {})
-        }
-      }
-
-      if (view === null) {
-        return h('div', { className: 'rb-root', 'data-roadmap-board': '' },
-          h(Header, {
-            state, projects, openSession, busy, settingsOpen, t,
-            onSelectProject: (next) => {
-              if (next === '' || next === projectId) return
-              chooseProject(next)
-            },
-            onReload: () => {
-              perform(() => reloadProject(store, projectId)).catch(() => {})
-            },
-            onToggleSettings: () => setSettingsOpen(value => !value),
-            onCloseSettings: () => setSettingsOpen(false),
-            onSaveSettings: (patch) => perform(() => saveSettings(store, projectId, patch)),
-            onError: (error) => setActionError(error),
-          }),
-          state.loadError !== null
-            ? h('div', { className: 'rb-card' },
-                h('h3', { className: 'rb-section-title' }, t('error.title')),
-                h(ErrorLine, { error: state.loadError, t }),
-                h('button', {
-                  type: 'button', className: 'rb-btn', style: { marginTop: '6px' },
-                  onClick: () => {
-                    // Same resolution as last time: a picked project stays picked.
-                    perform(() => retry(store)).catch(() => {})
-                  },
-                }, t('retry')))
-            : h('p', { className: 'rb-notice', role: 'status' }, t('loading')))
-      }
-
-      const header = h(Header, {
-        state,
-        projects,
-        openSession,
-        busy,
-        settingsOpen,
-        t,
-        onSelectProject: (next) => {
-          if (next === '' || next === projectId) return
-          chooseProject(next)
-        },
-        onReload: () => {
-          perform(() => reloadProject(store, projectId)).catch(() => {})
-        },
-        onToggleSettings: () => setSettingsOpen(value => !value),
-        onCloseSettings: () => setSettingsOpen(false),
-        onSaveSettings: (patch) => perform(() => saveSettings(store, projectId, patch)),
-        onError: (error) => setActionError(error),
-      })
-
-      const counts = projectId === null ? null : (FEEDBACK_COUNTS.get(projectId) ?? null)
-      // Unsent inbox text of milestones the board cannot show right now (kept in memory).
-      const keptDrafts = projectId === null ? [] : keptDraftMilestones(projectId).filter(id => !milestones.some(milestone => milestone.id === id))
-      /** A feedback link changed the roadmap: re-read it now (GET /view is throttled), then recount. */
-      const forceReload = () => {
-        reloadProject(store, projectId).catch(() => {})
-        refreshCounts()
-      }
-
-      const body = [
-          h(ErrorLine, { key: 'action-error', error: actionError, t }),
-          notice === null ? null : h('p', { key: 'notice', className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
-          state.streamError === null ? null : h('p', { key: 'stream-error', className: 'rb-notice', role: 'status' },
-            state.reconnectDelayMs === null ? t('connection.reconnecting')
-              : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
-          h(ErrorsBlock, { key: 'errors', errors: view.errors, t }),
-          projectId === null ? null : h(AgentsPanel, { key: `agents:${projectId}`, projectId, t }),
-          projectId === null || view.project?.projectId !== projectId ? null
-            : h(AttentionSection, { key: `attention:${projectId}`, projectId, view, index, t }),
-          keptDrafts.length === 0 ? null : h('p', { key: 'kept-drafts', className: 'rb-notice', role: 'status' },
-            t('feedback.keptDrafts', { milestones: keptDrafts.join(', ') })),
-          milestones.length === 0
-            ? h('p', { key: 'empty', className: 'rb-notice' }, t('milestones.empty'))
-            : h('div', { key: 'milestones', style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, milestones.map(milestone => h(MilestoneRow, {
-                key: milestone.id, milestone, index, now, handlers, t,
-                open: openMilestones[milestone.id] === true,
-                disabled: busy,
-                onToggle: (id) => setOpenMilestones(current => ({ ...current, [id]: current[id] !== true })),
-                feedbackCount: counts === null ? undefined : Number(counts[milestone.id]?.pending ?? 0),
-                inboxOpen: inboxes[milestone.id] !== undefined,
-                onToggleInbox: (id) => updateInboxes((current) => {
-                  const next = { ...current }
-                  if (next[id] === undefined) next[id] = { nonce: 0, sourceTaskId: null }
-                  else delete next[id]
-                  return next
-                }),
-                inbox: inboxes[milestone.id] === undefined || projectId === null ? null : h(FeedbackInbox, {
-                  key: `inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index, t,
-                  baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath,
-                  capture: inboxes[milestone.id], onLinked: forceReload, onChanged: refreshCounts,
-                  sessions: capabilities?.start === true, openSession: handlers.openSession,
-                }),
-              }))),
-          h(RemovedTasks, { key: 'removed', tasks: view.removedTasks, now, disabled: busy, handlers, t }),
-          h(ProjectTimeline, { key: 'timeline', index, milestones: milestoneChoices(view), t }),
-      ]
-
-      return h('div', { className: 'rb-root', 'data-roadmap-board': '' }, header, body)
-    }
-
-    /** The sidebar starts on its Session's project. Keep the older project-wide
-     * tools accessible without replacing the default Kanban view. */
+    /** The sidebar starts on its Session's project and renders the compact Kanban board directly. */
     function CompactRoadmap({ sessionId, openSession, onOpenFull, chat, t }) {
       const sessionStore = typeof sessionId === 'string' && sessionId !== '' ? storeFor(sessionId) : null
       const [picked, setPicked] = useState(null)
-      const [tools, setTools] = useState(false)
       const [projects, setProjects] = useState([])
       const pickedStore = picked === null ? null : storeForProject(picked)
       // The Session store stays attached for the tab's lifetime, so picking
@@ -4795,21 +2956,53 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const pickedState = useBoard(pickedStore)
       const store = pickedStore ?? sessionStore
       const state = pickedStore === null ? sessionState : pickedState
-      const toolsToggle = useRef(null)
-      useEffect(() => {
-        if (state.projectId === null) return undefined
+      const inFlight = useRef(false)
+      const refreshProjects = useCallback(() => {
+        if (state.projectId === null || inFlight.current) return undefined
         let cancelled = false
-        loadProjects().then(list => { if (!cancelled) setProjects(list) }, () => {})
-        return () => { cancelled = true }
-      }, [state.projectId, state.view?.updatedAt])
+        inFlight.current = true
+        loadProjects().then((list) => {
+          if (!cancelled) setProjects(list)
+        }, () => {}).finally(() => {
+          inFlight.current = false
+        })
+        return () => {
+          cancelled = true
+        }
+      }, [state.projectId])
+      useEffect(() => refreshProjects(), [state.projectId])
       return h('div', { className: 'rb-kb-sidebar', 'data-roadmap-board': '' },
-        h('div', { className: 'rb-kb-sidebar-tools' }, h('button', {
-          type: 'button', className: 'rb-btn', ref: toolsToggle, 'aria-expanded': tools,
-          onClick: () => { setTools(value => !value); toolsToggle.current?.focus() },
-        }, t(tools ? 'kanban.backToBoard' : 'kanban.projectTools'))),
-        tools ? h(RoadmapBoard, { sessionId, openSession, t, initialProjectId: picked, onProjectChange: setPicked })
-          : h(KanbanBoard, { key: store?.key, store, projects, onSelectProject: setPicked,
-              sessionStore, sessionId, openSession, onOpenFull, compact: true, chat, t }))
+        h(KanbanBoard, {
+          key: store?.key, store, projects, onSelectProject: setPicked, onRefreshProjects: refreshProjects,
+          sessionStore, sessionId, openSession, onOpenFull, compact: true, chat, t,
+        }))
+    }
+
+    /** Lightweight drawer hosting one milestone's FeedbackInbox (M6) on KanbanBoard. */
+    function KanbanMilestoneInboxDrawer({ milestone, swatch, model, view, projectId, openSession, sessions = false, onClose, onFeedbackLinked, onFeedbackChanged, t }) {
+      const closeRef = useRef(null)
+      useEffect(() => {
+        if (typeof closeRef.current?.focus === 'function') closeRef.current.focus()
+      }, [milestone.id])
+      const title = String(milestone.title ?? '')
+      return h('aside', {
+        className: 'rb-kb-drawer', role: 'dialog', 'aria-modal': 'false',
+        'aria-label': t('feedback.title', { id: milestone.id }), 'data-kanban-inbox-drawer': milestone.id,
+      },
+      h('div', { className: `rb-kb-drawerhead ${swatch}` },
+        h('span', { className: 'rb-kb-tag', title: `${milestone.id}: ${title}` }, String(milestone.id)),
+        h('span', { className: 'rb-caption rb-kb-ellipsis', title }, title),
+        h('span', { className: 'rb-grow' }),
+        h('button', {
+          type: 'button', ref: closeRef, className: 'rb-btn rb-btn-icon',
+          'aria-label': t('kanban.inboxClose'), title: t('kanban.inboxClose'), onClick: onClose,
+        }, h(Glyph, { name: 'x', size: 14 }))),
+      h('div', { className: 'rb-kb-drawerbody' },
+        h(FeedbackInbox, {
+          key: `kb-ms-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones: usableMilestones(view),
+          index: model.index, baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath,
+          onLinked: onFeedbackLinked, onChanged: onFeedbackChanged, sessions: sessions === true, openSession, t,
+        })))
     }
 
     /* ── dropped milestones (spec 2026-12-01-master-agent §4) ───────────── */
@@ -4877,19 +3070,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return 'locked'
     }
 
-    /** A question still needs the human: no reply yet, or a reply whose delivery failed. */
-    const questionOpen = question => question?.reply === null || question?.reply === undefined || question?.reply?.status === 'failed'
-
-    /** taskId → count of rows matching `keep`. */
-    function countByTask(rows, keep) {
-      const counts = new Map()
-      for (const row of Array.isArray(rows) ? rows : []) {
-        if (typeof row?.taskId !== 'string' || !keep(row)) continue
-        counts.set(row.taskId, (counts.get(row.taskId) ?? 0) + 1)
-      }
-      return counts
-    }
-
     /** Search: the needle (already lower case) in the task id or title. */
     function matchesQuery(task, needle) {
       if (needle === '') return true
@@ -4897,20 +3077,18 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /**
-     * Everything the Kanban board renders, from one BoardView plus the
-     * question and revision lists. Removed tasks (ledger state ROADMAP.md no
-     * longer lists) are not on the board. Column `totals`, milestone `chips`
-     * and `total` ignore the filters; `columns` and `shown` apply them.
-     * `progress` counts done/all tasks of milestones that are not dropped.
+     * Everything the Kanban board renders from one BoardView. Removed tasks
+     * (ledger state ROADMAP.md no longer lists) are not on the board. Column
+     * `totals`, milestone `chips` and `total` ignore the filters; `columns` and
+     * `shown` apply them. `progress` counts done/all tasks of milestones that
+     * are not dropped.
      * @param {any} view
-     * @param {{ query?: string, hidden?: Iterable<string>, questions?: any[], revisions?: any[] }} [filters]
+     * @param {{ query?: string, hidden?: Iterable<string> }} [filters]
      */
-    function kanbanModel(view, { query = '', hidden = [], questions = [], revisions = [] } = {}) {
+    function kanbanModel(view, { query = '', hidden = [] } = {}) {
       const index = taskIndex(view)
       const hiddenSet = new Set(hidden)
       const needle = String(query ?? '').trim().toLowerCase()
-      const asked = countByTask(questions, questionOpen)
-      const undecided = countByTask(revisions, row => REVISION_TYPES.includes(row?.type) && decisionState(row) === 'undecided')
       const columns = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, []]))
       const totals = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, 0]))
       const chips = []
@@ -4941,8 +3119,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
           const card = {
             task, column, swatch, milestoneId: milestone.id, milestoneTitle: String(milestone.title ?? ''),
             flags: {
-              questions: asked.get(task.id) ?? 0,
-              revisions: undecided.get(task.id) ?? 0,
               blocked: task.status === 'blocked',
               waiting: column === 'locked' ? waitingOn(task, index) : [],
               droppedDeps: (Array.isArray(task.depends) ? task.depends : []).filter(id => index.get(id)?.status === 'dropped'),
@@ -5027,9 +3203,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
       search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M21 21l-4.3-4.3'],
       chevron: ['M9 6l6 6-6 6'],
       alert: ['M12 3l10 18H2z', 'M12 10v5', 'M12 18h.01'],
-      // Toolbar: a funnel (Filter), two chasing arrows (Reload, unlike `run`'s one), outward corners (Open full board).
+      // Toolbar: a funnel (Filter), two chasing arrows (Reload, unlike `run`'s one), gear (Settings), outward corners (Open full board).
       filter: ['M3 4h18l-7 8.5V19l-4 2v-8.5z'],
       refresh: ['M20.5 9A8.5 8.5 0 0 0 5.6 6.1L3 8.5', 'M3 3.5v5h5', 'M3.5 15a8.5 8.5 0 0 0 14.9 2.9L21 15.5', 'M21 20.5v-5h-5'],
+      settings: [
+        'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+        'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+      ],
       expand: ['M14 3h7v7', 'M21 3l-7 7', 'M10 21H3v-7', 'M3 21l7-7'],
       // Two people: Subagent configuration (M7.2).
       agents: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
@@ -5101,16 +3281,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // Called, not mounted: the badge is plain markup with no state of its own.
       const input = inputBadge({ task, onChat, t, key: 'input' })
       if (input !== null) flagNodes.push(input)
-      if (flags.questions > 0) {
-        const label = t('kanban.flag.questions', { count: flags.questions })
-        flagNodes.push(h('span', { key: 'q', className: 'rb-kb-flag rb-kb-flag-question', title: label, role: 'img', 'aria-label': label },
-          h(Glyph, { name: 'msg', size: 11 }), String(flags.questions)))
-      }
-      if (flags.revisions > 0) {
-        const label = t('kanban.flag.revisions', { count: flags.revisions })
-        flagNodes.push(h('span', { key: 'r', className: 'rb-kb-flag rb-kb-flag-revision', title: label },
-          h(Glyph, { name: 'doc', size: 11 }), label))
-      }
       if (flags.blocked) {
         flagNodes.push(h('span', { key: 'b', className: 'rb-kb-flag rb-kb-flag-blocked' },
           h(Glyph, { name: 'ban', size: 11 }), t('kanban.flag.blocked')))
@@ -5215,28 +3385,20 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /**
-     * "Needs your attention": open questions and blockers, each a button to its
-     * task (drawer); a task waiting for human input also gets its badge, which
-     * opens its chat.
+     * "Needs your attention": blockers, each a button to its task (drawer); a
+     * task waiting for human input also gets its badge, which opens its chat.
      */
-    function KanbanAttention({ questions, model, onOpen, onChat, t }) {
-      const open = (Array.isArray(questions) ? questions : []).filter(question => questionOpen(question) && model.cards.has(question?.taskId))
+    function KanbanAttention({ model, onOpen, onChat, t }) {
       const blockers = [...model.cards.values()].filter(card => card.task.status === 'blocked')
-      if (open.length === 0 && blockers.length === 0) return null
-      const ids = []
-      for (const id of [...open.map(question => question.taskId), ...blockers.map(card => card.task.id)]) {
-        if (typeof id === 'string' && model.cards.has(id) && !ids.includes(id)) ids.push(id)
-      }
-      const parts = []
-      if (open.length > 0) parts.push(t('kanban.attentionQuestions', { count: open.length }))
-      if (blockers.length > 0) parts.push(t('kanban.attentionBlockers', { count: blockers.length }))
+      if (blockers.length === 0) return null
       return h('section', { className: 'rb-kb-attn', 'aria-label': t('attention.title') },
         h('span', { className: 'rb-kb-attn-icon' }, h(Glyph, { name: 'alert', size: 14 })),
         h('strong', null, t('attention.title')),
-        h('span', { className: 'rb-muted' }, parts.join(' · ')),
-        h('span', { className: 'rb-row rb-wrap' }, ids.map(id => {
-          const task = model.cards.get(id)?.task
-          const title = String(task?.title ?? '')
+        h('span', { className: 'rb-muted' }, t('kanban.attentionBlockers', { count: blockers.length })),
+        h('span', { className: 'rb-row rb-wrap' }, blockers.map(card => {
+          const task = card.task
+          const id = task.id
+          const title = String(task.title ?? '')
           const button = h('button', {
             key: id, type: 'button', className: 'rb-btn', title: t('attention.task', { id, title }),
             onClick: () => onOpen(id),
@@ -5247,12 +3409,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /**
-     * Task detail drawer: the existing reply (AttentionContent for this task),
+     * Task detail drawer: blocker notice (AttentionContent for this task),
      * TaskCard (claim facts, Start, Release / Reopen, dependencies, criteria,
-     * timeline, revisions with compare and decisions, review with Approve /
-     * Feedback, Give feedback) and, once asked, the milestone feedback form.
+     * timeline, QA reports, review with Approve / Feedback, Give feedback) and,
+     * once asked, the milestone feedback form.
      */
-    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, attention, feedback, notice, actionError, onClose, onFeedbackLinked, onChat, sessions = false, t }) {
+    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, feedback, notice, actionError, onClose, onFeedbackLinked, onChat, sessions = false, t }) {
       const closeRef = useRef(null)
       const task = card.task
       useEffect(() => {
@@ -5262,7 +3424,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const milestones = usableMilestones(view)
       const milestone = validMilestones(view).find(item => item.id === card.milestoneId)
       const own = new Map([[task.id, model.index.get(task.id) ?? task]])
-      const attentionState = { ...attention.state, questions: attention.state.questions.filter(question => question?.taskId === task.id) }
       const title = String(task.title ?? '')
       return h('aside', {
         className: 'rb-kb-drawer', role: 'dialog', 'aria-modal': 'false',
@@ -5281,7 +3442,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       h('div', { className: 'rb-kb-drawerbody' },
         h(ErrorLine, { error: actionError, t }),
         notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
-        h(AttentionContent, { index: own, t, state: attentionState, controls: attention.controls, onChat, inTask: true }),
+        h(AttentionContent, { index: own, t, onChat, inTask: true }),
         h(TaskCard, { task, milestoneId: card.milestoneId, index: model.index, now, disabled: busy, handlers, t, expanded: true }),
         feedback === null || milestone === undefined || projectId === null ? null : h(FeedbackInbox, {
           key: `kb-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index: model.index, t,
@@ -5289,6 +3450,168 @@ textarea.rb-input{min-height:54px;resize:vertical}
           capture: { nonce: feedback.nonce, sourceTaskId: feedback.taskId }, onLinked: onFeedbackLinked, onChanged: () => {},
           sessions: sessions === true, openSession: handlers?.openSession,
         })))
+    }
+
+    /** Header: project picker, title, base, live status, progress by column, then the toolbar (children). */
+    function KanbanHeader({ state, projects, model, onSelectProject, t, children }) {
+      const view = state.view
+      const projectId = state.projectId
+      const known = projectId === null || projects.some(project => project.projectId === projectId) ? projects
+        : [{ projectId, repoName: String(view?.project?.repoName ?? '') }, ...projects]
+      const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
+      const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
+      const { done, total } = model.progress
+      const percent = total === 0 ? 0 : Math.round((done / total) * 100)
+      const summary = KANBAN_COLUMNS.map(id => `${t(`kanban.column.${id}`)} ${model.totals[id]}`).join(', ')
+      const commit = shortCommit(view?.project?.baseCommit)
+      return h('div', { className: 'rb-kb-top' },
+        h('select', {
+          className: 'rb-select rb-kb-project', value: projectId ?? '', 'aria-label': t('header.project'), title: t('header.project'),
+          disabled: known.length <= 1,
+          onChange: (event) => onSelectProject(String(event.target.value ?? '')),
+        }, known.map(project => h('option', { key: project.projectId, value: project.projectId },
+          t('header.projectOption', { repo: String(project.repoName ?? ''), id: project.projectId })))),
+        h('h2', { className: 'rb-kb-title', title: String(view?.title ?? '') }, String(view?.title ?? t('header.untitled'))),
+        view === null ? null : h('span', { className: 'rb-mono rb-caption', title: String(view.project?.baseCommit ?? '') },
+          `${String(view.project?.baseBranch ?? '—')} @ ${commit ?? '—'}`),
+        h('span', {
+          className: `rb-status${statusClass}`, role: 'status',
+          title: state.streamError === null ? statusText
+            : `${statusText}${state.reconnectDelayMs === null ? '' : ` (${Math.round(state.reconnectDelayMs / 1000)}s)`}`,
+        }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), statusText),
+        h('span', { className: 'rb-grow' }),
+        view === null ? null : h('span', { className: 'rb-kb-seg', role: 'img', 'aria-label': t('kanban.segments', { summary }), title: summary },
+          [...KANBAN_COLUMNS].reverse().map(id => (model.totals[id] > 0
+            ? h('span', { key: id, className: `rb-kb-c-${id}`, style: { flex: `${model.totals[id]} 1 0` } })
+            : null))),
+        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total, percent })),
+        children)
+    }
+
+    /** Ids that tie each board's toolbar buttons to what they control (several boards can be mounted). */
+    let toolbarIds = 0
+
+    /** Move only the local horizontal scroller; scrollIntoView can move the shell too. */
+    function jumpToColumn(scroller, id) {
+      const column = scroller?.querySelector(`[data-kanban-column="${id}"]`)
+      if (column === null || column === undefined) return
+      column.focus({ preventScroll: true })
+      scroller.scrollBy({ left: column.getBoundingClientRect().left - scroller.getBoundingClientRect().left - scroller.clientLeft })
+    }
+
+    /** Close an open toolbar popover on pointerdown outside both the popover and its button. */
+    function useOutsidePointerDown(open, popRef, btnRef, onClose) {
+      useEffect(() => {
+        const doc = globalThis.document
+        if (!open || typeof doc?.addEventListener !== 'function') return undefined
+        const onDown = (event) => {
+          const target = event?.target
+          if (popRef.current?.contains?.(target) || btnRef.current?.contains?.(target)) return
+          onClose()
+        }
+        doc.addEventListener('pointerdown', onDown, true)
+        return () => doc.removeEventListener?.('pointerdown', onDown, true)
+      }, [open])
+    }
+
+    /** Close a popover when focus leaves both it and its trigger (ignoring null or ancestor fallback). */
+    function popoverBlurHandler(popRef, btnRef, onClose) {
+      return (event) => {
+        const next = event?.relatedTarget
+        if (next === null || next === undefined) return
+        if (popRef.current?.contains?.(next) || btnRef.current?.contains?.(next)) return
+        if (popRef.current != null && next.contains?.(popRef.current)) return
+        onClose()
+      }
+    }
+
+    /** Filter popover markup (called, not mounted: no hooks of its own). */
+    function kanbanFilterPopover({ id, popoverRef, chips, counts, activeFilters, onToggleChip, onOpenInbox, onClear, onKeyDown, onBlur, t }) {
+      return h('div', {
+        id, ref: popoverRef, className: 'rb-kb-pop', role: 'dialog', 'aria-label': t('kanban.filters'),
+        onKeyDown, onBlur,
+      },
+      h('div', { className: 'rb-kb-chips', role: 'group', 'aria-label': t('kanban.milestones') },
+        chips.map((chip) => {
+          const pending = Number(counts?.[chip.id]?.pending ?? 0)
+          return h('div', { key: chip.id, className: 'rb-kb-msrow' },
+            h('button', {
+              type: 'button', className: `rb-kb-chip ${chip.swatch}`, 'aria-pressed': !chip.hidden,
+              title: `${chip.id}: ${chip.title}`,
+              'aria-label': t('kanban.chipLabel', { id: chip.id, title: chip.title, done: chip.done, total: chip.total }),
+              onClick: () => onToggleChip(chip.id),
+            },
+            h('span', { className: 'rb-kb-swatch', 'aria-hidden': 'true' }),
+            h('span', null, chip.id),
+            h('span', { className: 'rb-caption' }, `${chip.done}/${chip.total}`)),
+            h('button', {
+              type: 'button', className: `rb-btn rb-kb-inbox${pending > 0 ? ' rb-btn-primary' : ''}`,
+              'data-kanban-inbox': chip.id,
+              // The name contains the visible label and count (WCAG 2.5.3).
+              'aria-label': t('kanban.inboxOpen', { id: chip.id, count: pending }),
+              title: t('kanban.inboxOpen', { id: chip.id, count: pending }),
+              onClick: () => onOpenInbox(chip.id),
+            }, t('kanban.inboxCount', { count: pending })))
+        })),
+      activeFilters === 0 ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: onClear }, t('kanban.clearFilters')))
+    }
+
+    /** Settings popover markup (called, not mounted: SettingsForm owns the state). */
+    function kanbanSettingsPopover({ id, popoverRef, view, busy, onClose, onSave, onKeyDown, onBlur, t }) {
+      const formKey = `${view?.project?.projectId ?? ''}:${view?.project?.baseBranch ?? ''}:${view?.project?.roadmapPath ?? ''}:${view?.project?.verifyCommand ?? ''}`
+      return h('div', {
+        id, ref: popoverRef, className: 'rb-kb-pop rb-kb-settings-pop', role: 'dialog', 'aria-label': t('kanban.settings'),
+        onKeyDown, onBlur,
+      }, h(SettingsForm, { key: formKey, view, busy, onClose, onSave, onError: () => {}, t }))
+    }
+
+    /**
+     * The root-scoped main panel (no Session in scope): the project comes from
+     * GET /projects, the last pick is remembered per browser, and each project
+     * renders on its own project-keyed store.
+     */
+    function KanbanPanel({ openSession, t, requestedProject = null, onManualProject, chat }) {
+      const [projects, setProjects] = useState(null)
+      const [loadError, setLoadError] = useState(null)
+      const [projectId, setProjectId] = useState(() => requestedProject ?? rememberedProject())
+      const [attempt, setAttempt] = useState(0)
+      useEffect(() => {
+        let cancelled = false
+        setLoadError(null)
+        loadProjects().then((list) => {
+          if (cancelled) return
+          setProjects(list)
+          if (requestedProject === null) setProjectId(current => pickProject(list, current))
+        }, (error) => {
+          if (cancelled) return
+          setLoadError(failure(error))
+        })
+        return () => {
+          cancelled = true
+        }
+      }, [attempt])
+      const refresh = useCallback(() => setAttempt(value => value + 1), [])
+      const choose = useCallback((next) => {
+        if (typeof next !== 'string' || next === '') return
+        setProjectId(next)
+        rememberProject(next)
+        onManualProject?.(next)
+      }, [onManualProject])
+      const known = Array.isArray(projects) ? projects : []
+      const active = requestedProject === null ? pickProject(known, projectId) : projectId
+      if (active === null) {
+        return h('div', { className: 'rb-kb', 'data-roadmap-kanban': '' },
+          h('div', { className: 'rb-kb-status' },
+            loadError !== null
+              ? h('div', { className: 'rb-card' },
+                  h('h3', { className: 'rb-section-title' }, t('error.title')),
+                  h(ErrorLine, { error: loadError, t }),
+                  h('button', { type: 'button', className: 'rb-btn', style: { marginTop: '6px' }, onClick: () => setAttempt(value => value + 1) }, t('retry')))
+              : h('p', { className: 'rb-notice', role: 'status' }, projects === null ? t('loading') : t('error.noProjects'))))
+      }
+      const store = storeForProject(active)
+      return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t,
+        focusOnMount: requestedProject !== null, chat })
     }
 
     /* ── retained chat target (shared by task chat and Master) ── */
@@ -5478,7 +3801,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * surrounding Session: without a seat, a service or an open reference,
      * the pane says so and offers Retry and Open in DSH.
      */
-    function TaskChatPane({ task, chat, openSession, compact = false, onClose, t, project = null, integrating = null, onApprove, disabled = false, onOpenTask }) {
+    function TaskChatPane({ task, chat, openSession, compact = false, onClose, t, project = null, integrating = null, onApprove, disabled = false, onOpenTask, qa }) {
       const ids = chatIdsOf(task)
       const [picked, setPicked] = useState(null)
       const selected = picked !== null && ids.includes(picked) ? picked : (ids[0] ?? null)
@@ -5659,7 +3982,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           cancelConfirm()
         },
       }, h(IntegrationConfirmation, {
-        ...confirming, mode: 'approve', busy: approveLocked, t,
+        ...confirming, mode: 'approve', busy: approveLocked, qa, t,
         onConfirm: () => {
           if (!approveLocked) approve({ confirmation: confirming.task.integrationToken })
         },
@@ -5679,66 +4002,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
       body)
     }
 
-    /** Header: project picker, title, base, live status, progress by column, then the toolbar (children). */
-    function KanbanHeader({ state, projects, model, onSelectProject, t, children }) {
-      const view = state.view
-      const projectId = state.projectId
-      const known = projectId === null || projects.some(project => project.projectId === projectId) ? projects
-        : [{ projectId, repoName: String(view?.project?.repoName ?? '') }, ...projects]
-      const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
-      const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
-      const { done, total } = model.progress
-      const percent = total === 0 ? 0 : Math.round((done / total) * 100)
-      const summary = KANBAN_COLUMNS.map(id => `${t(`kanban.column.${id}`)} ${model.totals[id]}`).join(', ')
-      const commit = shortCommit(view?.project?.baseCommit)
-      return h('div', { className: 'rb-kb-top' },
-        h('select', {
-          className: 'rb-select rb-kb-project', value: projectId ?? '', 'aria-label': t('header.project'), title: t('header.project'),
-          disabled: known.length <= 1,
-          onChange: (event) => onSelectProject(String(event.target.value ?? '')),
-        }, known.map(project => h('option', { key: project.projectId, value: project.projectId },
-          t('header.projectOption', { repo: String(project.repoName ?? ''), id: project.projectId })))),
-        h('h2', { className: 'rb-kb-title', title: String(view?.title ?? '') }, String(view?.title ?? t('header.untitled'))),
-        view === null ? null : h('span', { className: 'rb-mono rb-caption', title: String(view.project?.baseCommit ?? '') },
-          `${String(view.project?.baseBranch ?? '—')} @ ${commit ?? '—'}`),
-        h('span', {
-          className: `rb-status${statusClass}`, role: 'status',
-          title: state.streamError === null ? statusText
-            : `${statusText}${state.reconnectDelayMs === null ? '' : ` (${Math.round(state.reconnectDelayMs / 1000)}s)`}`,
-        }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), statusText),
-        h('span', { className: 'rb-grow' }),
-        view === null ? null : h('span', { className: 'rb-kb-seg', role: 'img', 'aria-label': t('kanban.segments', { summary }), title: summary },
-          [...KANBAN_COLUMNS].reverse().map(id => (model.totals[id] > 0
-            ? h('span', { key: id, className: `rb-kb-c-${id}`, style: { flex: `${model.totals[id]} 1 0` } })
-            : null))),
-        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total, percent })),
-        children)
-    }
-
-    /** Ids that tie each board's toolbar buttons to what they control (several boards can be mounted). */
-    let toolbarIds = 0
-
-    /**
-     * The board for one project store: header, filters, five columns, drawer.
-     * Live: the store streams BoardViews; questions and revisions are re-read
-     * on every view, so cards and flags follow the Host.
-     */
-    /** Move only the local horizontal scroller; scrollIntoView can move the shell too. */
-    function jumpToColumn(scroller, id) {
-      const column = scroller?.querySelector(`[data-kanban-column="${id}"]`)
-      if (column === null || column === undefined) return
-      column.focus({ preventScroll: true })
-      scroller.scrollBy({ left: column.getBoundingClientRect().left - scroller.getBoundingClientRect().left - scroller.clientLeft })
-    }
-
     function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t,
       compact = false, onOpenFull, sessionStore, sessionId, focusOnMount = false, chat }) {
       const state = useBoard(store)
       const projectId = state.projectId
       const view = state.view
       const viewProject = view !== null && view?.project?.projectId === projectId ? projectId : null
-      const attention = useAttention(viewProject, view)
-      const revisions = useRevisions(viewProject, view), qaReports = useQaReports(viewProject, view)
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState(null)
       const [actionError, setActionError] = useState(null)
@@ -5751,6 +4020,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [selectedId, setSelectedId] = useState(null)
       // Give feedback from the drawer: `{ taskId, milestoneId, nonce }` opens that milestone's capture form.
       const [feedback, setFeedback] = useState(null)
+      const [milestoneInbox, setMilestoneInbox] = useState(null)
+      const [, setFeedbackCountsTick] = useState(0)
       const startRun = useRef({ cancelled: false })
       const rootRef = useRef(null)
       const scrollerRef = useRef(null)
@@ -5760,16 +4031,20 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // The task whose chat pane is open; the drawer selection, filters and scroll survive it.
       const [chatId, setChatId] = useState(null)
       const chatReturn = useRef(null)
-      // Toolbar: Search reveals its field, Filter opens a popover of milestone chips.
+      // Toolbar: Search reveals its field, Filter opens milestone chips + inbox triggers, Settings opens SettingsForm.
       const [searchOpen, setSearchOpen] = useState(false)
       const [filterOpen, setFilterOpen] = useState(false)
+      const [settingsProjectId, setSettingsProjectId] = useState(null)
+      const settingsOpen = projectId !== null && settingsProjectId === projectId
       const [toolIds] = useState(() => {
         toolbarIds += 1
-        return { search: `rb-kb-search-${toolbarIds}`, filter: `rb-kb-filter-${toolbarIds}` }
+        return { search: `rb-kb-search-${toolbarIds}`, filter: `rb-kb-filter-${toolbarIds}`, settings: `rb-kb-settings-${toolbarIds}` }
       })
       const searchButtonRef = useRef(null)
       const filterButtonRef = useRef(null)
       const popoverRef = useRef(null)
+      const settingsButtonRef = useRef(null)
+      const settingsPopRef = useRef(null)
       const focusSearch = useRef(false)
       /** Reveal the search field and focus it (now if it is mounted, else once it is). */
       const openSearch = () => {
@@ -5786,18 +4061,19 @@ textarea.rb-input{min-height:54px;resize:vertical}
         setFilterOpen(false)
         if (restore) filterButtonRef.current?.focus?.()
       }
-      // An open popover closes on a pointer press anywhere outside it and its button.
+      const closeSettings = (restore) => {
+        setSettingsProjectId(null)
+        if (restore) settingsButtonRef.current?.focus?.()
+      }
+      useOutsidePointerDown(filterOpen, popoverRef, filterButtonRef, () => setFilterOpen(false))
+      useOutsidePointerDown(settingsOpen, settingsPopRef, settingsButtonRef, () => setSettingsProjectId(null))
+      const refreshFeedbackCounts = useCallback(() => {
+        if (projectId === null) return
+        loadFeedbackCounts(projectId).then(() => setFeedbackCountsTick(value => value + 1), () => {})
+      }, [projectId])
       useEffect(() => {
-        const doc = globalThis.document
-        if (!filterOpen || typeof doc?.addEventListener !== 'function') return undefined
-        const onDown = (event) => {
-          const target = event?.target
-          if (popoverRef.current?.contains?.(target) || filterButtonRef.current?.contains?.(target)) return
-          setFilterOpen(false)
-        }
-        doc.addEventListener('pointerdown', onDown, true)
-        return () => doc.removeEventListener?.('pointerdown', onDown, true)
-      }, [filterOpen])
+        if (filterOpen && projectId !== null) refreshFeedbackCounts()
+      }, [filterOpen, projectId, refreshFeedbackCounts])
       const [agentsProjectId, setAgentsProjectId] = useState(null)
       const agentsButtonRef = useRef(null)
       const agentsDialogRef = useRef(null)
@@ -5851,6 +4127,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           chatReturn.current.focus = false
           setChatId(null)
         }
+        setMilestoneInbox(null)
         setFeedback(current => (current !== null && current.taskId !== id ? null : current))
         setSelectedId(id)
       }, [])
@@ -5858,6 +4135,21 @@ textarea.rb-input{min-height:54px;resize:vertical}
         setSelectedId(null)
         setFeedback(null)
       }, [])
+      const closeMilestoneInbox = useCallback(() => {
+        setMilestoneInbox(null)
+        filterButtonRef.current?.focus?.()
+      }, [])
+      const openMilestoneInbox = (milestoneId) => {
+        setFilterOpen(false)
+        setSettingsProjectId(null)
+        setSelectedId(null)
+        setFeedback(null)
+        if (chatReturn.current !== null) {
+          chatReturn.current.focus = false
+          setChatId(null)
+        }
+        setMilestoneInbox({ projectId, milestoneId })
+      }
       /** Open a task's chat, remembering what Back/close restores: scroll positions and the opener. */
       const openChat = useCallback((id) => {
         // Switching chats keeps the snapshot of the first open until the pane finally closes.
@@ -5879,8 +4171,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
         setChatId(id)
       }, [])
       const closeChat = useCallback(() => setChatId(null), [])
+      const activeInboxId = projectId !== null && milestoneInbox?.projectId === projectId ? milestoneInbox.milestoneId : null
       useEffect(() => {
-        keys.current = chatId !== null ? { selected: chatId, close: closeChat, chat: true } : { selected: selectedId, close }
+        keys.current = chatId !== null
+          ? { selected: chatId, close: closeChat, chat: true }
+          : selectedId !== null
+            ? { selected: selectedId, close }
+            : { selected: activeInboxId, close: closeMilestoneInbox }
       })
       // A closed chat restores the board's scroll if the pane hid the board (compact, narrow);
       // beside a wide pane the board stayed visible, so the user's own scrolling is kept.
@@ -5961,13 +4258,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }
       }, [selectedId])
 
-      const model = kanbanModel(view, {
-        query, hidden,
-        questions: viewProject === null ? [] : attention.state.questions,
-        revisions: viewProject !== null && revisions.state.projectId === viewProject ? revisions.state.list : [],
-      })
+      const model = kanbanModel(view, { query, hidden })
+      const selected = selectedId === null ? undefined : model.cards.get(selectedId)
       // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
-      const selectionGone = selectedId !== null && view !== null && !model.cards.has(selectedId)
+      const selectionGone = selectedId !== null && view !== null && selected === undefined
       useEffect(() => {
         if (selectionGone) close()
       }, [selectionGone])
@@ -5977,13 +4271,21 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         if (chatGone) closeChat()
       }, [chatGone])
+      const chatOpen = view !== null && (chatTask !== undefined || masterOpen)
+      const activeQaTask = chatOpen
+        ? (chatTask?.status === 'review' ? chatTask : null)
+        : (selected?.task ?? null)
+      const qaRefreshKey = activeQaTask !== null
+        ? `${activeQaTask.status}:${activeQaTask.lastSummary ?? ''}:${updatedAtOf(activeQaTask) ?? ''}`
+        : ''
+      const qaReports = useTaskQaReports(viewProject, activeQaTask?.id ?? null, qaRefreshKey)
       // The picker follows the projects the Host knows.
       useEffect(() => {
-        if (view !== null) onRefreshProjects?.()
-      }, [projectId, view?.updatedAt])
+        if (projectId !== null) onRefreshProjects?.()
+      }, [projectId])
       const { handlers, begin } = taskHandlers({
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-        startingId, setStartingId, startRun, revisions, qaReports,
+        startingId, setStartingId, startRun, qaReports,
         openFeedback: (milestoneId, taskId) => setFeedback({ milestoneId, taskId: taskId ?? null, nonce: ++captureRequests }),
       })
       if (compact && begin !== null) {
@@ -5993,9 +4295,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           handlers.claimHere = id => { begin(id, { mode: 'current', sessionId }).catch(() => {}) }
         }
       }
-      const reload = () => {
-        perform(() => reloadProject(store, projectId)).catch(() => {})
-      }
+      // Manual Reload re-reads the board and the projects the Host knows.
+      const reload = () => perform(() => { onRefreshProjects?.(); return reloadProject(store, projectId) }).catch(() => {})
       // Native modal handles focus containment and Escape, even when a task drawer is open.
       // DSH's global shortcut dispatcher listens on window and does not treat a native
       // <dialog> as modal, so keys typed here must not bubble past it.
@@ -6050,6 +4351,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
         event.stopPropagation?.()
         closeFilter(true)
       }
+      const onSettingsKey = (event) => {
+        if (event?.key !== 'Escape' || !settingsOpen) return
+        event.preventDefault?.()
+        event.stopPropagation?.()
+        closeSettings(true)
+      }
       // The board's Clear filters (status row, no-results line) unmounts itself: hand focus to the Filter button, which stays.
       const clearOnBoard = () => {
         clearFilters()
@@ -6063,9 +4370,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         if (chip !== null && chip !== undefined) chip.focus?.()
         else filterButtonRef.current?.focus?.()
       }
-      // Focus that leaves both the popover and its button (Tab onto a card) closes it, and stays where it went.
-      // A null relatedTarget (a click that focuses nothing) is not a departure; outside presses close it anyway.
-      // Nor is focus falling back to an ancestor: a click on popover padding (or, in Safari, on a chip) focuses the board root.
       const onFilterBlur = (event) => {
         const next = event?.relatedTarget
         if (next === null || next === undefined) return
@@ -6073,6 +4377,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         if (popoverRef.current != null && next.contains?.(popoverRef.current)) return
         setFilterOpen(false)
       }
+      const onSettingsBlur = popoverBlurHandler(settingsPopRef, settingsButtonRef, () => setSettingsProjectId(null))
+      const feedbackCounts = projectId === null ? undefined : FEEDBACK_COUNTS.get(projectId)
       const tools = h('div', { className: 'rb-kb-tools' },
         view === null ? null : h('button', {
           type: 'button', ref: searchButtonRef, className: `rb-btn rb-kb-tool${searchVisible ? ' rb-kb-tool-active' : ''}`,
@@ -6085,24 +4391,17 @@ textarea.rb-input{min-height:54px;resize:vertical}
           type: 'button', ref: filterButtonRef, className: `rb-btn rb-kb-tool${activeFilters > 0 ? ' rb-kb-tool-active' : ''}`,
           'aria-label': filterName, title: filterName, 'aria-expanded': filterOpen, 'aria-haspopup': 'dialog',
           'aria-controls': toolIds.filter, onKeyDown: onFilterKey, onBlur: onFilterBlur,
-          onClick: () => setFilterOpen(value => !value),
+          onClick: () => {
+            setSettingsProjectId(null)
+            setFilterOpen(value => !value)
+          },
         }, h(Glyph, { name: 'filter', size: 16 }),
         activeFilters === 0 ? null : h('span', { className: 'rb-kb-badge', 'aria-hidden': 'true' }, String(activeFilters))),
-        view === null || !filterOpen ? null : h('div', {
-          id: toolIds.filter, ref: popoverRef, className: 'rb-kb-pop', role: 'dialog', 'aria-label': t('kanban.filters'),
-          onKeyDown: onFilterKey, onBlur: onFilterBlur,
-        },
-        h('div', { className: 'rb-kb-chips', role: 'group', 'aria-label': t('kanban.milestones') },
-          model.chips.map(chip => h('button', {
-            key: chip.id, type: 'button', className: `rb-kb-chip ${chip.swatch}`, 'aria-pressed': !chip.hidden,
-            title: `${chip.id}: ${chip.title}`,
-            'aria-label': t('kanban.chipLabel', { id: chip.id, title: chip.title, done: chip.done, total: chip.total }),
-            onClick: () => setHidden(current => (current.includes(chip.id) ? current.filter(id => id !== chip.id) : [...current, chip.id])),
-          },
-          h('span', { className: 'rb-kb-swatch', 'aria-hidden': 'true' }),
-          h('span', null, chip.id),
-          h('span', { className: 'rb-caption' }, `${chip.done}/${chip.total}`)))),
-        activeFilters === 0 ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: clearInPopover }, t('kanban.clearFilters'))),
+        view === null || !filterOpen ? null : kanbanFilterPopover({
+          id: toolIds.filter, popoverRef, chips: model.chips, counts: feedbackCounts, activeFilters,
+          onToggleChip: id => setHidden(current => (current.includes(id) ? current.filter(item => item !== id) : [...current, id])),
+          onOpenInbox: openMilestoneInbox, onClear: clearInPopover, onKeyDown: onFilterKey, onBlur: onFilterBlur, t,
+        }),
         h('button', {
           // Busy keeps it focusable (aria-disabled, not disabled) so focus is not dropped and Reloading… is announced.
           type: 'button', className: 'rb-btn rb-kb-tool', disabled: projectId === null, 'aria-busy': busy,
@@ -6110,6 +4409,22 @@ textarea.rb-input{min-height:54px;resize:vertical}
           'aria-label': reloadName, title: reloadName, onClick: () => { if (!busy) reload() },
         }, h('span', { className: busy ? 'rb-kb-toolglyph rb-kb-spin' : 'rb-kb-toolglyph', 'aria-hidden': 'true' },
           h(Glyph, { name: 'refresh', size: 16 }))),
+        h('button', {
+          type: 'button', ref: settingsButtonRef, className: `rb-btn rb-kb-tool${settingsOpen ? ' rb-kb-tool-active' : ''}`,
+          disabled: projectId === null, 'aria-label': t('kanban.settings'), title: t('kanban.settings'),
+          'aria-expanded': settingsOpen, 'aria-haspopup': 'dialog', 'aria-controls': settingsOpen ? toolIds.settings : undefined,
+          onKeyDown: onSettingsKey, onBlur: onSettingsBlur,
+          onClick: () => {
+            setFilterOpen(false)
+            setSettingsProjectId(current => (current === projectId ? null : projectId))
+          },
+        }, h(Glyph, { name: 'settings', size: 16 })),
+        !settingsOpen ? null : kanbanSettingsPopover({
+          id: toolIds.settings, popoverRef: settingsPopRef, view, busy,
+          onClose: () => closeSettings(true),
+          onSave: patch => perform(() => saveSettings(store, projectId, patch)),
+          onKeyDown: onSettingsKey, onBlur: onSettingsBlur, t,
+        }),
         compact ? null : h('button', {
           type: 'button', ref: agentsButtonRef, className: 'rb-btn rb-kb-tool', disabled: projectId === null,
           'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
@@ -6150,9 +4465,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           !filtered ? null : h('span', { className: 'rb-row' },
             h('span', { className: 'rb-caption', role: 'status' }, t('kanban.filtered', { shown: model.shown, total: model.total })),
             clearButton())),
-        view === null ? null : h(KanbanAttention, { questions: viewProject === null ? [] : attention.state.questions, model, onOpen: open, onChat: openChat, t }))
+        view === null ? null : h(KanbanAttention, { model, onOpen: open, onChat: openChat, t }))
 
-      const chatOpen = view !== null && (chatTask !== undefined || masterOpen)
       const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
         'data-roadmap-kanban': '', onKeyDown: compact ? onBoardKey : undefined }
       if (view === null) {
@@ -6172,9 +4486,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
               : h('p', { className: 'rb-notice', role: 'status' }, t('loading'))))
       }
 
-      const selected = selectedId === null ? undefined : model.cards.get(selectedId)
+      const inboxMilestone = activeInboxId === null ? undefined : validMilestones(view).find(item => item.id === activeInboxId)
+      const inboxChip = activeInboxId === null ? undefined : model.chips.find(chip => chip.id === activeInboxId)
       // The full board reserves its header beside an open drawer (see .rb-kb-draweropen).
-      if (!compact && selected !== undefined && !chatOpen) rootProps.className += ' rb-kb-draweropen'
+      if (!compact && (selected !== undefined || inboxMilestone !== undefined) && !chatOpen) rootProps.className += ' rb-kb-draweropen'
       return h('div', rootProps,
         header, agentsDialog,
         selected !== undefined ? null : h(ErrorLine, { error: actionError, t }),
@@ -6206,67 +4521,27 @@ textarea.rb-input{min-height:54px;resize:vertical}
             }))),
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
-          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, attention, t,
+          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
           notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
+        }),
+        selected !== undefined || chatOpen || inboxMilestone === undefined || projectId === null ? null : h(KanbanMilestoneInboxDrawer, {
+          key: `ms-inbox:${projectId}:${inboxMilestone.id}`, milestone: inboxMilestone,
+          swatch: inboxChip?.swatch ?? 'rb-kb-m0', model, view, projectId,
+          openSession: handlers?.openSession, sessions: capabilities?.start === true,
+          onClose: closeMilestoneInbox,
+          onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
+          onFeedbackChanged: refreshFeedbackCounts, t,
         }),
         chatOpen && masterOpen ? h(MasterPane, { key: `master:${projectId}`, projectId, projectName: String(view?.project?.repoName || projectId), chat, openSession, compact, onClose: closeChat, t, version: view }) : null,
         chatOpen && !masterOpen ? h(TaskChatPane, {
           key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
           project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,
+          qa: handlers.qaReports,
           // Approve without merging lives in the drawer: open it as a card click does (closes the chat).
           onOpenTask: open,
         }) : null)
-    }
-
-    /**
-     * The root-scoped main panel (no Session in scope): the project comes from
-     * GET /projects, the last pick is remembered per browser, and each project
-     * renders on its own project-keyed store.
-     */
-    function KanbanPanel({ openSession, t, requestedProject = null, onManualProject, chat }) {
-      const [projects, setProjects] = useState(null)
-      const [loadError, setLoadError] = useState(null)
-      const [projectId, setProjectId] = useState(() => requestedProject ?? rememberedProject())
-      const [attempt, setAttempt] = useState(0)
-      useEffect(() => {
-        let cancelled = false
-        setLoadError(null)
-        loadProjects().then((list) => {
-          if (cancelled) return
-          setProjects(list)
-          if (requestedProject === null) setProjectId(current => pickProject(list, current))
-        }, (error) => {
-          if (cancelled) return
-          setLoadError(failure(error))
-        })
-        return () => {
-          cancelled = true
-        }
-      }, [attempt])
-      const refresh = useCallback(() => setAttempt(value => value + 1), [])
-      const choose = useCallback((next) => {
-        if (typeof next !== 'string' || next === '') return
-        setProjectId(next)
-        rememberProject(next)
-        onManualProject?.(next)
-      }, [onManualProject])
-      const known = Array.isArray(projects) ? projects : []
-      const active = requestedProject === null ? pickProject(known, projectId) : projectId
-      if (active === null) {
-        return h('div', { className: 'rb-kb', 'data-roadmap-kanban': '' },
-          h('div', { className: 'rb-kb-status' },
-            loadError !== null
-              ? h('div', { className: 'rb-card' },
-                  h('h3', { className: 'rb-section-title' }, t('error.title')),
-                  h(ErrorLine, { error: loadError, t }),
-                  h('button', { type: 'button', className: 'rb-btn', style: { marginTop: '6px' }, onClick: () => setAttempt(value => value + 1) }, t('retry')))
-              : h('p', { className: 'rb-notice', role: 'status' }, projects === null ? t('loading') : t('error.noProjects'))))
-      }
-      const store = storeForProject(active)
-      return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t,
-        focusOnMount: requestedProject !== null, chat })
     }
 
     /* ── project agents (spec 2026-11-28-agent-directory §3) ─────────────── */
@@ -6611,23 +4886,56 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /* ── QA reports (M5.1) ────────────────────────────────────────────────── */
 
     const emptyQaReports = (projectId = null) => ({ projectId, list: [], loaded: false, loadError: null, evidence: new Map() })
+    const emptyTaskQaReports = (projectId = null, taskId = null) => ({
+      projectId, taskId, list: [], branchHead: null, loaded: false, loading: false, loadError: null, evidence: new Map(),
+    })
+
+    /** Shared on-demand evidence reader for project-wide and task-scoped QA stores. */
+    function createEvidenceLoader(base, state, publish, isActive, timeoutMs) {
+      const loads = new Map()
+      function loadEvidence(id) {
+        if (!isActive()) return Promise.resolve()
+        const known = state.evidence.get(id)
+        if (typeof known?.content === 'string') return Promise.resolve()
+        if (loads.has(id)) return loads.get(id).done
+        const read = boundedAttentionRequest(`${base}/qa-evidence/${encodeURIComponent(id)}`, timeoutMs)
+        loads.set(id, read)
+        state.evidence.set(id, { loading: true })
+        publish()
+        read.done = read.result.then((row) => {
+          if (!isActive()) return
+          if (row?.id !== id || typeof row.content !== 'string' || typeof row.report?.id !== 'string') throw new BoardError('request', 'Invalid evidence.')
+          state.evidence.set(id, row)
+        }).catch((error) => {
+          if (isActive()) state.evidence.set(id, { error })
+        }).finally(() => {
+          loads.delete(id)
+          publish()
+        })
+        return read.done
+      }
+      function cancelAll() {
+        for (const read of loads.values()) read.cancel()
+        loads.clear()
+      }
+      return { loadEvidence, cancelAll }
+    }
 
     /**
      * One project's QA reports on the board: the summaries (GET
-     * /projects/:id/qa-reports, newest first per task) re-read on every
-     * BoardView, and each evidence item's content on demand. Reports and
-     * evidence are immutable, so a loaded item is kept.
+     * /projects/:id/qa-reports, newest first per task) and each evidence item's
+     * content on demand. Reports and evidence are immutable, so a loaded item is kept.
      */
     function createQaReportStore(projectId, onChange, timeoutMs = 10_000) {
       const state = emptyQaReports(projectId)
       const base = `/projects/${encodeURIComponent(projectId)}`
-      const loads = new Map()
       let active = true
       let listing = null
       let dirty = false
       const publish = () => {
         if (active) onChange({ ...state, evidence: new Map(state.evidence) })
       }
+      const { loadEvidence, cancelAll } = createEvidenceLoader(base, state, publish, () => active, timeoutMs)
 
       function refresh() {
         if (!active) return Promise.resolve()
@@ -6657,25 +4965,61 @@ textarea.rb-input{min-height:54px;resize:vertical}
         return read.done
       }
 
-      /** Read one evidence item once; a failure can be retried by asking again. */
-      function loadEvidence(id) {
+      return { refresh, loadEvidence, dispose: () => {
+        active = false
+        listing?.cancel()
+        listing = null
+        cancelAll()
+      } }
+    }
+
+    /**
+     * Lazy task-scoped QA store: queries `/projects/:id/qa-reports?taskId=:taskId`
+     * and records `branchHead` so the merge confirmation can flag stale QA commits.
+     */
+    function createTaskQaStore(projectId, taskId, onChange, timeoutMs = 10_000) {
+      const state = emptyTaskQaReports(projectId, taskId)
+      const base = `/projects/${encodeURIComponent(projectId)}`
+      const path = `${base}/qa-reports?taskId=${encodeURIComponent(taskId)}`
+      let active = true
+      let listing = null
+      let dirty = false
+      const publish = () => {
+        if (active) onChange({ ...state, evidence: new Map(state.evidence) })
+      }
+      const { loadEvidence, cancelAll } = createEvidenceLoader(base, state, publish, () => active, timeoutMs)
+
+      function refresh() {
         if (!active) return Promise.resolve()
-        const known = state.evidence.get(id)
-        if (typeof known?.content === 'string') return Promise.resolve()
-        if (loads.has(id)) return loads.get(id).done
-        const read = boundedAttentionRequest(`${base}/qa-evidence/${encodeURIComponent(id)}`, timeoutMs)
-        loads.set(id, read)
-        state.evidence.set(id, { loading: true })
+        if (listing !== null) {
+          dirty = true
+          return listing.done
+        }
+        dirty = false
+        // A refresh keeps the loaded report and branchHead on screen; only a first load shows loading.
+        state.loading = !state.loaded
+        state.loadError = null
         publish()
-        read.done = read.result.then((row) => {
-          if (!active) return
-          if (row?.id !== id || typeof row.content !== 'string' || typeof row.report?.id !== 'string') throw new BoardError('request', 'Invalid evidence.')
-          state.evidence.set(id, row)
-        }).catch((error) => {
-          if (active) state.evidence.set(id, { error })
-        }).finally(() => {
-          loads.delete(id)
+        const read = boundedAttentionRequest(path, timeoutMs)
+        listing = read
+        read.done = read.result.then((payload) => {
+          if (listing !== read) return
+          if (!Array.isArray(payload?.reports)) throw new BoardError('request', 'Invalid QA report list.')
+          state.list = payload.reports
+          state.branchHead = typeof payload.branchHead === 'string' && payload.branchHead !== '' ? payload.branchHead : null
+          state.loaded = true
+          state.loading = false
+          state.loadError = null
           publish()
+        }).catch((error) => {
+          if (listing !== read) return
+          state.loading = false
+          state.loadError = error
+          publish()
+        }).finally(() => {
+          if (listing !== read) return
+          listing = null
+          if (dirty) return refresh()
         })
         return read.done
       }
@@ -6684,8 +5028,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         active = false
         listing?.cancel()
         listing = null
-        for (const read of loads.values()) read.cancel()
-        loads.clear()
+        cancelAll()
       } }
     }
 
@@ -6808,24 +5151,69 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h(QaSectionView, { reports, open, state, controls, t, onToggle: () => setOpen(value => !value) })
     }
 
-    /** One project's QA reports while mounted, re-read on every BoardView (M5.1). */
-    function useQaReports(projectId, view) {
-      const [state, setState] = useState(emptyQaReports)
+    /** Compact QA summary banner inside `IntegrationConfirmation` (M8.2 + M5.1). */
+    function QaMergeBanner({ qa, t }) {
+      if (qa === null || qa === undefined || qa.state === null || qa.state === undefined) return null
+      const { state, controls } = qa
+      if (state.loadError !== null && state.loadError !== undefined) {
+        return h('div', { className: 'rb-qa-banner', 'data-qa': 'banner-error' },
+          h(ErrorLine, { error: state.loadError, t }),
+          typeof controls?.refresh === 'function'
+            ? h('div', { className: 'rb-row' },
+                h('button', { type: 'button', className: 'rb-btn', onClick: () => { void controls.refresh() } }, t('integrate.qaRetry')))
+            : null)
+      }
+      if (state.loading === true || !state.loaded) {
+        return h('p', { className: 'rb-qa-banner rb-caption', role: 'status', 'data-qa': 'banner-loading' }, t('integrate.qaLoading'))
+      }
+      const reports = typeof state.taskId === 'string' && state.taskId !== ''
+        ? qaReportsOf(state.list, state.taskId)
+        : (Array.isArray(state.list) ? state.list : [])
+      if (reports.length === 0) {
+        return h('p', { className: 'rb-notice rb-qa-banner', role: 'status', 'data-qa': 'banner-none' }, t('integrate.qaNone'))
+      }
+      const latest = reports.find(row => row?.latest === true) ?? reports[0]
+      const results = Array.isArray(latest.results) ? latest.results : []
+      const passed = results.filter(row => row?.result === 'pass').length
+      const total = results.length
+      const commit = shortSha(latest.commit)
+      const branchHead = typeof state.branchHead === 'string' && state.branchHead !== '' ? state.branchHead : null
+      const stale = branchHead !== null && branchHead !== latest.commit
+      const matches = branchHead !== null && branchHead === latest.commit
+      return h('div', { className: `rb-qa-banner${stale ? ' rb-qa-stale' : ''}`, 'data-qa': 'banner-report' },
+        h('div', { className: 'rb-row rb-wrap' },
+          h(QaBadge, { kind: 'verdict', value: latest.verdict, t }),
+          h('span', { className: 'rb-caption' }, t('integrate.qaCounts', { passed, total })),
+          h('span', { className: 'rb-chip', title: latest.commit }, t('qa.commit', { commit })),
+          typeof latest.build === 'string' && latest.build !== '' ? h('span', { className: 'rb-chip' }, t('qa.build', { build: latest.build })) : null),
+        matches ? h('p', { className: 'rb-caption', style: { margin: 0 }, 'data-qa': 'head-match' }, t('integrate.qaMatchesHead', { commit })) : null,
+        stale ? h('p', { className: 'rb-notice rb-qa-stale', role: 'note', 'data-qa': 'head-stale' }, t('integrate.qaStaleHead', { commit, head: shortSha(branchHead) })) : null)
+    }
+
+    /** Lazy task-scoped QA reports: zero network calls while no task is active; refreshes only on `[projectId, taskId, refreshKey]`. */
+    function useTaskQaReports(projectId, taskId, refreshKey) {
+      const [state, setState] = useState(emptyTaskQaReports)
       const control = useRef(null)
+      const active = typeof projectId === 'string' && projectId !== '' && typeof taskId === 'string' && taskId !== ''
       useEffect(() => {
-        if (typeof projectId !== 'string' || projectId === '') return undefined
-        const active = createQaReportStore(projectId, setState)
-        control.current = active
-        setState(emptyQaReports(projectId))
+        if (!active) return undefined
+        const store = createTaskQaStore(projectId, taskId, setState)
+        control.current = store
+        setState({ ...emptyTaskQaReports(projectId, taskId), loading: true })
         return () => {
-          active.dispose()
-          if (control.current === active) control.current = null
+          store.dispose()
+          if (control.current === store) control.current = null
         }
-      }, [projectId])
+      }, [projectId, taskId])
       useEffect(() => {
+        if (!active) return
         void control.current?.refresh()
-      }, [projectId, view])
-      return { state, controls: control.current }
+      }, [projectId, taskId, refreshKey])
+      if (!active) return undefined
+      const currentState = state.projectId === projectId && state.taskId === taskId
+        ? state
+        : { ...emptyTaskQaReports(projectId, taskId), loading: true }
+      return { state: currentState, controls: control.current }
     }
 
     /** The card handler for a project's QA reports, or undefined while the list belongs to another project. */
@@ -7177,7 +5565,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // Every service this apply REQUIRES is declared: Cordis throws on an
       // undeclared read and waits for an injected one that is missing.
       // `uiWorkspace` is optional, so it is resolved lazily in bindOpenSession.
-      inject: ['slots', 'locale', 'sidebarRightTabs', 'layout'],
+      inject: ['slots', 'sidebarRightTabs', 'layout'],
       apply(ctx) {
         // The module system reports activation failures without the reason.
         try {
@@ -7196,19 +5584,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
     function install(ctx) {
       ensureStyles()
       ctx.effect(() => () => removeStyles(), 'roadmap-board: styles')
-      const locale = ctx.locale
-      // A duplicate (namespace, locale) throws; during an HMR replacement the
-      // previous instance may still hold ours for a few ticks, so a collision
-      // means "already registered". Only that is swallowed — the binding below
-      // happens either way, so a collision still gets real translations.
-      try {
-        ctx.effect(() => locale.register(NS, DICT), 'roadmap-board: copy')
-      } catch (error) {
-        if (!/already has locale/.test(String(error?.message ?? error))) throw error
-        console.warn('[roadmap-board] copy already registered by a previous instance; reusing it')
-      }
-      // Bound translate: reads the active locale at call time. Never a key echo.
-      const t = locale.bind(NS)
 
       if (ctx.sidebarRightTabs?.register !== undefined) ctx.effect(() => ctx.sidebarRightTabs.register({
         id: TAB_ID,
@@ -7288,7 +5663,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       })
 
       ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-        name: 'sidebar.right.pane.tab', key: TAB_ID, locale: NS,
+        name: 'sidebar.right.pane.tab', key: TAB_ID,
         // The renderer injects SessionProvider + renderSlot for a session-scoped child.
         children: { [CHAT_SLOT_SIDEBAR]: { kind: 'single', scope: 'session' } },
       }, (props) => h(CompactRoadmap, {
@@ -7299,19 +5674,19 @@ textarea.rb-input{min-height:54px;resize:vertical}
       ctx.slots.inject(CHAT_SLOT_SIDEBAR, () => ctx.slots.register({ name: CHAT_SLOT_SIDEBAR }, TaskConversation))
 
       ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
-        name: 'sidebar.right.pane.tab.title', key: TAB_ID, locale: NS,
+        name: 'sidebar.right.pane.tab.title', key: TAB_ID,
       }, (props) => h(TabTitle, { sessionId: props?.sessionId, t })))
 
       // M9.1: the Kanban board as a root-scoped main panel, opened from its
       // left-sidebar entry (the same id addresses both, as ui-schedule does).
       ctx.slots.inject('main', () => ctx.slots.register({
-        name: 'main', key: PANEL_ID, locale: NS,
+        name: 'main', key: PANEL_ID,
         children: { [CHAT_SLOT_MAIN]: { kind: 'single', scope: 'session' } },
       }, (props) => h(MainBoard, { chat: chatSeat(props, CHAT_SLOT_MAIN) })))
       ctx.slots.inject(CHAT_SLOT_MAIN, () => ctx.slots.register({ name: CHAT_SLOT_MAIN }, TaskConversation))
 
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-        name: 'sidebar.panellist', id: PANEL_ID, order: 40, locale: NS, label: () => t('kanban.panel'),
+        name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => t('kanban.panel'),
       }, KanbanIcon))
     }
 
@@ -7332,14 +5707,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * hooks return their initial value). Every element reached must build
      * without throwing.
      * @param {object | null} view a BoardView as the HTTP API sends it
-     * @param {(key: string, params?: Record<string, unknown>) => string} t
+     * @param {(key: string, params?: Record<string, unknown>) => string} [customT]
      * @param {string} [sessionId] whose store to seed
      * @param {{ code: string, message: string } | null} [loadError]
      * @param {(sessionId: string) => unknown} [openSession]
      * @param {{ start: boolean }} [capabilities] seeds the page-load capabilities cache
      * @returns {number} how many elements were rendered
      */
-    function renderSnapshot(view, t, sessionId = 'render-session', loadError = null, openSession = (id) => id, capabilities = { start: true }) {
+    function renderSnapshot(view, customT = t, sessionId = 'render-session', loadError = null, openSession = (id) => id, capabilities = { start: true }) {
       CAPABILITIES = capabilities?.start === true ? { start: true } : null
       const store = storeFor(sessionId)
       if (view === null) {
@@ -7372,7 +5747,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }
         visit(node.props?.children, depth + 1)
       }
-      visit(RoadmapBoard({ sessionId, openSession, t }), 0)
+      visit(KanbanBoard({ store, projects: [], onSelectProject: () => {}, sessionStore: store, sessionId, openSession, t: customT }), 0)
       return count
     }
 
@@ -7390,6 +5765,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /** Pieces the unit test drives through `face.testHooks`; `apply` stays the only entry the module system acts on. */
     function testHooks() {
       return {
+        copy: COPY,
+        t,
         /** The project agents section; `initial` seeds open/agents/models/draft. */
         agentLinks: (props) => AgentLinks(props),
         agentsPanel: (props) => AgentsPanel(props),
@@ -7405,11 +5782,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
           save: (projectId, draft) => saveAgent(projectId, draft),
           remove: (projectId, name, hash) => removeAgentRequest(projectId, name, hash),
         },
-        renderSnapshot: (view, t, sessionId, loadError, openSession, capabilities) => renderSnapshot(view, t, sessionId, loadError, openSession, capabilities),
+        renderSnapshot: (view, customT, sessionId, loadError, openSession, capabilities) => renderSnapshot(view, customT, sessionId, loadError, openSession, capabilities),
         /** Open a just-started session, retrying while the client does not list it; `wait` replaces the timer. */
         openWithRetry: (openSession, sessionId, options) => openWithRetry(openSession, sessionId, options),
         startNotice: (t, id, result) => startNotice(t, id, result),
-        attention: createAttention,
         attentionContent: AttentionContent,
         /** A milestone inbox controller: `(projectId, milestoneId, onChange, { onLinked, onChanged })`. */
         feedbackInbox: createFeedbackInbox,
@@ -7424,23 +5800,17 @@ textarea.rb-input{min-height:54px;resize:vertical}
         },
         /** Call the mounted inbox component itself (for a hook harness). */
         feedbackInboxComponent: (props) => FeedbackInbox(props),
-        /** Call the board component itself (for a hook harness). */
-        boardComponent: (props) => RoadmapBoard(props),
-        revisions: createRevisions,
-        emptyRevisions: (projectId) => emptyRevisions(projectId),
-        revisionGroups: (list, taskId) => revisionGroups(list, taskId),
-        revisionSection: RevisionSectionView,
-        revisionRow: RevisionRowView,
-        revisionAttachments: RevisionAttachments,
-        artifactItem: ArtifactItemView,
+        compactRoadmap: CompactRoadmap,
         /** M5.1 QA reports: the controller, the task filter and the views. */
         qaReportStore: createQaReportStore,
+        taskQaStore: createTaskQaStore,
         emptyQaReports: (projectId) => emptyQaReports(projectId),
+        emptyTaskQaReports: (projectId, taskId) => emptyTaskQaReports(projectId, taskId),
         qaReportsOf: (list, taskId) => qaReportsOf(list, taskId),
+        qaMergeBanner: QaMergeBanner,
         qaSection: QaSectionView,
         qaReport: QaReportView,
         qaEvidenceItem: QaEvidenceItemView,
-        compareView: CompareView,
         taskCard: TaskCard,
         /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */
         chatTarget: (getSessions, onChange) => createChatTarget(getSessions, onChange),
@@ -7453,9 +5823,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         settingsForm: SettingsForm,
         integrationConfirmation: IntegrationConfirmation,
         integrationStatus: IntegrationStatus,
-        lineDiff: (before, after) => lineDiff(before, after),
-        /** The board element itself; `initialProjectId` opens it on a picked project. */
-        board: (props) => h(RoadmapBoard, props),
         /** Seed any store (a picked one too) with a BoardView and publish it. */
         seedView: (store, view) => {
           store.view = view
@@ -7482,7 +5849,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
         droppedMilestones,
         droppedGroup: DroppedGroup,
         claimScope: (sessionStore, store, sessionId) => claimScope(sessionStore, store, sessionId),
-        projectTimeline: (index, milestoneId) => projectTimeline(index, milestoneId),
         actionsAllowed: (status) => actionsAllowed(status),
         relativeTime: (at, now, t) => relativeTime(at, now, t),
         timelineOfTask: (task) => timelineOfTask(task),

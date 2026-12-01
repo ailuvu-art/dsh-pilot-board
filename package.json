@@ -7,6 +7,7 @@
   "exports": {
     ".": "./index.mjs",
     "./client": "./client.js",
+    "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
@@ -14,8 +15,8 @@
     "index.mjs",
     "src",
     "client.js",
-    "cordis.patch.yml",
     "locale/*.json",
+    "cordis.patch.yml",
     "icon.svg",
     "README.md"
   ],
@@ -58,8 +59,7 @@
       "inject": [
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-sidebar-right",
-        "@deepseek-ai/dsh-client-locale"
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
       ]
     }
   },

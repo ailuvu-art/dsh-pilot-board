@@ -5,10 +5,22 @@
  * @param {import('../../api.mjs').ApiDeps} deps
  */
 export function routes(router, { service }) {
-  // Newest first within a task; no evidence content.
-  router.get('/projects/:projectId/qa-reports', ({ params, url, send }) => {
+  // Newest first within a task; no evidence content. Task-scoped queries include branchHead.
+  router.get('/projects/:projectId/qa-reports', async ({ params, url, send }) => {
     const taskId = url.searchParams.get('taskId')
-    send(200, service.listQaReports({ projectId: params.projectId, ...(taskId === null || taskId === '' ? {} : { taskId }) }))
+    if (taskId === null || taskId === '') {
+      send(200, service.listQaReports({ projectId: params.projectId }))
+      return
+    }
+    const { reports } = service.listQaReports({ projectId: params.projectId, taskId })
+    let branchHead = null
+    try {
+      if (typeof service.taskBranchHead === 'function') branchHead = await service.taskBranchHead({ projectId: params.projectId, taskId })
+    } catch {
+      // The service logs git failures; the reports still matter more than the HEAD comparison.
+      branchHead = null
+    }
+    send(200, { reports, branchHead })
   })
 
   router.get('/projects/:projectId/qa-reports/:reportId', ({ params, send }) => {

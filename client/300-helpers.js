@@ -67,11 +67,6 @@
       return validMilestones(view).filter(milestone => milestone.dropped === null || milestone.dropped === undefined)
     }
 
-    /** Milestone id + title in file order, for the timeline filter. */
-    function milestoneChoices(view) {
-      return usableMilestones(view).map(milestone => ({ id: milestone.id, title: String(milestone.title ?? '') }))
-    }
-
     /** Header bar: every milestone's done ÷ every task. */
     function overallProgress(view) {
       let done = 0
@@ -81,17 +76,6 @@
         total += Number(milestone?.progress?.total ?? 0)
       }
       return { done, total, percent: total === 0 ? 0 : Math.round((done / total) * 100) }
-    }
-
-    /** Status counts of one milestone's tasks. */
-    function statusCounts(tasks) {
-      const counts = { todo: 0, in_progress: 0, blocked: 0, review: 0, done: 0 }
-      for (const task of Array.isArray(tasks) ? tasks : []) {
-        if (task !== null && typeof task === 'object' && Object.prototype.hasOwnProperty.call(counts, task.status)) {
-          counts[task.status] += 1
-        }
-      }
-      return counts
     }
 
     /** `a1b2c3d4e5f6…` → `a1b2c3d`. */
@@ -165,22 +149,6 @@
     function timelineOfTask(task) {
       const list = Array.isArray(task?.timeline) ? task.timeline : []
       return [...list].reverse()
-    }
-
-    /** Every event on the board, newest first, optionally one milestone. */
-    function projectTimeline(index, milestoneId) {
-      const rows = []
-      for (const task of index.values()) {
-        if (milestoneId !== null && milestoneId !== '' && task.milestoneId !== milestoneId) continue
-        for (const event of Array.isArray(task.timeline) ? task.timeline : []) {
-          if (event !== null && typeof event === 'object') rows.push({ event, task })
-        }
-      }
-      rows.sort((a, b) => {
-        const delta = Number(b.event.at ?? 0) - Number(a.event.at ?? 0)
-        return delta !== 0 ? delta : Number(b.event.seq ?? 0) - Number(a.event.seq ?? 0)
-      })
-      return rows
     }
 
     /** A task's "updated" stamp: its newest event, else its claim time. */

@@ -1,9 +1,0 @@
-{
-  "timeline.title": "Dòng thời gian dự án",
-  "timeline.empty": "Chưa có hoạt động nào.",
-  "timeline.filter": "Lọc theo cột mốc",
-  "timeline.all": "Tất cả cột mốc",
-  "timeline.count": "{count} sự kiện",
-  "timeline.show": "Hiện dòng thời gian ({count})",
-  "timeline.hide": "Ẩn dòng thời gian ({count})"
-}

@@ -213,6 +213,7 @@ async function scenario(t, useDurableStorage) {
     assert.deepEqual(afterB.reports[1].supersededBy, { id: ids.reportB, commit: ids.commitB, build: null, at: afterB.reports[0].at })
     assert.ok(afterB.reports.every(report => report.results.every(row => row.evidence.every(item => !('content' in item)))), 'the list carries no evidence content')
     assert.equal(afterB.reports[1].branch, 'main', 'the claim branch')
+    assert.equal(afterB.branchHead, null, 'task claimed on baseBranch reports null branchHead')
     assert.equal(afterB.reports[0].author, 'qa-sub')
 
     // Evidence of A still opens, names A's commit and says it is not current.
@@ -261,8 +262,10 @@ async function scenario(t, useDurableStorage) {
     const svgRow = (await list('?taskId=M1.2')).reports[0].results[0].evidence[0]
     assert.deepEqual([svgRow.kind, svgRow.mediaType], ['text', 'text/plain'])
     assert.deepEqual(shown(await list()), expected, 'M1.1 is unchanged by rejections and by M1.2')
-    assert.deepEqual((await list('')).reports.map(report => report.taskId), ['M1.1', 'M1.1', 'M1.2'])
-    assert.deepEqual((await list('')).reports.at(-1).results[0].evidence[0].kind, 'text')
+    const allReports = await list('')
+    assert.equal('branchHead' in allReports, false, 'project-wide GET /qa-reports omits branchHead')
+    assert.deepEqual(allReports.reports.map(report => report.taskId), ['M1.1', 'M1.1', 'M1.2'])
+    assert.deepEqual(allReports.reports.at(-1).results[0].evidence[0].kind, 'text')
 
     // HTTP rejections.
     assert.equal((await host.request(`/projects/${projectId}/qa-reports`, { authorized: false })).status, 401)
@@ -302,6 +305,50 @@ if (process.argv[2] === '--read') {
   }
 } else {
   test('reporting on build B supersedes, never overwrites, build A; evidence opens with its own commit', t => scenario(t, false))
+  test('task-scoped GET /qa-reports returns 40-char branchHead while project-wide GET omits it', async (t) => {
+    const fixture = await repo(t)
+    const { cwd } = fixture
+    fixture.git('checkout', '-qb', 'task/m1-1')
+    const host = await boot(cwd)
+    try {
+      assert.match(await host.call('roadmap_claim', { task_id: 'M1.1' }), /^Claimed M1\.1/)
+      await writeFile(join(cwd, 'login.txt'), 'v1\n')
+      fixture.git('add', 'login.txt')
+      const commitA = fixture.commit('Task branch commit A')
+      const reportText = await host.call('roadmap_report_qa', {
+        commit: commitA,
+        results: [{ criterion: 'login works', result: 'pass', evidence: [{ title: 'log', text: 'ok' }] }],
+      })
+      const projectMatch = /\/projects\/([0-9a-f]+)\/qa-reports\?taskId=M1\.1$/m.exec(reportText)
+      assert.ok(projectMatch, reportText)
+      const projectId = projectMatch[1]
+
+      // Advance the task branch past the reported commit to prove branchHead tracks current HEAD.
+      await writeFile(join(cwd, 'login.txt'), 'v2\n')
+      fixture.git('add', 'login.txt')
+      const headSha = fixture.commit('Task branch commit B')
+      assert.match(headSha, /^[0-9a-f]{40}$/)
+
+      const scoped = await host.request(`/projects/${projectId}/qa-reports?taskId=M1.1`)
+      assert.equal(scoped.status, 200)
+      assert.equal(scoped.json.reports.length, 1)
+      assert.equal(scoped.json.reports[0].commit, commitA)
+      assert.equal(scoped.json.branchHead, headSha)
+
+      const wide = await host.request(`/projects/${projectId}/qa-reports`)
+      assert.equal(wide.status, 200)
+      assert.equal('branchHead' in wide.json, false)
+
+      // Once the task branch ref is deleted, branchHead degrades cleanly to null.
+      fixture.git('checkout', '-q', 'main')
+      fixture.git('branch', '-D', 'task/m1-1')
+      const afterDelete = await host.request(`/projects/${projectId}/qa-reports?taskId=M1.1`)
+      assert.equal(afterDelete.status, 200)
+      assert.equal(afterDelete.json.branchHead, null)
+    } finally {
+      await host.close()
+    }
+  })
   test('two-build QA reports read back unchanged in a fresh process on the durable DSH domain', {
     skip: !durable && 'Set ROADMAP_REVISIONS_DSH=1 with DSH storage peers available to Node',
   }, t => scenario(t, true))

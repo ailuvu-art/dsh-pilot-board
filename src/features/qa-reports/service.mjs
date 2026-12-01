@@ -45,15 +45,13 @@ import {
 const execFileAsync = promisify(execFile)
 
 /**
- * The full sha of a commit named by a hex sha or an unambiguous hex prefix
- * (at least 7 characters), or null when the repository has no such commit or
- * the prefix names more than one. The prefix is looked up as an object name
- * only (`rev-parse --disambiguate`), so a branch or tag that happens to be
- * named like it can never be picked instead. Hex only, argv only, no shell.
+ * The full sha of a commit named by a `refs/heads/<branch>` ref, a hex sha,
+ * or an unambiguous hex prefix (at least 7 characters), or null when missing
+ * or ambiguous. Hex prefixes use `rev-parse --disambiguate` so a branch or tag
+ * named like the prefix never wins. Argv only, no shell.
  * @param {string} gitDir @param {string} commit @param {{ timeoutMs?: number }} [opts]
  */
 export async function resolveCommit(gitDir, commit, { timeoutMs = 5000 } = {}) {
-  if (typeof commit !== 'string' || !/^[0-9a-f]{7,64}$/.test(commit)) throw new TypeError('commit must be a hex sha of 7 to 64 characters')
   const run = async (...args) => {
     try {
       const { stdout } = await execFileAsync('git', ['--git-dir', gitDir, ...args], {
@@ -65,6 +63,14 @@ export async function resolveCommit(gitDir, commit, { timeoutMs = 5000 } = {}) {
       throw error
     }
   }
+  if (typeof commit === 'string' && commit.startsWith('refs/heads/')) {
+    const branch = commit.slice('refs/heads/'.length)
+    // Git forbids `@{` and a bare `@`, not `@` itself (git-check-ref-format).
+    if (branch === '' || branch === 'HEAD' || branch === '@' || branch.startsWith('-') || branch.includes('..') || branch.includes('@{') || /[\^~:?*[\\{\s\0]/.test(branch)) return null
+    const sha = (await run('rev-parse', '--verify', '--quiet', `${commit}^{commit}`))?.trim() ?? ''
+    return /^[0-9a-f]{40,64}$/.test(sha) ? sha : null
+  }
+  if (typeof commit !== 'string' || !/^[0-9a-f]{7,64}$/.test(commit)) throw new TypeError('commit must be a hex sha of 7 to 64 characters')
   // Every object whose name starts with the prefix; keep the commits.
   const names = (await run('rev-parse', `--disambiguate=${commit}`) ?? '').split('\n').map(line => line.trim()).filter(line => /^[0-9a-f]{40,64}$/.test(line))
   // A prefix that matches this many objects is too short to name one commit.
@@ -83,6 +89,7 @@ export async function resolveCommit(gitDir, commit, { timeoutMs = 5000 } = {}) {
  * @param {QaPort} options.port
  * @param {{ gitTimeoutMs: number }} [options.config]
  * @param {{ resolveCommit: typeof resolveCommit }} [options.git]
+ * @param {{ warn?: Function }} [options.logger]
  * @param {() => number} [options.now]
  * @param {(file: string) => Promise<{ size: number, isFile: () => boolean }>} [options.stat]
  * @param {(file: string) => Promise<Buffer>} [options.readFile]
@@ -90,7 +97,7 @@ export async function resolveCommit(gitDir, commit, { timeoutMs = 5000 } = {}) {
  * @param {string[]} [options.scratchDirs] temporary directories evidence files may come from, besides the working directory
  */
 export function createQaReports({
-  reports, evidence, blobs, port: service, config, git = { resolveCommit }, now = Date.now,
+  reports, evidence, blobs, port: service, config, git = { resolveCommit }, logger, now = Date.now,
   stat = file => fs.stat(file), readFile = file => fs.readFile(file), realpath = file => fs.realpath(file),
   scratchDirs = [os.tmpdir(), '/tmp'],
 } = {}) {
@@ -373,6 +380,27 @@ export function createQaReports({
       return { reports: out }
     },
 
+    /**
+     * Current commit SHA of a task's own branch, or null when the task has no
+     * distinct branch or the branch ref is gone.
+     * @param {{ projectId: string, taskId: string }} query @returns {Promise<string|null>}
+     */
+    async taskBranchHead({ projectId, taskId }) {
+      const gitDir = service.projectGitDir(projectId) // unknown-project 404
+      if (typeof taskId !== 'string' || taskId === '') return null
+      const view = await service.readView(projectId)
+      const task = [...(view.milestones?.flatMap(m => m.tasks ?? []) ?? []), ...(view.removedTasks ?? [])].find(item => item.id === taskId) ?? null
+      const branch = task?.target?.branch
+      if (typeof branch !== 'string' || branch === '' || branch === view.project?.baseBranch) return null
+      try {
+        return await git.resolveCommit(gitDir, `refs/heads/${branch}`, gitOptions)
+      } catch (error) {
+        // A git timeout or unexpected exit must not hide the reports; the banner shows no HEAD instead.
+        logger?.warn?.(`roadmap-board: cannot resolve ${branch} for ${taskId}: ${String(error?.message ?? error)}`)
+        return null
+      }
+    },
+
     /** One report with its standing. @param {{ projectId: string, reportId: string }} query @returns {QaReportSummary} */
     get({ projectId, reportId }) {
       if (typeof reportId !== 'string' || !CANONICAL_UUID.test(reportId)) throw fail('invalid-qa-report-id', 'A canonical QA report UUID is required.')
@@ -439,7 +467,7 @@ export function createQaReports({
 export function extendService(kernel, { qaReports, qaEvidence, qaBlobs, sessionParent } = {}) {
   const { requireRecord, readRoadmap, viewOf } = kernel
   const qa = createQaReports({
-    reports: qaReports, evidence: qaEvidence, blobs: qaBlobs, config: kernel.config, now: kernel.now,
+    reports: qaReports, evidence: qaEvidence, blobs: qaBlobs, config: kernel.config, now: kernel.now, logger: kernel.logger,
     port: {
       projectForCwd: kernel.projectForCwd,
       projectGitDir: projectId => requireRecord(projectId).commonDir,
@@ -456,6 +484,7 @@ export function extendService(kernel, { qaReports, qaEvidence, qaBlobs, sessionP
     close: qa.close,
     reportQa: qa.report,
     listQaReports: qa.list,
+    taskBranchHead: qa.taskBranchHead,
     getQaReport: qa.get,
     getQaEvidence: qa.evidence,
   }

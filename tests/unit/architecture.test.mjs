@@ -5,7 +5,7 @@
  *  - the feature registry lists every feature folder once, sorted,
  *  - error codes, routes, and tools are unique across core and features,
  *  - generated files match their sources,
- *  - en and vi locale fragments carry the same keys,
+ *  - UI copy is inline English; locale/ holds only en.json plugin metadata,
  *  - no source file grows into a new monolith.
  */
 import { test } from 'node:test'
@@ -143,15 +143,21 @@ test('generated files match their sources (run `npm run build`)', () => {
   assert.deepEqual(staleArtifacts(), [])
 })
 
-test('every locale fragment exists in en and vi with the same keys', () => {
-  const dir = (lang) => path.join(root, 'locale/src', lang)
-  const files = fs.readdirSync(dir('en')).sort()
-  assert.deepEqual(fs.readdirSync(dir('vi')).sort(), files)
-  for (const file of files) {
-    const en = Object.keys(JSON.parse(fs.readFileSync(path.join(dir('en'), file), 'utf8'))).sort()
-    const vi = Object.keys(JSON.parse(fs.readFileSync(path.join(dir('vi'), file), 'utf8'))).sort()
-    assert.deepEqual(vi, en, `locale/src/vi/${file} and locale/src/en/${file} must carry the same keys`)
+test('UI copy is inline English; locale/ holds only en.json plugin metadata', () => {
+  assert.deepEqual(fs.readdirSync(path.join(root, 'locale')), ['en.json'], 'locale/ must contain only en.json')
+  const locale = JSON.parse(fs.readFileSync(path.join(root, 'locale/en.json'), 'utf8'))
+  assert.ok(locale && typeof locale === 'object' && !Array.isArray(locale))
+  assert.deepEqual(Object.keys(locale), ['meta'], 'locale/en.json holds only DSH plugin metadata; UI copy lives in client/100-copy.js')
+  assert.deepEqual(Object.keys(locale.meta).sort(), ['description', 'title'])
+  for (const key of ['title', 'description']) {
+    assert.equal(typeof locale.meta[key], 'string', `meta.${key}`)
+    assert.ok(locale.meta[key].trim().length > 0, `meta.${key} must be non-empty`)
   }
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  assert.equal(pkg.exports?.['./locale/*.json'], './locale/*.json')
+  assert.equal(pkg.exports?.['./package.json'], './package.json')
+  assert.ok((pkg.files ?? []).includes('locale/*.json'))
+  assert.equal((pkg.dsh?.client?.inject ?? []).includes('@deepseek-ai/dsh-client-locale'), false)
 })
 
 /**
@@ -161,10 +167,8 @@ test('every locale fragment exists in en and vi with the same keys', () => {
  */
 const LINE_LIMIT = 600
 const LEGACY_CAPS = new Map([
-  ['src/core/service.mjs', 1343],
-  ['client/630-task-chat.js', 821],
-  ['client/600-components.js', 898],
-  ['client/610-milestone-feedback-ui.js', 832],
+  ['src/core/service.mjs', 1307],
+  ['client/630-task-chat.js', 774],
   ['src/core/git.mjs', 687],
 ])
 
