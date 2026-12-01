@@ -250,6 +250,30 @@ export function createAgentService({ rootOf, mappings = null, models = null, now
         return { ...view(agent, selection), ...result }
       })
     },
+
+    /** Ready agents for the main agent. @param {string} projectId @returns {Promise<import('../delegate/model.mjs').Roster>} */
+    async roster(projectId) {
+      return (await api.list(projectId))
+        .filter(agent => agent.status === 'ready' && agent.route !== undefined)
+        .map(agent => ({ name: agent.name, description: agent.description, route: agent.route }))
+    },
+
+    /**
+     * The agent and its route, checked now. Refuses rather than falling back.
+     * @param {string} projectId @param {string} name
+     */
+    async resolveForDelegation(projectId, name) {
+      if (files.nameError(name) !== null) throw fail('agent-not-found', `No project agent named "${String(name)}" in .agent/agents.`)
+      const dir = await root(projectId)
+      const agent = await files.readAgent(dir, name)
+      if (agent === null) throw fail('agent-not-found', `No project agent named "${String(name)}" in .agent/agents.`)
+      if (agent.error !== null) throw fail('agent-invalid', `.agent/agents/${agent.name}.md is invalid: ${agent.error}`)
+      const row = mappings === null ? undefined : await mappings.getMapping(String(projectId), agent.name)
+      const current = await present(agent, row, await catalogSource())
+      if (current.status === 'not-assigned') throw fail('model-not-assigned', `Agent ${agent.name} has no model yet; a human maps it on the board.`)
+      if (current.status !== 'ready' || current.route === undefined) throw fail('model-unavailable', `Agent ${agent.name} cannot run: ${current.reason}.`)
+      return { agent, route: current.route }
+    },
   }
   return api
 }

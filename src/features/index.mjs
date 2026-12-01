@@ -9,6 +9,7 @@
  */
 import * as activity from './activity/index.mjs'
 import * as agents from './agents/index.mjs'
+import * as delegate from './delegate/index.mjs'
 import * as integration from './integration/index.mjs'
 import * as master from './master/index.mjs'
 import * as milestoneFeedback from './milestone-feedback/index.mjs'
@@ -19,6 +20,7 @@ import * as start from './start/index.mjs'
 export const FEATURES = Object.freeze([
   activity,
   agents,
+  delegate,
   integration,
   master,
   milestoneFeedback,

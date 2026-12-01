@@ -58,6 +58,8 @@ window.__ModuleLoader__.load({
       'activity.idle': 'idle',
       'activity.preset': 'preset: {preset}',
       'activity.open': 'Open session {name}',
+      'activity.adHoc': 'ad hoc',
+      'activity.adHocHint': 'Started without roadmap_delegate; its model is not the board\'s mapping.',
       'actor.agent': 'Agent',
       'actor.human': 'Human',
       'actor.system': 'System',
@@ -1809,6 +1811,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-agent-state{flex:none;white-space:nowrap}
 .rb-agent-working{color:var(--dsw-alias-state-success-primary)}
 .rb-agent-idle{color:var(--dsw-alias-label-tertiary)}
+.rb-agent-adhoc{color:var(--dsw-alias-state-warn-primary)}
 .rb-status{display:inline-flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;color:var(--dsw-alias-state-success-primary)}
 .rb-status-off{color:var(--dsw-alias-label-secondary)}
 .rb-status-error{color:var(--dsw-alias-state-error-primary)}
@@ -2288,6 +2291,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       canOpen
         ? h('button', { type: 'button', className: 'rb-btn rb-btn-link rb-agent-name', title: t('activity.open', { name }), onClick: open }, name)
         : h('span', { className: 'rb-agent-name', title: node.sessionId }, name),
+      node.delegated === false
+        ? h('span', { className: 'rb-caption rb-agent-adhoc', title: t('activity.adHocHint') }, t('activity.adHoc'))
+        : null,
       model === null ? null : h('span', { className: 'rb-mono rb-caption rb-agent-model', title: model }, model),
       preset === null ? null : h('span', { className: 'rb-caption' }, t('activity.preset', { preset })),
       h('span', { className: 'rb-grow' }),
@@ -5770,6 +5776,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         /** The project agents section; `initial` seeds open/agents/models/draft. */
         agentLinks: (props) => AgentLinks(props),
         agentsPanel: (props) => AgentsPanel(props),
+        /** One activity row (M7.3 labels it delegated or ad hoc). */
+        agentRow: (props) => AgentRow(props),
         agentForm: (props) => AgentForm(props),
         agentModelSelect: AgentModelSelect,
         modelOptions,

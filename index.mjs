@@ -41,7 +41,7 @@ export async function apply(ctx, rawConfig = {}) {
 
 export function installHost(ctx, config, domainSpecs) {
   const log = (m) => ctx.logger?.warn?.(m)
-  const host = { config, service: null, feedback: null, integrator: null, agents: null, api: null, ready: null, disposed: false }
+  const host = { config, service: null, feedback: null, integrator: null, agents: null, registry: null, api: null, ready: null, disposed: false }
   /** @type {null | { close?: () => Promise<void> }} */
   let store = null
   let service = null
@@ -63,16 +63,19 @@ export function installHost(ctx, config, domainSpecs) {
     await store?.close?.()
   }, 'roadmap-board: service')
   host.ready = (async () => {
-    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createActivityTracker, withActivity }, { createIntegrator }, { createAgentService }, { createFeedbackSessions }, { createModelsPort }] = await Promise.all([
+    const [{ createRoadmapService }, { createTools }, lifecycle, { createStarter }, gitModule, { createFeedbackService }, { createActivityTracker, withActivity }, { createIntegrator }, { createAgentService }, { createFeedbackSessions }, { createModelsPort }, { createDelegationRegistry }, { createSpawner }, { markDelegated, renderRoster }] = await Promise.all([
       import('./src/service.mjs'), import('./src/tools.mjs'), import('./src/core/lifecycle.mjs'),
       import('./src/features/start/service.mjs'), import('./src/core/git.mjs'), import('./src/features/milestone-feedback/service.mjs'), import('./src/features/activity/service.mjs'),
       import('./src/features/integration/service.mjs'), import('./src/features/agents/service.mjs'), import('./src/features/milestone-feedback/sessions.mjs'), import('./src/features/agents/models-port.mjs'),
+      import('./src/features/delegate/registry.mjs'), import('./src/features/delegate/spawner.mjs'), import('./src/features/delegate/model.mjs'),
     ])
     store = await openTable(ctx, domainSpecs)
     if (host.disposed) return
     const sessions = ctx.get('sessions')
     // Master agent ports, filled in below as each DSH service becomes available (M10.2).
     const masterPorts = {}
+    // Delegation ports (M7.3), filled in once the agent service and storage exist.
+    const delegatePorts = {}
     service = createRoadmapService({
       table: store.table,
       archives: store.archives,
@@ -83,6 +86,7 @@ export function installHost(ctx, config, domainSpecs) {
       masterProposals: store.masterProposals,
       masterPorts,
       qaBlobs: store.qaBlobs,
+      delegate: delegatePorts,
       sessionParent: (id) => {
         const header = ctx.get('sessions')?.get?.(id)?.header
         return header?.origin === 'subagent' && typeof header.parentSession === 'string' ? header.parentSession : undefined
@@ -114,6 +118,8 @@ export function installHost(ctx, config, domainSpecs) {
     host.agents = agents
     masterPorts.agents = agents
     masterPorts.modelsPort = models
+    delegatePorts.agents = agents
+    delegatePorts.spawner = createSpawner(ctx)
     const tracker = lifecycle.createTurnTracker()
     // In memory only: rebuilt from sessionQuery on the first view after a restart.
     const activity = createActivityTracker({
@@ -122,10 +128,24 @@ export function installHost(ctx, config, domainSpecs) {
       archived: () => ctx.get('workspaceRegistry')?.archivedSessionIds,
       log,
     })
-    masterPorts.activityOf = id => activity.activityOf(id)
+    // Subagents the board starts (M7.3); loaded on first lookup. A completed
+    // load or a new record repaints the card, so a cold start corrects its labels.
+    const registry = store.agents === undefined ? null : createDelegationRegistry(store.agents, {
+      onChange: () => activity.touch(),
+      log,
+    })
+    host.registry = registry
+    delegatePorts.registry = registry
+    // Below the root, a board-started subagent is labelled with its agent; every
+    // other subagent is ad hoc once the registry can tell (M7.3).
+    const labelledActivity = registry === null ? activity : {
+      ...activity,
+      activityOf: sessionId => markDelegated(activity.activityOf(sessionId), child => registry.delegationOf(child)),
+    }
+    masterPorts.activityOf = id => labelledActivity.activityOf(id)
     lifecycle.wireLifecycle(ctx, { service, config, log, tracker, activity })
     // The browser transport sees `activity` on claimed tasks; the tools keep the plain service.
-    const boardService = withActivity(service, activity)
+    const boardService = withActivity(service, labelledActivity)
 
     const { createApiHandler, BASE_PATH } = await import('./src/api.mjs')
     if (host.disposed) return
@@ -136,7 +156,7 @@ export function installHost(ctx, config, domainSpecs) {
     whenAvailable(ctx, ['tools'], (scope) => {
       const tools = scope.get('tools')
       const cwdOf = (exec, strict) => ctx.get('workingDirectory')?.get(exec.agent.session) ?? (strict ? undefined : process.cwd())
-      for (const def of createTools({ service, config, cwdOf })) {
+      for (const def of createTools({ service, config, cwdOf, agents })) {
         scope.effect(() => tools.register(def), `roadmap-board: tool ${def.name}`)
       }
     })
@@ -150,7 +170,10 @@ export function installHost(ctx, config, domainSpecs) {
       const deliver = lifecycle.createFeedbackDelivery(ctx, log)
       const sessionsPort = lifecycle.createSessionsPort(ctx, { tracker, deliver, cwdOf: (id) => cwdOfSession(ctx, id) })
       masterPorts.sessions = sessionsPort
-      const starter = createStarter({ service, git: gitModule, sessions: sessionsPort, gitOptions: { timeoutMs: config.gitTimeoutMs } })
+      const starter = createStarter({
+        service, git: gitModule, sessions: sessionsPort, gitOptions: { timeoutMs: config.gitTimeoutMs },
+        rosterText: async projectId => renderRoster(await agents.roster(projectId)),
+      })
       // Sending feedback can open a new session in the main working tree (M6.4).
       const feedbackSessions = createFeedbackSessions({
         feedback, readView: projectId => service.readView(projectId), rootOf: projectId => service.projectRoot(projectId), sessions: sessionsPort, log,

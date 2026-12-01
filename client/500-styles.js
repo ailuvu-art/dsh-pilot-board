@@ -101,6 +101,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-agent-state{flex:none;white-space:nowrap}
 .rb-agent-working{color:var(--dsw-alias-state-success-primary)}
 .rb-agent-idle{color:var(--dsw-alias-label-tertiary)}
+.rb-agent-adhoc{color:var(--dsw-alias-state-warn-primary)}
 .rb-status{display:inline-flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;color:var(--dsw-alias-state-success-primary)}
 .rb-status-off{color:var(--dsw-alias-label-secondary)}
 .rb-status-error{color:var(--dsw-alias-state-error-primary)}

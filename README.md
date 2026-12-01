@@ -66,6 +66,7 @@ stateDiagram-v2
 | `roadmap_submit(task_id, summary)` | Hand in for review |
 | `roadmap_block(task_id, reason, needs_human_input?)` / `roadmap_unblock(task_id, text?)` | Report a blocker; `needs_human_input: true` marks the card "Needs your input", answered in the task chat and cleared by unblock |
 | `roadmap_report_qa(commit, build?, summary?, results[])` | File an immutable QA report (one result per done criterion, with evidence) on the task this session or its parent holds in progress |
+| `roadmap_delegate(agent, assignment)` | Start a mapped project agent as your subagent in the task worktree, on the model a human mapped to it; the claim stays with you |
 
 Questions and design reviews happen in the embedded task chat: an agent that needs a decision calls `roadmap_block` with `needs_human_input: true`, and the human answers in the chat. The Approve & Merge confirmation shows the task's latest QA report and warns when the branch HEAD moved past the tested commit; `GET /api/roadmap-board/projects/<projectId>/qa-reports?taskId=<id>` answers `{ reports, branchHead }` (`branchHead` is the task branch's full sha, or `null`). See [docs/features/qa-reports.md](docs/features/qa-reports.md).
 
@@ -95,6 +96,8 @@ You are a code reviewer. …
 In the left-sidebar **Roadmap Board**, choose a project and select **Subagent configuration** next to **Reload**. Close the panel (or press Escape) to return to the board. The right-sidebar **Roadmap** tab still offers the collapsible **Project agents** section. Both entry points list agents and let you create, edit, and remove them. The name is fixed after creation; other frontmatter fields are kept on save. An invalid file is listed with its error and is never rewritten unless a human saves a fix. A save or remove carries the hash of the file the form showed: if the file changed on disk meanwhile, it is refused with `agent-conflict` and the form shows the current file. The board never commits.
 
 Use the **Model** dropdown on each valid agent to choose from DSH’s live model catalog (including advertised reasoning efforts) or **DSH default**, which follows DSH’s configured default. The board stores the mapping in `dsh_roadmap_board_agents_v1`, not in the repository. New agents start unassigned. An unassigned agent or one whose mapping no longer resolves cannot be delegated to; the board shows why an existing mapping is unavailable.
+
+Inside a task, the main agent receives the ready agents as a roster in its kickoff and in `roadmap_status` / `roadmap_claim`, delegates work with `roadmap_delegate(agent, assignment)`, and keeps the claim. The child runs in the task worktree on the mapped model; the task card shows its agent name and model, and labels any subagent started another way **ad hoc**. See [docs/features/delegate.md](docs/features/delegate.md).
 
 In **Project agents**, choose **Link for Codex and Claude Code** to preview the four relative links into `.agent/`, then **Create links** to create the missing ones:
 

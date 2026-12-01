@@ -150,8 +150,9 @@ All tools resolve the project from the calling session's working directory. They
 | `roadmap_submit` | `task_id`, `summary` | Confirmation; tells the agent to wait for review |
 | `roadmap_block` | `task_id`, `reason`, optional `needs_human_input` (boolean) | Confirmation |
 | `roadmap_unblock` | `task_id`, `text?` | Confirmation |
+| `roadmap_delegate` | `agent`, `assignment` | Confirmation: the child name, the mapped route and the worktree; the claim stays with the caller |
 
-- QA reports add `roadmap_report_qa` (§10.9). Questions, revisions and artifacts are not agent tools: an agent asks the human with `roadmap_block` and `needs_human_input`, and the conversation happens in the embedded task chat (§8).
+- QA reports add `roadmap_report_qa` (§10.9). Delegation adds `roadmap_delegate` (docs/features/delegate.md; M7.3): the main agent of a claimed task starts a project agent as its subagent in the task worktree on the mapped model. Refusals are `not-claimant`, `invalid-delegation`, `delegate-unavailable`, `agent-not-found`, `agent-invalid`, `model-not-assigned` and `model-unavailable`. Questions, revisions and artifacts are not agent tools: an agent asks the human with `roadmap_block` and `needs_human_input`, and the conversation happens in the embedded task chat (§8).
 
 - The claim records `sessionId`, worktree path (repository toplevel of the caller), branch (`git branch --show-current`, or `HEAD@<sha7>` when detached), and time.
 - Results are plain text, bounded to `toolResultMaxChars` (config, default 6000), never raw JSON.
@@ -396,6 +397,7 @@ Every claimed task (`in_progress`, `blocked`, `review`) carries `activity`: the 
 - **Live** (`src/features/activity/service.mjs`, `createActivityTracker`): the global `session/event` feed. `turn/start` → working, `turn/end` → idle; `request/header` (the route a request used; an adapter-defaulted effort is dropped) and `model/selection` (latest wins) give the model (+effort); `agent-preset/selected` the preset; the session's own `subagent/descriptor` label the name (never an inherited one of a fork). A sub-agent first seen live is filled in from its log once.
 - **Rebuild**: on the first view of a claimant (after a restart, too), `sessionQuery.filterSessions([])` lists the sessions; the claimant's subtree is folded from each session's log (`inspectSession`, else `readSession`). An open turn in the log counts as working only for a live session. Live facts win over the log. A failed rebuild is logged and retried after 30 s.
 - **Storage**: none. The tracker is in memory; the ledger and the storage schema are unchanged. The agent tools (`roadmap_status`) do not carry `activity`.
+- **Delegation labels** (M7.3): below the root, a subagent started through `roadmap_delegate` is labelled with its agent name and mapped model (`delegated: true`, `agent`), and any other subagent is labelled **ad hoc** (`delegated: false`) because its model is not the board's mapping. The registry of board-started subagents lives in the agents domain's `delegations` table and is loaded lazily.
 - **Push**: an activity change re-sends the project's view on the existing SSE stream, at most once per second per project, and only when some task's `activity` changed.
 
 ### 10.6 Merge on approval
@@ -422,6 +424,8 @@ M7.1 (docs/superpowers/specs/2026-11-28-agent-directory-design.md §2–§3). Fi
 - `PUT /projects/:projectId/agents/:name/model` `{ selection }` → `{ agent: AgentView }`. `Selection` is `{ kind: 'default' }` (follow DSH default) or `{ kind: 'route', provider, model, reasoningEffort? }`. `selection: null` clears the mapping via the API. The board dropdown offers only live catalog entries and DSH default; unassigned and retired routes are disabled displays, not selectable choices.
 - Model codes: `invalid-model` (400, invalid selection), `model-unavailable` (409, explicit route cannot run), `models-unavailable` (503, catalog cannot be read). A stored mapping that no longer resolves remains visible with `status: 'model-unavailable'` and a `reason`. No fallback model is used.
 - Writes are atomic (temporary file + rename) and serialised per project. The board never commits.
+
+**M7.3 delegation:** the main agent of a claimed task receives a roster of the `ready` agents (name, description, mapped route) in its kickoff and in `roadmap_status` / `roadmap_claim`, then starts one with `roadmap_delegate(agent, assignment)`. The Host resolves the task worktree from the claim and the model from the mapping, and starts a local `spawn` subagent under the caller with `delivery: 'parent'`; the claim stays with the main agent. The registry of started children is stored in the agents domain's `delegations` table, and the timeline note names the agent, its route and the child session. See [docs/features/delegate.md](docs/features/delegate.md).
 
 **M7.4 CLI links:** `LinkState` = `{ path, target, state: 'missing'|'linked'|'conflict', detail? }`.
 
