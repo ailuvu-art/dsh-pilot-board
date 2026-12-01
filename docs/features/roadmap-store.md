@@ -111,10 +111,10 @@ Recovery: `/reconcile` (also run by `list`) first looks for a task with `feedbac
 
 **M10.3 Master Confirm in db mode** (`roadmaps` domain B, `master_proposals` domain A):
 
-1. `B`: write `afterDoc` (`version = baseRoadmapVersion + 1`).
+1. `B`: write `afterDoc` (`version = baseVersion + 1`).
 2. `A`: close the proposal `applied` with `resultVersion` and `resultHash = sha(renderRoadmapMarkdown(afterDoc))`.
 
-Recovery on a retry: if `doc.version === baseRoadmapVersion + 1` and `sha(render(doc)) === afterHash`, close `applied` without writing again (the existing `alreadyApplied` idea, keyed by version+hash for db mode); if the version moved for another reason → `stale`. A second Confirm of a closed proposal is `proposal-closed`.
+Recovery on a retry: if `doc.version === baseVersion + 1` and `sha(render(doc)) === afterHash`, close `applied` without writing again (the existing `alreadyApplied` idea, keyed by version+hash for db mode); if the version moved for another reason → `stale`. A second Confirm of a closed proposal is `proposal-closed`.
 
 **M12.4 agent export** (`definitions` domain A, filesystem): write the files, then `put` the doc with `exportedAt`/`version+1`; a crash leaves `syncStatus: 'unsynced'`, and re-running export writes identical bytes (idempotent). Import is the mirror: read files, then one `put`.
 
@@ -264,6 +264,7 @@ Persisted documents are always valid (unlike the forgiving parser on hand-edited
 - **Delete a task:** `409 integration-running` when the task is being merged (checked first, matching the kernel's existing precedence), else `409 task-active` when its ledger state is `in_progress`, `blocked`, or `review`, else `409 task-has-dependents` (body `{ dependents }`) when another task depends on it. A `todo`/`done` task is removed; ledger history then surfaces in `BoardView.removedTasks` (`orphan-state`) exactly as in git mode.
 - **Delete a milestone:** the same checks across all of its tasks, plus `task-has-dependents` for dependencies from other milestones.
 - Renaming a milestone or task id is not supported (ids are stable keys, as in git mode); cross-milestone task moves are not part of M12.2 (no route, §8.1).
+- **Free text cannot forge structure.** `title`, `preamble`, `description`, and `doneWhen` must not contain a line that the Markdown format would read as an owning heading or bullet: `^ {0,3}#{1,2}\s`, a `### M<n>.<k>:` heading, `- Done when:` / `- Depends:` (any emphasis form), a fence line, or `<!--` / `-->`. Such an edit is `400 invalid-roadmap-edit`. A descriptive `###`/`####` heading inside a description stays content and is allowed. The §6.2 self-check runs before every write, so a document can never stop round-tripping.
 
 ### 3.4 Schema bounds are enforced before every `put`
 
@@ -305,13 +306,13 @@ Every existing project reads `'git'` (`record.roadmapSource ?? 'git'`); no migra
 
 ### 5.2 Cutover (`'git' → 'db'`)
 
-`POST /projects/:projectId/roadmap/source` with `{ source: 'db', baseConfigVersion, mode?, baseRoadmapVersion?, allowOverwrite? }`, inside the slot:
+`POST /projects/:projectId/roadmap/source` with `{ source: 'db', baseConfigVersion, mode?, baseVersion?, allowOverwrite? }`, inside the slot:
 
 1. `assertNotIntegrating(projectId)` (`409 integration-running`); `assertConfigVersion(record, baseConfigVersion)` (`409 config-version-conflict`). A request naming the current source is a no-op: `200` with the current state, no write, no version bump.
 2. Modes:
-   - `'import'` (default when no `RoadmapDoc` exists): read `<baseBranch>:<roadmapPath>`; `503 roadmap-missing` when unreadable; `422 roadmap-invalid` listing `parsed.errors` (or the import inventory errors, §6.1) so the DB document starts valid. When a document already exists, the request must carry `baseRoadmapVersion` (`409 roadmap-version-conflict` on mismatch; 0 is accepted only when none exists) and the imported document replaces it with `version: existing.version + 1`.
+   - `'import'` (default when no `RoadmapDoc` exists): read `<baseBranch>:<roadmapPath>`; `503 roadmap-missing` when unreadable; `422 roadmap-invalid` listing `parsed.errors` (or the import inventory errors, §6.1) so the DB document starts valid. When a document already exists, the request must carry `baseVersion` (`409 roadmap-version-conflict` on mismatch; 0 is accepted only when none exists) and the imported document replaces it with `version: existing.version + 1`.
    - `'existing'` (default when a document exists): keep it; `409 roadmap-empty` when none exists.
-   - `'empty'`: create `{ title: record.repoName, preamble: '', milestones: [], importedFrom: null }` with `version: 1` when none exists. An overwrite (`allowOverwrite: true` + matching `baseRoadmapVersion`) keeps monotonicity: `version: existing.version + 1`, never back to 1.
+   - `'empty'`: create `{ title: record.repoName, preamble: '', milestones: [], importedFrom: null }` with `version: 1` when none exists. An overwrite (`allowOverwrite: true` + matching `baseVersion`) keeps monotonicity: `version: existing.version + 1`, never back to 1.
 3. Write the document (if any) through `writeRoadmapDoc` (schema-checked), then update `ProjectRecord`: `roadmapSource: 'db'`, `configVersion: (record.configVersion ?? 1) + 1`, `updatedAt: now()`. `setWatchEnabled(projectId, false)` clears the 5 s git timer.
 4. Ledger continuity: `record.events`/`checkpoints` are keyed by task id and untouched, so every status, claim, chat link, QA report, and timeline survives.
 5. Recompute the view from the document and publish.
@@ -335,8 +336,8 @@ Every existing project reads `'git'` (`record.roadmapSource ?? 'git'`); no migra
 `importRoadmapMarkdown(text, meta)` parses with `parseRoadmap` and additionally runs `sourceInventory(text)` (a small scanner over the same rules: headings and metadata bullets outside code fences/indented code) to detect content the parser would drop:
 
 1. `parsed.errors.length > 0` → `422 roadmap-invalid` with `{ errors }` (ids, dependencies, cycles, legacy ids).
-2. `sourceInventory.milestones`/`tasks` must equal the parsed counts; a `## M<n>` or `### M<n>.<k>` heading outside code that the parser ignored (duplicate id, legacy `P` id, task outside a milestone) is `422 roadmap-invalid` naming the line. Non-milestone `##` sections are preamble/description as the parser reads them and are kept in `preamble` only before the first milestone; after it, such content is part of the nearest item's description.
-3. `preamble`: the trimmed prose between the `# ` title line and the first `## M<n>` heading (excluding blank lines and any other `# ` heading), so introductory text round-trips.
+2. `sourceInventory` walks the same headings, fences, and indented-code rules as the parser and records (a) every milestone heading, (b) every task heading, and (c) every ATX heading the parser does **not** use as structure. The parsed counts must equal (a) and (b), and **no (c) heading may cause dropped content**: a second `# ` heading, a non-milestone `##` heading, a duplicate `## M<n>`, a legacy `P` heading, or a `###` task heading the parser ignored (duplicate id, outside a milestone) is `422 roadmap-invalid` naming its line, because every line under such a heading is silently discarded by `parseRoadmap` (it clears the current milestone/task target).
+3. `preamble`: the trimmed lines between the first `# ` title line and the first `## M<n>` milestone heading, when that region contains no ATX heading at all (blank lines at the edges dropped); it round-trips ahead of the first milestone. A preamble region containing another heading is refused by item 2, never truncated.
 4. Feedback markers: exactly one `<!-- roadmap-feedback:<id> -->` per task maps to `feedbackId`; more than one on a task, or one outside any task (`taskId === null` or `duplicateTaskId` set), is `422 roadmap-invalid` instead of being dropped.
 5. Dropped markers, multi-line `doneWhen`, descriptions, and `depends` come from the parser's normalized output.
 6. After building the document, the import **verifies** that `parseRoadmap(renderRoadmapMarkdown(doc))` yields the same `semanticProjection(doc)` (title, `preamble`, every milestone/task field, dropped state, feedback ids, no errors) and that the size caps of §2.2 hold; otherwise `422 roadmap-invalid` with the offending field. A second `- Done when:` bullet, a task description line that reads as `- Depends:`, or an oversized field is therefore rejected, never silently normalized.
@@ -389,11 +390,11 @@ Rules: no `# ` heading when `title === null`; one blank line after the title and
 
 | Step | `'git'` (unchanged) | `'db'` (M12.3) |
 |---|---|---|
-| Propose (`master_propose_milestone_*`) | base file + commit/hash pinning, unified diff | inside the slot: `roadmap-invalid`/`proposal-invalid` when no document; `applyMasterProposal(doc, kind, payload)` builds `afterDoc`; `validateDoc` + §6.1 step 6 self-check; `diff = lineDiff(render(doc), render(afterDoc), 'ROADMAP.md (db)')`; store `payload = { source: 'db', kind, baseRoadmapVersion: doc.version, ... }` with `commitSubject: null`, `fileHash: sha(render(doc))`, `afterHash: sha(render(afterDoc))`, `baseCommit: null` |
+| Propose (`master_propose_milestone_*`) | base file + commit/hash pinning, unified diff | inside the slot: `roadmap-invalid`/`proposal-invalid` when no document; `applyMasterProposal(doc, kind, payload)` builds `afterDoc`; `validateDoc` + §6.1 step 6 self-check; `diff = lineDiff(render(doc), render(afterDoc), 'ROADMAP.md (db)')`; store `payload = { source: 'db', kind, baseVersion: doc.version, ... }` with `commitSubject: null`, `fileHash: sha(render(doc))`, `afterHash: sha(render(afterDoc))`, `baseCommit: null` |
 | Payload detail | milestone add: `{ milestoneId, title, goal, tasks: [{ title, description?, doneWhen, depends: [ids] }], commitSubject }`; drop: `{ milestoneId, reason, date }`; restore: `{ milestoneId }` | same shape, except `depends` entries are **resolved against the db document before storage**: `+N` becomes the new milestone's `M<n>.<N>` and existing ids are validated, so the persisted payload never contains `+N` (the zod schema accepts only task ids) |
-| Confirm | base commit + file hash must match, commit to the base branch, `base-busy` on a dirty main tree | inside the slot: `record.roadmapSource === 'db'` (else `stale`), `doc.version === payload.baseRoadmapVersion` (else `stale`), `sha(render(doc)) === fileHash` (else `stale`), recompute `afterDoc` and require `afterHash`, write it, close `applied` with `resultVersion = doc.version + 1`, `resultHash`, `commit: null` (§1.4), then publish. **A dirty main tree never blocks a db Confirm (`base-busy` is not thrown in db mode).** Message: `[Roadmap master] Confirmed: <summary> — applied (roadmap v<resultVersion>).` |
+| Confirm | base commit + file hash must match, commit to the base branch, `base-busy` on a dirty main tree | inside the slot: `record.roadmapSource === 'db'` (else `stale`), `doc.version === payload.baseVersion` (else `stale`), `sha(render(doc)) === fileHash` (else `stale`), recompute `afterDoc` and require `afterHash`, write it, close `applied` with `resultVersion = doc.version + 1`, `resultHash`, `commit: null` (§1.4), then publish. **A dirty main tree never blocks a db Confirm (`base-busy` is not thrown in db mode).** Message: `[Roadmap master] Confirmed: <summary> — applied (roadmap v<resultVersion>).` |
 | Mode switch | pending git proposals apply as today | Confirm in db mode of a `payload.source !== 'db'` proposal → `stale` (`Project roadmap source changed since this proposal was drafted.`); the reverse in git mode likewise |
-| Recovery | existing `alreadyApplied` by commit | §1.4: `doc.version === baseRoadmapVersion + 1` and `sha(render(doc)) === afterHash` → close `applied` without writing again |
+| Recovery | existing `alreadyApplied` by commit | §1.4: `doc.version === baseVersion + 1` and `sha(render(doc)) === afterHash` → close `applied` without writing again |
 
 `master:schema.mjs` adds optional `resultVersion`/`resultHash` (older rows validate unchanged), and `apply.mjs` builds the db message from the closed proposal, not from a value it has to re-derive.
 
@@ -420,7 +421,7 @@ JSON only (`content-type: application/json`, including `{}` and `DELETE` bodies)
 | Method | Path | Body / query | Answer |
 |---|---|---|---|
 | GET | `/projects/:projectId/roadmap` | — | `{ source, version, roadmap: RoadmapDoc \| null }` (`version: 0` when `null`) |
-| POST | `/projects/:projectId/roadmap/source` | `{ source, baseConfigVersion, mode?, baseRoadmapVersion?, allowOverwrite?, exportToFile?, commitToBase? }` | `{ source, configVersion, version, view }` (no-op when unchanged) |
+| POST | `/projects/:projectId/roadmap/source` | `{ source, baseConfigVersion, mode?, baseVersion?, allowOverwrite?, exportToFile?, commitToBase? }` | `{ source, configVersion, version, view }` (no-op when unchanged) |
 | POST | `/projects/:projectId/roadmap/import` | `{ baseVersion, from?: 'git'\|'worktree'\|'markdown', markdown? }` | `{ version, roadmap, view }` (`from` defaults to `'git'`; `'worktree'` reads `<mainRoot>/<roadmapPath>`; `'markdown'` parses the body; `baseVersion` 0 only when no document exists) |
 | GET | `/projects/:projectId/roadmap/export` | `?source=db\|git` | `{ markdown, version: number\|null, filename }` |
 | POST | `/projects/:projectId/roadmap/export-file` | `{ commitToBase?: boolean }` | `{ path, bytes, commit: string\|null }` |
