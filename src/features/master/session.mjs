@@ -95,7 +95,6 @@ export function createSessionManager({ table, proposals, ports, port, now }) {
   async function writeModel(projectId, selection) {
     const model = await validSelection(projectId, selection)
     await table.put(projectId, { ...row(projectId), model, updatedAt: now() })
-    return info(projectId)
   }
 
   return {
@@ -115,7 +114,10 @@ export function createSessionManager({ table, proposals, ports, port, now }) {
       port.republish(projectId)
       return info(projectId)
     }),
-    setModel: (projectId, selection) => port.serialize(projectId, () => writeModel(projectId, selection)),
+    setModel: (projectId, selection) => port.serialize(projectId, async () => {
+      await writeModel(projectId, selection)
+      return info(projectId)
+    }),
     /** Unserialized: for callers already on the project's write slot (a confirmed model-map proposal). */
     writeModel,
     validSelection,

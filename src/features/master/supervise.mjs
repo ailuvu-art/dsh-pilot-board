@@ -27,8 +27,17 @@ export function createSupervisor({ port, ports }) {
     async stop({ projectId, sessionId: masterId }, { sessionId }) {
       const id = await target(projectId, masterId, sessionId)
       if (typeof ports.sessions?.cancel !== 'function') throw fail('master-unavailable', 'Stopping sessions is not available on this Host yet; retry.')
-      await ports.sessions.cancel(id)
-      return `Stopped the running turn of ${id}.`
+      if (typeof ports.sessions.available === 'function' && !ports.sessions.available()) throw fail('master-unavailable', 'DSH sessions are not available on this Host yet; retry.')
+      // The turn tracker is best effort (unknown after a restart counts as idle), so the
+      // cancel is always sent; only the answer depends on what the tracker last saw.
+      const running = typeof ports.sessions.isBusy === 'function' ? ports.sessions.isBusy(id) : true
+      try {
+        await ports.sessions.cancel(id)
+      } catch (error) {
+        if (error?.code === 'session/not-found') return `Nothing to stop: ${id} no longer exists.`
+        throw error
+      }
+      return running === false ? `Asked ${id} to stop; it had no running turn.` : `Stopped the running turn of ${id}.`
     },
   }
 }

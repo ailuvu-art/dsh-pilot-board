@@ -57,7 +57,14 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
       const agents = agentsPort()
       return port.serialize(projectId, async () => {
         sessions.requireCurrent(projectId, sessionId)
-        const draft = await agentProposal({ agents, projectId, input: input ?? {}, validSelection: sessions.validSelection, masterModel: sessions.modelOf })
+        let draft
+        try {
+          draft = await agentProposal({ agents, projectId, input: input ?? {}, validSelection: sessions.validSelection, masterModel: sessions.modelOf })
+        } catch (error) {
+          // The agents feature answers models-unavailable when it cannot read the catalog: this Host is not ready.
+          if (error?.code === 'models-unavailable') throw fail('master-unavailable', error.message)
+          throw error
+        }
         const created = await proposals.create({ projectId, sessionId, ...draft })
         port.republish(projectId)
         return created

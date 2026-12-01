@@ -98,13 +98,13 @@ export function agentAppliers({ agents, writeMasterModel, masterModel }) {
   const STALE_CODES = new Set(['agent-conflict', 'agent-not-found', 'agent-invalid'])
   // The agents service no longer accepts the draft (its validation rules or
   // input shape); the card must not stay pending, so it is stale with that reason.
-  const REJECTED_CODES = new Set(['invalid-agent', 'invalid-model'])
+  const REJECTED_CODES = new Set(['invalid-agent', 'invalid-model', 'invalid-master-model'])
   async function guarded(fn, stale, reason = () => STALE_FILE) {
     let answer
     try {
       answer = await fn()
     } catch (error) {
-      if (REJECTED_CODES.has(error?.code)) return stale(`The agents service rejected the change: ${error.message}`)
+      if (REJECTED_CODES.has(error?.code)) return stale(`The change is no longer valid: ${error.message}`)
       if (STALE_CODES.has(error?.code) || error?.code === 'model-unavailable' || error?.code === 'master-model-unavailable') return stale(reason(error))
       throw error
     }

@@ -150,6 +150,11 @@ test('create, model map and remove apply through the agents service on Confirm',
     await f.service.masterConfirm(f.projectId, idOf(masterMap))
     assert.deepEqual((await f.service.masterInfo(f.projectId)).model, { kind: 'route', provider: 'p', model: 'big' })
 
+    const masterClear = await f.call('master_propose_model_map', { agent: 'master', selection: { kind: 'none' } })
+    assert.match(masterClear, /^-p\/big\n\+DSH default$/m)
+    await f.service.masterConfirm(f.projectId, idOf(masterClear))
+    assert.deepEqual((await f.service.masterInfo(f.projectId)).model, { kind: 'default' })
+
     const removed = idOf(await f.call('master_propose_agent_remove', { name: 'qa' }))
     assert.ok((await f.agents.list(f.projectId)).some(a => a.name === 'qa'))
     await f.service.masterConfirm(f.projectId, removed)

@@ -136,14 +136,42 @@ test('a create is stale when the file appeared after the draft', async () => {
   assert.equal(f.files.get('qa').description, 'Other')
 })
 
+test('an upsert of a currently invalid file warns that Confirm replaces it', async () => {
+  const f = await opened()
+  f.put({ name: 'broken', description: '', body: '', error: 'missing frontmatter' })
+  const p = await f.master.proposeAgent(caller, { kind: 'agent-upsert', name: 'broken', description: 'Fixed', body: 'Works.' })
+  assert.deepEqual(p.warnings, ['The current file is invalid (missing frontmatter); Confirm replaces it.'])
+  assert.equal((await f.master.confirm('p1', p.id)).status, 'applied')
+  assert.equal(f.files.get('broken').description, 'Fixed')
+  assert.equal(f.files.get('broken').error, null)
+})
+
+test('model-map is stale when the agent was removed after the draft', async () => {
+  const f = await opened()
+  const map = await f.master.proposeAgent(caller, { kind: 'model-map', agent: 'reviewer', selection: { kind: 'default' } })
+  f.files.delete('reviewer')
+  await assert.rejects(f.master.confirm('p1', map.id), { code: 'proposal-stale', message: /The agent file changed/ })
+  assert.equal(f.master.proposals.get('p1', map.id).status, 'stale')
+})
+
+test('an agent proposal is master-unavailable when the agents feature cannot read the catalog', async () => {
+  const f = await opened()
+  f.master.__ports.agents.list = async () => { throw Object.assign(new Error('Agent models are not available on this Host yet.'), { code: 'models-unavailable' }) }
+  await assert.rejects(f.master.proposeAgent(caller, { kind: 'agent-remove', name: 'reviewer' }), { code: 'master-unavailable' })
+  assert.deepEqual(f.master.proposals.list('p1'), [])
+})
+
 test('remove applies only after Confirm and is stale when the file changed or vanished', async () => {
   const f = await opened()
+  f.mappings.set('reviewer', { kind: 'route', provider: 'p', model: 'big' })
   const rm = await f.master.proposeAgent(caller, { kind: 'agent-remove', name: 'reviewer' })
   assert.equal(rm.summary, 'Remove agent reviewer')
   assert.match(rm.diff, /^-name: reviewer$/m)
+  assert.deepEqual(rm.warnings, ['Its model mapping (p/big) is removed too.'])
   assert.ok(f.files.has('reviewer'))
   assert.equal((await f.master.confirm('p1', rm.id)).status, 'applied')
   assert.ok(!f.files.has('reviewer'))
+  assert.equal(f.mappings.has('reviewer'), false)
 
   f.put({ name: 'reviewer', description: 'R', body: 'Old.' })
   const again = await f.master.proposeAgent(caller, { kind: 'agent-remove', name: 'reviewer' })
@@ -219,10 +247,10 @@ test('Confirm is stale, not stuck pending, when the agents service rejects the d
   const f = await opened()
   const p = await f.master.proposeAgent(caller, { kind: 'agent-upsert', name: 'reviewer', description: 'R2', body: 'New.' })
   f.master.__ports.agents.update = async () => { throw Object.assign(new Error('description is longer than 512 characters'), { code: 'invalid-agent' }) }
-  await assert.rejects(f.master.confirm('p1', p.id), { code: 'proposal-stale', message: /rejected the change: description is longer than 512 characters/ })
+  await assert.rejects(f.master.confirm('p1', p.id), { code: 'proposal-stale', message: /no longer valid: description is longer than 512 characters/ })
   assert.equal(f.master.proposals.get('p1', p.id).status, 'stale')
   assert.equal(f.files.get('reviewer').description, 'R')
-  assert.match(f.delivered.at(-1).text, /is stale: The agents service rejected the change/)
+  assert.match(f.delivered.at(-1).text, /is stale: The change is no longer valid/)
 })
 
 test('the proposed agent name is trimmed like the agents service does on create', async () => {

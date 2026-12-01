@@ -23,7 +23,7 @@ The Master is an ordinary DSH session with the profile's default tools: it can t
 
 ## Read tools and the gate
 
-All `master_*` tools answer only the project's registered Master session: the caller's working directory must resolve to a project whose stored Master `sessionId` is the caller's session. Anything else is `not-master` (403), including a working directory outside any project. Each tool takes no arguments and returns plain text.
+All `master_*` tools answer only the project's registered Master session: the caller's working directory must resolve to a project whose stored Master `sessionId` is the caller's session. Anything else is `not-master` (403), including a working directory outside any project. The read tools take no arguments and return plain text; the proposal and supervise tools take the arguments below and answer plain text too.
 
 | Tool | Answer |
 |---|---|
@@ -58,7 +58,7 @@ stateDiagram-v2
 ```
 
 - **pending** — stored with `baseCommit` (the base tip it was drafted on), `fileHash` (sha256 of `ROADMAP.md` there) and `afterHash` (sha256 of the exact text Confirm will write).
-- **applied** — Confirm committed the change (roadmap kinds) or the agents service applied it (agent and model kinds, `commit: null`). `commit` is the new base commit for roadmap kinds; `reason` holds any post-commit warning (e.g. the main checkout could not be fast-forwarded).
+- **applied** — Confirm committed the change (roadmap kinds) or the agents service applied it (agent and model kinds, `commit: null`). `commit` is the new base commit for roadmap kinds; `reason` holds any post-commit warning (e.g. the main checkout could not be fast-forwarded). An agent file change is left uncommitted in the main working tree, as M7.1 designed (the board never commits agents), so the main tree is dirty until the human commits it and the next roadmap Confirm or Approve answers `base-busy`.
 - **rejected** — the human rejected it; `reason` is the optional trimmed reason, or `null`.
 - **stale** — closed without writing anything, with a `reason`: the proposal's session is no longer the project's Master ("A newer Master conversation replaced the one that drafted this."), the base branch or `ROADMAP.md` changed since the draft, the edit no longer applies or renders differently, or the branch moved during the commit. New conversation also marks the old session's pending proposals stale. The Master redrafts if the change is still wanted.
 
@@ -88,21 +88,21 @@ Like roadmap proposals, these only draft a `pending` proposal and answer it as t
 
 **Refused with `proposal-invalid`:** an unknown kind; a name, description or body the agents service would refuse (the shared rules in `src/core/agent-fields.mjs`: name `a-z0-9` with single `-`, ≤ 64; description one line, ≤ 1024; body nonblank, ≤ 16 KiB; name and description trimmed and body normalized first); an upsert that equals the current file (empty diff); a remove or model map of an unknown agent; a file the board cannot read (no hash); a model map of an invalid agent file; a selection that is malformed (a `route` without `provider` or `model`: `selection kind "route" needs "provider" and "model" (plus optional "reasoning_effort") …`), not in the live catalog, offers no such effort, or is refused by the models port; a mapping equal to the current one (no-op). `master` with `{ kind: 'none' }` means the DSH default.
 
-**Stale on Confirm** (nothing written, the file or mapping keeps the outside change, the Master gets the stale message):
+**Stale on Confirm** (the outside change is kept, the Master gets the stale message, and for the agent and model kinds Confirm writes nothing except the one ordering limit below):
 
-- agent upsert/remove — the agents service reports the file changed (`agent-conflict`: hash mismatch, or the file appeared for a create), vanished (`agent-not-found`) or became invalid (`agent-invalid`): `The agent file changed since this proposal was drafted.`;
+- agent upsert/remove — the agents service reports the file changed (`agent-conflict`: hash mismatch, or the file appeared for a create), vanished (`agent-not-found`) or became invalid (`agent-invalid`): `The agent file changed since this proposal was drafted.` A remove deletes the model mapping before unlinking the file (M7.1 order: an unassigned agent beats an orphan mapping), so an outside write landing in that window leaves the mapping gone while the file stays;
 - model map — the agent is gone or invalid, the current mapping is no longer `from` (`The <agent> model mapping changed since this proposal was drafted.`), or the model is no longer available (`The model is unavailable now: …`);
 - any kind — a newer Master conversation replaced the drafting session.
-- agent upsert/remove/model map — the agents service rejects the draft as invalid (`invalid-agent`, `invalid-model`, e.g. after its rules changed): `The agents service rejected the change: <its message>`, so the card is never stuck `pending`.
+- agent upsert/remove/model map — the draft is no longer valid for the service (`invalid-agent`, `invalid-model`, or `invalid-master-model` for the `master` mapping, e.g. after its rules changed): `The change is no longer valid: <its message>`, so the card is never stuck `pending`.
 
-Other agents-service failures (e.g. `agents-unavailable`) fail Confirm and leave the proposal `pending`. Known limit: model mappings have no hash, so an outside mapping change made between Confirm's check of `from` and its `setModel` call is not detected and is overwritten. A Codex-copy warning from the agents service is kept in the applied proposal's `reason`. Confirm runs on the project's write slot; the master mapping is written without re-entering it.
+Other agents-service failures (e.g. `agents-unavailable`, `models-unavailable`) fail Confirm and leave the proposal `pending`; drafting an agent proposal while the agents feature cannot read the model catalog answers `master-unavailable`. Known limit: model mappings have no hash, so an outside mapping change made between Confirm's check of `from` and its `setModel` call is not detected and is overwritten. A Codex-copy warning from the agents service is kept in the applied proposal's `reason`. Confirm runs on the project's write slot; the master mapping is written without re-entering it.
 
 ## Supervise tools (M10.4)
 
 | Tool | Arguments | Answer |
 |---|---|---|
 | `master_message_session` | `session_id`, `text` | Delivers `[Roadmap master] <text>` (trimmed) to the session: `Delivered to <id>.` or `Not delivered to <id>: <code>.` |
-| `master_stop_session` | `session_id` | Cancels the session's running turn (DSH `sessionController.cancel`): `Stopped the running turn of <id>.` |
+| `master_stop_session` | `session_id` | Cancels the session's running turn (DSH `sessionController.cancel`): `Stopped the running turn of <id>.`; when DSH's turn tracker last saw it idle, `Asked <id> to stop; it had no running turn.`; a target that vanished meanwhile is `Nothing to stop: <id> no longer exists.`; without session support on this Host it is `master-unavailable` (503). |
 
 They act at once (no proposal): they change no repository file or board record. A target must be in the activity tree (as `master_activity` shows it) of a task of this project that is `in_progress`, `blocked` or `review`; anything else — another project's session, a finished task's session, a missing id, and always the Master session itself — is `session-not-supervisable` (403). Blank text is `invalid-master-message` (400). The Master rules allow these tools only when the human asked in the conversation.
 
@@ -128,7 +128,7 @@ JSON-only like the rest of the API: POST and PUT need `content-type: application
 | `not-master` | 403 | A `master_*` tool called by any session other than the project's Master |
 | `invalid-master-model` | 400 | A model selection that is not `{ kind: 'default' }` or `{ kind: 'route', provider, model, reasoningEffort? }` |
 | `master-model-unavailable` | 409 | A well-formed route that is not in the live catalog, an effort the catalog does not offer, or a route the models port refuses |
-| `master-unavailable` | 503 | DSH sessions, project agents or the model catalog are not available on this Host yet, or the project has no main working tree |
+| `master-unavailable` | 503 | DSH sessions, project agents or the model catalog are not available on this Host yet (an agent proposal that cannot read the catalog answers this, not `models-unavailable`), or the project has no main working tree |
 | `master-session-unavailable` | 409 | A session was created but could not be set up; the message names it |
 | `proposal-invalid` | 400 | An invalid proposal or roadmap edit, mixed line endings in ROADMAP.md, an empty diff (M10.3), invalid agent fields, an unchanged agent, an unknown agent, an unavailable model or a no-op model mapping (M10.4) |
 | `proposal-stale` | 409 | The base commit, file or agent changed since the draft, or a newer Master conversation replaced the drafting session; nothing written (M10.3/M10.4) |

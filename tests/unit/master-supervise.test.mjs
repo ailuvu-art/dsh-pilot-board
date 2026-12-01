@@ -20,14 +20,15 @@ const TREES = {
   old: { sessionId: 'old', children: [] },
 }
 
-function fixture({ deliver } = {}) {
+function fixture({ deliver, isBusy, cancel } = {}) {
   const delivered = []
   const cancelled = []
   const sessions = {
     available: () => true, create: async () => 'm1',
     deliver: deliver ?? (async (id, text) => { delivered.push({ id, text }); return { ok: true } }),
     isArchived: () => false, exists: async () => true, selectModel: async () => {},
-    cancel: async (id) => { cancelled.push(id) },
+    ...(isBusy ? { isBusy } : {}),
+    cancel: cancel ?? (async (id) => { cancelled.push(id) }),
   }
   const master = createMaster({
     sessionsTable: memoryTable(), proposalsTable: memoryTable(), now: () => 5,
@@ -70,4 +71,26 @@ test('only the Master may supervise; blank text is refused; a failed delivery is
   await assert.rejects(f.master.message(caller, { sessionId: 'c1', text: '  ' }), { code: 'invalid-master-message' })
   f.master.__ports.sessions.deliver = async () => ({ ok: false, code: 'session-busy' })
   assert.equal(await f.master.message(caller, { sessionId: 'c1', text: 'hi' }), 'Not delivered to c1: session-busy.')
+})
+
+test('stop reports what the tracker saw instead of claiming a stop that did not happen', async () => {
+  const f = fixture({ isBusy: () => false })
+  await f.master.open('p1')
+  assert.equal(await f.master.stop(caller, { sessionId: 'w1' }), 'Asked w1 to stop; it had no running turn.')
+  assert.deepEqual(f.cancelled, ['w1'], 'an idle-looking target is still asked to stop')
+})
+
+test('stop answers a vanished target and an unavailable sessions port with coded results', async () => {
+  const f = fixture({ cancel: async () => { throw Object.assign(new Error('gone'), { code: 'session/not-found' }) } })
+  await f.master.open('p1')
+  assert.equal(await f.master.stop(caller, { sessionId: 'w1' }), 'Nothing to stop: w1 no longer exists.')
+
+  const g = fixture()
+  await g.master.open('p1')
+  delete g.master.__ports.sessions.cancel
+  await assert.rejects(g.master.stop(caller, { sessionId: 'w1' }), { code: 'master-unavailable' })
+  g.master.__ports.sessions.cancel = async () => {}
+  g.master.__ports.sessions.available = () => false
+  await assert.rejects(g.master.stop(caller, { sessionId: 'w1' }), { code: 'master-unavailable' })
+  assert.deepEqual(g.cancelled, [])
 })
