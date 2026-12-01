@@ -114,6 +114,13 @@ export function createSessionManager({ table, proposals, ports, port, now }) {
       await table.put(projectId, { ...row(projectId), model, updatedAt: now() })
       return info(projectId)
     }),
+    /**
+     * Inside a write slot: the gate ran before the slot, so New conversation may
+     * have replaced the caller meanwhile. not-master unless it is still the Master.
+     */
+    requireCurrent(projectId, sessionId) {
+      if (row(projectId).sessionId !== sessionId) throw fail('not-master', 'This session is no longer the Master of the project: a new Master conversation started.')
+    },
     /** The caller's project, when the caller is that project's Master session; otherwise not-master. */
     async gate(caller) {
       let projectId

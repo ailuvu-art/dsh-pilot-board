@@ -11,12 +11,18 @@ import os from 'node:os'
 import path from 'node:path'
 import { branchHead, checkoutMatches, worktreeStatus } from './git.mjs'
 
+/** Same values as git.mjs GIT_ENV: ASCII errors, no optional locks, never prompt. */
+const GIT_ENV = Object.freeze({ GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' })
+
 /** @returns {Promise<{ ok: boolean, stdout: string, stderr: string }>} */
 function run(cwd, args, { timeoutMs = 20_000, input, env } = {}) {
   return new Promise((resolve) => {
-    const child = execFile('git', args, { cwd, timeout: timeoutMs, env: env === undefined ? process.env : { ...process.env, ...env }, maxBuffer: 16 * 1024 * 1024 },
+    const child = execFile('git', args, { cwd, timeout: timeoutMs, env: { ...process.env, ...GIT_ENV, ...env }, maxBuffer: 16 * 1024 * 1024 },
       (error, stdout, stderr) => resolve({ ok: error === null, stdout: String(stdout).trim(), stderr: String(stderr).trim() }))
-    if (input !== undefined) child.stdin.end(input)
+    if (input !== undefined) {
+      child.stdin.on('error', () => {}) // A git that exits early reports through its exit code.
+      child.stdin.end(input)
+    }
   })
 }
 
@@ -56,4 +62,17 @@ export async function commitFileToBase(root, { commonDir, baseBranch, filePath, 
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true })
   }
+}
+
+/**
+ * The parents of one commit, or null when it cannot be read.
+ * @param {string} cwd
+ * @param {string} commit - a full hex sha (never a revision expression or option).
+ * @returns {Promise<string[] | null>}
+ */
+export async function commitParents(cwd, commit, opts = {}) {
+  if (typeof commit !== 'string' || !/^[0-9a-f]{40,64}$/.test(commit)) return null
+  const listed = await run(cwd, ['rev-list', '--parents', '-n', '1', commit], opts)
+  if (!listed.ok || listed.stdout === '') return null
+  return listed.stdout.split(/\s+/).slice(1)
 }

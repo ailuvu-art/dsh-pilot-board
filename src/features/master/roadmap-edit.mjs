@@ -66,6 +66,18 @@ export function nextMilestoneId(parsed) {
   return `M${max + 1}`
 }
 
+const milestoneNumber = id => Number(/^M(\d+)(?:\.|$)/.exec(String(id))?.[1] ?? 0)
+
+/**
+ * The id a new milestone gets: after every id in ROADMAP.md and after every id
+ * in `historyIds` (task ids still in the ledger, such as removed tasks), so a
+ * new milestone never inherits another task's status or timeline.
+ */
+export function newMilestoneId(text, historyIds = []) {
+  const next = milestoneNumber(nextMilestoneId(parseRoadmap(normalize(text))))
+  return `M${Math.max(next, ...historyIds.map(id => milestoneNumber(id) + 1))}`
+}
+
 const same = (x, y) => x.length === y.length && x.every((v, i) => v === y[i])
 
 /** Parse the result and require the new milestone to read back exactly as rendered, with no new errors. */
@@ -92,7 +104,9 @@ export function addMilestone(text, draft) {
   const goal = block(draft?.goal, 'Goal')
   const tasks = Array.isArray(draft?.tasks) ? draft.tasks : []
   if (tasks.length === 0 || tasks.length > 30) throw invalid('A milestone needs 1 to 30 tasks.')
-  const milestoneId = nextMilestoneId(parsed)
+  const next = nextMilestoneId(parsed)
+  const milestoneId = draft?.milestoneId === undefined ? next : String(draft.milestoneId)
+  if (!/^M[1-9]\d*$/.test(milestoneId) || milestoneNumber(milestoneId) < milestoneNumber(next)) throw invalid(`Milestone id ${milestoneId} is not free; the next free id is ${next} or later.`)
   const taskIds = tasks.map((_, i) => `${milestoneId}.${i + 1}`)
   const known = taskIndex(parsed)
   const parts = [`## ${milestoneId}: ${title}`, '']
@@ -155,7 +169,7 @@ export function restoreMilestone(text, milestoneId) {
   const kept = lines.filter((l, i) => !(i + 1 > milestone.line && i + 1 < end && DROPPED_MARKER.test(l)))
   const after = kept.join('\n')
   if (milestoneOf(parseRoadmap(after), milestoneId).dropped !== null) throw invalid(`${milestoneId} still reads as dropped after removing its markers.`)
-  return { text: write(after) }
+  return { text: write(after), title: milestone.title }
 }
 
 /** Lines with their terminator, so "x" (no final newline) and "x\n" differ, as they do for git. */

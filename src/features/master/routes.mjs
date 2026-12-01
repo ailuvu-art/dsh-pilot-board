@@ -14,4 +14,12 @@ export function routes(router, deps) {
     const input = await body()
     send(200, await service().masterSetModel(params.projectId, input?.selection))
   })
+  router.post('/projects/:projectId/master/proposals/:proposalId/confirm', async ({ params, body, send }) => {
+    await body()
+    send(200, { proposal: await service().masterConfirm(params.projectId, params.proposalId) })
+  })
+  router.post('/projects/:projectId/master/proposals/:proposalId/reject', async ({ params, body, send }) => {
+    const input = await body()
+    send(200, { proposal: await service().masterReject(params.projectId, params.proposalId, input?.reason) })
+  })
 }
