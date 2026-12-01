@@ -102,8 +102,11 @@
         compactRoadmap: CompactRoadmap,
         /** M5.1 QA reports: the controller, the task filter and the views. */
         qaReportStore: createQaReportStore,
+        taskQaStore: createTaskQaStore,
         emptyQaReports: (projectId) => emptyQaReports(projectId),
+        emptyTaskQaReports: (projectId, taskId) => emptyTaskQaReports(projectId, taskId),
         qaReportsOf: (list, taskId) => qaReportsOf(list, taskId),
+        qaMergeBanner: QaMergeBanner,
         qaSection: QaSectionView,
         qaReport: QaReportView,
         qaEvidenceItem: QaEvidenceItemView,

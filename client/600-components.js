@@ -129,13 +129,14 @@
     }
 
     /** What Approve or Merge will do; confirming is the human's consent to the deletions (spec §1). */
-    function IntegrationConfirmation({ task, project, mode, busy, t, onConfirm, onCancel }) {
+    function IntegrationConfirmation({ task, project, mode, busy, qa, t, onConfirm, onCancel }) {
       const branch = String(task.target?.branch ?? '')
       const worktree = typeof task.target?.worktree === 'string' && task.target.worktree !== '' ? task.target.worktree : null
       const command = typeof project?.verifyCommand === 'string' ? project.verifyCommand : ''
       const base = String(project?.baseBranch ?? 'main')
       return h('div', { className: 'rb-card rb-integrate-confirm', role: 'group', 'aria-label': t(mode === 'approve' ? 'integrate.confirmTitle' : 'integrate.mergeTitle') },
         h('h4', { className: 'rb-section-title' }, t(mode === 'approve' ? 'integrate.confirmTitle' : 'integrate.mergeTitle')),
+        qa ? h(QaMergeBanner, { qa, t }) : null,
         h('ul', { className: 'rb-integrate-steps' },
           h('li', null, t('integrate.rebaseAndMerge', { branch, base })),
           h('li', null, command === '' ? t('integrate.confirmNoCheck') : t('integrate.confirmCheck', { command })),
@@ -172,7 +173,7 @@
     }
 
     /** Review block: the agent's summary, Approve, and a feedback box. */
-    function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating }) {
+    function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating, qa }) {
       const [feedback, setFeedback] = useState('')
       const [busy, setBusy] = useState(null)
       const [notice, setNotice] = useState(null)
@@ -210,7 +211,7 @@
             ? h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => approve({ merge: false }) }, t('integrate.approveWithoutMerge')) : null,
           notice === null || (notice === t('integrate.started') && integrating?.taskId !== task.id)
             ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
-        confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'approve', busy: locked, t, onConfirm: () => approve({ confirmation: confirming.task.integrationToken }), onCancel: () => setConfirming(false) }) : null,
+        confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'approve', busy: locked, qa, t, onConfirm: () => approve({ confirmation: confirming.task.integrationToken }), onCancel: () => setConfirming(false) }) : null,
         h('label', { className: 'rb-label' }, t('review.feedbackLabel'),
           h('textarea', {
             className: 'rb-input', rows: 3, value: feedback, placeholder: t('review.empty'), disabled: locked,
@@ -225,7 +226,7 @@
     }
 
     /** Merge for a done task whose branch never reached the base branch. */
-    function MergeBox({ task, project, integrating, disabled, onMerge, t }) {
+    function MergeBox({ task, project, integrating, disabled, onMerge, qa, t }) {
       const [confirming, setConfirming] = useState(false)
       const [busy, setBusy] = useState(false)
       const locked = disabled === true || busy || (integrating !== null && integrating !== undefined)
@@ -239,7 +240,7 @@
           h('span', { className: 'rb-caption' }, t('integrate.mergeHint', { base: String(project?.baseBranch ?? 'main') })),
           h('span', { className: 'rb-grow' }),
           confirming ? null : h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => setConfirming({ task, project }) }, t('integrate.merge'))),
-        confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'merge', busy: locked, t, onConfirm: merge, onCancel: () => setConfirming(false) }) : null)
+        confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'merge', busy: locked, qa, t, onConfirm: merge, onCancel: () => setConfirming(false) }) : null)
     }
 
     /** Bounds for a rendered agent tree (a damaged payload must not hang the card). */
@@ -312,7 +313,8 @@
     }
 
     /** One task: ID, title, badge, claim facts, dependencies, text, timeline. */
-    function TaskCard({ task, milestoneId, index, now, disabled, handlers, t, expanded }) {
+    function TaskCard({ task, milestoneId, index, now, disabled, handlers, t, expanded, qa }) {
+      const taskQa = qa ?? handlers?.qaReports
       // The Kanban drawer opens a card with its description and timeline shown.
       const [showDescription, setShowDescription] = useState(expanded === true)
       const [showTimeline, setShowTimeline] = useState(expanded === true)
@@ -428,7 +430,7 @@
       children.push(status)
 
       if (task.status === 'done' && task.mergeable === true && typeof handlers?.merge === 'function') {
-        children.push(h(MergeBox, { key: 'merge', task, project: handlers.project, integrating: handlers.integrating ?? null, disabled, onMerge: handlers.merge, t }))
+        children.push(h(MergeBox, { key: 'merge', task, project: handlers.project, integrating: handlers.integrating ?? null, disabled, onMerge: handlers.merge, qa: taskQa, t }))
       }
 
       children.push(h('div', { key: 'timeline', style: { marginTop: '4px' } },
@@ -446,11 +448,11 @@
                 }))))
           : null))
 
-      children.push(...qaCardChildren(handlers, task, t)) // M5.1: client/650-qa-reports.js
+      children.push(...qaCardChildren({ ...handlers, qaReports: taskQa }, task, t)) // M5.1: client/650-qa-reports.js
 
       if (task.status === 'review') {
         children.push(h(ReviewBox, {
-          key: 'review', task, disabled, t, project: handlers.project, integrating: handlers.integrating,
+          key: 'review', task, disabled, t, project: handlers.project, integrating: handlers.integrating, qa: taskQa,
           onApprove: handlers.approve,
           onFeedback: (id, text) => handlers.feedback(id, text),
         }))

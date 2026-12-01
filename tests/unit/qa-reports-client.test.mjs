@@ -65,7 +65,9 @@ const deep = (node, depth = 0) => {
   return { ...node, props: { ...node.props, children: deep(node.props?.children, depth + 1) } }
 }
 const buttonsOf = (tree) => walk(tree).filter(node => node.type === 'button')
-const jsonResponse = (body) => ({ ok: true, json: async () => body })
+const jsonResponse = (statusOrBody, maybeBody) => maybeBody !== undefined
+  ? { ok: statusOrBody >= 200 && statusOrBody < 300, status: statusOrBody, json: async () => maybeBody }
+  : { ok: true, status: 200, json: async () => statusOrBody }
 
 const QA_A = '77777777-7777-4777-8777-777777777777'
 const QA_B = '88888888-8888-4888-8888-888888888888'
@@ -188,4 +190,80 @@ test('a task card lists only its own QA reports', () => {
   assert.deepEqual(section.props.reports.map(row => row.id), [QA_B, QA_A])
   const none = hooks.taskCard({ task: { ...task, id: 'M1.3' }, handlers: { qaReports: qa }, now: 1, t })
   assert.equal(walk(none).some(node => node.type?.name === 'QaSection'), false)
+})
+
+const SAMPLE_PASS_REPORT = reportB({ build: '0.4.0' })
+
+test('createTaskQaStore queries taskId and records branchHead, and QaMergeBanner flags stale vs matching HEAD', async (t) => {
+  const oldFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = oldFetch })
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    calls.push([String(url), init?.method ?? 'GET'])
+    return jsonResponse(200, {
+      reports: [SAMPLE_PASS_REPORT],
+      branchHead: 'c'.repeat(40), // differs from SAMPLE_PASS_REPORT.commit ('bbbbbbb2...')
+    })
+  }
+  let latest = null
+  const store = hooks.taskQaStore('p1', 'M1.1', state => { latest = state })
+  await store.refresh()
+  assert.deepEqual(calls, [['/api/roadmap-board/projects/p1/qa-reports?taskId=M1.1', 'GET']])
+  assert.equal(latest.branchHead, 'c'.repeat(40))
+
+  const staleBanner = textOf(hooks.qaMergeBanner({ qa: { state: latest, controls: store }, t: hooks.t }))
+  assert.match(staleBanner, /Passed/)
+  assert.match(staleBanner, /1\/1 criteria passed/)
+  assert.match(staleBanner, /bbbbbbb/)
+  assert.match(staleBanner, /ccccccc/)
+
+  const matching = { ...latest, branchHead: SAMPLE_PASS_REPORT.commit }
+  const freshBanner = textOf(hooks.qaMergeBanner({ qa: { state: matching, controls: store }, t: hooks.t }))
+  assert.match(freshBanner, /matches branch HEAD/i)
+
+  const noBranch = { ...latest, branchHead: null }
+  const noBranchBanner = textOf(hooks.qaMergeBanner({ qa: { state: noBranch, controls: store }, t: hooks.t }))
+  assert.doesNotMatch(noBranchBanner, /branch HEAD is now/i)
+  store.dispose()
+})
+
+test('QaMergeBanner covers loading, empty, error+retry, and renders inside IntegrationConfirmation', async (t) => {
+  const oldFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = oldFetch })
+  let retries = 0
+  const controls = { refresh: () => { retries += 1 } }
+
+  const loadingText = textOf(hooks.qaMergeBanner({
+    qa: { state: { projectId: 'p1', taskId: 'M1.1', list: [], branchHead: null, loaded: false, loading: true, loadError: null }, controls },
+    t: hooks.t,
+  }))
+  assert.match(loadingText, /Checking QA reports…/)
+
+  const emptyText = textOf(hooks.qaMergeBanner({
+    qa: { state: { projectId: 'p1', taskId: 'M1.1', list: [], branchHead: null, loaded: true, loading: false, loadError: null }, controls },
+    t: hooks.t,
+  }))
+  assert.match(emptyText, /No QA report filed for this task yet\./)
+
+  const errBanner = deep(hooks.qaMergeBanner({
+    qa: { state: { projectId: 'p1', taskId: 'M1.1', list: [], branchHead: null, loaded: false, loading: false, loadError: { code: 'network', message: 'down' } }, controls },
+    t: hooks.t,
+  }))
+  const retryBtn = buttonsOf(errBanner).find(node => /Retry QA check/.test(textOf(node)))
+  assert.ok(retryBtn, 'renders Retry QA check button on error')
+  retryBtn.props.onClick()
+  assert.equal(retries, 1)
+
+  const confirm = hooks.integrationConfirmation({
+    task: { id: 'M1.1', target: { branch: 'task/m1-1', worktree: '/wt' } },
+    project: { projectId: 'p1', baseBranch: 'main', verifyCommand: 'npm test' },
+    mode: 'approve',
+    busy: false,
+    qa: { state: { projectId: 'p1', taskId: 'M1.1', list: [SAMPLE_PASS_REPORT], branchHead: SAMPLE_PASS_REPORT.commit, loaded: true, loading: false, loadError: null }, controls },
+    t: hooks.t,
+    onConfirm() {},
+    onCancel() {},
+  })
+  assert.match(textOf(confirm), /Passed/)
+  assert.match(textOf(confirm), /matches branch HEAD/i)
 })

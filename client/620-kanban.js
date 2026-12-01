@@ -175,9 +175,13 @@
       search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M21 21l-4.3-4.3'],
       chevron: ['M9 6l6 6-6 6'],
       alert: ['M12 3l10 18H2z', 'M12 10v5', 'M12 18h.01'],
-      // Toolbar: a funnel (Filter), two chasing arrows (Reload, unlike `run`'s one), outward corners (Open full board).
+      // Toolbar: a funnel (Filter), two chasing arrows (Reload, unlike `run`'s one), gear (Settings), outward corners (Open full board).
       filter: ['M3 4h18l-7 8.5V19l-4 2v-8.5z'],
       refresh: ['M20.5 9A8.5 8.5 0 0 0 5.6 6.1L3 8.5', 'M3 3.5v5h5', 'M3.5 15a8.5 8.5 0 0 0 14.9 2.9L21 15.5', 'M21 20.5v-5h-5'],
+      settings: [
+        'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+        'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+      ],
       expand: ['M14 3h7v7', 'M21 3l-7 7', 'M10 21H3v-7', 'M3 21l7-7'],
       // Two people: Subagent configuration (M7.2).
       agents: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
@@ -418,5 +422,166 @@
           capture: { nonce: feedback.nonce, sourceTaskId: feedback.taskId }, onLinked: onFeedbackLinked, onChanged: () => {},
           sessions: sessions === true, openSession: handlers?.openSession,
         })))
+    }
+
+    /** Header: project picker, title, base, live status, progress by column, then the toolbar (children). */
+    function KanbanHeader({ state, projects, model, onSelectProject, t, children }) {
+      const view = state.view
+      const projectId = state.projectId
+      const known = projectId === null || projects.some(project => project.projectId === projectId) ? projects
+        : [{ projectId, repoName: String(view?.project?.repoName ?? '') }, ...projects]
+      const statusClass = state.streamError !== null ? ' rb-status-error' : (state.connected ? '' : ' rb-status-off')
+      const statusText = state.streamError !== null ? t('connection.reconnecting') : (state.connected ? t('connection.live') : t('connection.offline'))
+      const { done, total } = model.progress
+      const percent = total === 0 ? 0 : Math.round((done / total) * 100)
+      const summary = KANBAN_COLUMNS.map(id => `${t(`kanban.column.${id}`)} ${model.totals[id]}`).join(', ')
+      const commit = shortCommit(view?.project?.baseCommit)
+      return h('div', { className: 'rb-kb-top' },
+        h('select', {
+          className: 'rb-select rb-kb-project', value: projectId ?? '', 'aria-label': t('header.project'), title: t('header.project'),
+          disabled: known.length <= 1,
+          onChange: (event) => onSelectProject(String(event.target.value ?? '')),
+        }, known.map(project => h('option', { key: project.projectId, value: project.projectId },
+          t('header.projectOption', { repo: String(project.repoName ?? ''), id: project.projectId })))),
+        h('h2', { className: 'rb-kb-title', title: String(view?.title ?? '') }, String(view?.title ?? t('header.untitled'))),
+        view === null ? null : h('span', { className: 'rb-mono rb-caption', title: String(view.project?.baseCommit ?? '') },
+          `${String(view.project?.baseBranch ?? '—')} @ ${commit ?? '—'}`),
+        h('span', {
+          className: `rb-status${statusClass}`, role: 'status',
+          title: state.streamError === null ? statusText
+            : `${statusText}${state.reconnectDelayMs === null ? '' : ` (${Math.round(state.reconnectDelayMs / 1000)}s)`}`,
+        }, h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), statusText),
+        h('span', { className: 'rb-grow' }),
+        view === null ? null : h('span', { className: 'rb-kb-seg', role: 'img', 'aria-label': t('kanban.segments', { summary }), title: summary },
+          [...KANBAN_COLUMNS].reverse().map(id => (model.totals[id] > 0
+            ? h('span', { key: id, className: `rb-kb-c-${id}`, style: { flex: `${model.totals[id]} 1 0` } })
+            : null))),
+        view === null ? null : h('span', { className: 'rb-caption' }, t('kanban.progress', { done, total, percent })),
+        children)
+    }
+
+    /** Ids that tie each board's toolbar buttons to what they control (several boards can be mounted). */
+    let toolbarIds = 0
+
+    /** Move only the local horizontal scroller; scrollIntoView can move the shell too. */
+    function jumpToColumn(scroller, id) {
+      const column = scroller?.querySelector(`[data-kanban-column="${id}"]`)
+      if (column === null || column === undefined) return
+      column.focus({ preventScroll: true })
+      scroller.scrollBy({ left: column.getBoundingClientRect().left - scroller.getBoundingClientRect().left - scroller.clientLeft })
+    }
+
+    /** Close an open toolbar popover on pointerdown outside both the popover and its button. */
+    function useOutsidePointerDown(open, popRef, btnRef, onClose) {
+      useEffect(() => {
+        const doc = globalThis.document
+        if (!open || typeof doc?.addEventListener !== 'function') return undefined
+        const onDown = (event) => {
+          const target = event?.target
+          if (popRef.current?.contains?.(target) || btnRef.current?.contains?.(target)) return
+          onClose()
+        }
+        doc.addEventListener('pointerdown', onDown, true)
+        return () => doc.removeEventListener?.('pointerdown', onDown, true)
+      }, [open])
+    }
+
+    /** Close a popover when focus leaves both it and its trigger (ignoring null or ancestor fallback). */
+    function popoverBlurHandler(popRef, btnRef, onClose) {
+      return (event) => {
+        const next = event?.relatedTarget
+        if (next === null || next === undefined) return
+        if (popRef.current?.contains?.(next) || btnRef.current?.contains?.(next)) return
+        if (popRef.current != null && next.contains?.(popRef.current)) return
+        onClose()
+      }
+    }
+
+    /** Filter popover markup (called, not mounted: no hooks of its own). */
+    function kanbanFilterPopover({ id, popoverRef, chips, counts, activeFilters, onToggleChip, onOpenInbox, onClear, onKeyDown, onBlur, t }) {
+      return h('div', {
+        id, ref: popoverRef, className: 'rb-kb-pop', role: 'dialog', 'aria-label': t('kanban.filters'),
+        onKeyDown, onBlur,
+      },
+      h('div', { className: 'rb-kb-chips', role: 'group', 'aria-label': t('kanban.milestones') },
+        chips.map((chip) => {
+          const pending = Number(counts?.[chip.id]?.pending ?? 0)
+          return h('div', { key: chip.id, className: 'rb-kb-msrow' },
+            h('button', {
+              type: 'button', className: `rb-kb-chip ${chip.swatch}`, 'aria-pressed': !chip.hidden,
+              title: `${chip.id}: ${chip.title}`,
+              'aria-label': t('kanban.chipLabel', { id: chip.id, title: chip.title, done: chip.done, total: chip.total }),
+              onClick: () => onToggleChip(chip.id),
+            },
+            h('span', { className: 'rb-kb-swatch', 'aria-hidden': 'true' }),
+            h('span', null, chip.id),
+            h('span', { className: 'rb-caption' }, `${chip.done}/${chip.total}`)),
+            h('button', {
+              type: 'button', className: `rb-btn rb-kb-inbox${pending > 0 ? ' rb-btn-primary' : ''}`,
+              'data-kanban-inbox': chip.id,
+              'aria-label': t('kanban.inboxOpen', { id: chip.id }),
+              title: t('kanban.inboxOpen', { id: chip.id }),
+              onClick: () => onOpenInbox(chip.id),
+            }, t('kanban.inboxCount', { count: pending })))
+        })),
+      activeFilters === 0 ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: onClear }, t('kanban.clearFilters')))
+    }
+
+    /** Settings popover markup (called, not mounted: SettingsForm owns the state). */
+    function kanbanSettingsPopover({ id, popoverRef, view, busy, onClose, onSave, onKeyDown, onBlur, t }) {
+      const formKey = `${view?.project?.projectId ?? ''}:${view?.project?.baseBranch ?? ''}:${view?.project?.roadmapPath ?? ''}:${view?.project?.verifyCommand ?? ''}`
+      return h('div', {
+        id, ref: popoverRef, className: 'rb-kb-pop rb-kb-settings-pop', role: 'dialog', 'aria-label': t('kanban.settings'),
+        onKeyDown, onBlur,
+      }, h(SettingsForm, { key: formKey, view, busy, onClose, onSave, onError: () => {}, t }))
+    }
+
+    /**
+     * The root-scoped main panel (no Session in scope): the project comes from
+     * GET /projects, the last pick is remembered per browser, and each project
+     * renders on its own project-keyed store.
+     */
+    function KanbanPanel({ openSession, t, requestedProject = null, onManualProject, chat }) {
+      const [projects, setProjects] = useState(null)
+      const [loadError, setLoadError] = useState(null)
+      const [projectId, setProjectId] = useState(() => requestedProject ?? rememberedProject())
+      const [attempt, setAttempt] = useState(0)
+      useEffect(() => {
+        let cancelled = false
+        setLoadError(null)
+        loadProjects().then((list) => {
+          if (cancelled) return
+          setProjects(list)
+          if (requestedProject === null) setProjectId(current => pickProject(list, current))
+        }, (error) => {
+          if (cancelled) return
+          setLoadError(failure(error))
+        })
+        return () => {
+          cancelled = true
+        }
+      }, [attempt])
+      const refresh = useCallback(() => setAttempt(value => value + 1), [])
+      const choose = useCallback((next) => {
+        if (typeof next !== 'string' || next === '') return
+        setProjectId(next)
+        rememberProject(next)
+        onManualProject?.(next)
+      }, [onManualProject])
+      const known = Array.isArray(projects) ? projects : []
+      const active = requestedProject === null ? pickProject(known, projectId) : projectId
+      if (active === null) {
+        return h('div', { className: 'rb-kb', 'data-roadmap-kanban': '' },
+          h('div', { className: 'rb-kb-status' },
+            loadError !== null
+              ? h('div', { className: 'rb-card' },
+                  h('h3', { className: 'rb-section-title' }, t('error.title')),
+                  h(ErrorLine, { error: loadError, t }),
+                  h('button', { type: 'button', className: 'rb-btn', style: { marginTop: '6px' }, onClick: () => setAttempt(value => value + 1) }, t('retry')))
+              : h('p', { className: 'rb-notice', role: 'status' }, projects === null ? t('loading') : t('error.noProjects'))))
+      }
+      const store = storeForProject(active)
+      return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t,
+        focusOnMount: requestedProject !== null, chat })
     }
 

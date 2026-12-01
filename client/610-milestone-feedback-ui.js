@@ -489,3 +489,30 @@
         }))
     }
 
+    /** Lightweight drawer hosting one milestone's FeedbackInbox (M6) on KanbanBoard. */
+    function KanbanMilestoneInboxDrawer({ milestone, swatch, model, view, projectId, openSession, sessions = false, onClose, onFeedbackLinked, onFeedbackChanged, t }) {
+      const closeRef = useRef(null)
+      useEffect(() => {
+        if (typeof closeRef.current?.focus === 'function') closeRef.current.focus()
+      }, [milestone.id])
+      const title = String(milestone.title ?? '')
+      return h('aside', {
+        className: 'rb-kb-drawer', role: 'dialog', 'aria-modal': 'false',
+        'aria-label': t('feedback.title', { id: milestone.id }), 'data-kanban-inbox-drawer': milestone.id,
+      },
+      h('div', { className: `rb-kb-drawerhead ${swatch}` },
+        h('span', { className: 'rb-kb-tag', title: `${milestone.id}: ${title}` }, String(milestone.id)),
+        h('span', { className: 'rb-caption rb-kb-ellipsis', title }, title),
+        h('span', { className: 'rb-grow' }),
+        h('button', {
+          type: 'button', ref: closeRef, className: 'rb-btn rb-btn-icon',
+          'aria-label': t('kanban.inboxClose'), title: t('kanban.inboxClose'), onClick: onClose,
+        }, h(Glyph, { name: 'x', size: 14 }))),
+      h('div', { className: 'rb-kb-drawerbody' },
+        h(FeedbackInbox, {
+          key: `kb-ms-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones: usableMilestones(view),
+          index: model.index, baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath,
+          onLinked: onFeedbackLinked, onChanged: onFeedbackChanged, sessions: sessions === true, openSession, t,
+        })))
+    }
+

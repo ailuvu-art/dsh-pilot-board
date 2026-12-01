@@ -315,6 +315,7 @@
       'kanban.settings': 'Roadmap settings',
       'kanban.inboxCount': 'Inbox ({count})',
       'kanban.inboxOpen': 'Open {id} feedback inbox',
+      'kanban.inboxClose': 'Close feedback inbox',
       'master.open': 'Master agent',
       'master.title': 'Master · {project}',
       'master.pane': 'Master agent chat · {project}',
