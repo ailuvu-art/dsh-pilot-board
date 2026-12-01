@@ -33,6 +33,7 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
     async proposeRoadmap(caller, input) {
       const { projectId, sessionId } = await sessions.gate(caller)
       return port.serialize(projectId, async () => {
+        sessions.requireCurrent(projectId, sessionId)
         const record = port.record(projectId)
         const file = await readBase(record, gitOptions)
         const draft = roadmapProposal({ file, view: await port.readView(projectId), kind: input?.kind, input: input ?? {}, now })

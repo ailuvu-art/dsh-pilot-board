@@ -5,12 +5,15 @@
  */
 import { createHash } from 'node:crypto'
 import { fail } from './errors.mjs'
-import { addMilestone, dropMilestone, lineDiff, restoreMilestone, validateEdit } from './roadmap-edit.mjs'
+import { addMilestone, dropMilestone, lineDiff, newMilestoneId, restoreMilestone, validateEdit } from './roadmap-edit.mjs'
 
 export const sha = text => createHash('sha256').update(text, 'utf8').digest('hex')
 export const ROADMAP_KINDS = Object.freeze(['milestone-add', 'milestone-drop', 'milestone-restore'])
 const CLAIMED = new Set(['in_progress', 'blocked', 'review'])
-const today = now => new Date(now()).toISOString().slice(0, 10)
+const pad = n => String(n).padStart(2, '0')
+/** The host's local calendar date (YYYY-MM-DD) of `date`: the host time zone decides the drop date. */
+export const localDay = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+const today = now => localDay(new Date(now()))
 
 /**
  * Re-run the edit for `payload` on `text` and return the text to write, exactly
@@ -42,8 +45,12 @@ export function lineEndingProblem(text) {
   return `ROADMAP.md has ${lone ? 'a lone carriage return' : 'mixed CRLF and LF line endings'}; normalize the file's line endings first.`
 }
 
-function payloadOf(kind, input, now) {
-  if (kind === 'milestone-add') return { title: input.title, goal: input.goal ?? '', tasks: input.tasks }
+/** Task ids with ledger history: those still in ROADMAP.md and the removed ones that keep status and timeline. */
+const historyIds = view => [...(view?.milestones ?? []).flatMap(m => [m.id, ...(m.tasks ?? []).map(t => t.id)]), ...(view?.removedTasks ?? []).map(t => t.id)]
+
+function payloadOf(kind, input, now, text, view) {
+  // The id is chosen here and stored, so Confirm re-renders exactly the same text.
+  if (kind === 'milestone-add') return { milestoneId: newMilestoneId(text, historyIds(view)), title: input.title, goal: input.goal ?? '', tasks: input.tasks }
   if (kind === 'milestone-drop') return { milestoneId: input.milestoneId, reason: input.reason, date: today(now) }
   return { milestoneId: input.milestoneId }
 }
@@ -72,7 +79,7 @@ export function roadmapProposal({ file, view, kind, input, now, edit = editRoadm
   if (file === null || file === undefined) throw fail('proposal-invalid', 'ROADMAP.md is missing on the base branch.')
   const endings = lineEndingProblem(file.text)
   if (endings !== null) throw fail('proposal-invalid', endings)
-  const payload = payloadOf(kind, input ?? {}, now)
+  const payload = payloadOf(kind, input ?? {}, now, file.text, view)
   const after = edit(file.text, kind, payload)
   const problems = validateEdit(file.text, after)
   if (problems.length > 0) throw fail('proposal-invalid', `The change would break ROADMAP.md: ${problems.join('; ')}`)

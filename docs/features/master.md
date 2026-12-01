@@ -33,13 +33,13 @@ All `master_*` tools answer only the project's registered Master session: the ca
 
 ## Roadmap proposal tools (M10.3)
 
-The Master never writes files or git. It drafts a change with one of these tools; the service renders the exact edit of `ROADMAP.md` on the base branch, validates it, and stores a `pending` proposal. Nothing changes until the human confirms it on the board. Each tool answers the proposal as text: `Proposal <id> (pending): <summary>`, one `Warning:` line per warning, the unified diff, and a note that the result will be delivered. An invalid draft answers `Error proposal-invalid: …` and stores nothing.
+The Master is told never to write files or git (see What the Master may change above). It drafts a change with one of these tools; the service renders the exact edit of `ROADMAP.md` on the base branch, validates it, and stores a `pending` proposal. Nothing changes until the human confirms it on the board. Each tool answers the proposal as text: `Proposal <id> (pending): <summary>`, one `Warning:` line per warning, the unified diff, and a note that the result will be delivered. An invalid draft answers `Error proposal-invalid: …` and stores nothing.
 
 | Tool | Arguments | Edit |
 |---|---|---|
-| `master_propose_milestone_add` | `title`, `goal?`, `tasks[1..30]` of `{ title, description?, done_when, depends? }` | Appends `## M<next>: <title>` with tasks `M<next>.1..n`. `depends` items are existing task ids or `+N` (the N-th task of this draft). The new milestone must read back exactly as rendered, with no new roadmap errors. |
-| `master_propose_milestone_drop` | `milestone_id`, `reason` | Inserts `<!-- roadmap-dropped: YYYY-MM-DD \| <reason> -->` (today, UTC) on the line right under the milestone heading. |
-| `master_propose_milestone_restore` | `milestone_id` | Removes the milestone's dropped marker line. |
+| `master_propose_milestone_add` | `title`, `goal?`, `tasks[1..30]` of `{ title, description?, done_when, depends? }` | Appends `## M<n>: <title>` with tasks `M<n>.1..n`. `M<n>` is after every milestone and task id in `ROADMAP.md` **and** after every task id that still has ledger history (removed tasks, `view.removedTasks`), so a new milestone never inherits an old status or timeline: with `M1`–`M3` in the file and history for `M4.1`, the new milestone is `M5`. The id is chosen at draft time and stored as `payload.milestoneId`, so Confirm renders exactly the same text. `depends` items are existing task ids or `+N` (the N-th task of this draft). The new milestone must read back exactly as rendered, with no new roadmap errors. |
+| `master_propose_milestone_drop` | `milestone_id`, `reason` | Inserts `<!-- roadmap-dropped: YYYY-MM-DD \| <reason> -->` (today in the host's local time zone, not the UTC day) on the line right under the milestone heading. |
+| `master_propose_milestone_restore` | `milestone_id` | Removes every dropped marker line in the milestone's own text (between its heading and its first task), then re-parses and requires the milestone to read as not dropped. |
 
 A proposal is refused with `proposal-invalid` when: the kind is unknown; `ROADMAP.md` is missing on the base; the file has mixed CRLF/LF line endings or a lone CR ("normalize the file's line endings first"); the edit is invalid (unknown milestone, already dropped / not dropped, bad text, unknown dependency…); the result has new roadmap errors; or the diff is empty. The edit keeps the file's CRLF endings and BOM, and Confirm writes its text exactly as rendered.
 
@@ -62,7 +62,7 @@ stateDiagram-v2
 - **rejected** — the human rejected it; `reason` is the optional trimmed reason, or `null`.
 - **stale** — closed without writing anything, with a `reason`: the proposal's session is no longer the project's Master ("A newer Master conversation replaced the one that drafted this."), the base branch or `ROADMAP.md` changed since the draft, the edit no longer applies or renders differently, or the branch moved during the commit. New conversation also marks the old session's pending proposals stale. The Master redrafts if the change is still wanted.
 
-Confirm and Reject run on the project's write slot, so racing calls apply or close a proposal once; the loser gets `proposal-closed`.
+Confirm and Reject run on the project's write slot, so racing calls apply or close a proposal once; the loser gets `proposal-closed`. Propose also runs there and re-checks inside the slot that the caller is still the Master: if New conversation replaced it while the call waited, it answers `not-master` and stores nothing.
 
 **Confirm** re-reads `ROADMAP.md` at the base tip, requires the same commit and file hash, recomputes the edit and requires the same `afterHash`, then commits that one file with git plumbing (a scratch index), moves the base branch by compare-and-swap from `baseCommit`, and fast-forwards the clean main checkout. A dirty main tree, a merge/rebase in progress, or a main checkout on another branch or commit refuses with `base-busy`; nothing is written and the proposal stays `pending`. After a commit the board refreshes and republishes.
 
