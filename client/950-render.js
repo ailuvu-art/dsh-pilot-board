@@ -119,6 +119,8 @@
         /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */
         chatTarget: (getSessions, onChange) => createChatTarget(getSessions, onChange),
         taskChatPane: TaskChatPane,
+        /** M10.5 Master pane: requests, the pane, a proposal card, the built-in master model row. */
+        masterRequests, MASTER_CHAT, masterPane: MasterPane, proposalCard: ProposalCard, masterModelRow: MasterModelRow,
         chatBoundary: ChatBoundary,
         glyphs: GLYPHS,
         taskConversation: TaskConversation,

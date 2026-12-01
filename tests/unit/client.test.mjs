@@ -5239,9 +5239,9 @@ const searchInput = tree => walk(tree).find(node => node.type === 'input' && nod
 const glyphOf = node => walk(node).find(child => child.type?.name === 'Glyph')
 const isGone = (tree, className) => !walk(tree).some(node => node.props?.className === className)
 
-test('toolbar: four labelled icon buttons in compact and on the full board', () => {
-  // The full board trades Open full board for Subagent configuration (M7.2), which the compact sidebar does not offer.
-  for (const [compact, names] of [[true, ['Search tasks', 'Filters', 'Reload', 'Open full board']], [false, ['Search tasks', 'Filters', 'Reload', 'Subagent configuration']]]) {
+test('toolbar: five labelled icon buttons in compact and on the full board', () => {
+  // The full board trades Open full board for Subagent configuration (M7.2), which the compact sidebar does not offer; both open the Master (M10.5).
+  for (const [compact, names] of [[true, ['Search tasks', 'Filters', 'Reload', 'Master agent', 'Open full board']], [false, ['Search tasks', 'Filters', 'Reload', 'Subagent configuration', 'Master agent']]]) {
     const { render, harness } = toolbarBoard(compact ? { compact, onOpenFull() {} } : {})
     try {
       const buttons = toolsOf(render())

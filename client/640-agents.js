@@ -329,8 +329,11 @@
           : null,
         !open ? null
           : agents === null ? h('p', { className: 'rb-notice', role: 'status' }, t('agents.loading'))
-            : list.length === 0 ? h('p', { className: 'rb-notice' }, t('agents.empty'))
-              : h('ul', { className: 'rb-agent-dir', 'aria-label': t('agents.title') }, rows),
+            : [
+                h('ul', { key: 'dir', className: 'rb-agent-dir', 'aria-label': t('agents.title') },
+                  h(MasterModelRow, { key: 'master', projectId, models, t }), rows),
+                list.length === 0 ? h('p', { key: 'empty', className: 'rb-notice' }, t('agents.empty')) : null,
+              ],
         open ? h(AgentLinks, { key: `links:${projectId}`, projectId, t }) : null)
     }
 
