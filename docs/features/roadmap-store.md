@@ -67,7 +67,8 @@ export function normalizeDoc(doc) → RoadmapDoc    // trim title/preamble/descr
 export function validateDoc(doc, { taskStates = new Map() }) → { errors: [{ code, message, field?, line? }], warnings: string[] }
 // taskStates: Map<taskId, 'todo'|'in_progress'|'blocked'|'review'|'done'> from the kernel fold,
 // used for the task-active / task-has-dependents delete guards
-// codes: duplicate-roadmap-id | unknown-dependency | dependency-cycle | invalid-roadmap-edit | task-active | task-has-dependents
+// codes: duplicate-roadmap-id | unknown-dependency | dependency-cycle | invalid-roadmap-edit | roadmap-invalid (422, duplicate feedbackId)
+//        | task-active | task-has-dependents
 
 // src/core/roadmap-markdown.mjs
 export function sourceInventory(text) → {
@@ -144,10 +145,9 @@ Recovery: `/reconcile` (also run by `list`) reads the document and decides in th
 3. **Exactly one, but at another task id or milestone** → `conflict` with `kind: 'misplaced-marker'` (the git rule, unchanged).
 4. **None, the destination milestone still exists, and the reserved id is free** → steps 2–3.
 5. **None and the reserved id is held by an unrelated task** → `conflict` with `kind: 'collision'` (regenerate allocates a new id).
-6. **The destination milestone no longer exists** → `conflict` with `kind: 'misplaced-marker'` and a message naming the removed milestone; the draft stays cancellable and a new preparation can pick another destination.
-7. Otherwise (`none`, destination present, reserved id free) insertion as in 4.
+6. **The destination milestone no longer exists and the reserved id is free** → `conflict` with `kind: 'misplaced-marker'` and a message naming the removed milestone; the draft stays cancellable and a new preparation can pick another destination. With the id taken, rule 5 applies.
 
-A crash after step 1 leaves a normal prepared draft. `cancel` mirrors the same order: marker correct → **link instead** (`state: 'linked'`), so a crash after the document write is repaired rather than abandoned; marker present but misplaced or duplicated → `409 feedback-conflict` (fix the roadmap first); no marker → remove the draft, retire the id, and write nothing to the document (insertion and marker are one `put`, so "inserted but unlinked" is unreachable). The error message says "the roadmap is written; the item is linked on the next reconcile" rather than claiming atomicity.
+A crash after step 1 leaves a normal prepared draft. `cancel` mirrors the same order: marker correct → **link instead** (`state: 'linked'` with Prepare's `{ state, feedback, task, feedbackVersion, roadmapVersion }` answer), so a crash after the document write is repaired rather than abandoned; marker present but misplaced or duplicated → `409 feedback-conflict` (fix the roadmap first); no marker → remove the draft, retire the id, and write nothing to the document (insertion and marker are one `put`, so "inserted but unlinked" is unreachable). The error message says "the roadmap is written; the item is linked on the next reconcile" rather than claiming atomicity.
 
 **M10.3 Master Confirm in db mode** (`roadmaps` domain B, `master_proposals` domain A):
 
