@@ -72,10 +72,6 @@ For M2–M5, before implementation the task owner, QA reviewer, and human decisi
 - Done when: a human sees build A fail, requests a fix, reviews the retest on build B without losing history, and accepts build B against its report. The service rejects acceptance based only on a stale report or by an agent. Evidence: timeline recording and rejected-case API tests.
 - Depends: M5.1
 
-### M5.3: Run an independent board-first acceptance trial
-- Done when: after agreeing on the roadmap in chat, a human uses the live board on a real task to start work, answer an agent question, review the spec/plan and both artifact types, inspect QA evidence, and accept the task. No chat or direct API workaround is needed; history remains visible after reload. Evidence: independent QA checklist and recording with task, session, revision and build IDs.
-- Depends: M4.2, M4.3, M5.2
-
 ## M6: Milestone feedback inbox
 
 Design: `docs/superpowers/specs/2026-11-28-milestone-feedback-design.md`. Plan: `docs/superpowers/plans/2026-11-28-milestone-feedback.md`. Feedback after acceptance does not reopen completed tasks.
