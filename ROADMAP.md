@@ -33,6 +33,7 @@ For M2–M5, before implementation the task owner, QA reviewer, and human decisi
 - Depends: M2.1
 
 ## M3: Review versioned specs and plans
+<!-- roadmap-dropped: 2026-12-01 | Out of scope: questions, mockups, diagrams and reviews happen in the board chat (embedded task chat and Master agent) -->
 
 ### M3.1: Submit immutable spec and plan revisions
 - Done when: an agent submits spec v1 and plan v1/v2; each is retrievable with its own ID, type, author and content; v1 is unchanged after v2 and a restart. Evidence: integration assertions on revision IDs and content.
@@ -47,6 +48,7 @@ For M2–M5, before implementation the task owner, QA reviewer, and human decisi
 - Depends: M3.2
 
 ## M4: Review visual design artifacts
+<!-- roadmap-dropped: 2026-12-01 | Out of scope: questions, mockups, diagrams and reviews happen in the board chat (embedded task chat and Master agent) -->
 
 ### M4.1: Attach artifacts and feedback to a revision
 - Done when: an artifact and feedback on v1 remain visible on v1 after publishing v2 and reloading; neither is silently moved to v2. Evidence: integration assertions plus GUI captures of both revisions.
