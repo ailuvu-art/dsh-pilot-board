@@ -3,7 +3,7 @@ import { fail } from './errors.mjs'
 
 const read = (name, description, method, label) => ({ name, description, method, label })
 const READS = [
-  read('master_board_status', 'Master only. Milestones with progress, tasks with status and claimant, questions waiting for the human, blocked tasks and dropped milestones, from the live board.', 'masterStatusText', 'Read board status'),
+  read('master_board_status', 'Master only. Milestones with progress, tasks with status and claimant, tasks waiting for human input, blocked tasks and dropped milestones, from the live board.', 'masterStatusText', 'Read board status'),
   read('master_activity', 'Master only. Agents working on claimed tasks and their sub-agents: session id, name, model, working or idle.', 'masterActivityText', 'Read agent activity'),
   read('master_list_agents', 'Master only. Project agents in .agent/agents with purpose, mapped model and readiness; invalid files with their error.', 'masterAgentsText', 'List project agents'),
 ]

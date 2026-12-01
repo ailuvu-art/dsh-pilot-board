@@ -77,6 +77,7 @@ test('master_* read tools answer the Master session only', async () => {
     const tool = name => tools.find(definition => definition.name === name)
     const exec = id => ({ agent: { session: { header: { id } } } })
 
+    assert.equal(tool('master_board_status').description, 'Master only. Milestones with progress, tasks with status and claimant, tasks waiting for human input, blocked tasks and dropped milestones, from the live board.')
     const status = await tool('master_board_status').execute({}, exec('m1'))
     assert.match(status, /M1 Foundation — 0\/1 done/)
     assert.match(status, /M1\.1 CI setup — todo/)

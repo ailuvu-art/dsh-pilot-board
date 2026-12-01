@@ -74,25 +74,21 @@ test('supervisable collects every session of the claimed task trees', () => {
   assert.deepEqual([...supervisable(VIEW, id => (id === 'w1' ? ACTIVITY : null))].sort(), ['c1', 'w1'])
 })
 
-test('board status lists questions waiting for the human, one line each, clipped', async () => {
+test('board status lists blocked tasks needing input under Waiting for you, one line each, clipped', () => {
   const long = 'x'.repeat(500)
-  const questions = [
-    { id: 'aaaaaaaa-1111-2222-3333-444444444444', taskId: 'M1.2', sessionId: 'w1', text: 'Which\nAPI?', at: 1, reply: null },
-    { id: 'bbbbbbbb-1111-2222-3333-444444444444', taskId: 'M1.2', sessionId: 'w1', text: long, at: 2, reply: { text: 'r', messageId: 'm', status: 'failed', reason: 'x' } },
-    { id: 'cccccccc-1111-2222-3333-444444444444', taskId: 'M1.2', sessionId: 'w1', text: 'Answered', at: 3, reply: { text: 'r', messageId: 'm', status: 'delivered', reason: null } },
-  ]
-  const master = createMaster({
-    sessionsTable: memoryTable(), proposalsTable: memoryTable(),
-    ports: { questionsOf: async id => (id === 'p1' ? questions : []) }, port: { readView: async () => VIEW },
-  })
-  const text = await master.statusText('p1')
-  assert.match(text, /\nWaiting for you:\n {2}M1\.2 question aaaaaaaa: Which API\?\n {2}M1\.2 question bbbbbbbb: x{199}…/)
-  assert.doesNotMatch(text, /Answered|cccccccc/)
+  const view = {
+    milestones: [{
+      id: 'M1', title: 'Board', dropped: null, progress: { done: 0, total: 2 },
+      tasks: [
+        { id: 'M1.1', title: 'Ask', status: 'blocked', claim: { sessionId: 'w1' }, needsHumanInput: true, blockerReason: `Which\nAPI? ${long}` },
+        { id: 'M1.2', title: 'Tech', status: 'blocked', claim: { sessionId: 'w2' }, needsHumanInput: false, blockerReason: 'CI down' },
+      ],
+    }],
+  }
+  const text = statusText(view)
+  assert.match(text, /\nWaiting for you:\n {2}M1\.1 blocked, needs your input: Which API\? x{188}…/)
+  assert.doesNotMatch(text, /Waiting for you:[\s\S]*M1\.2/)
   assert.doesNotMatch(text, /x{200}/)
-})
-
-test('board status lists blocked tasks needing input under Waiting for you without questions', () => {
-  assert.match(statusText(VIEW), /Waiting for you:\n {2}M1\.2 blocked, needs your input: waiting/)
 })
 
 test('a dropped milestone still lists its running and finished tasks with their status', () => {

@@ -13,8 +13,6 @@ import * as integration from './integration/index.mjs'
 import * as master from './master/index.mjs'
 import * as milestoneFeedback from './milestone-feedback/index.mjs'
 import * as qaReports from './qa-reports/index.mjs'
-import * as questions from './questions/index.mjs'
-import * as revisions from './revisions/index.mjs'
 import * as start from './start/index.mjs'
 
 /** @type {ReadonlyArray<import('./types.mjs').Feature>} */
@@ -25,7 +23,5 @@ export const FEATURES = Object.freeze([
   master,
   milestoneFeedback,
   qaReports,
-  questions,
-  revisions,
   start,
 ])

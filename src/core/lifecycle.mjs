@@ -47,57 +47,6 @@ export function createFeedbackDelivery(ctx, log) {
   }
 }
 
-/** @returns {import('../features/questions/model.mjs').QuestionDelivery} */
-export function createQuestionDelivery(ctx, isDisposed = () => false) {
-  const get = name => ctx.get?.(name)
-  const archived = id => [...(get('workspaceRegistry')?.archivedSessionIds ?? [])].includes(id)
-  const persistence = () => get('sessionPersistence')
-  const canVerify = () => typeof persistence()?.open === 'function' && typeof get('sessions')?.flush === 'function'
-  const ownsSession = (agent, id) => (agent?.session?.header?.id ?? agent?.session?.id) === id
-
-  return {
-    async prepare(sessionId) {
-      const controller = get('sessionController')
-      if (isDisposed() || archived(sessionId) || !canVerify() || typeof controller?.resolveAgent !== 'function') return { ok: false }
-      const found = await controller.resolveAgent(sessionId)
-      const agent = found?.agent
-      const available = () => !isDisposed() && !archived(sessionId) && canVerify()
-        && typeof get('sessionController')?.resolveAgent === 'function' && ownsSession(agent, sessionId)
-        && get('sessions')?.get?.(sessionId) === agent.session && typeof agent.followup === 'function'
-      if (!available()) return { ok: false }
-      return {
-        ok: true,
-        send({ messageId, text }) {
-          // Nothing asynchronous may happen between this check and followup.
-          if (!available()) return { notEnqueued: true }
-          // DSH's createUserMessage generates a fresh ID; pass the previously
-          // persisted identity in the ordinary UserMessage shape instead.
-          agent.followup({ id: messageId, role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } })
-        },
-      }
-    },
-    async hasMessage(sessionId, messageId) {
-      const store = persistence()
-      const sessions = get('sessions')
-      if (isDisposed() || typeof store?.open !== 'function' || typeof sessions?.get !== 'function') return false
-      // Live writers may expose unflushed events. Flush only this session;
-      // a cold JSONL session can be read directly (its writer is absent).
-      const live = sessions.get(sessionId)
-      if (live !== undefined && (typeof sessions.flush !== 'function' || await sessions.flush(live) !== true)) return false
-      if (isDisposed()) return false
-      const handle = await store.open(sessionId, 'read')
-      try {
-        const { events } = await handle.read()
-        return events.some(event => event.type === 'agent/inbox/spliced'
-          && event.data.target === 'next-turn'
-          && event.data.inserted.some(message => message.role === 'user' && message.id === messageId))
-      } finally {
-        await handle.close()
-      }
-    },
-  }
-}
-
 /** Sessions with a running turn, from `turn/start` / `turn/end` (best effort: unknown after a restart = idle). */
 export function createTurnTracker() {
   const running = new Set()

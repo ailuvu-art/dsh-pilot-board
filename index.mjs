@@ -75,10 +75,6 @@ export function installHost(ctx, config, domainSpecs) {
     service = createRoadmapService({
       table: store.table,
       archives: store.archives,
-      revisions: store.revisions,
-      decisions: store.decisions,
-      artifacts: store.artifacts,
-      revisionFeedback: store.revisionFeedback,
       // M5.1 QA reports: tables, and the session a live sub-agent was delegated from.
       qaReports: store.qaReports,
       qaEvidence: store.qaEvidence,
@@ -93,12 +89,10 @@ export function installHost(ctx, config, domainSpecs) {
       config,
       // Live sessions only: reopen hands a task back to a session that can act now.
       sessionExists: (id) => sessions?.get?.(id) !== undefined,
-      questionDelivery: lifecycle.createQuestionDelivery(ctx, () => host.disposed),
       deliverFeedback: lifecycle.createFeedbackDelivery(ctx, log),
       logger: { info: m => ctx.logger?.info?.(m), warn: log },
     })
     host.service = service
-    masterPorts.questionsOf = projectId => service.listQuestions({ projectId })
     // Approve merges the task branch and cleans up (M8.1).
     const integrator = createIntegrator({ service, config, logger: { warn: log } })
     host.integrator = integrator
@@ -231,10 +225,6 @@ async function openTable(ctx, domainSpecs) {
       table,
       archives: memoryTable(),
       feedback: feedbackTable(memoryTable()),
-      revisions: memoryTable(),
-      decisions: memoryTable(),
-      artifacts: memoryTable(),
-      revisionFeedback: memoryTable(),
       qaReports: memoryTable(),
       qaEvidence: memoryTable(),
       masterSessions: memoryTable(),

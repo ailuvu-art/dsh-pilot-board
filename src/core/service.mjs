@@ -30,9 +30,7 @@
  *             removedTasks: TaskView[], updatedAt: number, integrating: { taskId: string, step: string }|null }} BoardView
  * @typedef {{ projectId: string, commonDir: string, repoName: string, baseBranch: string, roadmapPath: string,
  *             events: LedgerEvent[], updatedAt: number, sequenceFloor?: number,
- *             checkpoints?: import('./ledger.mjs').Checkpoint[], questions?: Question[], verifyCommand?: string }} ProjectRecord
- * @typedef {import('../features/questions/model.mjs').Question} Question
- * @typedef {import('../features/questions/model.mjs').QuestionDelivery} QuestionDelivery
+ *             checkpoints?: import('./ledger.mjs').Checkpoint[], verifyCommand?: string }} ProjectRecord
  * @typedef {{ projectId: string }} BoardCaller
  * @typedef {{ put: (key: string, value: LedgerEvent) => Promise<void>,
  *             readTask: (projectId: string, taskId: string, through: number) => Promise<LedgerEvent[]> }} ArchiveTable
@@ -41,26 +39,7 @@
  * @typedef {typeof import('./git.mjs')} GitModule
  * @typedef {{ parsed: ReturnType<import('./parser.mjs').parseRoadmap>, commit: string|null, missing: boolean, unmerged: string[] }} Telemetry
  * @typedef {{ sessionId: string, cwd: string }} Caller
- * @typedef {{ id: string, projectId: string, taskId: string, type: 'spec'|'plan', author: string, content: string }} Revision
- * Since M3.3 a stored row also has `number` (v1, v2 … per task and type) and `at`; M3.1 rows lack both.
- * @typedef {Revision & { number?: number, at?: number }} StoredRevision
- * @typedef {{ get: (key: string) => StoredRevision|undefined, entries: () => Iterable<[string, StoredRevision]>,
- *             put: (key: string, value: StoredRevision) => Promise<void> }} RevisionTable
- * @typedef {'approve'|'request-changes'} DecisionKind
- * @typedef {{ version: number, decision: DecisionKind, reason: string|null, actor: string, at: number }} DecisionEntry
- * @typedef {{ revisionId: string, projectId: string, taskId: string, entries: DecisionEntry[] }} DecisionRow
- * @typedef {{ revisionId: string, projectId: string, taskId: string, version: number,
- *             current: DecisionEntry|null, history: DecisionEntry[] }} DecisionView
- * @typedef {{ get: (key: string) => DecisionRow|undefined, put: (key: string, value: DecisionRow) => Promise<void> }} DecisionTable
- * @typedef {'html'|'mermaid'} ArtifactKind
- * @typedef {{ id: string, projectId: string, taskId: string, revisionId: string, kind: ArtifactKind, title: string,
- *             content: string, author: string, at: number }} Artifact
- * @typedef {Omit<Artifact, 'content'> & { length: number }} ArtifactSummary
- * @typedef {{ id: string, projectId: string, taskId: string, revisionId: string, artifactId: string|null,
- *             text: string, actor: string, at: number }} RevisionFeedback
  * @typedef {{ get: (key: string) => any, entries: () => Iterable<[string, any]>, put: (key: string, value: any) => Promise<void> }} RowTable
- * @typedef {Omit<StoredRevision, 'content'> & { version: number, length: number, decision: DecisionView|null,
- *             artifacts: ArtifactSummary[], feedback: RevisionFeedback[] }} RevisionSummary
  */
 
 import { createHash } from 'node:crypto'
@@ -1316,21 +1295,6 @@ export function createRoadmapService({
  * @property {(op: Caller & { taskId: string, text: string, needsHumanInput?: boolean }) => Promise<WriteOpResult>} block
  * @property {(op: Caller & { taskId: string, text?: string }) => Promise<WriteOpResult>} unblock
  * @property {(op: Caller & { milestoneId?: string }) => Promise<StatusOpResult>} status
- * @property {(op: Caller, input: { type: unknown, content: unknown }) => Promise<Revision>} submitRevision
- * @property {(query: { projectId: string, revisionId: string }) => Revision} getRevision
- * @property {(query: { projectId: string, taskId?: string }) => { revisions: RevisionSummary[] }} listRevisions
- * @property {(query: { projectId: string, revisionId: string }) => DecisionView} getDecision
- * @property {(input: { projectId: string, revisionId: string, decision: unknown, reason?: unknown, expectedVersion: unknown }, actor?: string) => Promise<DecisionView>} decideRevision
- * @property {(op: Caller, input: { revisionId: unknown, kind: unknown, title: unknown, content: unknown }) => Promise<Artifact>} attachArtifact
- * @property {(query: { projectId: string, artifactId: string }) => Artifact} getArtifact
- * @property {(query: { projectId: string, revisionId: string }) => { feedback: RevisionFeedback[] }} listRevisionFeedback
- * @property {(input: { projectId: string, revisionId: string, artifactId?: unknown, text: unknown }, actor?: string) => Promise<RevisionFeedback>} addRevisionFeedback
- * @property {(op: Caller, input: { text: string }) => Promise<Question>} askQuestion
- * @property {(op: Caller, input: { taskId: string, questionId: string, text: string }) => Promise<Question>} acknowledgeQuestion
- * @property {(op: BoardCaller) => Question[]} listQuestions
- * @property {(op: BoardCaller, input: { questionId: string, text: string }) => Promise<Question>} replyQuestion
- * @property {(op: BoardCaller, input: { questionId: string }) => Promise<Question>} retryQuestion
- * @property {(op: BoardCaller, input: { questionId: string }) => Promise<Question>} reconcileQuestion
  * @property {(op: { projectId: string, taskId: string, merged?: { base: string, commit: string, notes?: string[] } }) => Promise<BoardView>} approve
  * @property {(projectId: string, value: { taskId: string, step: string }|null) => BoardView} setIntegrating
  * @property {(op: { projectId: string, taskId: string }) => Promise<{ task: TaskView, project: { commonDir: string, baseBranch: string, verifyCommand: string } }>} integrationTarget

@@ -4,13 +4,10 @@ const CLAIMED = new Set(['in_progress', 'blocked', 'review'])
 const clip = (text, max = 200) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 const oneLine = text => String(text ?? '').replace(/\s+/g, ' ').trim()
 
-/** A question the human has not answered yet (no reply, or a reply that failed to send). */
-export const waiting = q => q.reply === null || q.reply === undefined || q.reply.status === 'failed'
-
-export function statusText(view, questions = []) {
+export function statusText(view) {
   const out = []
   const live = view.milestones.filter(m => !m.dropped)
-  const flagsOf = t => [t.status, t.claim ? `session ${t.claim.sessionId}` : null, t.needsHumanInput ? 'needs your input' : null, t.blockerReason ? `blocked: ${t.blockerReason}` : null].filter(Boolean)
+  const flagsOf = t => [t.status, t.claim ? `session ${t.claim.sessionId}` : null, t.needsHumanInput ? 'needs your input' : null, t.blockerReason ? `blocked: ${clip(oneLine(t.blockerReason))}` : null].filter(Boolean)
   for (const m of live) {
     out.push(`${m.id} ${m.title} — ${m.progress.done}/${m.progress.total} done`)
     for (const t of m.tasks) out.push(`  ${t.id} ${t.title} — ${flagsOf(t).join(', ')}`)
@@ -20,11 +17,9 @@ export function statusText(view, questions = []) {
     // Running work keeps its status in a dropped milestone.
     for (const t of m.tasks) if (t.status !== 'dropped') out.push(`  ${t.id} ${t.title} — ${flagsOf(t).join(', ')}`)
   }
-  const open = questions.filter(waiting)
-  const needing = view.milestones.flatMap(m => m.tasks).filter(t => t.needsHumanInput && !open.some(q => q.taskId === t.id))
-  if (open.length > 0 || needing.length > 0) {
+  const needing = view.milestones.flatMap(m => m.tasks).filter(t => t.needsHumanInput)
+  if (needing.length > 0) {
     out.push('Waiting for you:')
-    for (const q of open) out.push(`  ${q.taskId} question ${String(q.id).slice(0, 8)}: ${clip(oneLine(q.text))}`)
     for (const t of needing) out.push(`  ${t.id} blocked, needs your input${t.blockerReason ? `: ${clip(oneLine(t.blockerReason))}` : ''}`)
   }
   if (view.errors?.length) out.push(`Roadmap errors: ${view.errors.map(e => `${e.code} ${e.message}`).join('; ')}`)

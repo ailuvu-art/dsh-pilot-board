@@ -12,14 +12,13 @@ test('memory table round-trips records', async () => {
   assert.equal(t.size, 1)
 })
 
-test('fromDomain binds the project, revision and decision tables separately', () => {
+test('fromDomain binds projects without exposing or requesting legacy table handles', () => {
   const projects = memoryTable()
-  const revisions = memoryTable()
-  const decisions = memoryTable()
-  const h = fromDomain({ table: n => ({ projects, revisions, decisions })[n], close: async () => {} })
+  const requested = []
+  const h = fromDomain({ table: name => { requested.push(name); return projects }, close: async () => {} })
   assert.equal(h.table, projects)
-  assert.equal(h.revisions, revisions)
-  assert.equal(h.decisions, decisions)
+  for (const name of ['revisions', 'decisions', 'artifacts', 'revisionFeedback']) assert.equal(Object.hasOwn(h, name), false)
+  for (const name of ['revisions', 'decisions', 'artifacts', 'revision_feedback']) assert.equal(requested.includes(name), false)
   assert.equal(typeof h.close, 'function')
 })
 

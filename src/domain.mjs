@@ -2,11 +2,11 @@
 import { createRequire } from 'node:module'
 import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC, QA_BLOB_DOMAIN_SPEC } from './core/store.mjs'
 import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './features/milestone-feedback/service.mjs'
-import { REPLY_STATES } from './features/questions/model.mjs'
 import { masterProposalSchema, masterSessionSchema } from './features/master/schema.mjs'
 import { qaBlobSchema, qaEvidenceSchema, qaReportSchema } from './features/qa-reports/schema.mjs'
 
 const require = createRequire(import.meta.url)
+const LEGACY_REPLY_STATES = /** @type {const} */ (['in_progress', 'failed', 'uncertain', 'delivered'])
 
 /** @returns zod's `z` (the runtime module or its default export). */
 function zodModule() {
@@ -84,6 +84,7 @@ export function projectRecordSchema(z) {
     checkpoints: z.array(checkpoint).optional(),
     sequenceFloor: z.number().int().optional(),
     verifyCommand: z.string().optional(),
+    // Passive compatibility for question exchanges already stored on disk.
     questions: z.array(z.object({
       id: z.string(),
       taskId: z.string(),
@@ -93,7 +94,7 @@ export function projectRecordSchema(z) {
       reply: z.object({
         text: z.string(),
         messageId: z.string(),
-        status: z.enum(REPLY_STATES),
+        status: z.enum(LEGACY_REPLY_STATES),
         reason: z.string().nullable(),
       }).nullable(),
       acknowledgment: z.object({ text: z.string(), at: z.number().int() }).optional(),
@@ -101,11 +102,8 @@ export function projectRecordSchema(z) {
   })
 }
 
-/** The active domain spec built on `projectRecordSchema`. */
-export function roadmapDomainSpec() {
-  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
-  const z = zodModule()
-  const projectRecord = projectRecordSchema(z)
+/** Passive schemas for retired tables; keep their on-disk format unchanged. */
+export function legacyRevisionSchemas(z) {
   const revision = z.object({
     id: z.string().uuid(),
     projectId: z.string(),
@@ -154,6 +152,15 @@ export function roadmapDomainSpec() {
     actor: z.string(),
     at: z.number().int(),
   })
+  return { revision, decision, artifact, revisionFeedback }
+}
+
+/** The active domain spec built on `projectRecordSchema`. */
+export function roadmapDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  const z = zodModule()
+  const projectRecord = projectRecordSchema(z)
+  const { revision, decision, artifact, revisionFeedback } = legacyRevisionSchemas(z)
   return storageDomain.defineDomain({
     name: DOMAIN_SPEC.name,
     version: DOMAIN_SPEC.version,
