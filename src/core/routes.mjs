@@ -29,9 +29,9 @@ export function routes(router, { service, cwdOfSession, streams }) {
     throw badRequest('Query parameter "projectId" or "sessionId" is required.')
   })
 
-  router.get('/stream', ({ url, req, res }) => {
+  router.get('/stream', ({ url, req, res, peer }) => {
     const projectId = requiredQuery(url, 'projectId')
-    const opened = streams.open(req, res, projectId)
+    const opened = streams.open(req, res, projectId, peer?.signal)
     if (opened.error !== undefined) throw opened.error
   })
 

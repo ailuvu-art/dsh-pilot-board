@@ -1,6 +1,7 @@
 /** Host entry for dsh-roadmap-board (SPEC.md). Plain ESM, no build step. */
 import { createRequire } from 'node:module'
 import { resolveConfig, DEFAULT_CONFIG } from './src/core/config.mjs'
+import { ROUTE_AUTH, createRequestGuard } from './src/core/admission.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -156,7 +157,7 @@ export function installHost(ctx, config, domainSpecs) {
       })
       const handler = createApiHandler({
         service: boardService,
-        rejection: (req) => connection.requestRejection?.(req),
+        rejection: createRequestGuard(connection),
         cwdOfSession: (sessionId) => cwdOfSession(ctx, sessionId),
         starter,
         startAvailable: () => sessionsPort.available(),
@@ -167,7 +168,8 @@ export function installHost(ctx, config, domainSpecs) {
       })
       host.api = handler
       scope.effect(() => {
-        const off = webServer.register({ kind: 'prefix', path: BASE_PATH, handler })
+        // DSH >= 0.2.3 admits the route and passes the Peer to `handler`; older Hosts ignore `auth`.
+        const off = webServer.register({ kind: 'prefix', path: BASE_PATH, auth: ROUTE_AUTH, handler })
         return () => { handler.close?.(); off() }
       }, 'roadmap-board: HTTP API')
     })

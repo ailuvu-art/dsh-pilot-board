@@ -20,8 +20,9 @@ export const BASE_PATH = '/api/roadmap-board'
 export const MAX_BODY_BYTES = 64 * 1024
 
 /**
- * The actor of every board action. The Host authenticates the board through
- * `requestRejection` but identifies no individual user, so board actions are
+ * The actor of every board action. The Host authenticates the board (an owner
+ * Peer, or `requestRejection` on DSH <= 0.2.2) but identifies no individual
+ * user, so board actions are
  * recorded as the ledger records them: `human`. Never read from the payload.
  */
 export const BOARD_ACTOR = 'human'
@@ -41,6 +42,7 @@ export const badRequest = message => new RoadmapError('bad-request', message, 40
  * @property {Record<string, string>} params decoded path parameters
  * @property {import('node:http').IncomingMessage} req
  * @property {import('node:http').ServerResponse} res
+ * @property {import('./admission.mjs').AdmittedPeer} [peer]
  * @property {() => Promise<Record<string, unknown>>} body the JSON object body ({@link readBody})
  * @property {(status: number, body: unknown) => void} send answer with JSON
  * @property {(allow: string) => void} methodNotAllowed answer 405
