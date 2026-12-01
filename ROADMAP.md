@@ -124,6 +124,7 @@ Design: `docs/superpowers/specs/2026-11-28-integrate-on-approval-design.md`. Pla
 - Depends: M8.1
 
 ## M9: Kanban board
+<!-- roadmap-dropped: 2026-12-01 | M9.2 (drag cards through legal transitions) is not needed — the Kanban panels (M9.1, M9.3) already ship without drag interaction. Archived with M9.2 as the only open task; no work is in flight. -->
 
 Design: `docs/superpowers/specs/2026-11-29-kanban-board-design.md`. Mockup: `docs/superpowers/mockups/2026-11-29-kanban-board.html`. Columns are derived from existing task state (Locked, Ready, Running, Review, Done); no API, ledger or ROADMAP.md format change.
 
