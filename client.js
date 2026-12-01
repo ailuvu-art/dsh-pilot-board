@@ -360,7 +360,7 @@ window.__ModuleLoader__.load({
       'kanban.attentionBlockers': '{count} blocked',
       'kanban.settings': 'Roadmap settings',
       'kanban.inboxCount': 'Inbox ({count})',
-      'kanban.inboxOpen': 'Open {id} feedback inbox',
+      'kanban.inboxOpen': 'Inbox ({count}) — open {id} feedback inbox',
       'kanban.inboxClose': 'Close feedback inbox',
       'master.open': 'Master agent',
       'master.title': 'Master · {project}',
@@ -3545,8 +3545,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
             h('button', {
               type: 'button', className: `rb-btn rb-kb-inbox${pending > 0 ? ' rb-btn-primary' : ''}`,
               'data-kanban-inbox': chip.id,
-              'aria-label': t('kanban.inboxOpen', { id: chip.id }),
-              title: t('kanban.inboxOpen', { id: chip.id }),
+              // The name contains the visible label and count (WCAG 2.5.3).
+              'aria-label': t('kanban.inboxOpen', { id: chip.id, count: pending }),
+              title: t('kanban.inboxOpen', { id: chip.id, count: pending }),
               onClick: () => onOpenInbox(chip.id),
             }, t('kanban.inboxCount', { count: pending })))
         })),
@@ -4292,9 +4293,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           handlers.claimHere = id => { begin(id, { mode: 'current', sessionId }).catch(() => {}) }
         }
       }
-      const reload = () => {
-        perform(() => reloadProject(store, projectId)).catch(() => {})
-      }
+      // Manual Reload re-reads the board and the projects the Host knows.
+      const reload = () => perform(() => { onRefreshProjects?.(); return reloadProject(store, projectId) }).catch(() => {})
       // Native modal handles focus containment and Escape, even when a task drawer is open.
       // DSH's global shortcut dispatcher listens on window and does not treat a native
       // <dialog> as modal, so keys typed here must not bubble past it.
@@ -4994,7 +4994,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           return listing.done
         }
         dirty = false
-        state.loading = true
+        // A refresh keeps the loaded report and branchHead on screen; only a first load shows loading.
+        state.loading = !state.loaded
         state.loadError = null
         publish()
         const read = boundedAttentionRequest(path, timeoutMs)

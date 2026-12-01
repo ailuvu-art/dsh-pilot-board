@@ -519,8 +519,9 @@
             h('button', {
               type: 'button', className: `rb-btn rb-kb-inbox${pending > 0 ? ' rb-btn-primary' : ''}`,
               'data-kanban-inbox': chip.id,
-              'aria-label': t('kanban.inboxOpen', { id: chip.id }),
-              title: t('kanban.inboxOpen', { id: chip.id }),
+              // The name contains the visible label and count (WCAG 2.5.3).
+              'aria-label': t('kanban.inboxOpen', { id: chip.id, count: pending }),
+              title: t('kanban.inboxOpen', { id: chip.id, count: pending }),
               onClick: () => onOpenInbox(chip.id),
             }, t('kanban.inboxCount', { count: pending })))
         })),

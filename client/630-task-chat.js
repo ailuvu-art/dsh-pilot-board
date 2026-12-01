@@ -522,9 +522,8 @@
           handlers.claimHere = id => { begin(id, { mode: 'current', sessionId }).catch(() => {}) }
         }
       }
-      const reload = () => {
-        perform(() => reloadProject(store, projectId)).catch(() => {})
-      }
+      // Manual Reload re-reads the board and the projects the Host knows.
+      const reload = () => perform(() => { onRefreshProjects?.(); return reloadProject(store, projectId) }).catch(() => {})
       // Native modal handles focus containment and Escape, even when a task drawer is open.
       // DSH's global shortcut dispatcher listens on window and does not treat a native
       // <dialog> as modal, so keys typed here must not bubble past it.

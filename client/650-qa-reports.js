@@ -111,7 +111,8 @@
           return listing.done
         }
         dirty = false
-        state.loading = true
+        // A refresh keeps the loaded report and branchHead on screen; only a first load shows loading.
+        state.loading = !state.loaded
         state.loadError = null
         publish()
         const read = boundedAttentionRequest(path, timeoutMs)

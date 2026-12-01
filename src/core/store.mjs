@@ -4,10 +4,9 @@
  * Storage domains:
  * - `dsh_roadmap_board_v2` (active): table `projects`, key = projectId, value =
  *   ProjectRecord with the retained events and compact checkpoints.
- *   Table `revisions` holds immutable spec/plan rows keyed by UUID.
- *   Table `decisions` holds the human decisions on one revision, keyed by its UUID.
- *   Table `artifacts` holds immutable artifacts, each on one revision, keyed by UUID.
- *   Table `revision_feedback` holds append-only feedback, each on one revision, keyed by UUID.
+ *   Tables `revisions`, `decisions`, `artifacts` and `revision_feedback` are
+ *   passive legacy tables: still declared only so existing stores open; the
+ *   board no longer reads or writes them.
  * - `dsh_roadmap_board_archive_v2`: table `archives`, key = a deterministic
  *   encoding of `[projectId, taskId, seq]`, value = the archived LedgerEvent.
  *

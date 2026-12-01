@@ -314,7 +314,7 @@
       'kanban.attentionBlockers': '{count} blocked',
       'kanban.settings': 'Roadmap settings',
       'kanban.inboxCount': 'Inbox ({count})',
-      'kanban.inboxOpen': 'Open {id} feedback inbox',
+      'kanban.inboxOpen': 'Inbox ({count}) — open {id} feedback inbox',
       'kanban.inboxClose': 'Close feedback inbox',
       'master.open': 'Master agent',
       'master.title': 'Master · {project}',

@@ -267,3 +267,69 @@ test('QaMergeBanner covers loading, empty, error+retry, and renders inside Integ
   assert.match(textOf(confirm), /Passed/)
   assert.match(textOf(confirm), /matches branch HEAD/i)
 })
+
+test('a second refresh keeps the loaded QA report visible instead of the loading caption', async (t) => {
+  const oldFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = oldFetch })
+  globalThis.fetch = async () => jsonResponse(200, { reports: [SAMPLE_PASS_REPORT], branchHead: SAMPLE_PASS_REPORT.commit })
+  const published = []
+  const store = hooks.taskQaStore('p1', 'M1.1', state => { published.push(state) })
+  const bannerOf = state => textOf(hooks.qaMergeBanner({ qa: { state, controls: store }, t: hooks.t }))
+  await store.refresh()
+  assert.match(bannerOf(published[0]), /Checking QA reports…/, 'the first load shows the loading caption')
+  const firstLoadCount = published.length
+  await store.refresh()
+  const second = published.slice(firstLoadCount)
+  assert.ok(second.length > 0, 'the second refresh publishes')
+  for (const state of second) {
+    const text = bannerOf(state)
+    assert.doesNotMatch(text, /Checking QA reports…/, 'no loading flicker while a report is loaded')
+    assert.match(text, /Passed/)
+  }
+  store.dispose()
+})
+
+test('TaskChatPane passes its qa prop into the open IntegrationConfirmation so the QA banner renders', () => {
+  const slots = []
+  let cursor = 0
+  let tracking = false
+  const localFace = registered.factory((specifier) => {
+    if (specifier !== 'react') throw new Error(`unexpected module request: ${specifier}`)
+    return {
+      ...stubReact,
+      useState(initial) {
+        if (!tracking) return stubReact.useState(initial)
+        const at = cursor++
+        if (!(at in slots)) slots[at] = { value: typeof initial === 'function' ? initial() : initial }
+        const slot = slots[at]
+        return [slot.value, (next) => { slot.value = typeof next === 'function' ? next(slot.value) : next }]
+      },
+      useRef(initial) {
+        if (!tracking) return stubReact.useRef(initial)
+        const at = cursor++
+        if (!(at in slots)) slots[at] = { current: initial }
+        return slots[at]
+      },
+    }
+  })
+  const h = localFace.testHooks()
+  const task = { id: 'M1.1', title: 'Login', status: 'review', target: { branch: 'task/m1-1', worktree: '/wt' }, integrationToken: 'tok', chatSessionIds: [] }
+  const qa = { state: { projectId: 'p1', taskId: 'M1.1', list: [SAMPLE_PASS_REPORT], branchHead: SAMPLE_PASS_REPORT.commit, loaded: true, loading: false, loadError: null }, controls: { refresh() {} } }
+  const props = { task, project: { projectId: 'p1', baseBranch: 'main', verifyCommand: 'npm test' }, onApprove: async () => ({}), onClose() {}, qa, t: h.t }
+  const render = () => {
+    cursor = 0
+    tracking = true
+    let pane
+    try { pane = h.taskChatPane(props) } finally { tracking = false }
+    return deep(pane)
+  }
+  const approve = walk(render()).find(node => node.type === 'button' && node.props?.['data-chat-approve'] === 'M1.1')
+  assert.ok(approve, 'the review pane offers Approve & Merge')
+  approve.props.onClick()
+  const tree = render()
+  const banner = walk(tree).find(node => node.props?.['data-qa'] === 'banner-report')
+  assert.ok(banner, 'the confirmation renders the QA merge banner')
+  assert.match(textOf(banner), /Passed/)
+  assert.match(textOf(tree), /matches branch HEAD/i)
+  h.clear?.()
+})

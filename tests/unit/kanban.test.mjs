@@ -751,11 +751,12 @@ test('KanbanBoard toolbar renders Settings popover and Filter popover per-milest
     }
     return { ok: true, status: 200, json: async () => ({ start: false, reports: [], branchHead: null, projects: [] }) }
   }
+  let projectRefreshes = 0
   try {
     const store = h.pickedStore('p1')
     h.seedView(store, VIEW)
     const render = () => {
-      const rootNode = { type: h.kanbanBoard, props: { store, projects: [{ projectId: 'p1', repoName: 'repo' }], onSelectProject() {}, onRefreshProjects() {}, t: h.t } }
+      const rootNode = { type: h.kanbanBoard, props: { store, projects: [{ projectId: 'p1', repoName: 'repo' }], onSelectProject() {}, onRefreshProjects() { projectRefreshes += 1 }, t: h.t } }
       const tree = renderTree(rootNode)
       flushEffects()
       return tree
@@ -788,17 +789,29 @@ test('KanbanBoard toolbar renders Settings popover and Filter popover per-milest
     tree = render()
     const filterPop = tree.find(node => node.props?.role === 'dialog' && node.props?.['aria-label'] === 'Filters')
     assert.ok(filterPop, 'Filter popover opens')
-    const m1InboxBtn = walk(filterPop).find(node => node.type === 'button' && node.props?.['aria-label'] === 'Open M1 feedback inbox')
-    const m2InboxBtn = walk(filterPop).find(node => node.type === 'button' && node.props?.['aria-label'] === 'Open M2 feedback inbox')
+    const m1InboxBtn = walk(filterPop).find(node => node.type === 'button' && node.props?.['data-kanban-inbox'] === 'M1')
+    const m2InboxBtn = walk(filterPop).find(node => node.type === 'button' && node.props?.['data-kanban-inbox'] === 'M2')
     assert.ok(m1InboxBtn && m2InboxBtn, 'Filter popover includes per-milestone Inbox triggers')
     assert.equal(textOf(m1InboxBtn), 'Inbox (2)')
     assert.equal(textOf(m2InboxBtn), 'Inbox (0)')
+    // WCAG 2.5.3: the accessible name contains the visible label, count included.
+    assert.equal(m1InboxBtn.props['aria-label'], 'Inbox (2) — open M1 feedback inbox')
+    assert.equal(m2InboxBtn.props['aria-label'], 'Inbox (0) — open M2 feedback inbox')
 
     m1InboxBtn.props.onClick()
     tree = render()
     assert.equal(tree.some(node => node.props?.role === 'dialog' && node.props?.['aria-label'] === 'Filters'), false, 'Filter popover closes when opening milestone inbox')
     const inboxDrawer = tree.find(node => node.type === 'aside' && node.props?.['aria-label'] === 'Feedback inbox — M1')
     assert.ok(inboxDrawer, 'Milestone FeedbackInbox drawer opens on KanbanBoard')
+
+    // 3. The toolbar Reload refreshes the project list as well as the board.
+    const refreshesBefore = projectRefreshes
+    const reloadBtn = tree.find(node => node.type === 'button' && node.props?.['aria-label'] === 'Reload')
+    assert.ok(reloadBtn, 'toolbar renders Reload')
+    reloadBtn.props.onClick()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(calls.some(([url, method]) => url === '/api/roadmap-board/reload' && method === 'POST'), 'Reload re-reads the board')
+    assert.equal(projectRefreshes - refreshesBefore, 1, 'Reload refreshes the project list once')
   } finally {
     for (const inst of instances.values()) for (const slot of inst.slots) slot?.cleanup?.()
     h.clear()

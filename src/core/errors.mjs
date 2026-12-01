@@ -36,7 +36,7 @@ export const STATUS_BY_CODE = Object.freeze({
   'start-failed': 500,
   'no-working-tree': 409,
   'roadmap-missing': 503,
-  // Shared by milestone feedback and revision feedback.
+  // Milestone feedback (the retired revision feedback used it too).
   'invalid-feedback': 400,
   // Lazily opened feature storage (src/core/store.mjs) and the feature's routes.
   'feedback-unavailable': 503,
