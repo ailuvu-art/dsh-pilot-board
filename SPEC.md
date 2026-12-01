@@ -445,6 +445,7 @@ See [docs/features/qa-reports.md](docs/features/qa-reports.md) (M5.1: `roadmap_r
 ### 10.10 Master agent
 
 See [docs/features/master.md](docs/features/master.md) (M10.2: one Master session per project, `master_*` read tools, `/projects/:projectId/master` routes).
+- Storage-domain roadmap, project agents, and config (M12): see [docs/features/roadmap-store.md](docs/features/roadmap-store.md).
 
 ## 11. Configuration (`cordis.patch.yml`)
 
