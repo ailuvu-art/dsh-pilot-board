@@ -13,6 +13,14 @@ The Master is one persistent DSH chat per project, opened from the board, that r
 - **Model** (`PUT …/master/model`): `{ kind: 'default' }` or a route from the live model catalog (`{ kind: 'route', provider, model, reasoningEffort? }`; the effort must be one the catalog offers). It applies to new sessions only: while the running Master uses another model, `modelPending` is `true` until New conversation.
 - DSH sessions are late-bound on the Host; until they are available, open and new answer `master-unavailable` (503).
 
+## What the Master may change
+
+The Master is an ordinary DSH session with the profile's default tools: it can technically edit files, run shell and git commands, and call `roadmap_*` tools like any agent. "Propose, never apply" is therefore a **rule given to the agent** in its first message, not a sandbox. The rules say: change the roadmap, agents or models only through `master_propose_*`; do not edit files, run git or shell commands that change the repository, or call `roadmap_*` tools (claim, submit, note …).
+
+- **Enforced:** board changes. A proposal changes nothing until the human clicks Confirm, and Confirm applies exactly the shown diff with the M8 safety checks.
+- **Not enforced:** anything the session does with its other tools. Because it runs in the main working tree, a stray edit leaves that tree dirty, and then every Confirm (and every Approve & Merge) answers `base-busy` until the human cleans it.
+- **Future work:** a read-only agent preset would enforce this. DSH's `sessionController.create` already accepts `agentPreset` next to `workspaceId`/`cwd`, so `createSessionsPort().create` in src/core/lifecycle.mjs could pass one; it needs a preset with a read-only tool set to exist in the profile, which this plugin does not install.
+
 ## Read tools and the gate
 
 All `master_*` tools answer only the project's registered Master session: the caller's working directory must resolve to a project whose stored Master `sessionId` is the caller's session. Anything else is `not-master` (403), including a working directory outside any project. Each tool takes no arguments and returns plain text.
@@ -34,7 +42,7 @@ JSON-only like the rest of the API: POST and PUT need `content-type: application
 | POST | `/projects/:projectId/master/new` | `{}` | `MasterInfo` of the new session |
 | PUT | `/projects/:projectId/master/model` | `{ selection }` | `MasterInfo` with the new `model` |
 
-`MasterInfo` = `{ sessionId: string|null, previous: string[], state: 'none'|'ready'|'unavailable', reason: string|null, model: Selection, modelPending: boolean, proposals: MasterProposal[] }`. An unknown project is `unknown-project` (404).
+`MasterInfo` = `{ sessionId: string|null, previous: string[], state: 'none'|'ready'|'unavailable', reason: string|null, model: Selection, modelPending: boolean, proposals: MasterProposal[] }`. `proposals` is newest first: every `pending` proposal plus only the 10 most recent closed ones (applied, rejected or stale), which is what the pane shows. An unknown project is `unknown-project` (404).
 
 ## Error codes (src/features/master/errors.mjs)
 

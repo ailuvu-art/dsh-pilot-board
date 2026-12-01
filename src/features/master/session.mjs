@@ -7,6 +7,8 @@ import { fail } from './errors.mjs'
 import { masterKickoff } from './prompt.mjs'
 
 const DEFAULT = Object.freeze({ kind: 'default' })
+/** MasterInfo carries every pending proposal and only this many of the most recent closed ones (the pane shows exactly that). */
+export const CLOSED_PROPOSALS_SHOWN = 10
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
 export function createSessionManager({ table, proposals, ports, port, now }) {
@@ -34,8 +36,16 @@ export function createSessionManager({ table, proposals, ports, port, now }) {
     return {
       sessionId: current.sessionId, previous: [...current.previous], state, reason, model: current.model,
       modelPending: current.sessionId !== null && !same(current.model, current.sessionModel ?? DEFAULT),
-      proposals: proposals.list(projectId),
+      proposals: shownProposals(projectId),
     }
+  }
+
+  /** Newest first: all pending proposals, then the most recent closed ones. */
+  function shownProposals(projectId) {
+    const all = proposals.list(projectId)
+    const closed = all.filter(p => p.status !== 'pending').slice(0, CLOSED_PROPOSALS_SHOWN)
+    const keep = new Set(closed)
+    return all.filter(p => p.status === 'pending' || keep.has(p))
   }
 
   /** A session that exists in DSH but is not stored as the Master: name it so the human can find it. */

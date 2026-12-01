@@ -7,7 +7,7 @@
  * (CRLF when the input has any "\r\n") and its leading BOM, so writing it back
  * changes only the intended lines.
  */
-import { parseRoadmap, taskIndex } from '../../core/parser.mjs'
+import { DROPPED_MARKER, parseRoadmap, taskIndex } from '../../core/parser.mjs'
 import { fail } from './errors.mjs'
 
 const invalid = message => fail('proposal-invalid', message)
@@ -145,11 +145,17 @@ export function dropMilestone(text, milestoneId, { date, reason } = {}) {
 export function restoreMilestone(text, milestoneId) {
   const write = styleOf(text)
   const before = normalize(text)
-  const milestone = milestoneOf(parseRoadmap(before), milestoneId)
+  const parsed = parseRoadmap(before)
+  const milestone = milestoneOf(parsed, milestoneId)
   if (milestone.dropped === null) throw invalid(`${milestoneId} is not dropped.`)
   const lines = before.split('\n')
-  lines.splice(milestone.dropped.line - 1, 1)
-  return { text: write(lines.join('\n')) }
+  // Every marker line in the milestone's own text: from its heading to its first task, or to the next milestone.
+  const next = parsed.milestones[parsed.milestones.indexOf(milestone) + 1]
+  const end = milestone.tasks[0]?.line ?? next?.line ?? lines.length + 1
+  const kept = lines.filter((l, i) => !(i + 1 > milestone.line && i + 1 < end && DROPPED_MARKER.test(l)))
+  const after = kept.join('\n')
+  if (milestoneOf(parseRoadmap(after), milestoneId).dropped !== null) throw invalid(`${milestoneId} still reads as dropped after removing its markers.`)
+  return { text: write(after) }
 }
 
 /** Lines with their terminator, so "x" (no final newline) and "x\n" differ, as they do for git. */

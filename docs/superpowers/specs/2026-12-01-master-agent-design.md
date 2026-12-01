@@ -116,7 +116,7 @@ sequenceDiagram
 - The session id is stored per project. If it is archived, deleted or unreachable, the pane shows an error with **Retry** and **Start new**; it never creates a session silently.
 - **New conversation** creates a new session and makes it the project's Master session. Pending proposals of the old session become `stale`.
 - `master` is a built-in, non-removable row in the M7.2 mapping UI. Its selection is stored by the master feature (not in `.agent/`, since there is no agent file) and validated against the live catalog like any mapping. A change applies to the next new session; the header then shows "applies after New conversation".
-- The rules are delivered as the session's first message (DSH creates sessions without a custom system prompt); the tool gate, not the prompt, is the guard.
+- The rules are delivered as the session's first message (DSH creates sessions without a custom system prompt). The Master keeps the default DSH tools, so "propose, never apply" is a rule given to the agent, not a sandbox: only board changes are enforced (a proposal needs a human Confirm; the `master_*` tool gate admits only the Master). A stray file edit leaves the main tree dirty, and then Confirm answers `base-busy`. A read-only agent preset (`sessionController.create` accepts `agentPreset`) could enforce it; future work.
 
 ## 6. Errors
 

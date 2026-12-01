@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { memoryTable } from '../../src/core/store.mjs'
 import { createMaster } from '../../src/features/master/service.mjs'
 
-function fixture({ exists = true, projectForCwd = async () => 'p1', agents } = {}) {
+function fixture({ exists = true, projectForCwd = async () => 'p1', agents, now = () => 5 } = {}) {
   const created = []
   const delivered = []
   const selected = []
@@ -19,7 +19,7 @@ function fixture({ exists = true, projectForCwd = async () => 'p1', agents } = {
   }
   const modelsPort = { defaultSelection: () => ({ provider: 'p', model: 'default' }), check: async () => null }
   const master = createMaster({
-    sessionsTable: memoryTable(), proposalsTable: memoryTable(), now: () => 5,
+    sessionsTable: memoryTable(), proposalsTable: memoryTable(), now,
     ports: { sessions, modelsPort, agents: agents === undefined ? { list: async () => [], models: async () => ({ choices: [{ provider: 'p', model: 'big', efforts: [{ id: 'high' }] }] }) } : agents ?? undefined, activityOf: () => null },
     port: { rootOf: () => '/repo', projectForCwd, readView: async () => ({ milestones: [] }), serialize: (_p, fn) => fn(), republish: projectId => republished.push(projectId) },
   })
@@ -143,4 +143,19 @@ test('reasoning effort must be one the catalog offers; no agents port is master-
   await assert.rejects(f.master.setModel('p1', { kind: 'route', provider: 'p', model: 'big', reasoningEffort: 3 }), { code: 'master-model-unavailable' })
   const bare = fixture({ agents: null })
   await assert.rejects(bare.master.setModel('p1', { kind: 'route', provider: 'p', model: 'big' }), { code: 'master-unavailable' })
+})
+
+test('info lists every pending proposal and only the 10 most recent closed ones', async () => {
+  let clock = 0
+  const f = fixture({ now: () => (clock += 1) })
+  await f.master.open('p1')
+  const store = f.master.proposals
+  const rows = []
+  for (let i = 0; i < 15; i += 1) rows.push(await store.create({ projectId: 'p1', sessionId: 's1', kind: 'milestone-drop', payload: { i }, summary: `c${i}`, diff: '' }))
+  for (const row of rows.slice(0, 12)) await store.close('p1', row.id, { status: 'rejected' })
+  const info = await f.master.info('p1')
+  assert.deepEqual(info.proposals.map(p => p.summary), ['c14', 'c13', 'c12', 'c11', 'c10', 'c9', 'c8', 'c7', 'c6', 'c5', 'c4', 'c3', 'c2'])
+  assert.equal(info.proposals.filter(p => p.status === 'pending').length, 3)
+  assert.equal(info.proposals.filter(p => p.status !== 'pending').length, 10)
+  assert.equal(store.list('p1').length, 15)
 })

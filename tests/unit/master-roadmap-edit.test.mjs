@@ -109,3 +109,12 @@ test('CRLF and BOM input keep their line endings through drop, restore and add',
   assert.equal(added.replace(/\r\n/g, '').includes('\n'), false)
   assert.equal(dropMilestone(BASE, 'M3', { date: '2026-12-01', reason: 'x' }).text.includes('\r'), false)
 })
+
+test('restore removes every marker line of the milestone, not only the first', () => {
+  const twice = BASE.replace('## M3: Third\n', '## M3: Third\n<!-- roadmap-dropped: 2026-12-01 | First -->\n\nGoal text.\n<!-- roadmap-dropped: 2026-12-02 | Second -->\n')
+  const restored = restoreMilestone(twice, 'M3').text
+  assert.equal(restored, BASE.replace('## M3: Third\n', '## M3: Third\n\nGoal text.\n'))
+  assert.equal(parseRoadmap(restored).milestones[1].dropped, null)
+  const otherMarker = BASE.replace('## M1: First\n', '## M1: First\n<!-- roadmap-dropped: 2026-12-01 | Keep -->\n').replace('## M3: Third\n', '## M3: Third\n<!-- roadmap-dropped: 2026-12-01 | Go -->\n')
+  assert.match(restoreMilestone(otherMarker, 'M3').text, /roadmap-dropped: 2026-12-01 \| Keep/)
+})
