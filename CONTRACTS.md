@@ -141,6 +141,28 @@ export function createAgentService({ rootOf }) → {
 ```
 - Shapes and codes: SPEC §10.7. `git.mainWorktreeRoot(commonDir)` → string|null.
 
+## src/features/delegate/  (lead)
+
+```js
+// model.mjs — pure text and labels
+export const ASSIGNMENT_MAX_BYTES = 8192
+export function delegationPrompt({ agent, task, assignment }) → string
+export function renderRoster(roster) → string     // roster = [{ name, description, route }]
+export function markDelegated(activity, agentOf) → Activity   // delegated: boolean, agent?
+
+// registry.mjs — the subagents the board started, by child session
+export function createDelegationRegistry({ listDelegations, putDelegation }) → { record(row), agentOf(childSessionId), load() }
+
+// spawner.mjs — DSH `subagents` adapter
+export function createSpawner(ctx) → { available(): boolean, start({ parent, cwd, label, route, prompt, signal }) → { childId, name } }
+
+// service.mjs — extendService adds to the RoadmapService facade
+rosterText(projectId) → Promise<string>
+delegate({ sessionId, cwd, parent, name, assignment, signal }) → Promise<string>   // code → docs/features/delegate.md
+```
+- The feature reads the agents service, spawner and registry through `deps.delegate` (late-bound by `index.mjs`); it never imports the agents feature.
+- Details, roster shape, refusal codes and card labels: [docs/features/delegate.md](docs/features/delegate.md).
+
 ## src/core/service.mjs, tools.mjs, api.mjs, lifecycle.mjs, client.js
 Built after build step S1 against the contracts above (see later briefs).
 
@@ -205,10 +227,11 @@ interface RoadmapService {
 ## src/tools.mjs  (owner: agent `service`)
 
 ```js
-export function createTools({ service, config, cwdOf }) → ToolDefinition[]
+export function createTools({ service, config, cwdOf, agents? }) → ToolDefinition[]
 // cwdOf(exec) → string   (Host passes exec => ctx.workingDirectory.get(exec.agent.session))
+// agents = createAgentService(...) only in the Host: its roster is repeated to a claimant
 ```
-Six tools per SPEC §6 (`roadmap_status`, `roadmap_claim`, `roadmap_note`, `roadmap_submit`, `roadmap_block`, `roadmap_unblock`), plus the feature tools (`roadmap_report_qa`, SPEC §10.9; the Master `master_*` tools, docs/features/master.md). Shape like docs/DSH-API.md §4: `{ name, description, parameters (JSON schema, snake_case), output: { schema: {type:'string'}, render }, presentCall, execute(args, exec) }`. Session id from `exec.agent.session.header.id`. Results plain text, truncated to `config.toolResultMaxChars`. A `RoadmapError` becomes text `Error <code>: <message>` (returned, not thrown).
+Six tools per SPEC §6 (`roadmap_status`, `roadmap_claim`, `roadmap_note`, `roadmap_submit`, `roadmap_block`, `roadmap_unblock`), plus the feature tools (`roadmap_delegate`, docs/features/delegate.md; `roadmap_report_qa`, SPEC §10.9; the Master `master_*` tools, docs/features/master.md). Shape like docs/DSH-API.md §4: `{ name, description, parameters (JSON schema, snake_case), output: { schema: {type:'string'}, render }, presentCall, execute(args, exec) }`. Session id from `exec.agent.session.header.id`. Results plain text, truncated to `config.toolResultMaxChars`. A `RoadmapError` becomes text `Error <code>: <message>` (returned, not thrown).
 
 ## src/api.mjs  (owner: agent `api`)
 
@@ -243,7 +266,7 @@ export function createSessionsPort(ctx, { tracker, deliver, cwdOf }) → {
 
 ```js
 export function kickoffMessage(task, feedback = []) → string   // task id + title, description, done criteria, earlier review feedback (if any), the AGENTS.md gate
-export function createStarter({ service, git, sessions, gitOptions }) → {
+export function createStarter({ service, git, sessions, gitOptions, rosterText? }) → {
   start({ projectId, taskId, mode: 'new'|'current', sessionId? }):
     Promise<{ sessionId, worktree?, branch?, kickoff: { ok: true } | { ok: false, code } }>
 }
@@ -254,6 +277,7 @@ export function createStarter({ service, git, sessions, gitOptions }) → {
 - Never deletes. A failure after the worktree exists keeps a `RoadmapError`'s code (anything else → `start-failed`/500) and appends the kept worktree and session to the message.
 - The kickoff carries the `feedback` that `service.claim` returns, as `roadmap_claim` does: after "Done when:", a block `Earlier review feedback on this task (<n>) — address all of it:` with numbered items, each clamped to 400 characters with a trailing "…". With no feedback the block is omitted.
 - Kickoff delivery never throws: a failure becomes `kickoff: { ok: false, code }` and the claim stays.
+- `rosterText(projectId)` (the Host's `agents.roster` rendered as text) is placed before the closing AGENTS.md rule; a read failure is said in the kickoff, never thrown (docs/features/delegate.md).
 - `createApiHandler` also takes `starter` and `startAvailable()` for `GET /capabilities` and `POST /tasks/:taskId/start`; without `starter` the start route answers `start-unavailable`.
 
 ## src/features/activity/service.mjs  (lead)
