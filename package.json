@@ -8,12 +8,14 @@
     ".": "./index.mjs",
     "./client": "./client.js",
     "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.mjs",
     "src",
     "client.js",
+    "locale/*.json",
     "cordis.patch.yml",
     "icon.svg",
     "README.md"

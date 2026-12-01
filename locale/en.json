@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Roadmap board",
+    "description": "One Kanban board for this project’s roadmap: milestones and tasks read from ROADMAP.md on the base branch, with live claims, agent activity, and task chat. Start a task in its own worktree, review QA evidence, approve and merge, or send feedback that reaches the agent."
+  }
+}

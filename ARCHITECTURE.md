@@ -83,7 +83,7 @@ The registry `src/features/index.mjs` 🔒 lists every feature folder exactly on
 - `client.js` is **generated** 🔒. Never edit it by hand. Run `npm run build`, which concatenates `client/*.js` into `client.js`.
 - `client/NNN-name.js` fragments are concatenated in file-name order inside one factory closure, so a function or `const` is visible to every later fragment. Leave numbering gaps (`610`, `620`, …).
   - New UI for a feature goes in **a new fragment** (for example `client/650-<feature>.js`) placed before `900-registration.js`. Wire it into existing components with as small an edit as possible.
-- The board is English-only. All copy lives in the `COPY` table of `client/100-copy.js` and is read with `t(key, params)` (`{name}` placeholders). There is no other language and no locale package.
+- The board is English-only. All copy lives in the `COPY` table of `client/100-copy.js` and is read with `t(key, params)` (`{name}` placeholders). There is no other language and no locale package; `locale/en.json` holds only plugin display metadata (title, description) for DSH, and UI copy lives in `client/100-copy.js`.
   - A new feature adds its keys (including `error.<code>` texts) to `COPY`, grouped together.
   - Prefer the feature id as the key prefix.
 

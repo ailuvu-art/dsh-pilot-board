@@ -5,7 +5,7 @@
  *  - the feature registry lists every feature folder once, sorted,
  *  - error codes, routes, and tools are unique across core and features,
  *  - generated files match their sources,
- *  - the board ships English-only inline copy with no locale directory,
+ *  - UI copy is inline English; locale/ holds only en.json plugin metadata,
  *  - no source file grows into a new monolith.
  */
 import { test } from 'node:test'
@@ -143,12 +143,20 @@ test('generated files match their sources (run `npm run build`)', () => {
   assert.deepEqual(staleArtifacts(), [])
 })
 
-test('the board ships English-only inline copy with no locale directory or dsh-client-locale dependency', () => {
-  assert.equal(fs.existsSync(path.join(root, 'locale')), false, 'locale/ directory must not exist')
+test('UI copy is inline English; locale/ holds only en.json plugin metadata', () => {
+  assert.deepEqual(fs.readdirSync(path.join(root, 'locale')), ['en.json'], 'locale/ must contain only en.json')
+  const locale = JSON.parse(fs.readFileSync(path.join(root, 'locale/en.json'), 'utf8'))
+  assert.ok(locale && typeof locale === 'object' && !Array.isArray(locale))
+  assert.deepEqual(Object.keys(locale), ['meta'], 'locale/en.json holds only DSH plugin metadata; UI copy lives in client/100-copy.js')
+  assert.deepEqual(Object.keys(locale.meta).sort(), ['description', 'title'])
+  for (const key of ['title', 'description']) {
+    assert.equal(typeof locale.meta[key], 'string', `meta.${key}`)
+    assert.ok(locale.meta[key].trim().length > 0, `meta.${key} must be non-empty`)
+  }
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
-  assert.equal('./locale/*.json' in (pkg.exports ?? {}), false)
+  assert.equal(pkg.exports?.['./locale/*.json'], './locale/*.json')
   assert.equal(pkg.exports?.['./package.json'], './package.json')
-  assert.equal((pkg.files ?? []).includes('locale/*.json'), false)
+  assert.ok((pkg.files ?? []).includes('locale/*.json'))
   assert.equal((pkg.dsh?.client?.inject ?? []).includes('@deepseek-ai/dsh-client-locale'), false)
 })
 
