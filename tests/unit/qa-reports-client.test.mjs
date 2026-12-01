@@ -333,3 +333,103 @@ test('TaskChatPane passes its qa prop into the open IntegrationConfirmation so t
   assert.match(textOf(tree), /matches branch HEAD/i)
   h.clear?.()
 })
+
+/** Hooks that keep state between renders and run an effect when its deps change, like React after commit. */
+function effectHarness() {
+  const slots = []
+  let cursor = 0
+  let tracking = false
+  const localFace = registered.factory((specifier) => {
+    if (specifier !== 'react') throw new Error(`unexpected module request: ${specifier}`)
+    return {
+      ...stubReact,
+      useState(initial) {
+        if (!tracking) return stubReact.useState(initial)
+        const at = cursor++
+        if (!(at in slots)) slots[at] = { value: typeof initial === 'function' ? initial() : initial }
+        const slot = slots[at]
+        return [slot.value, (next) => { slot.value = typeof next === 'function' ? next(slot.value) : next }]
+      },
+      useRef(initial) {
+        if (!tracking) return stubReact.useRef(initial)
+        const at = cursor++
+        if (!(at in slots)) slots[at] = { current: initial }
+        return slots[at]
+      },
+      useEffect(effect, deps) {
+        if (!tracking) return
+        const at = cursor++
+        const previous = slots[at]
+        const changed = previous === undefined || deps === undefined || deps.length !== previous.deps.length || deps.some((dep, index) => !Object.is(dep, previous.deps[index]))
+        slots[at] = { deps }
+        if (changed) effect()
+      },
+    }
+  })
+  const render = (draw) => {
+    cursor = 0
+    tracking = true
+    try { return deep(draw()) } finally { tracking = false }
+  }
+  return { hooks: localFace.testHooks(), render }
+}
+
+/** A task-scoped store that has already loaded once, and the fetch log it reads through. */
+async function loadedTaskQa(t) {
+  const oldFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = oldFetch })
+  const calls = []
+  globalThis.fetch = async (url) => {
+    calls.push(String(url))
+    return jsonResponse(200, { reports: [SAMPLE_PASS_REPORT], branchHead: SAMPLE_PASS_REPORT.commit })
+  }
+  let latest = null
+  const store = hooks.taskQaStore('p1', 'M1.1', state => { latest = state })
+  await store.refresh()
+  t.after(() => store.dispose())
+  const taskCalls = () => calls.filter(url => url.endsWith('/projects/p1/qa-reports?taskId=M1.1')).length
+  return { qa: { state: latest, controls: store }, taskCalls }
+}
+
+const settle = () => new Promise(resolveSoon => setTimeout(resolveSoon, 0))
+const QA_REVIEW_TASK = { id: 'M1.1', title: 'Login', status: 'review', lastSummary: 'Done.', target: { branch: 'task/m1-1', worktree: '/wt' }, integrationToken: 'tok', chatSessionIds: [], timeline: [] }
+const QA_PROJECT = { projectId: 'p1', baseBranch: 'main', verifyCommand: 'npm test' }
+
+test('opening the drawer Approve & Merge confirmation refetches the task QA reports exactly once', async (t) => {
+  const { qa, taskCalls } = await loadedTaskQa(t)
+  assert.equal(taskCalls(), 1)
+  const { hooks: h, render } = effectHarness()
+  const card = walk(h.taskCard({ task: QA_REVIEW_TASK, handlers: { project: QA_PROJECT, approve: async () => ({}), feedback: async () => ({}) }, qa, now: 1, t: h.t }))
+    .find(node => node.type?.name === 'ReviewBox')
+  assert.ok(card, 'the review task card renders a ReviewBox')
+  const draw = () => render(() => card.type(card.props))
+  const first = draw()
+  await settle()
+  assert.equal(taskCalls(), 1, 'rendering the review box alone fetches nothing')
+  buttonsOf(first).find(node => /Approve/.test(textOf(node))).props.onClick()
+  const confirmTree = draw()
+  assert.ok(walk(confirmTree).some(node => node.props?.['data-qa'] === 'banner-report'), 'previous QA data stays visible while refreshing')
+  await settle()
+  assert.equal(taskCalls(), 2, 'opening the confirmation issues one fresh qa-reports?taskId GET')
+  draw()
+  await settle()
+  assert.equal(taskCalls(), 2, 'a re-render of the open confirmation does not refetch')
+})
+
+test('opening the Approve & Merge confirmation in the task chat refetches the task QA reports exactly once', async (t) => {
+  const { qa, taskCalls } = await loadedTaskQa(t)
+  const { hooks: h, render } = effectHarness()
+  const props = { task: QA_REVIEW_TASK, project: QA_PROJECT, onApprove: async () => ({}), onClose() {}, qa, t: h.t }
+  const draw = () => render(() => h.taskChatPane(props))
+  const approve = walk(draw()).find(node => node.type === 'button' && node.props?.['data-chat-approve'] === 'M1.1')
+  await settle()
+  assert.equal(taskCalls(), 1)
+  approve.props.onClick()
+  draw()
+  await settle()
+  assert.equal(taskCalls(), 2, 'opening the confirmation issues one fresh qa-reports?taskId GET')
+  draw()
+  await settle()
+  assert.equal(taskCalls(), 2)
+  h.clear?.()
+})

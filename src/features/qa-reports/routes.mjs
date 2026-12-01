@@ -13,9 +13,13 @@ export function routes(router, { service }) {
       return
     }
     const { reports } = service.listQaReports({ projectId: params.projectId, taskId })
-    const branchHead = typeof service.taskBranchHead === 'function'
-      ? await service.taskBranchHead({ projectId: params.projectId, taskId })
-      : null
+    let branchHead = null
+    try {
+      if (typeof service.taskBranchHead === 'function') branchHead = await service.taskBranchHead({ projectId: params.projectId, taskId })
+    } catch {
+      // The service logs git failures; the reports still matter more than the HEAD comparison.
+      branchHead = null
+    }
     send(200, { reports, branchHead })
   })
 

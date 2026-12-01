@@ -19,6 +19,8 @@ import { join } from 'node:path'
 import { createQaReports, resolveCommit } from '../../src/features/qa-reports/service.mjs'
 import { sniffImage, verdictOf } from '../../src/features/qa-reports/model.mjs'
 import { memoryBlobTable, memoryTable } from '../../src/core/store.mjs'
+import { createRouter } from '../../src/core/http.mjs'
+import { routes as qaRoutes } from '../../src/features/qa-reports/routes.mjs'
 
 const SHA_A = 'a'.repeat(40)
 
@@ -239,4 +241,61 @@ test('close waits for a report being filed and refuses new ones', async () => {
   await closing
   assert.equal([...reports.entries()].length, 0)
   await assert.rejects(qa.report({ sessionId: 'owner', cwd: '/repo' }, input()), { code: 'unavailable' })
+})
+
+test('resolveCommit accepts branch names with @ and rejects only @{ and a bare @', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-resolve-at-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', ['-c', 'user.email=t@example.test', '-c', 'user.name=T', ...args], { cwd: dir, encoding: 'utf8' }).trim()
+  git('init', '-qb', 'main')
+  writeFileSync(join(dir, 'a'), '1')
+  git('add', 'a')
+  git('commit', '-qm', 'A')
+  git('branch', 'feat@x')
+  const head = git('rev-parse', 'HEAD')
+  const gitDir = join(dir, '.git')
+  assert.equal(await resolveCommit(gitDir, 'refs/heads/feat@x'), head, 'a valid branch name with @ resolves')
+  assert.equal(await resolveCommit(gitDir, 'refs/heads/a@{1}'), null, '@{ is a reflog expression')
+  assert.equal(await resolveCommit(gitDir, 'refs/heads/@'), null, 'a bare @ is not a branch name')
+})
+
+test('taskBranchHead degrades to null and warns when git fails unexpectedly', async () => {
+  const warnings = []
+  const qa = createQaReports({
+    reports: memoryTable(), evidence: memoryTable(), blobs: memoryBlobTable(),
+    logger: { warn: message => warnings.push(message) },
+    git: { resolveCommit: async () => { throw Object.assign(new Error('git timed out'), { killed: true, signal: 'SIGTERM' }) } },
+    port: {
+      projectForCwd: async () => 'p1',
+      projectGitDir: () => '/git',
+      readView: async () => ({
+        project: { projectId: 'p1', baseBranch: 'main' },
+        milestones: [{ id: 'M1', tasks: [{ id: 'M1.1', status: 'review', target: { branch: 'task/m1-1', worktree: '/wt' } }] }],
+      }),
+      republish: () => {},
+      serialize: (_id, fn) => fn(),
+    },
+  })
+  assert.equal(await qa.taskBranchHead({ projectId: 'p1', taskId: 'M1.1' }), null)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /git timed out/)
+})
+
+test('task-scoped GET /qa-reports keeps the reports with branchHead null when the branch lookup throws', async () => {
+  const router = createRouter()
+  const reports = [{ reportId: 'r1' }]
+  qaRoutes(router, {
+    service: {
+      listQaReports: ({ projectId }) => { if (projectId !== 'p1') throw Object.assign(new Error('unknown'), { code: 'unknown-project' }); return { reports } },
+      taskBranchHead: async () => { throw new Error('git: unexpected exit 129') },
+    },
+  })
+  const call = async (path) => {
+    const found = router.match('GET', path.split('?')[0])
+    let sent = null
+    await found.route.handler({ params: found.params, url: new URL(`http://x${path}`), send: (status, body) => { sent = { status, body } } })
+    return sent
+  }
+  assert.deepEqual(await call('/projects/p1/qa-reports?taskId=M1.1'), { status: 200, body: { reports, branchHead: null } })
+  await assert.rejects(call('/projects/nope/qa-reports?taskId=M1.1'), { code: 'unknown-project' })
 })

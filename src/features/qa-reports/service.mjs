@@ -65,7 +65,8 @@ export async function resolveCommit(gitDir, commit, { timeoutMs = 5000 } = {}) {
   }
   if (typeof commit === 'string' && commit.startsWith('refs/heads/')) {
     const branch = commit.slice('refs/heads/'.length)
-    if (branch === '' || branch === 'HEAD' || branch.startsWith('-') || branch.includes('..') || /[\^~:?*[\\@{\s\0]/.test(branch)) return null
+    // Git forbids `@{` and a bare `@`, not `@` itself (git-check-ref-format).
+    if (branch === '' || branch === 'HEAD' || branch === '@' || branch.startsWith('-') || branch.includes('..') || branch.includes('@{') || /[\^~:?*[\\{\s\0]/.test(branch)) return null
     const sha = (await run('rev-parse', '--verify', '--quiet', `${commit}^{commit}`))?.trim() ?? ''
     return /^[0-9a-f]{40,64}$/.test(sha) ? sha : null
   }
@@ -88,6 +89,7 @@ export async function resolveCommit(gitDir, commit, { timeoutMs = 5000 } = {}) {
  * @param {QaPort} options.port
  * @param {{ gitTimeoutMs: number }} [options.config]
  * @param {{ resolveCommit: typeof resolveCommit }} [options.git]
+ * @param {{ warn?: Function }} [options.logger]
  * @param {() => number} [options.now]
  * @param {(file: string) => Promise<{ size: number, isFile: () => boolean }>} [options.stat]
  * @param {(file: string) => Promise<Buffer>} [options.readFile]
@@ -95,7 +97,7 @@ export async function resolveCommit(gitDir, commit, { timeoutMs = 5000 } = {}) {
  * @param {string[]} [options.scratchDirs] temporary directories evidence files may come from, besides the working directory
  */
 export function createQaReports({
-  reports, evidence, blobs, port: service, config, git = { resolveCommit }, now = Date.now,
+  reports, evidence, blobs, port: service, config, git = { resolveCommit }, logger, now = Date.now,
   stat = file => fs.stat(file), readFile = file => fs.readFile(file), realpath = file => fs.realpath(file),
   scratchDirs = [os.tmpdir(), '/tmp'],
 } = {}) {
@@ -390,7 +392,13 @@ export function createQaReports({
       const task = [...(view.milestones?.flatMap(m => m.tasks ?? []) ?? []), ...(view.removedTasks ?? [])].find(item => item.id === taskId) ?? null
       const branch = task?.target?.branch
       if (typeof branch !== 'string' || branch === '' || branch === view.project?.baseBranch) return null
-      return git.resolveCommit(gitDir, `refs/heads/${branch}`, gitOptions)
+      try {
+        return await git.resolveCommit(gitDir, `refs/heads/${branch}`, gitOptions)
+      } catch (error) {
+        // A git timeout or unexpected exit must not hide the reports; the banner shows no HEAD instead.
+        logger?.warn?.(`roadmap-board: cannot resolve ${branch} for ${taskId}: ${String(error?.message ?? error)}`)
+        return null
+      }
     },
 
     /** One report with its standing. @param {{ projectId: string, reportId: string }} query @returns {QaReportSummary} */
@@ -459,7 +467,7 @@ export function createQaReports({
 export function extendService(kernel, { qaReports, qaEvidence, qaBlobs, sessionParent } = {}) {
   const { requireRecord, readRoadmap, viewOf } = kernel
   const qa = createQaReports({
-    reports: qaReports, evidence: qaEvidence, blobs: qaBlobs, config: kernel.config, now: kernel.now,
+    reports: qaReports, evidence: qaEvidence, blobs: qaBlobs, config: kernel.config, now: kernel.now, logger: kernel.logger,
     port: {
       projectForCwd: kernel.projectForCwd,
       projectGitDir: projectId => requireRecord(projectId).commonDir,

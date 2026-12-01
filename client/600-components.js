@@ -134,6 +134,8 @@
       const worktree = typeof task.target?.worktree === 'string' && task.target.worktree !== '' ? task.target.worktree : null
       const command = typeof project?.verifyCommand === 'string' ? project.verifyCommand : ''
       const base = String(project?.baseBranch ?? 'main')
+      // Opening rereads QA once so the HEAD comparison is current; the loaded report stays on screen meanwhile.
+      useEffect(() => { void qa?.controls?.refresh?.() }, [])
       return h('div', { className: 'rb-card rb-integrate-confirm', role: 'group', 'aria-label': t(mode === 'approve' ? 'integrate.confirmTitle' : 'integrate.mergeTitle') },
         h('h4', { className: 'rb-section-title' }, t(mode === 'approve' ? 'integrate.confirmTitle' : 'integrate.mergeTitle')),
         qa ? h(QaMergeBanner, { qa, t }) : null,
