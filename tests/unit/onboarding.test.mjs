@@ -19,12 +19,24 @@ const M1 = {
 }
 
 test('first sight: no roadmap file (unborn or missing) is db; a file is git; a git failure keeps git', async () => {
-  assert.equal(await firstSightSource({ readBaseFile: async () => null }, where), 'db')
-  assert.equal(await firstSightSource({ readBaseFile: async () => ({ commit: 'abc', text: '# R\n' }) }, where), 'git')
+  const fake = ({ files = {}, heads = {}, current = 'main' }) => ({
+    readBaseFile: async (_, branch) => (files[branch] ? { commit: heads[branch], text: files[branch] } : null),
+    baseHead: async (_, branch) => heads[branch] ?? null,
+    currentBranch: async () => current,
+  })
+  // A file on main; commits on main without the file; main unborn.
+  assert.equal(await firstSightSource(fake({ files: { main: '# R\n' }, heads: { main: 'c1' } }), where), 'git')
+  assert.equal(await firstSightSource(fake({ heads: { main: 'c1' } }), where), 'db')
+  assert.equal(await firstSightSource(fake({}), where), 'db')
+  // main missing, HEAD on master: master's ROADMAP.md keeps git; no file there (or master unborn) is db.
+  assert.equal(await firstSightSource(fake({ files: { master: '# R\n' }, heads: { master: 'c1' }, current: 'master' }), where), 'git')
+  assert.equal(await firstSightSource(fake({ heads: { master: 'c1' }, current: 'master' }), where), 'db')
+  assert.equal(await firstSightSource(fake({ current: 'master' }), where), 'db')
   const warned = []
   assert.equal(await firstSightSource({ readBaseFile: async () => { throw new Error('timeout') } }, { ...where, logger: { warn: m => warned.push(m) } }), 'git')
   assert.match(warned[0], /keeping git mode: timeout/)
   assert.equal(await firstSightSource({}, where), 'git')
+  assert.equal(await firstSightSource({ readBaseFile: async () => null }, where), 'git', 'a git module without baseHead keeps git')
 })
 
 test('newProjectRecord stores roadmapSource only for db', () => {
@@ -67,7 +79,7 @@ test('git proposal on an empty roadmap file at the tip creates M1; no commit at 
   assert.equal(draft.baseCommit, 'c0')
   assert.equal(draft.payload.milestoneId, 'M1')
   assert.match(draft.payload.commitSubject, /^roadmap: add M1 — Get started$/)
-  assert.match(draft.diff, /\+## M1: Get started/)
+  assert.match(draft.diff, /\+# Roadmap\n\+\n\+## M1: Get started/)
   assert.throws(() => roadmapProposal({ file: null, view: {}, kind: 'milestone-add', input: M1, now: () => 0 }), { code: 'proposal-invalid', message: /no commit yet/ })
 })
 
@@ -81,7 +93,9 @@ test('masterKickoff adds the onboarding walkthrough only for an empty board', ()
   assert.match(onboarding, /Confirm/)
   assert.match(onboarding, /M1/)
   assert.equal(isBlankBoard({ milestones: [], removedTasks: [] }), true)
-  assert.equal(isBlankBoard(null), true)
+  assert.equal(isBlankBoard(null), false)
+  assert.equal(isBlankBoard({ milestones: [], removedTasks: [], errors: [{ code: 'roadmap-missing' }] }), true)
+  assert.equal(isBlankBoard({ milestones: [], removedTasks: [], errors: [{ code: 'heading-invalid' }] }), false)
   assert.equal(isBlankBoard({ milestones: [{ id: 'M1' }], removedTasks: [] }), false)
   assert.equal(isBlankBoard({ milestones: [], removedTasks: [{ id: 'M1.1' }] }), false)
 })

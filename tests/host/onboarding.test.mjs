@@ -32,11 +32,11 @@ before(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'roadmap-onb
 after(async () => { if (root !== undefined) await fs.rm(root, { recursive: true, force: true, maxRetries: 3 }) })
 
 /** A repository on main: 'init' has no commit; 'commits' has a README commit; 'roadmap' commits ROADMAP.md. */
-async function newRepo(kind) {
+async function newRepo(kind, branch = 'main') {
   counter += 1
   const repo = path.join(root, `repo${counter}`)
   mkdirSync(repo, { recursive: true })
-  git(repo, 'init', '-q', '-b', 'main')
+  git(repo, 'init', '-q', '-b', branch)
   git(repo, 'config', 'user.name', 'Roadmap Test')
   git(repo, 'config', 'user.email', 'roadmap@test.local')
   git(repo, 'config', 'commit.gpgsign', 'false')
@@ -87,6 +87,42 @@ for (const kind of ['init', 'commits']) {
     }
   })
 }
+
+test('with base branch main missing, the checked-out branch decides: ROADMAP.md on master keeps git, none is db', async () => {
+  for (const [kind, source, errors] of [['roadmap', 'git', ['roadmap-missing']], ['commits', 'db', []], ['init', 'db', []]]) {
+    const repo = await newRepo(kind, 'master')
+    const { service, table } = build()
+    try {
+      const projectId = await service.projectForCwd(repo)
+      assert.equal(table.get(projectId).roadmapSource ?? 'git', source, kind)
+      const view = await service.refresh(projectId, { force: true })
+      assert.deepEqual(view.errors.map(error => error.code), errors, kind)
+    } finally {
+      service.close()
+    }
+  }
+})
+
+test('a git project with ledger history that loses ROADMAP.md keeps git and roadmap-missing', async () => {
+  const repo = await newRepo('roadmap')
+  const { service, table } = build()
+  try {
+    const projectId = await service.projectForCwd(repo)
+    await service.claim({ sessionId: 'agent', cwd: repo, taskId: 'M1.1' })
+    git(repo, 'rm', '-q', '--', 'ROADMAP.md')
+    git(repo, 'commit', '-q', '-m', 'drop roadmap')
+    assert.equal(await service.projectForCwd(repo), projectId)
+    assert.equal(table.get(projectId).roadmapSource, undefined)
+    assert.ok(table.get(projectId).events.length > 0)
+    const view = await service.refresh(projectId, { force: true })
+    assert.equal(view.project.roadmapSource, 'git')
+    assert.equal(view.errors[0].code, 'roadmap-missing')
+    assert.deepEqual(view.milestones, [])
+    assert.deepEqual(view.removedTasks.map(task => [task.id, task.status]), [['M1.1', 'in_progress']])
+  } finally {
+    service.close()
+  }
+})
 
 test('a repository with ROADMAP.md on main stays on git', async () => {
   const repo = await newRepo('roadmap')
@@ -147,7 +183,7 @@ test('Master kickoff on a board with milestones has no onboarding', async () => 
   }
 })
 
-test('a git-backed project without ROADMAP.md keeps roadmap-missing, and Master M1 creates ROADMAP.md on main', async () => {
+test('a git project recorded before M13.1 without ROADMAP.md keeps roadmap-missing, and Master M1 creates ROADMAP.md on main', async () => {
   const repo = await newRepo('commits')
   const table = memoryTable()
   const project = await resolveProject(repo)
@@ -168,9 +204,10 @@ test('a git-backed project without ROADMAP.md keeps roadmap-missing, and Master 
     assert.equal(applied.status, 'applied')
     assert.equal(git(repo, 'rev-parse', 'main^'), head)
     assert.match(git(repo, 'log', '-1', '--format=%s', 'main'), /^roadmap: add M1 — Get started$/)
-    assert.match(git(repo, 'show', 'main:ROADMAP.md'), /## M1: Get started/)
+    assert.match(git(repo, 'show', 'main:ROADMAP.md'), /^# Roadmap\n\n## M1: Get started/)
     const after = await service.readView(projectId)
     assert.deepEqual(after.errors, [])
+    assert.equal(after.title, 'Roadmap')
     assert.deepEqual(after.milestones.map(m => m.id), ['M1'])
   } finally {
     service.close()

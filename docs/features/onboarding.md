@@ -6,21 +6,27 @@ Roadmap task: M13.1 · Code: `src/core/first-sight.mjs`, `src/core/service.mjs` 
 
 ### First sight picks the roadmap source
 
-When `projectForCwd` creates a project record for the first time, it reads
-`<baseBranch>:<roadmapPath>` once (`firstSightSource`):
+When `projectForCwd` creates a project record for the first time, it reads git
+once (`firstSightSource`):
 
-| Base branch on first sight | `roadmapSource` | Board |
+| Repository on first sight | `roadmapSource` | Board |
 |---|---|---|
-| Unborn (fresh `git init`, 0 commits), or branch missing | `'db'` | blank |
-| Has commits but no `ROADMAP.md` | `'db'` | blank |
-| Has `ROADMAP.md` | `'git'` (field left unset, as before) | the file |
-| The git read throws (timeout, bad config) | `'git'` (the historical default; a warning is logged) | as before |
+| Base branch has `ROADMAP.md` | `'git'` (field left unset, as before) | the file |
+| Base branch has commits but no `ROADMAP.md` | `'db'` | blank |
+| Base branch unborn (fresh `git init -b main`, 0 commits) | `'db'` | blank |
+| Base branch missing; checked-out branch has `ROADMAP.md` (e.g. `master` with the default `baseBranch: main`) | `'git'` | `roadmap-missing`, pointing at the base-branch setting |
+| Base branch missing; checked-out branch unborn or without `ROADMAP.md` | `'db'` | blank |
+| A git read throws (timeout, bad config), or HEAD is detached | `'git'` (the historical default; a warning is logged) | as before |
 
-The choice is made once. Existing records are never re-evaluated: a project
-already stored in git mode that loses `ROADMAP.md` keeps the `roadmap-missing`
-error, its ledger history and its removed tasks. Adding `ROADMAP.md` to a
-db-mode project later does not switch it back; use the roadmap source switch
-(`docs/features/roadmap-store.md`).
+The choice is made once, when the record is created. Existing records are
+never re-evaluated: a git project that loses `ROADMAP.md` keeps the
+`roadmap-missing` error, its ledger history and its removed tasks. A git
+record created before M13.1 for a repository that never had `ROADMAP.md` (no
+ledger history) also stays on git: the Master can still create `ROADMAP.md`
+with M1 when the base branch has commits (below), and the roadmap source switch
+(`docs/features/roadmap-store.md`; a blank-board quick action in M13.2) moves it
+to the database. Adding `ROADMAP.md` to a db-mode project later does not switch
+it back either.
 
 ### Blank stored board
 
@@ -44,8 +50,9 @@ tools (`roadmap_status`) report `database (v0)` with no claimable task.
   touched, so it also works on a branch with no commit.
 - **git mode, file absent.** When the base branch has commits but no
   `ROADMAP.md`, propose and Confirm treat the file as empty text at the branch
-  tip (`readBaseOrBlank`): the draft's `baseCommit` is the tip, and Confirm
-  commits a new `ROADMAP.md` (`roadmap: add M1 — <title>`) with the usual
+  tip (`readBaseOrBlank`): the draft's `baseCommit` is the tip, the new file
+  starts with a `# Roadmap` title line, and Confirm commits it
+  (`roadmap: add M1 — <title>`) with the usual
   compare-and-swap. Milestone ids still skip ids with ledger history. On a base
   branch with no commit, git-mode drafts are refused with `proposal-invalid`.
 
@@ -53,7 +60,8 @@ tools (`roadmap_status`) report `database (v0)` with no claimable task.
 
 When the Master session is created, `masterKickoff({ repoName, empty })`
 appends the onboarding walkthrough (`ONBOARDING` in `prompt.mjs`) when the
-board is blank: no milestones and no removed tasks (`isBlankBoard(view)`). The
+board is blank: no milestones, no removed tasks, and no error other than
+`roadmap-missing` (`isBlankBoard(view)`; a roadmap that fails to parse is not blank). The
 walkthrough tells the Master to:
 
 1. introduce the board (milestones, tasks with Done when and Depends, agents

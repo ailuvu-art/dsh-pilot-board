@@ -29,5 +29,9 @@ export function masterKickoff({ repoName, empty = false }) {
   ].join('\n')
 }
 
-/** Whether a board view is empty for onboarding: no milestones and no task history. */
-export const isBlankBoard = view => (view?.milestones?.length ?? 0) === 0 && (view?.removedTasks?.length ?? 0) === 0
+/**
+ * Whether a board view is empty for onboarding: no milestones, no task history,
+ * and no error but a missing roadmap file (a roadmap that does not parse is not empty).
+ */
+export const isBlankBoard = view => view != null && (view.milestones?.length ?? 0) === 0 && (view.removedTasks?.length ?? 0) === 0 &&
+  (view.errors ?? []).every(error => error.code === 'roadmap-missing')

@@ -28,7 +28,8 @@ export const docHash = doc => sha(renderRoadmapMarkdown(doc))
 /**
  * The uninitialized roadmap of a project with no stored document (M13.1;
  * docs/features/onboarding.md): version 0, titled like the roadmap editor's
- * first document, so the first Confirm writes version 1.
+ * first document, so the first Confirm writes version 1. `updatedAt` is not
+ * rendered (the hash ignores it) and Confirm overwrites it, so 0 is fine.
  */
 export const blankDoc = record => ({ ...emptyRoadmapDoc({ projectId: record.projectId, title: record.repoName, now: 0 }), version: 0 })
 
