@@ -565,3 +565,4 @@
       setTimeout: (handler, delay) => globalThis.setTimeout(handler, delay),
       clearTimeout: (handle) => globalThis.clearTimeout(handle),
     }
+

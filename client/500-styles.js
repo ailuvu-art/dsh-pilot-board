@@ -290,3 +290,4 @@ textarea.rb-input{min-height:54px;resize:vertical}
       existing?.remove?.()
       ownsStyle = false
     }
+

@@ -611,6 +611,7 @@ window.__ModuleLoader__.load({
       setTimeout: (handler, delay) => globalThis.setTimeout(handler, delay),
       clearTimeout: (handle) => globalThis.clearTimeout(handle),
     }
+
     /* ── transport ────────────────────────────────────────────────────────── */
 
     /** A request failure carrying the Host's stable `code` when it sent one. */
@@ -2100,6 +2101,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       existing?.remove?.()
       ownsStyle = false
     }
+
     /* ── components ───────────────────────────────────────────────────────── */
 
     /** `t`, with a guard for a stubbed locale that echoes keys. */
