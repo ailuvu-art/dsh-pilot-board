@@ -1,0 +1,209 @@
+/**
+ * Unit tests for the manual board actions (spec 2026-12-02-mark-task-done-design):
+ * "Mark as done" appears only for an unclaimed To Do task, asks once, and sends
+ * exactly one human request; the toolbar Add creates a milestone or a task.
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const source = readFileSync(resolve(root, 'client.js'), 'utf8')
+
+/* ── React stub with persistent hook state ───────────────────────────────── */
+
+function createElement(type, props, ...children) {
+  const flat = children.flat(Infinity).filter(child => child !== null && child !== undefined && typeof child !== 'boolean')
+  return { type, props: { ...(props ?? {}), children: flat } }
+}
+const stubReact = { createElement, Fragment: Symbol('Fragment') }
+let currentHooks = null
+for (const name of ['useState', 'useRef', 'useEffect', 'useCallback', 'useMemo', 'useLayoutEffect']) {
+  stubReact[name] = (...args) => currentHooks[name](...args)
+}
+
+/** Hooks whose state and refs persist across renders of one component. */
+function hookHarness() {
+  const slots = []
+  let cursor = 0
+  const impl = {
+    useState(initial) {
+      const at = cursor++
+      if (!(at in slots)) slots[at] = { value: typeof initial === 'function' ? initial() : initial }
+      return [slots[at].value, (next) => { slots[at].value = typeof next === 'function' ? next(slots[at].value) : next }]
+    },
+    useRef(initial) {
+      const at = cursor++
+      if (!(at in slots)) slots[at] = { current: initial }
+      return slots[at]
+    },
+    useEffect() {},
+    useLayoutEffect() {},
+    useCallback: fn => fn,
+    useMemo: fn => fn(),
+  }
+  return {
+    render(fn) {
+      const previous = currentHooks
+      currentHooks = impl
+      cursor = 0
+      try {
+        return fn()
+      } finally {
+        currentHooks = previous
+      }
+    },
+  }
+}
+
+let registered
+globalThis.window = { __ModuleLoader__: { load: (entry) => { registered = entry } } }
+new Function(source)()
+const face = registered.factory((specifier) => {
+  if (specifier === 'react') return stubReact
+  throw new Error(`unexpected module request: ${specifier}`)
+})
+const hooks = face.testHooks()
+const keyT = (key, params) => (params === undefined ? key : `${key}${JSON.stringify(params)}`)
+
+function expand(node, out = []) {
+  if (Array.isArray(node)) { for (const child of node) expand(child, out); return out }
+  if (node === null || typeof node !== 'object' || !('type' in node)) return out
+  if (typeof node.type === 'function') return expand(node.type(node.props ?? {}), out)
+  out.push(node)
+  expand(node.props?.children, out)
+  return out
+}
+const textOf = (node) => {
+  if (node === null || node === undefined) return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (typeof node !== 'object') return ''
+  if (typeof node.type === 'function') return textOf(node.type(node.props ?? {}))
+  return textOf(node.props?.children)
+}
+const buttonNamed = (tree, name) => expand(tree).find(node => node.type === 'button' && textOf(node).trim() === name)
+const buttonLabelled = (tree, label) => expand(tree).find(node => node.type === 'button' && node.props?.['aria-label'] === label)
+
+const TASK = (extra = {}) => ({
+  id: 'M1.1', title: 'CI setup', description: '', doneWhen: 'green', depends: [], status: 'todo', claim: null,
+  chatSessionIds: [], lastSummary: null, blockerReason: null, needsHumanInput: false, timeline: [], target: null, integration: null,
+  ...extra,
+})
+
+const VIEW = (source = 'db', milestones = [
+  { id: 'M1', title: 'One', dropped: null, tasks: [] },
+  { id: 'M2', title: 'Two', dropped: null, tasks: [] },
+]) => ({
+  v: 1, viewRevision: 1, updatedAt: 1, title: 'Fixture', errors: [], removedTasks: [],
+  project: { projectId: 'p', repoName: 'r', baseBranch: 'main', roadmapPath: 'ROADMAP.md', roadmapSource: source, roadmapVersion: 1, configVersion: 1, baseCommit: null },
+  milestones,
+})
+
+/* ── Mark as done ─────────────────────────────────────────────────────────── */
+
+test('Mark as done is offered only for an unclaimed To Do task', () => {
+  assert.deepEqual(hooks.actionsForTask(TASK()), ['mark-done'])
+  assert.deepEqual(hooks.actionsForTask(TASK({ claim: { sessionId: 's1', at: 1 } })), [])
+  assert.deepEqual(hooks.actionsForTask(TASK({ status: 'review' })), ['release'])
+  assert.deepEqual(hooks.actionsForTask(TASK({ status: 'done' })), ['reopen'])
+})
+
+test('Mark as done asks once, cancels without a request, and confirms exactly one', () => {
+  const calls = []
+  const harness = hookHarness()
+  const render = () => harness.render(() => hooks.taskActions({ task: TASK(), run: (kind, id) => calls.push({ kind, id }), t: keyT }))
+  let tree = render()
+  buttonNamed(tree, '⋯').props.onClick()
+  tree = render()
+  buttonNamed(tree, 'task.markDone').props.onClick()
+  tree = render()
+  assert.ok(expand(tree).some(node => node.props?.['data-confirm'] === 'mark-done'), 'the menu asks before writing')
+  assert.deepEqual(calls, [], 'opening and confirming is not yet a write')
+
+  buttonNamed(tree, 'task.cancel').props.onClick()
+  tree = render()
+  assert.equal(expand(tree).some(node => node.props?.['data-confirm'] === 'mark-done'), false)
+  assert.deepEqual(calls, [])
+
+  buttonNamed(tree, '⋯').props.onClick()
+  tree = render()
+  buttonNamed(tree, 'task.markDone').props.onClick()
+  tree = render()
+  buttonNamed(tree, 'task.markDoneYes').props.onClick()
+  assert.deepEqual(calls, [{ kind: 'mark-done', id: 'M1.1' }])
+})
+
+/* ── Toolbar Add ──────────────────────────────────────────────────────────── */
+
+test('Add picks a milestone before a new task when several exist', () => {
+  const opened = []
+  const harness = hookHarness()
+  const render = () => harness.render(() => hooks.quickCreate({
+    store: {}, projectId: 'p', view: VIEW(), t: keyT, onOpenForm: (request) => opened.push(request),
+  }))
+  let tree = render()
+  buttonLabelled(tree, 'quickCreate.open').props.onClick()
+  tree = render()
+  buttonNamed(tree, 'quickCreate.task').props.onClick()
+  tree = render()
+  assert.ok(textOf(tree).includes('quickCreate.pickMilestone'))
+  const choice = buttonNamed(tree, 'M2 · Two')
+  assert.ok(choice, 'each active milestone is a choice')
+  choice.props.onClick()
+  assert.deepEqual(opened, [{ form: 'task-new', milestoneId: 'M2' }])
+})
+
+test('Add opens the milestone form, and disables New task without milestones', () => {
+  const opened = []
+  const harness = hookHarness()
+  const render = (view) => harness.render(() => hooks.quickCreate({ store: {}, projectId: 'p', view, t: keyT, onOpenForm: (request) => opened.push(request) }))
+  let tree = render(VIEW('db', [{ id: 'M1', title: 'One', dropped: null, tasks: [] }]))
+  buttonLabelled(tree, 'quickCreate.open').props.onClick()
+  tree = render(VIEW('db', [{ id: 'M1', title: 'One', dropped: null, tasks: [] }]))
+  buttonNamed(tree, 'quickCreate.milestone').props.onClick()
+  assert.deepEqual(opened, [{ form: 'milestone-new', milestoneId: undefined }])
+
+  const empty = VIEW('db', [])
+  const harness2 = hookHarness()
+  const render2 = () => harness2.render(() => hooks.quickCreate({ store: {}, projectId: 'p', view: empty, t: keyT, onOpenForm: () => {} }))
+  tree = render2()
+  buttonLabelled(tree, 'quickCreate.open').props.onClick()
+  tree = render2()
+  assert.equal(buttonNamed(tree, 'quickCreate.task').props.disabled, true)
+  assert.ok(textOf(tree).includes('quickCreate.noMilestones'))
+})
+
+test('Add on a git-sourced board explains the switch before a form can open', () => {
+  const opened = []
+  const harness = hookHarness()
+  const view = VIEW('git', [{ id: 'M1', title: 'One', dropped: null, tasks: [] }])
+  const render = () => harness.render(() => hooks.quickCreate({ store: {}, projectId: 'p', view, t: keyT, onOpenForm: (request) => opened.push(request) }))
+  let tree = render()
+  buttonLabelled(tree, 'quickCreate.open').props.onClick()
+  tree = render()
+  assert.ok(textOf(tree).includes('quickCreate.gitHint'))
+  buttonNamed(tree, 'quickCreate.milestone').props.onClick()
+  assert.deepEqual(opened, [{ form: 'milestone-new', milestoneId: undefined }])
+})
+
+test('Add on a git-sourced board still names the milestone a new task will join', () => {
+  const opened = []
+  const harness = hookHarness()
+  const view = VIEW('git', [{ id: 'M1', title: 'One', dropped: null, tasks: [] }])
+  const render = () => harness.render(() => hooks.quickCreate({ store: {}, projectId: 'p', view, t: keyT, onOpenForm: (request) => opened.push(request) }))
+  let tree = render()
+  buttonLabelled(tree, 'quickCreate.open').props.onClick()
+  tree = render()
+  buttonNamed(tree, 'quickCreate.task').props.onClick()
+  assert.deepEqual(opened, [{ form: 'task-new', milestoneId: 'M1' }])
+})
+
+test('every copy key the new actions use exists', () => {
+  for (const key of ['task.markDone', 'task.markDoneConfirm', 'task.markDoneYes', 'task.cancel', 'event.mark-done',
+    'quickCreate.open', 'quickCreate.milestone', 'quickCreate.task', 'quickCreate.pickMilestone', 'quickCreate.noMilestones', 'quickCreate.gitHint']) {
+    assert.ok(Object.hasOwn(hooks.copy, key), `missing copy ${key}`)
+  }
+})

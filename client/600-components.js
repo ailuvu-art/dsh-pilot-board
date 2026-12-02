@@ -123,26 +123,53 @@
         text === null ? null : h('span', { className: 'rb-timeline-text' }, text))
     }
 
-    /** Release / Reopen for one task, shown only where SPEC §5 allows it. */
+    /**
+     * Release / Reopen / Mark as done for one task, shown only where SPEC §5
+     * allows it. Manual completion asks once, because it writes Done without a
+     * review and unlocks dependents.
+     */
     function TaskActions({ task, disabled, run, t }) {
       const [open, setOpen] = useState(false)
-      const kinds = actionsAllowed(task.status)
+      const [confirming, setConfirming] = useState(null)
+      const kinds = actionsForTask(task)
       if (kinds.length === 0 || typeof run !== 'function') return null
       const label = t('task.actions', { id: task.id })
+      const choose = (kind) => {
+        if (kind === 'mark-done') {
+          setConfirming(kind)
+          return
+        }
+        setOpen(false)
+        run(kind, task.id)
+      }
+      const close = () => {
+        setOpen(false)
+        setConfirming(null)
+      }
       return h('div', { className: 'rb-actions' },
         h('button', {
           type: 'button', className: 'rb-btn rb-btn-icon', 'aria-haspopup': 'menu', 'aria-expanded': open,
           'aria-label': label, title: label, disabled: disabled === true,
-          onClick: () => setOpen(value => !value),
+          onClick: () => (open ? close() : setOpen(true)),
         }, '⋯'),
-        open === true ? h('div', { className: 'rb-menu', role: 'menu', 'aria-label': label }, kinds.map(kind => h('button', {
-          key: kind, type: 'button', role: 'menuitem', disabled: disabled === true,
-          className: `rb-menu-item${kind === 'release' ? ' rb-menu-item-danger' : ''}`,
-          onClick: () => {
-            setOpen(false)
-            run(kind, task.id)
-          },
-        }, t(`task.${kind}`)))) : null)
+        open === true ? h('div', { className: 'rb-menu', role: 'menu', 'aria-label': label },
+          confirming === 'mark-done'
+            ? h('div', { className: 'rb-confirm', 'data-confirm': 'mark-done' },
+              h('p', { className: 'rb-caption' }, t('task.markDoneConfirm')),
+              h('div', { className: 'rb-row' },
+                h('button', { key: 'cancel', type: 'button', className: 'rb-btn', disabled: disabled === true, onClick: close }, t('task.cancel')),
+                h('button', {
+                  key: 'yes', type: 'button', className: 'rb-btn rb-btn-primary', disabled: disabled === true,
+                  onClick: () => {
+                    close()
+                    run('mark-done', task.id)
+                  },
+                }, t('task.markDoneYes'))))
+            : kinds.map(kind => h('button', {
+              key: kind, type: 'button', role: 'menuitem', disabled: disabled === true,
+              className: `rb-menu-item${kind === 'release' ? ' rb-menu-item-danger' : ''}`,
+              onClick: () => choose(kind),
+            }, t(kind === 'mark-done' ? 'task.markDone' : `task.${kind}`)))) : null)
     }
 
     /** What Approve or Merge will do; confirming is the human's consent to the deletions (spec §1). */

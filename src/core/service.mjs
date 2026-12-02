@@ -538,7 +538,7 @@ export function createRoadmapService({
         }
         appended.push(event)
       }
-      await beforePersist?.(record)
+      await beforePersist?.(record, { telemetry, index })
       return persist(projectId, appended, telemetry)
     })
   }
@@ -1135,7 +1135,7 @@ export function createRoadmapService({
    */
   const kernel = Object.freeze({
     table, config, now, logger,
-    requireRecord, serialize, readRoadmap, viewOf, publish, republishShown,
+    requireRecord, serialize, commit, readRoadmap, viewOf, publish, republishShown,
     projectForCwd, ownTaskOf, findTask, refresh,
     readRoadmapDoc, writeRoadmapDoc, assertNotIntegrating, assertConfigVersion, setWatchEnabled, bumpAgentsRevision, feedbackReservations,
   })

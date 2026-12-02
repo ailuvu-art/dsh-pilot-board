@@ -107,6 +107,11 @@
         /** M13.2 blank-board onboarding: the blank rule, the hook, the card and the per-page claims. */
         onboarding: { blankBoard, useOnboarding, blankCard: BlankBoard, claimed: ONBOARDING_CLAIMED, key: ONBOARDING_KEY },
         roadmapStore: { roadmapEditRequest, roadmapConflictChanges, roadmapTarget, movedIds, parseDepends, panel: RoadmapStorePanel, form: RoadmapForm, tool: RoadmapStoreTool, path: roadmapStorePath },
+        /** Toolbar Add (manual milestone/task creation) and Mark as done's action filter. */
+        quickCreate: QuickCreate,
+        roadmapCreateTools: RoadmapCreateTools,
+        quickCreateMilestones: (view) => quickCreateMilestones(view),
+        actionsForTask: (task) => actionsForTask(task),
         /** M5.1 QA reports: the controller, the task filter and the views. */
         qaReportStore: createQaReportStore,
         taskQaStore: createTaskQaStore,
@@ -118,6 +123,7 @@
         qaReport: QaReportView,
         qaEvidenceItem: QaEvidenceItemView,
         taskCard: TaskCard,
+        taskActions: TaskActions,
         /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */
         chatTarget: (getSessions, onChange) => createChatTarget(getSessions, onChange),
         taskChatPane: TaskChatPane,
