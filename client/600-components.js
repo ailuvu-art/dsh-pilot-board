@@ -44,6 +44,9 @@
       const [verifyCommand, setVerifyCommand] = useState(() => String(view?.project?.verifyCommand ?? ''))
       // The settings version this form was opened at (M12.4): a save from a stale form is 409, never a silent overwrite.
       const [baseConfigVersion, setBaseConfigVersion] = useState(() => view?.project?.configVersion)
+      // The newest view, read when a save fails: the stream may deliver it after this render.
+      const latestView = useRef(view)
+      latestView.current = view
       const first = useRef(null)
       useEffect(() => {
         if (typeof first.current?.focus === 'function') first.current.focus()
@@ -62,10 +65,12 @@
         onSave(patch).then(onClose, (failure) => {
           if (failure?.code === 'config-version-conflict') {
             // Show the settings as they are now; the next save is checked against them.
-            setBaseBranch(String(view?.project?.baseBranch ?? ''))
-            setRoadmapPath(String(view?.project?.roadmapPath ?? ''))
-            setVerifyCommand(String(view?.project?.verifyCommand ?? ''))
-            setBaseConfigVersion(Number.isInteger(failure?.details?.configVersion) ? failure.details.configVersion : view?.project?.configVersion)
+            const project = latestView.current?.project
+            setBaseBranch(String(project?.baseBranch ?? ''))
+            setRoadmapPath(String(project?.roadmapPath ?? ''))
+            setVerifyCommand(String(project?.verifyCommand ?? ''))
+            // Pin the version the shown fields belong to; if the stream has not caught up, the next save answers 409 again.
+            setBaseConfigVersion(project?.configVersion)
           }
           onError(failure)
         })

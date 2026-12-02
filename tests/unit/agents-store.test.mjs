@@ -132,3 +132,22 @@ test('pure model: syncStatusOf and importFiles', () => {
   assert.equal(merged.agents[0].fileHash, qa.hash)
   assert.deepEqual(importFiles(merged.agents, [qa], 'merge', 6).counts, { added: 0, updated: 0, removed: 0, kept: 0 })
 })
+
+test('a remove whose mapping delete fails is still a removal, with a warning', async () => {
+  const { agents, mappings } = await setup()
+  await agents.create('p1', { name: 'qa', description: 'Checks.', body: 'Check.', baseVersion: 0 })
+  mappings.deleteMapping = async () => { throw new Error('offline') }
+  const removed = await agents.remove('p1', 'qa', { baseVersion: 1 })
+  assert.deepEqual([removed.removed, removed.version], ['qa', 2])
+  assert.match(removed.warning, /mapping of qa was not removed: offline/)
+  assert.deepEqual((await agents.list('p1')).map(a => a.name), [])
+})
+
+test('a file with more frontmatter than the storage keeps is invalid, so it never blocks a write', async () => {
+  const { root, agents } = await setup()
+  const lots = Array.from({ length: 51 }, (_, i) => `k${i}: v`).join('\n') + '\n'
+  await write(root, 'big', agentText('big', 'Big.', 'Big.', lots))
+  await write(root, 'wide', agentText('wide', 'Wide.', 'Wide.', `k: ${'x'.repeat(1030)}\n`))
+  assert.deepEqual((await agents.directory('p1')).invalid.map(i => i.name), ['big', 'wide'])
+  assert.equal((await agents.create('p1', { name: 'qa', description: 'Checks.', body: 'Check.', baseVersion: 0 })).version, 1)
+})

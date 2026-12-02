@@ -282,7 +282,12 @@ export function createAgentService({ rootOf, mappings = null, models = null, now
     const current = doc.agents.find(entry => entry.name === String(name))
     if (current === undefined) throw fail('agent-not-found', `No agent ${String(name)}.`)
     const next = await write(nextDirectory(doc, doc.agents.filter(entry => entry !== current), now()))
-    if (mappings !== null) await store.deleteMapping(id, current.name)
+    // The document is the commit point: a failed delete leaves an ignored orphan the next create or import sweeps.
+    try {
+      if (mappings !== null) await store.deleteMapping(id, current.name)
+    } catch (error) {
+      return { removed: current.name, version: next.version, warning: `The model mapping of ${current.name} was not removed: ${String(error?.message ?? error)}` }
+    }
     return { removed: current.name, version: next.version }
   }
 

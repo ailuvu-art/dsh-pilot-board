@@ -123,7 +123,7 @@ export function agentAppliers({ agents, writeMasterModel, masterModel }) {
   }
   const modelGone = error => (STALE_CODES.has(error?.code) ? STALE_FILE : `The model is unavailable now: ${error.message}`)
   return {
-  'agent-upsert': (projectId, proposal, { stale }) => {
+    'agent-upsert': (projectId, proposal, { stale }) => {
       const { name, description, body, create, baseAgentVersion } = JSON.parse(proposal.payload)
       if (!Number.isInteger(baseAgentVersion)) return stale(LEGACY)
       const port = agents()

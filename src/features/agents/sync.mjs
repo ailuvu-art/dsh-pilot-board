@@ -121,10 +121,10 @@ export function createAgentSync({ store, files, root, read, write, presentAll, i
       throw fail('link-conflict', `Nothing was changed: ${blocked.map(link => `${link.path} (${link.detail})`).join('; ')}.`, { links: preview })
     }
     const exported = await exportUnlocked(projectId, {})
+    // files.applyLinks regenerates the Codex copy again (a no-op after the export); the export reported its warning.
     const links = await files.applyLinks(dir)
     changed(projectId)
-    const warning = await codexCopy(dir)
-    return withWarning({ links, version: exported.version, syncStatus: exported.syncStatus }, [exported.warning, warning === exported.warning ? null : warning])
+    return withWarning({ links, version: exported.version, syncStatus: exported.syncStatus }, [exported.warning])
   }
 
   return { exportUnlocked, importUnlocked, applyLinksUnlocked }

@@ -197,3 +197,40 @@ test('the settings form sends the config version it was opened at and resets on 
   submit()
   assert.equal(saved.at(-1).baseConfigVersion, 4)
 })
+
+test('an open edit form keeps the version it was opened at when a stream refresh loads a newer one', async () => {
+  const h = harness()
+  const answers = { 'GET /projects/p1/agents': [200, DIRECTORY] }
+  const calls = fakeFetch(answers)
+  const draft = { name: 'reviewer', description: 'Reviews.', body: 'x', isNew: false, version: 4 }
+  const render = revision => h.render(() => expand(hooks.agentsPanel({ projectId: 'p1', t, agentsRevision: revision, initial: { open: true, agents: [ROW], version: 4, draft } })))
+  render(1)
+  h.flush()
+  await settle()
+  // Another tab saves: the stream moves agentsRevision and the panel reloads at version 5.
+  answers['GET /projects/p1/agents'] = [200, { ...DIRECTORY, version: 5, agents: [{ ...ROW, body: 'from another tab', version: 5 }] }]
+  render(2)
+  h.flush()
+  await settle()
+  render(2).find(node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+  await settle()
+  assert.deepEqual(calls.filter(([method]) => method !== 'GET').map(([method, path, body]) => [method, path, body.baseVersion]), [['PUT', '/projects/p1/agents/reviewer', 4]])
+})
+
+test('a remove confirmation keeps the version it was opened at', async () => {
+  const h = harness()
+  const answers = { 'GET /projects/p1/agents': [200, DIRECTORY] }
+  const calls = fakeFetch(answers)
+  const render = revision => h.render(() => expand(hooks.agentsPanel({ projectId: 'p1', t, agentsRevision: revision, initial: { open: true, agents: [ROW], version: 4 } })))
+  render(1)
+  h.flush()
+  await settle()
+  button(render(1), 'Remove').props.onClick()
+  answers['GET /projects/p1/agents'] = [200, { ...DIRECTORY, version: 5 }]
+  render(2)
+  h.flush()
+  await settle()
+  button(render(2), 'Remove the agent').props.onClick()
+  await settle()
+  assert.deepEqual(calls.filter(([method]) => method !== 'GET').map(([method, path, body]) => [method, path, body.baseVersion]), [['POST', '/projects/p1/agents/reviewer/remove', 4]])
+})

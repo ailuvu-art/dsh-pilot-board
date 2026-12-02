@@ -16,6 +16,7 @@ import path from 'node:path'
 import { BODY_MAX_BYTES, DESCRIPTION_MAX, NAME_MAX, fieldsError, nameError, normalizeBody } from '../../core/agent-fields.mjs'
 import { atomicWrite } from '../../core/atomic-write.mjs'
 import { fail } from './errors.mjs'
+import { EXTRA_LINE_MAX, EXTRA_LINES_MAX } from './schema.mjs'
 
 export { BODY_MAX_BYTES, DESCRIPTION_MAX, NAME_MAX, atomicWrite, fieldsError, nameError, normalizeBody }
 export const AGENTS_DIR = Object.freeze(['.agent', 'agents'])
@@ -112,6 +113,9 @@ export function parseAgentFile(fileName, text) {
   for (const key of ['name', 'description']) {
     if (found[key] !== undefined && found[key].value === null) return invalid(`${key} must be a single-line value`, fields)
   }
+  // The stored directory keeps at most this many unmanaged lines (schema.mjs); a file beyond it cannot be imported.
+  if (extra.length > EXTRA_LINES_MAX) return invalid(`more than ${EXTRA_LINES_MAX} other frontmatter lines`, fields)
+  if (extra.some(line => line.length > EXTRA_LINE_MAX)) return invalid(`a frontmatter line is longer than ${EXTRA_LINE_MAX} characters`, fields)
   const name = found.name?.value ?? undefined
   if (name === undefined || name === '') return invalid('name is missing', fields)
   if (name !== expected) return invalid(`name "${name}" does not match the file name "${expected}.md"`, fields)

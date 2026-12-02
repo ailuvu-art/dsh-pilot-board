@@ -171,7 +171,7 @@ window.__ModuleLoader__.load({
       'error.request': 'The request failed ({code}).',
       'error.load': 'Could not load the board: {message}',
       'error.action': 'Could not complete the action: {message}',
-      'error.no-working-tree': 'This project has no main working tree to open a session in.',
+      'error.no-working-tree': 'This project has no main working tree for this action.',
       'error.feedback-unavailable': 'Feedback storage could not be reached; try again.',
       'error.roadmap-missing': 'The roadmap on the base branch cannot be read right now; try again.',
       'error.feedback-conflict': 'This item changed meanwhile and now shows its latest state. Your text is kept.',
@@ -2134,6 +2134,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [verifyCommand, setVerifyCommand] = useState(() => String(view?.project?.verifyCommand ?? ''))
       // The settings version this form was opened at (M12.4): a save from a stale form is 409, never a silent overwrite.
       const [baseConfigVersion, setBaseConfigVersion] = useState(() => view?.project?.configVersion)
+      // The newest view, read when a save fails: the stream may deliver it after this render.
+      const latestView = useRef(view)
+      latestView.current = view
       const first = useRef(null)
       useEffect(() => {
         if (typeof first.current?.focus === 'function') first.current.focus()
@@ -2152,10 +2155,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
         onSave(patch).then(onClose, (failure) => {
           if (failure?.code === 'config-version-conflict') {
             // Show the settings as they are now; the next save is checked against them.
-            setBaseBranch(String(view?.project?.baseBranch ?? ''))
-            setRoadmapPath(String(view?.project?.roadmapPath ?? ''))
-            setVerifyCommand(String(view?.project?.verifyCommand ?? ''))
-            setBaseConfigVersion(Number.isInteger(failure?.details?.configVersion) ? failure.details.configVersion : view?.project?.configVersion)
+            const project = latestView.current?.project
+            setBaseBranch(String(project?.baseBranch ?? ''))
+            setRoadmapPath(String(project?.roadmapPath ?? ''))
+            setVerifyCommand(String(project?.verifyCommand ?? ''))
+            // Pin the version the shown fields belong to; if the stream has not caught up, the next save answers 409 again.
+            setBaseConfigVersion(project?.configVersion)
           }
           onError(failure)
         })
@@ -4833,7 +4838,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const title = isNew ? t('agents.form.newTitle') : t('agents.form.editTitle', { name: draft.name })
       const submit = (event) => {
         event?.preventDefault?.()
-        onSave({ name: name.trim(), description, body, isNew })
+        onSave({ name: name.trim(), description, body, isNew, version: draft.version })
       }
       return h('form', { className: 'rb-card rb-agent-form', onSubmit: submit, 'aria-label': title },
         h('h4', { className: 'rb-section-title' }, title),
@@ -4991,6 +4996,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
               if (Number.isInteger(failure.details.version)) setVersion(failure.details.version)
               const current = draft !== null && draft.isNew !== true ? latest.find(agent => agent.name === draft.name) : undefined
               if (current !== undefined) setDraft({ name: current.name, description: current.description, body: current.body, isNew: false, version: failure.details.version })
+              // A new agent keeps its text; it now sees the current agents, so a retry is checked against them.
+              else if (draft !== null && draft.isNew === true && Number.isInteger(failure.details.version)) setDraft({ ...draft, version: failure.details.version })
             }
             // The list is stale: show the agents as they are now, so a retry uses the current version.
             if (failure?.code === 'agent-conflict' || failure?.code === 'agent-not-found') {
@@ -5001,11 +5008,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
           },
         )
       }
-      const save = (next) => run(() => saveAgent(projectId, next, version)).then(() => {
+      // Edits, creates and removes send the version their form or confirmation was opened at, never the
+      // latest one a stream refresh loaded: a change made meanwhile elsewhere must answer 409, not be overwritten.
+      const save = (next) => run(() => saveAgent(projectId, next, Number.isInteger(next.version) ? next.version : version)).then(() => {
         setDraft(null)
         return refresh()
       }).catch(() => {})
-      const remove = (agent) => run(() => removeAgentRequest(projectId, agent.name, version)).then(() => {
+      const remove = (agent) => run(() => removeAgentRequest(projectId, agent.name, confirming?.name === agent.name ? confirming.version : version)).then(() => {
         setConfirming(null)
         return refresh()
       }).catch(() => {})
@@ -5040,9 +5049,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       const list = Array.isArray(agents) ? agents : []
       const rows = list.map(agent => h(AgentDirRow, {
-        key: agent.name, agent, t, busy, confirming: confirming === agent.name,
+        key: agent.name, agent, t, busy, confirming: confirming?.name === agent.name,
         onEdit: () => setDraft({ name: agent.name, description: agent.description, body: agent.body, isNew: false, version }),
-        onAskRemove: () => setConfirming(agent.name),
+        onAskRemove: () => setConfirming({ name: agent.name, version }),
         onCancelRemove: () => setConfirming(null),
         onRemove: () => remove(agent),
         modelControl: agent.error == null
@@ -5055,7 +5064,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
             h('h3', { className: 'rb-section-title' }, t('agents.title'))),
           agents === null ? null : h('span', { className: 'rb-caption' }, t('agents.count', { count: list.length })),
           h('span', { className: 'rb-grow' }),
-          open ? h('button', { type: 'button', className: 'rb-btn', disabled: busy || draft !== null, onClick: () => setDraft({ ...NEW_DRAFT }) }, t('agents.new')) : null),
+          open ? h('button', { type: 'button', className: 'rb-btn', disabled: busy || draft !== null, onClick: () => setDraft({ ...NEW_DRAFT, version }) }, t('agents.new')) : null),
         open ? h('p', { className: 'rb-caption' }, t('agents.hint')) : null,
         h('div', { className: 'rb-caption', role: 'status', 'aria-atomic': 'true' },
           !open ? '' : modelSaving ? t('agents.model.saving') : modelsLoading ? t('agents.model.loading') : ''),

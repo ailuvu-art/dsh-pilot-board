@@ -125,7 +125,7 @@
       'error.request': 'The request failed ({code}).',
       'error.load': 'Could not load the board: {message}',
       'error.action': 'Could not complete the action: {message}',
-      'error.no-working-tree': 'This project has no main working tree to open a session in.',
+      'error.no-working-tree': 'This project has no main working tree for this action.',
       'error.feedback-unavailable': 'Feedback storage could not be reached; try again.',
       'error.roadmap-missing': 'The roadmap on the base branch cannot be read right now; try again.',
       'error.feedback-conflict': 'This item changed meanwhile and now shows its latest state. Your text is kept.',
