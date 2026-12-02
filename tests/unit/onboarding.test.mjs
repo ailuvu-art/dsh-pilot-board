@@ -32,6 +32,7 @@ test('first sight: no roadmap file (unborn or missing) is db; a file is git; a g
   assert.equal(await firstSightSource(fake({ files: { master: '# R\n' }, heads: { master: 'c1' }, current: 'master' }), where), 'git')
   assert.equal(await firstSightSource(fake({ heads: { master: 'c1' }, current: 'master' }), where), 'db')
   assert.equal(await firstSightSource(fake({ current: 'master' }), where), 'db')
+  assert.equal(await firstSightSource(fake({ current: 'HEAD@abc1234' }), where), 'git', 'detached HEAD keeps git')
   const warned = []
   assert.equal(await firstSightSource({ readBaseFile: async () => { throw new Error('timeout') } }, { ...where, logger: { warn: m => warned.push(m) } }), 'git')
   assert.match(warned[0], /keeping git mode: timeout/)

@@ -22,6 +22,7 @@ export async function firstSightSource(git, { commonDir, baseBranch, roadmapPath
     if ((await git.baseHead(commonDir, baseBranch, gitOptions)) !== null) return 'db'
     // The base branch has no commit: unborn, or the repository works on another branch.
     const head = await git.currentBranch(commonDir, gitOptions)
+    if (head.startsWith('HEAD@')) return 'git' // detached: no branch to judge by
     return head === baseBranch || !(await hasFile(head)) ? 'db' : 'git'
   } catch (error) {
     logger?.warn?.(`roadmap-board: cannot read ${roadmapPath} on ${baseBranch} for a new project; keeping git mode: ${String(error?.message ?? error)}`)
