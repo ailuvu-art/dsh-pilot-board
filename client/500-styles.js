@@ -220,6 +220,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-agents-dialog{box-sizing:border-box;width:min(840px,calc(100% - 32px));max-height:calc(100% - 32px);padding:0;overflow:hidden;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}
 .rb-kb-agents-dialog[open]{display:flex;flex-direction:column}
 .rb-kb-agents-dialog::backdrop{background:var(--dsw-alias-bg-mask-1)}
+.rb-rs-dialog .rb-kb-drawerbody{overflow:auto}
+.rb-rs{display:flex;flex-direction:column;gap:10px}
+.rb-rs-list,.rb-rs-tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.rb-rs-milestone{border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);padding:8px}
+.rb-rs-tasks{margin-top:6px;padding-left:14px}
+.rb-rs-task{border-top:1px solid var(--dsw-alias-border-l2);padding-top:4px}
 .rb-kb-drawerbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .rb-kb-sidebar{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:clip}
 .rb-kb-compact{width:100%;height:auto;overflow:clip auto;overscroll-behavior-x:contain}

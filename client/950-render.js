@@ -102,6 +102,8 @@
         /** Call the mounted inbox component itself (for a hook harness). */
         feedbackInboxComponent: (props) => FeedbackInbox(props),
         compactRoadmap: CompactRoadmap,
+        /** M12.3 stored roadmap: request builder, conflict diff, reorder, panel, tool. */
+        roadmapStore: { roadmapEditRequest, roadmapConflictChanges, roadmapTarget, movedIds, parseDepends, panel: RoadmapStorePanel, form: RoadmapForm, tool: RoadmapStoreTool, path: roadmapStorePath },
         /** M5.1 QA reports: the controller, the task filter and the views. */
         qaReportStore: createQaReportStore,
         taskQaStore: createTaskQaStore,

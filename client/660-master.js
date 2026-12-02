@@ -80,6 +80,7 @@
           diff.split('\n').map((line, index) => h('span', { key: index, className: diffLineClass(line) }, `${line}\n`))),
         !pending && typeof proposal?.reason === 'string' && proposal.reason !== '' ? h('p', { className: 'rb-caption' }, proposal.reason) : null,
         !pending && commit !== null ? h('p', { className: 'rb-caption rb-mono', title: commit }, t('master.commit', { commit: commit.slice(0, 7) })) : null,
+        !pending && commit === null && Number.isInteger(proposal?.resultVersion) ? h('p', { className: 'rb-caption rb-mono' }, t('master.resultVersion', { version: proposal.resultVersion })) : null,
         h(ErrorLine, { error, t }),
         !pending ? null : rejecting
           ? h('div', { className: 'rb-row rb-wrap' },

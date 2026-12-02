@@ -340,6 +340,8 @@
             forget(`${action}:${id}`, id, sent)
           }
           if (action === 'reconcile') state.notices.set(key, 'checked')
+          // db mode (M12.3): the follow-up task was written into the stored roadmap and the item linked in place.
+          if (typeof result?.task?.id === 'string') state.notices.set(`added:${result.feedback?.id ?? id}`, result.task.id)
           if (lastAction.get(key)?.action === action) lastAction.delete(key)
         } catch (error) {
           state.errors.set(key, failure(error))

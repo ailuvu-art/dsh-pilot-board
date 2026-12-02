@@ -77,7 +77,7 @@
     }
 
     /** Link / close / create-follow-up form of one pending item. */
-    function ItemForm({ item, kind, milestones, index, state, controls, t }) {
+    function ItemForm({ item, kind, milestones, index, stored = false, state, controls, t }) {
       const key = `${kind}:${item.id}`
       const values = state.drafts.get(key) ?? {}
       const busy = state.busy === item.id
@@ -109,7 +109,7 @@
         submitLabel = t('feedback.closeSubmit')
       } else {
         fields.push(
-          h('p', { key: 'hint', className: 'rb-caption rb-feedback-text' }, t('feedback.convertHint')),
+          h('p', { key: 'hint', className: 'rb-caption rb-feedback-text' }, t(stored ? 'feedback.convertHintDb' : 'feedback.convertHint')),
           h('label', { key: 'title', className: 'rb-label' }, t('feedback.convertTitle'),
             h('input', {
               className: 'rb-input', name: 'title', value: String(values.title ?? ''), disabled: busy, autoComplete: 'off',
@@ -126,7 +126,7 @@
               onChange: (event) => field({ destinationMilestoneId: String(event.target.value ?? '') }),
             }, milestones.map(milestone => h('option', { key: milestone.id, value: milestone.id }, `${milestone.id}: ${String(milestone.title ?? '')}`)))))
         ready = convertReady(values)
-        submitLabel = t('feedback.convertSubmit')
+        submitLabel = t(stored ? 'feedback.convertSubmitDb' : 'feedback.convertSubmit')
       }
       return h('form', {
         className: 'rb-feedback-form',
@@ -144,7 +144,7 @@
     }
 
     /** A prepared follow-up task: what to publish, how, and where publication stands. */
-    function DraftPanel({ item, milestones, baseBranch, roadmapPath, state, controls, t }) {
+    function DraftPanel({ item, milestones, baseBranch, roadmapPath, stored = false, state, controls, t }) {
       const preview = item.preview ?? {}
       const conversion = item.conversion ?? {}
       const taskId = String(preview.taskId ?? conversion.taskId ?? '')
@@ -181,12 +181,14 @@
       return h('div', { className: 'rb-feedback-draft' },
         h('h5', { className: 'rb-section-title' }, t('feedback.draftTitle', { id: taskId, milestone: milestoneLabel })),
         h('span', { className: 'rb-caption rb-mono' }, commit === null ? t('feedback.draftNoBase') : t('feedback.draftBase', { commit })),
-        h('p', { className: 'rb-feedback-text' }, t('feedback.draftSteps', { base, milestone: destinationId, path: String(roadmapPath ?? 'ROADMAP.md') })),
-        h('pre', { className: 'rb-pre rb-mono rb-feedback-markdown' }, markdown),
+        // db mode (M12.3): the board writes the task itself, so there is no Markdown to publish by hand.
+        h('p', { className: 'rb-feedback-text' }, stored ? t('feedback.draftStepsDb', { milestone: destinationId })
+          : t('feedback.draftSteps', { base, milestone: destinationId, path: String(roadmapPath ?? 'ROADMAP.md') })),
+        stored ? null : h('pre', { className: 'rb-pre rb-mono rb-feedback-markdown' }, markdown),
         status,
         notice === undefined ? null : h('p', { className: 'rb-caption', role: 'status' }, t(`feedback.${notice}`)),
         h('div', { className: 'rb-row rb-wrap' },
-          h('button', { type: 'button', className: 'rb-btn', disabled: markdown === '', onClick: () => { void controls?.copy(item.id, markdown) } }, t('feedback.copy')),
+          stored ? null : h('button', { type: 'button', className: 'rb-btn', disabled: markdown === '', onClick: () => { void controls?.copy(item.id, markdown) } }, t('feedback.copy')),
           h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: () => { void controls?.submit('reconcile', item.id) } },
             busy ? t('feedback.working') : t('feedback.check')),
           publication.state === 'conflict' && conflict?.kind === 'collision'
@@ -231,7 +233,7 @@
     }
 
     /** One feedback item card. */
-    function FeedbackItem({ item, milestones, index, baseBranch, roadmapPath, state, controls, sessions = false, openSession, t }) {
+    function FeedbackItem({ item, milestones, index, baseBranch, roadmapPath, stored = false, state, controls, sessions = false, openSession, t }) {
       const locked = state.busy !== null
       const form = state.forms.get(item.id)
       const converting = isConverting(item)
@@ -257,7 +259,9 @@
           h('span', { className: 'rb-caption' }, `${t('feedback.reason')} `), String(item.resolution?.reason ?? '')))
       }
       if (item.status === 'linked') parts.push(h(LinkedTarget, { key: 'target', item, index, t }))
-      if (converting) parts.push(h(DraftPanel, { key: 'draft', item, milestones, baseBranch, roadmapPath, state, controls, t }))
+      const added = state.notices.get(`added:${item.id}`)
+      if (item.status === 'linked' && typeof added === 'string') parts.push(h('p', { key: 'added', className: 'rb-notice rb-notice-ok', role: 'status' }, t('feedback.addedToRoadmap', { id: added })))
+      if (converting) parts.push(h(DraftPanel, { key: 'draft', item, milestones, baseBranch, roadmapPath, stored, state, controls, t }))
       if (item.status === 'pending' && !converting) {
         if (form === undefined) {
           parts.push(h('div', { key: 'actions', className: 'rb-row rb-wrap' },
@@ -269,7 +273,7 @@
                   state.busy === item.id ? t('feedback.working') : t('feedback.sessionOpen'))
               : null))
         } else {
-          parts.push(h(ItemForm, { key: 'form', item, kind: form, milestones, index, state, controls, t }))
+          parts.push(h(ItemForm, { key: 'form', item, kind: form, milestones, index, stored, state, controls, t }))
         }
       }
       if (unsent !== '') {
@@ -286,7 +290,7 @@
      * error and kept text stay in view), History for linked and closed items.
      * Every user or Host string is a text child; nothing is parsed as HTML.
      */
-    function FeedbackInboxContent({ milestone, milestones, index, baseBranch, roadmapPath, state, controls, captureRef, sessions = false, openSession, t }) {
+    function FeedbackInboxContent({ milestone, milestones, index, baseBranch, roadmapPath, stored = false, state, controls, captureRef, sessions = false, openSession, t }) {
       const items = Array.isArray(state.items) ? state.items : []
       const pending = items.filter(item => item.status === 'pending')
       const history = items.filter(item => item.status !== 'pending')
@@ -311,7 +315,7 @@
         state.loaded && shown.length === 0
           ? h('p', { className: 'rb-notice' }, state.filter === 'history' ? t('feedback.emptyHistory') : t('feedback.emptyPending'))
           : null,
-        shown.map(item => h(FeedbackItem, { key: item.id, item, milestones, index, baseBranch, roadmapPath, state, controls, sessions, openSession, t })))
+        shown.map(item => h(FeedbackItem, { key: item.id, item, milestones, index, baseBranch, roadmapPath, stored, state, controls, sessions, openSession, t })))
     }
 
     /** Focus a field and scroll it into view without jumping the whole sidebar. */
@@ -325,7 +329,7 @@
     }
 
     /** The mounted inbox of one milestone: owns its controller, like AttentionSection. */
-    function FeedbackInbox({ projectId, milestone, milestones, index, baseBranch, roadmapPath, capture: open, onLinked, onChanged, sessions = false, openSession, t }) {
+    function FeedbackInbox({ projectId, milestone, milestones, index, baseBranch, roadmapPath, stored = false, capture: open, onLinked, onChanged, sessions = false, openSession, t }) {
       const [state, setState] = useState(emptyInbox)
       const control = useRef(null)
       const callbacks = useRef({ onLinked, onChanged, sessions, openSession })
@@ -362,7 +366,7 @@
         wantFocus.current = false
         focusField(captureRef.current)
       })
-      return h(FeedbackInboxContent, { milestone, milestones, index, baseBranch, roadmapPath, state, controls: control.current, captureRef, sessions, openSession, t })
+      return h(FeedbackInboxContent, { milestone, milestones, index, baseBranch, roadmapPath, stored, state, controls: control.current, captureRef, sessions, openSession, t })
     }
 
     /** Whether this Host can start sessions: asked once per mount, cached per page load. */
@@ -511,7 +515,7 @@
       h('div', { className: 'rb-kb-drawerbody' },
         h(FeedbackInbox, {
           key: `kb-ms-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones: usableMilestones(view),
-          index: model.index, baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath,
+          index: model.index, baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath, stored: view.project?.roadmapSource === 'db',
           onLinked: onFeedbackLinked, onChanged: onFeedbackChanged, sessions: sessions === true, openSession, t,
         })))
     }

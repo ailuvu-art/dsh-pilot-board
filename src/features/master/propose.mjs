@@ -56,7 +56,7 @@ function payloadOf(kind, input, now, text, view) {
 }
 
 /** Claimed tasks of the dropped milestone and tasks elsewhere that depend on it. */
-function dropWarnings(view, milestoneId) {
+export function dropWarnings(view, milestoneId) {
   const warnings = []
   const milestone = view?.milestones?.find(m => m.id === milestoneId)
   for (const task of milestone?.tasks ?? []) {
@@ -68,6 +68,13 @@ function dropWarnings(view, milestoneId) {
     for (const task of other.tasks) if ((task.depends ?? []).some(dep => ids.has(dep))) warnings.push(`${task.id} depends on a task of ${milestoneId}.`)
   }
   return warnings
+}
+
+/** The one-line summary a proposal card and the Master's result line show. */
+export function proposalSummary(kind, payload) {
+  return kind === 'milestone-add'
+    ? `Add milestone "${String(payload.title).trim()}" with ${payload.tasks.length} task(s)`
+    : kind === 'milestone-drop' ? `Drop ${payload.milestoneId}: ${String(payload.reason).trim()}` : `Restore ${payload.milestoneId}`
 }
 
 /**
@@ -85,9 +92,7 @@ export function roadmapProposal({ file, view, kind, input, now, edit = editRoadm
   if (problems.length > 0) throw fail('proposal-invalid', `The change would break ROADMAP.md: ${problems.join('; ')}`)
   const diff = lineDiff(file.text, after)
   if (diff === '') throw fail('proposal-invalid', 'The change changes nothing in ROADMAP.md.')
-  const summary = kind === 'milestone-add'
-    ? `Add milestone "${String(payload.title).trim()}" with ${payload.tasks.length} task(s)`
-    : kind === 'milestone-drop' ? `Drop ${payload.milestoneId}: ${String(payload.reason).trim()}` : `Restore ${payload.milestoneId}`
+  const summary = proposalSummary(kind, payload)
   return {
     kind, payload: { ...payload, commitSubject: commitSubject(file.text, kind, payload) }, summary, diff, baseCommit: file.commit, fileHash: sha(file.text), afterHash: sha(after),
     warnings: kind === 'milestone-drop' ? dropWarnings(view, payload.milestoneId) : [],

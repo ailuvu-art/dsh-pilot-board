@@ -36,6 +36,9 @@ export function masterProposalSchema(z) {
     status: z.enum(PROPOSAL_STATES),
     reason: z.string().nullable(),
     commit: z.string().nullable(),
+    // M12.3 db-mode Confirm: the roadmap document version written and the hash of its rendered Markdown.
+    resultVersion: z.number().int().positive().nullable().optional(),
+    resultHash: z.string().nullable().optional(),
     createdAt: z.number().int(),
     closedAt: z.number().int().nullable(),
   })

@@ -119,7 +119,9 @@ export function checkPublication(row, view) {
   const { taskId, destinationMilestoneId } = row.conversion
   const markers = (view.feedbackMarkers ?? []).filter(marker => marker.feedbackId === row.id)
   if (markers.length > 1) {
-    return conflict('duplicate-marker', `The marker for ${row.id} appears ${markers.length} times (lines ${markers.map(m => m.line).join(', ')}); keep it only in task ${taskId}.`)
+    // A stored roadmap has no line numbers (line 0): name the tasks instead.
+    const where = markers.every(m => m.line > 0) ? `lines ${markers.map(m => m.line).join(', ')}` : `tasks ${markers.map(m => m.taskId).join(', ')}`
+    return conflict('duplicate-marker', `The marker for ${row.id} appears ${markers.length} times (${where}); keep it only in task ${taskId}.`)
   }
   if (markers.length === 1) {
     const [marker] = markers
@@ -129,7 +131,8 @@ export function checkPublication(row, view) {
         + `If the earlier ${dup} is this follow-up, move the marker into it and remove the duplicate; otherwise remove the duplicate block, reconcile to get a collision, and regenerate for a unique id.`)
     }
     if (marker.taskId !== taskId || marker.milestoneId !== destinationMilestoneId) {
-      const where = marker.taskId === null ? `outside a task (line ${marker.line})` : `in task ${marker.taskId} (line ${marker.line})`
+      const at = marker.line > 0 ? ` (line ${marker.line})` : ''
+      const where = marker.taskId === null ? `outside a task${at}` : `in task ${marker.taskId}${at}`
       return conflict('misplaced-marker', `The marker for ${row.id} is ${where}; it belongs in task ${taskId} under milestone ${destinationMilestoneId}.`)
     }
     if ((view.errors ?? []).some(error => error.code === 'duplicate-id' && error.id === taskId)) {

@@ -8,7 +8,8 @@ import { agentAppliers, agentProposal } from './agent-proposals.mjs'
 import { createApplier, readBase } from './apply.mjs'
 import { fail } from './errors.mjs'
 import { createProposalStore } from './proposals.mjs'
-import { roadmapProposal } from './propose.mjs'
+import { dbRoadmapProposal } from './db-roadmap.mjs'
+import { ROADMAP_KINDS, dropWarnings, localDay, proposalSummary, roadmapProposal } from './propose.mjs'
 import { createSessionManager } from './session.mjs'
 import { activityText, agentsText, statusText } from './read.mjs'
 import { createSupervisor } from './supervise.mjs'
@@ -27,6 +28,16 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
     currentMaster: projectId => sessionsTable.get(projectId)?.sessionId ?? null,
   })
   const supervisor = createSupervisor({ port, ports })
+  /** A db-mode roadmap draft (M12.3): pinned to the stored document's version and rendered hash. */
+  async function dbDraft(projectId, record, input) {
+    const kind = input.kind
+    if (typeof port.readDoc !== 'function') throw fail('master-unavailable', 'Stored roadmaps are not available on this Host yet; retry.')
+    if (!ROADMAP_KINDS.includes(kind)) throw fail('proposal-invalid', `Unknown roadmap proposal kind ${String(kind)}; use ${ROADMAP_KINDS.join(', ')}.`)
+    const view = await port.readView(projectId)
+    const reserved = new Set([...(view?.removedTasks ?? []).map(task => task.id), ...await (port.reservations?.(projectId) ?? new Set())])
+    const draft = dbRoadmapProposal({ doc: await port.readDoc(projectId), record, kind, input, today: localDay(new Date(now())), reserved })
+    return { ...draft, summary: proposalSummary(kind, draft.payload), warnings: kind === 'milestone-drop' ? dropWarnings(view, draft.payload.milestoneId) : [] }
+  }
   return {
     __ports: ports,
     proposals,
@@ -44,8 +55,9 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
       return port.serialize(projectId, async () => {
         sessions.requireCurrent(projectId, sessionId)
         const record = port.record(projectId)
-        const file = await readBase(record, gitOptions)
-        const draft = roadmapProposal({ file, view: await port.readView(projectId), kind: input?.kind, input: input ?? {}, now })
+        const draft = record.roadmapSource === 'db'
+          ? await dbDraft(projectId, record, input ?? {})
+          : roadmapProposal({ file: await readBase(record, gitOptions), view: await port.readView(projectId), kind: input?.kind, input: input ?? {}, now })
         const created = await proposals.create({ projectId, sessionId, ...draft })
         port.republish(projectId)
         return created
@@ -91,6 +103,11 @@ export function extendService(kernel, { masterSessions, masterProposals, masterP
       gitTimeoutMs: kernel.config.gitTimeoutMs,
       serialize: kernel.serialize,
       republish: kernel.republishShown,
+      // M12.3: db-mode roadmap proposals write the stored document, never git.
+      readDoc: kernel.readRoadmapDoc,
+      writeDoc: kernel.writeRoadmapDoc,
+      reservations: kernel.feedbackReservations,
+      now: kernel.now,
     },
   })
   const gated = fn => async caller => fn((await master.gate(caller)).projectId)
