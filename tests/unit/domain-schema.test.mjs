@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ledgerEventSchema, projectRecordSchema, agentMappingSchema, agentDelegationSchema, legacyRevisionSchemas } from '../../src/domain.mjs'
+import { agentDirectoryDocSchema } from '../../src/features/agents/schema.mjs'
 import { fold } from '../../src/core/ledger.mjs'
 
 /**
@@ -156,4 +157,13 @@ test('ProjectRecord keeps roadmapSource and configVersion (M12.2); older records
   assert.deepEqual(schema.parse(record([claim])), record([claim]))
   assert.equal(schema.safeParse({ ...stored, roadmapSource: 'svn' }).success, false)
   assert.equal(schema.safeParse({ ...stored, configVersion: 0 }).success, false)
+})
+
+test('AgentDirectoryDoc keeps every field at the maximum accepted values (M12.4); one over is refused', { skip }, () => {
+  const agent = i => ({ name: `a${i}`, description: 'd'.repeat(1024), body: 'b'.repeat(16 * 1024), extra: Array.from({ length: 50 }, () => 'x'.repeat(1024)), fileHash: i % 2 ? null : 'h', updatedAt: i })
+  const doc = { projectId: 'p', version: 3, agents: Array.from({ length: 100 }, (_, i) => agent(i)), importedAt: 1, exportedAt: null, updatedAt: 2 }
+  assert.deepEqual(agentDirectoryDocSchema(z).parse(doc), doc)
+  assert.throws(() => agentDirectoryDocSchema(z).parse({ ...doc, agents: [...doc.agents, agent(100)] }))
+  assert.throws(() => agentDirectoryDocSchema(z).parse({ ...doc, agents: [{ ...agent(1), body: 'b'.repeat(16 * 1024 + 1) }] }))
+  assert.throws(() => agentDirectoryDocSchema(z).parse({ ...doc, version: 0 }))
 })

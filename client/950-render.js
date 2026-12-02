@@ -80,8 +80,9 @@
           models: loadModels,
           setModel: setAgentModel,
           list: (projectId) => loadAgents(projectId),
-          save: (projectId, draft) => saveAgent(projectId, draft),
-          remove: (projectId, name, hash) => removeAgentRequest(projectId, name, hash),
+          save: (projectId, draft, baseVersion) => saveAgent(projectId, draft, baseVersion),
+          remove: (projectId, name, baseVersion) => removeAgentRequest(projectId, name, baseVersion),
+          sync: (projectId, action, body) => syncAgentsRequest(projectId, action, body),
         },
         renderSnapshot: (view, customT, sessionId, loadError, openSession, capabilities) => renderSnapshot(view, customT, sessionId, loadError, openSession, capabilities),
         /** Open a just-started session, retrying while the client does not list it; `wait` replaces the timer. */

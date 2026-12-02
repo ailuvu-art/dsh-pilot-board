@@ -22,9 +22,14 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
     if (ports.agents === undefined) throw fail('master-unavailable', 'Project agents are not available on this Host yet; retry.')
     return ports.agents
   }
+  // A master-role model change is an agents change too: open Subagent panels re-read (M12.4 §4.2).
+  const writeMasterModel = async (projectId, selection) => {
+    await sessions.writeModel(projectId, selection)
+    port.bumpAgentsRevision?.(projectId)
+  }
   const applier = createApplier({
     proposals, port, ports, gitOptions,
-    appliers: { ...agentAppliers({ agents: agentsPort, writeMasterModel: sessions.writeModel, masterModel: sessions.modelOf }), ...appliers },
+    appliers: { ...agentAppliers({ agents: agentsPort, writeMasterModel, masterModel: sessions.modelOf }), ...appliers },
     currentMaster: projectId => sessionsTable.get(projectId)?.sessionId ?? null,
   })
   const supervisor = createSupervisor({ port, ports })
@@ -44,7 +49,12 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
     info: sessions.info,
     open: sessions.open,
     newConversation: sessions.newConversation,
-    setModel: sessions.setModel,
+    setModel: async (projectId, selection) => {
+      const info = await sessions.setModel(projectId, selection)
+      port.bumpAgentsRevision?.(projectId)
+      port.republish?.(projectId)
+      return info
+    },
     gate: sessions.gate,
     statusText: async projectId => statusText(await port.readView(projectId)),
     activityText: async projectId => activityText(await port.readView(projectId), id => ports.activityOf?.(id) ?? null),
@@ -108,6 +118,7 @@ export function extendService(kernel, { masterSessions, masterProposals, masterP
       writeDoc: kernel.writeRoadmapDoc,
       reservations: kernel.feedbackReservations,
       now: kernel.now,
+      bumpAgentsRevision: kernel.bumpAgentsRevision,
     },
   })
   const gated = fn => async caller => fn((await master.gate(caller)).projectId)

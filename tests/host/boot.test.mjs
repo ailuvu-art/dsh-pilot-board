@@ -358,7 +358,7 @@ test('dispose stops the integrator and awaits its runs before closing the servic
   assert.deepEqual(order, ['stop', 'settledAll', 'close'])
 })
 
-test('host boot: agents created from a worktree land in .agent/agents of the main working tree', async (t) => {
+test('host boot: agents created from a worktree are stored, and export writes .agent/agents of the main working tree', async (t) => {
   const r = repo()
   t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
   const f = fakeCtx({ s1: r.wt })
@@ -368,17 +368,21 @@ test('host boot: agents created from a worktree land in .agent/agents of the mai
   t.after(() => srv.close())
   const base = `http://127.0.0.1:${srv.address().port}/api/roadmap-board`
   const view = await (await fetch(`${base}/view?sessionId=s1`)).json()
-  const res = await fetch(`${base}/projects/${encodeURIComponent(view.project.projectId)}/agents`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'reviewer', description: 'Reviews diffs.', body: 'Find bugs.' }),
-  })
+  const agentsPath = `${base}/projects/${encodeURIComponent(view.project.projectId)}/agents`
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const res = await post(agentsPath, { name: 'reviewer', description: 'Reviews diffs.', body: 'Find bugs.', baseVersion: 0 })
   assert.equal(res.status, 201)
+  assert.equal(fs.existsSync(path.join(r.main, '.agent')), false, 'editing does not dirty the main working tree')
+  const exported = await post(`${agentsPath}/export`, {})
+  assert.equal(exported.status, 200)
+  assert.equal((await exported.json()).syncStatus, 'synced')
   assert.ok(fs.existsSync(path.join(r.main, '.agent/agents/reviewer.md')))
+  assert.ok(fs.existsSync(path.join(r.main, '.agent/targets/codex/agents/reviewer.toml')))
   assert.equal(fs.existsSync(path.join(r.wt, '.agent')), false)
   await f.dispose()
 })
 
-test('host boot: model mappings persist in the lazily opened agents domain', async (t) => {
+test('host boot: agent definitions and model mappings persist in the lazily opened agents domain', async (t) => {
   const r = repo()
   t.after(() => fs.rmSync(r.root, { recursive: true, force: true }))
   const medium = new Map()
@@ -386,7 +390,7 @@ test('host boot: model mappings persist in the lazily opened agents domain', asy
     roadmapDomainSpec: () => fakeSpec(`${DOMAIN_SPEC.name}`, ['projects']),
     roadmapArchiveDomainSpec: () => fakeSpec(`${ARCHIVE_DOMAIN_SPEC.name}`, ['archives']),
     roadmapFeedbackDomainSpec: () => fakeSpec(`${FEEDBACK_DOMAIN_SPEC.name}`, ['feedback']),
-    roadmapAgentsDomainSpec: () => fakeSpec(`${AGENTS_DOMAIN_SPEC.name}`, ['mappings', 'delegations']),
+    roadmapAgentsDomainSpec: () => fakeSpec(`${AGENTS_DOMAIN_SPEC.name}`, ['mappings', 'delegations', 'definitions']),
   }
   const catalog = { default: { provider: 'omni', model: 'codex' }, groups: [{ id: 'omni', name: 'Omni', models: [{ id: 'codex', name: 'Codex' }] }], failures: [] }
   async function start() {
@@ -416,7 +420,7 @@ test('host boot: model mappings persist in the lazily opened agents domain', asy
   const projectId = await first.host.service.projectForCwd(r.main)
   assert.deepEqual(first.facility.opens, [`${DOMAIN_SPEC.name}`], 'a normal load does not open the agents domain')
   const agentsPath = `/projects/${encodeURIComponent(projectId)}/agents`
-  await first.send('POST', agentsPath, { name: 'qa', description: 'Checks.', body: 'Check.' })
+  await first.send('POST', agentsPath, { name: 'qa', description: 'Checks.', body: 'Check.', baseVersion: 0 })
   const mapped = await first.send('PUT', `${agentsPath}/qa/model`, { selection: { kind: 'route', provider: 'omni', model: 'codex' } })
   assert.equal(mapped.status, 200, JSON.stringify(mapped.body))
   assert.equal(mapped.body.agent.status, 'ready')
@@ -425,5 +429,7 @@ test('host boot: model mappings persist in the lazily opened agents domain', asy
   const second = await start()
   const listed = await second.send('GET', agentsPath)
   assert.deepEqual(listed.body.agents.map(a => [a.name, a.status, a.model]), [['qa', 'ready', { kind: 'route', provider: 'omni', model: 'codex' }]])
+  assert.equal(listed.body.version, 1, 'the stored definition survives the restart')
+  assert.equal(fs.existsSync(path.join(r.main, '.agent/agents/qa.md')), false, 'it was never written to disk')
   await second.f.dispose()
 })

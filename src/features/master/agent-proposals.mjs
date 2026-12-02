@@ -1,7 +1,9 @@
 /**
- * Agent file and model-map proposals (spec 2026-12-01-master-agent §4). Drafting
- * only reads the agents port; Confirm applies through it (create, update, remove,
- * setModel), so the agents service's hash checks decide whether the file changed.
+ * Agent definition and model-map proposals (spec 2026-12-01-master-agent §4;
+ * M12.4 docs/features/roadmap-store.md §7.3 item 2). Drafting only reads the
+ * agents port (`directory`) and pins its version as `baseAgentVersion`;
+ * Confirm runs on the project's write slot and applies through the port's
+ * unlocked methods, whose version check decides whether the directory changed.
  * Field rules are the agents feature's (src/core/agent-fields.mjs): an invalid
  * draft is `proposal-invalid` with no card.
  */
@@ -10,7 +12,8 @@ import { fail } from './errors.mjs'
 import { lineDiff } from './roadmap-edit.mjs'
 
 export const AGENT_KINDS = Object.freeze(['agent-upsert', 'agent-remove', 'model-map'])
-const STALE_FILE = 'The agent file changed since this proposal was drafted.'
+const STALE_FILE = 'The project agents changed since this proposal was drafted.'
+const LEGACY = 'This proposal was drafted before agent definitions moved to board storage.'
 
 /** Why the fields cannot be saved, or null; the agents service's rules, naming the tool's `body` field. */
 export function agentFieldsError(fields) {
@@ -18,7 +21,7 @@ export function agentFieldsError(fields) {
   return error === null ? null : error.replace(/^instructions\b/, 'instructions (body)')
 }
 
-/** The file as the agents service writes it (frontmatter extras of the current file are not shown). */
+/** The definition as the agents export writes it (frontmatter extras are not shown). */
 const fileText = a => (a === null ? '' : ['---', `name: ${a.name}`, `description: ${JSON.stringify(a.description)}`, '---', '', a.body, ''].join('\n'))
 const fileOf = name => `.agent/agents/${name}.md`
 
@@ -37,41 +40,48 @@ const DEFAULT = Object.freeze({ kind: 'default' })
 export async function agentProposal({ agents, projectId, input, validSelection, masterModel }) {
   const kind = input?.kind
   if (!AGENT_KINDS.includes(kind)) throw fail('proposal-invalid', `Unknown agent proposal kind ${String(kind)}; use ${AGENT_KINDS.join(', ')}.`)
-  const list = await agents.list(projectId)
-  const find = name => list.find(a => a.name === name) ?? null
+  const directory = await agents.directory(projectId)
+  const baseAgentVersion = directory.version
+  // Stored definitions only: an invalid file on disk is not an agent of the board.
+  const find = name => directory.agents.find(a => a.name === name && a.status !== 'invalid') ?? null
 
   if (kind === 'agent-upsert') {
     const next = { name: typeof input.name === 'string' ? input.name.trim() : input.name, description: typeof input.description === 'string' ? input.description.trim() : input.description, body: typeof input.body === 'string' ? normalizeBody(input.body) : input.body }
     const invalid = agentFieldsError(next)
     if (invalid !== null) throw fail('proposal-invalid', `Agent ${String(input.name)}: ${invalid}.`)
     const current = find(next.name)
-    if (current !== null && typeof current.hash !== 'string') throw fail('proposal-invalid', `${fileOf(next.name)} cannot be read by the board (${current.error}); edit it by hand.`)
-    if (current !== null && current.error === null && current.description === next.description && current.body === next.body) {
-      throw fail('proposal-invalid', `The change changes nothing in ${fileOf(next.name)}.`)
+    if (current !== null && current.description === next.description && current.body === next.body) {
+      throw fail('proposal-invalid', `The change changes nothing in agent ${next.name}.`)
     }
+    const broken = directory.invalid?.find(file => file.name === next.name)
     return {
-      kind, payload: { ...next, hash: current?.hash ?? null }, summary: `${current ? 'Edit' : 'Create'} agent ${next.name}`,
+      kind, payload: { ...next, create: current === null, baseAgentVersion }, summary: `${current ? 'Edit' : 'Create'} agent ${next.name}`,
       diff: lineDiff(fileText(current), fileText(next), fileOf(next.name)),
-      warnings: current?.error ? [`The current file is invalid (${current.error}); Confirm replaces it.`] : [],
+      warnings: broken ? [`${fileOf(next.name)} on disk is invalid (${broken.error}); exporting will need force to replace it.`] : [],
     }
   }
 
   if (kind === 'agent-remove') {
     const current = typeof input.name === 'string' ? find(input.name) : null
     if (current === null) throw fail('proposal-invalid', `Unknown agent ${String(input.name)}.`)
-    if (typeof current.hash !== 'string') throw fail('proposal-invalid', `${fileOf(current.name)} cannot be read by the board (${current.error}); remove it by hand.`)
     return {
-      kind, payload: { name: current.name, hash: current.hash }, summary: `Remove agent ${current.name}`,
+      kind, payload: { name: current.name, baseAgentVersion }, summary: `Remove agent ${current.name}`,
       diff: lineDiff(fileText(current), '', fileOf(current.name)),
-      warnings: current.model ? [`Its model mapping (${selectionLabel(current.model)}) is removed too.`] : [],
+      warnings: [
+        ...(current.model ? [`Its model mapping (${selectionLabel(current.model)}) is removed too.`] : []),
+        `An exported ${fileOf(current.name)} stays on disk; delete it by hand if the CLIs should stop seeing it.`,
+      ],
     }
   }
 
   const agent = input.agent
   const isMaster = agent === 'master'
   const current = isMaster ? null : typeof agent === 'string' ? find(agent) : null
-  if (!isMaster && current === null) throw fail('proposal-invalid', `Unknown agent ${String(agent)}; use a name from master_list_agents or "master".`)
-  if (!isMaster && current.error) throw fail('proposal-invalid', `${fileOf(current.name)} is invalid (${current.error}); fix the file before mapping a model.`)
+  if (!isMaster && current === null) {
+    const broken = typeof agent === 'string' ? directory.invalid?.find(file => file.name === agent) : undefined
+    if (broken) throw fail('proposal-invalid', `${fileOf(broken.name)} is invalid (${broken.error}); fix the file and import it before mapping a model.`)
+    throw fail('proposal-invalid', `Unknown agent ${String(agent)}; use a name from master_list_agents or "master".`)
+  }
   let selection
   try {
     selection = input.selection === null ? (isMaster ? DEFAULT : null) : await validSelection(projectId, input.selection)
@@ -91,7 +101,8 @@ export async function agentProposal({ agents, projectId, input, validSelection, 
 
 /**
  * Appliers keyed by kind for createApplier. They run on the project's write
- * slot: `writeMasterModel` must not call `port.serialize`.
+ * slot: they call only the agents port's unlocked methods, and
+ * `writeMasterModel` must not call `port.serialize`.
  * @param {{ agents: () => object, writeMasterModel: Function, masterModel: Function }} deps `agents` resolves the port at call time
  */
 export function agentAppliers({ agents, writeMasterModel, masterModel }) {
@@ -113,13 +124,17 @@ export function agentAppliers({ agents, writeMasterModel, masterModel }) {
   const modelGone = error => (STALE_CODES.has(error?.code) ? STALE_FILE : `The model is unavailable now: ${error.message}`)
   return {
     'agent-upsert': (projectId, proposal, { stale }) => {
-      const { name, description, body, hash } = JSON.parse(proposal.payload)
+      const { name, description, body, create, baseAgentVersion } = JSON.parse(proposal.payload)
+      if (!Number.isInteger(baseAgentVersion)) return stale(LEGACY)
       const port = agents()
-      return guarded(() => (hash === null ? port.create(projectId, { name, description, body }) : port.update(projectId, name, { description, body, hash })), stale)
+      return guarded(() => (create
+        ? port.createUnlocked(projectId, { name, description, body, baseVersion: baseAgentVersion })
+        : port.updateUnlocked(projectId, name, { description, body, baseVersion: baseAgentVersion })), stale)
     },
     'agent-remove': (projectId, proposal, { stale }) => {
-      const { name, hash } = JSON.parse(proposal.payload)
-      return guarded(() => agents().remove(projectId, name, { hash }), stale)
+      const { name, baseAgentVersion } = JSON.parse(proposal.payload)
+      if (!Number.isInteger(baseAgentVersion)) return stale(LEGACY)
+      return guarded(() => agents().removeUnlocked(projectId, name, { baseVersion: baseAgentVersion }), stale)
     },
     'model-map': async (projectId, proposal, { stale }) => {
       const { agent, selection, from } = JSON.parse(proposal.payload)
@@ -129,10 +144,10 @@ export function agentAppliers({ agents, writeMasterModel, masterModel }) {
         return guarded(() => writeMasterModel(projectId, selection), stale, modelGone)
       }
       const port = agents()
-      const current = (await port.list(projectId)).find(a => a.name === agent) ?? null
-      if (current === null || current.error) return stale(STALE_FILE)
+      const current = (await port.directory(projectId)).agents.find(a => a.name === agent && a.status !== 'invalid') ?? null
+      if (current === null) return stale(STALE_FILE)
       if (!sameSelection(current.model ?? null, from)) return stale(changed)
-      return guarded(() => port.setModel(projectId, agent, { selection }), stale, modelGone)
+      return guarded(() => port.setModelUnlocked(projectId, agent, { selection }), stale, modelGone)
     },
   }
 }

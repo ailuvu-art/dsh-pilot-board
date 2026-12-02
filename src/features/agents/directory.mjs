@@ -9,14 +9,16 @@
  *
  * @typedef {{ name: string, description: string, body: string, extra: string[], hash: string|null, error: string|null }} AgentFile
  */
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
 import { BODY_MAX_BYTES, DESCRIPTION_MAX, NAME_MAX, fieldsError, nameError, normalizeBody } from '../../core/agent-fields.mjs'
+import { atomicWrite } from '../../core/atomic-write.mjs'
 import { fail } from './errors.mjs'
+import { EXTRA_LINE_MAX, EXTRA_LINES_MAX } from './schema.mjs'
 
-export { BODY_MAX_BYTES, DESCRIPTION_MAX, NAME_MAX, fieldsError, nameError, normalizeBody }
+export { BODY_MAX_BYTES, DESCRIPTION_MAX, NAME_MAX, atomicWrite, fieldsError, nameError, normalizeBody }
 export const AGENTS_DIR = Object.freeze(['.agent', 'agents'])
 /** A file larger than this is listed as invalid without being parsed. */
 export const FILE_MAX_BYTES = 64 * 1024
@@ -111,6 +113,9 @@ export function parseAgentFile(fileName, text) {
   for (const key of ['name', 'description']) {
     if (found[key] !== undefined && found[key].value === null) return invalid(`${key} must be a single-line value`, fields)
   }
+  // The stored directory keeps at most this many unmanaged lines (schema.mjs); a file beyond it cannot be imported.
+  if (extra.length > EXTRA_LINES_MAX) return invalid(`more than ${EXTRA_LINES_MAX} other frontmatter lines`, fields)
+  if (extra.some(line => line.length > EXTRA_LINE_MAX)) return invalid(`a frontmatter line is longer than ${EXTRA_LINE_MAX} characters`, fields)
   const name = found.name?.value ?? undefined
   if (name === undefined || name === '') return invalid('name is missing', fields)
   if (name !== expected) return invalid(`name "${name}" does not match the file name "${expected}.md"`, fields)
@@ -160,18 +165,6 @@ export async function readRegular(file, maxBytes = FILE_MAX_BYTES) {
   const info = await lstatOrNull(file)
   if (info === null || !info.isFile() || info.size > maxBytes) return null
   return fs.readFile(file, 'utf8')
-}
-
-/** Write through a temporary file in the same directory, then rename over the target. */
-export async function atomicWrite(dir, fileName, text) {
-  const temp = path.join(dir, `.${fileName}.${randomBytes(6).toString('hex')}.tmp`)
-  await fs.writeFile(temp, text, { flag: 'wx' })
-  try {
-    await fs.rename(temp, path.join(dir, fileName))
-  } catch (error) {
-    await fs.rm(temp, { force: true })
-    throw error
-  }
 }
 
 /** One directory entry as an AgentFile; null when the entry does not exist. */

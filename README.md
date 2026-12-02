@@ -83,7 +83,7 @@ Start never deletes anything: if the branch or path already exists it stops with
 
 ## Project agents
 
-Project agents live in `.agent/agents/<name>.md` of the project's **main working tree** (not a task worktree): YAML frontmatter with `name` (equal to the file name, `a-z`, `0-9` and single `-`, at most 64 characters) and `description` (the agent's purpose, one line, at most 1024 characters); the Markdown body is the agent's instructions (at most 16 KB). This is Claude Code's subagent format.
+The board stores project agents per project in DSH storage (M12.4), so edits take effect at once in every open board without a repository change. **Export to .agent/agents** writes them to `.agent/agents/<name>.md` of the project's **main working tree** (not a task worktree), where Codex and Claude Code find them; **Import from .agent/agents** reads that folder back. A file has YAML frontmatter with `name` (equal to the file name, `a-z`, `0-9` and single `-`, at most 64 characters) and `description` (the agent's purpose, one line, at most 1024 characters); the Markdown body is the agent's instructions (at most 16 KB). This is Claude Code's subagent format.
 
 ```markdown
 ---
@@ -93,7 +93,7 @@ description: Reviews a diff for bugs and missing tests. Never edits code.
 You are a code reviewer. …
 ```
 
-In the left-sidebar **Roadmap Board**, choose a project and select **Subagent configuration** next to **Reload**. Close the panel (or press Escape) to return to the board. The right-sidebar **Roadmap** tab still offers the collapsible **Project agents** section. Both entry points list agents and let you create, edit, and remove them. The name is fixed after creation; other frontmatter fields are kept on save. An invalid file is listed with its error and is never rewritten unless a human saves a fix. A save or remove carries the hash of the file the form showed: if the file changed on disk meanwhile, it is refused with `agent-conflict` and the form shows the current file. The board never commits.
+In the left-sidebar **Roadmap Board**, choose a project and select **Subagent configuration** next to **Reload**. Close the panel (or press Escape) to return to the board. The right-sidebar **Roadmap** tab still offers the collapsible **Project agents** section. Both entry points list agents and let you create, edit, and remove them. The name is fixed after creation; other frontmatter fields are kept. A save or remove carries the version of the agents the form showed: if they changed meanwhile (another tab, the Master), it is refused with `agent-conflict` and the form shows the current agents. Export never overwrites a file edited outside the board unless you choose **Overwrite and export**, and never deletes a file; an invalid file is listed with its error and must be fixed on disk before an import. The board never commits. See [docs/features/roadmap-store.md](docs/features/roadmap-store.md) §7.3.
 
 Use the **Model** dropdown on each valid agent to choose from DSH’s live model catalog (including advertised reasoning efforts) or **DSH default**, which follows DSH’s configured default. The board stores the mapping in `dsh_roadmap_board_agents_v1`, not in the repository. New agents start unassigned. An unassigned agent or one whose mapping no longer resolves cannot be delegated to; the board shows why an existing mapping is unavailable.
 

@@ -2610,8 +2610,8 @@ test('no tree renders without activity, and a malformed tree degrades to what is
 /* ── project agents (spec 2026-11-28-agent-directory §3) ─────────────────── */
 
 const AGENT_ROWS = [
-  { name: 'reviewer', description: 'Reviews diffs.', body: 'x', hash: 'h1', error: null, model: null, status: 'not-assigned' },
-  { name: 'bad-file', description: '', body: '', hash: 'h2', error: 'name is missing', model: null, status: 'invalid' },
+  { name: 'reviewer', description: 'Reviews diffs.', body: 'x', extra: [], fileHash: null, version: 1, error: null, model: null, status: 'not-assigned' },
+  { name: 'bad-file', description: '', body: '', extra: [], fileHash: null, version: 1, error: 'name is missing', model: null, status: 'invalid' },
 ]
 
 test('the agents section is collapsed by default and lists agents with their status when open', () => {
@@ -2624,16 +2624,17 @@ test('the agents section is collapsed by default and lists agents with their sta
   assert.match(open, /reviewer/)
   assert.match(open, /Reviews diffs\./)
   assert.match(open, /no model — cannot be delegated to/)
-  assert.match(open, /Invalid file: name is missing/)
+  assert.match(open, /Invalid file in \.agent\/agents, not imported: name is missing/)
+  assert.match(open, /Export to \.agent\/agents/)
 })
 
 test('the agent form locks the name of an existing agent', () => {
   const t = hooks.t
-  const form = face.testHooks().agentForm({ draft: { name: 'reviewer', description: 'Reviews.', body: 'x', hash: 'h1' }, busy: false, t, onCancel() {}, onSave() {} })
+  const form = face.testHooks().agentForm({ draft: { name: 'reviewer', description: 'Reviews.', body: 'x', isNew: false }, busy: false, t, onCancel() {}, onSave() {} })
   const name = walk(form).find(node => node.type === 'input' && node.props.name === 'name')
   assert.equal(name.props.disabled, true)
   assert.match(textOf(form), /Edit reviewer/)
-  const blank = face.testHooks().agentForm({ draft: { name: '', description: '', body: '', hash: null }, busy: false, t, onCancel() {}, onSave() {} })
+  const blank = face.testHooks().agentForm({ draft: { name: '', description: '', body: '', isNew: true }, busy: false, t, onCancel() {}, onSave() {} })
   assert.equal(walk(blank).find(node => node.type === 'input' && node.props.name === 'name').props.disabled, false)
 })
 
@@ -2646,14 +2647,18 @@ test('agent requests use the documented routes and bodies', async () => {
   try {
     const r = face.testHooks().agentRequests
     await r.list('p 1')
-    await r.save('p 1', { name: 'qa', description: 'd', body: 'b', hash: null })
-    await r.save('p 1', { name: 'qa', description: 'd', body: 'b', hash: 'h' })
-    await r.remove('p 1', 'qa', 'h')
+    await r.save('p 1', { name: 'qa', description: 'd', body: 'b', isNew: true }, 0)
+    await r.save('p 1', { name: 'qa', description: 'd', body: 'b', isNew: false }, 1)
+    await r.remove('p 1', 'qa', 2)
+    await r.sync('p 1', 'import', { baseVersion: 3, mode: 'merge' })
+    await r.sync('p 1', 'export', { force: true })
     assert.deepEqual(requests.map(entry => [entry.method, entry.url, entry.body === undefined ? null : JSON.parse(entry.body)]), [
       ['GET', '/api/roadmap-board/projects/p%201/agents', null],
-      ['POST', '/api/roadmap-board/projects/p%201/agents', { name: 'qa', description: 'd', body: 'b' }],
-      ['PUT', '/api/roadmap-board/projects/p%201/agents/qa', { description: 'd', body: 'b', hash: 'h' }],
-      ['POST', '/api/roadmap-board/projects/p%201/agents/qa/remove', { hash: 'h' }],
+      ['POST', '/api/roadmap-board/projects/p%201/agents', { name: 'qa', description: 'd', body: 'b', baseVersion: 0 }],
+      ['PUT', '/api/roadmap-board/projects/p%201/agents/qa', { description: 'd', body: 'b', baseVersion: 1 }],
+      ['POST', '/api/roadmap-board/projects/p%201/agents/qa/remove', { baseVersion: 2 }],
+      ['POST', '/api/roadmap-board/projects/p%201/agents/import', { baseVersion: 3, mode: 'merge' }],
+      ['POST', '/api/roadmap-board/projects/p%201/agents/export', { force: true }],
     ])
   } finally {
     globalThis.fetch = defaultFetch
@@ -2666,7 +2671,7 @@ test('a failed request keeps the Host payload, so a conflict can show the curren
     json: async () => ({ code: 'agent-conflict', message: 'changed', agent: { name: 'qa', description: 'Now.', body: 'b', hash: 'h2' } }),
   })
   try {
-    await assert.rejects(face.testHooks().agentRequests.save('p1', { name: 'qa', description: 'd', body: 'b', hash: 'h' }),
+    await assert.rejects(face.testHooks().agentRequests.save('p1', { name: 'qa', description: 'd', body: 'b', isNew: false }, 1),
       error => error.code === 'agent-conflict' && error.details.agent.hash === 'h2')
   } finally {
     globalThis.fetch = defaultFetch
@@ -2692,24 +2697,24 @@ function expandTree(node, out = []) {
   return out
 }
 
-test('a remove refused with agent-conflict reloads the list, so the next try uses the current file', async () => {
+test('a remove refused with agent-conflict shows the current agents and reloads, so the next try uses the current version', async () => {
   const t = hooks.t
   const harness = hookHarness()
   const calls = []
-  const fresh = { ...AGENT_ROWS[0], description: 'Edited outside.', hash: 'h9' }
+  const fresh = { ...AGENT_ROWS[0], description: 'Edited outside.', version: 2 }
   globalThis.fetch = async (url, init = {}) => {
     calls.push(`${init.method ?? 'GET'} ${url}`)
     if (init.method === 'POST') {
-      return { ok: false, status: 409, statusText: 'Conflict', json: async () => ({ code: 'agent-conflict', message: 'changed', agent: fresh }) }
+      return { ok: false, status: 409, statusText: 'Conflict', json: async () => ({ code: 'agent-conflict', message: 'changed', version: 2, agents: [fresh] }) }
     }
-    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ agents: [fresh] }) }
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ version: 2, agents: [fresh], invalid: [], syncStatus: 'unsynced' }) }
   }
   try {
     const props = { projectId: 'p1', t, initial: { open: true, agents: [AGENT_ROWS[0]] } }
     const render = () => harness.render(() => expandTree(face.testHooks().agentsPanel(props)))
     const button = (tree, label) => tree.find(node => node.type === 'button' && textOf(node) === label)
     button(render(), 'Remove').props.onClick()
-    button(render(), 'Remove the file').props.onClick()
+    button(render(), 'Remove the agent').props.onClick()
     for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve))
     assert.deepEqual(calls, ['POST /api/roadmap-board/projects/p1/agents/reviewer/remove', 'GET /api/roadmap-board/projects/p1/agents', 'GET /api/roadmap-board/projects/p1/models'])
     const text = textOf(render())

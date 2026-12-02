@@ -1,4 +1,8 @@
-/** Project agents in `.agent/agents` and their model mappings (SPEC §10.7). */
+/**
+ * Project agents and their model mappings (SPEC §10.7). Definitions are stored
+ * per project (M12.4, docs/features/roadmap-store.md §7.3); `.agent/agents` is
+ * synced explicitly by import and export.
+ */
 
 import { fail } from './errors.mjs'
 import { required } from '../../core/http.mjs'
@@ -20,10 +24,18 @@ export function routes(router, deps) {
     send(200, await service.applyLinks(projectId))
   })
 
-  router.get('/projects/:projectId/agents', async ({ params, send }) => send(200, { agents: await agents().list(params.projectId) }))
+  router.get('/projects/:projectId/agents', async ({ params, send }) => send(200, await agents().directory(params.projectId)))
   router.post('/projects/:projectId/agents', async ({ params, body, send }) => {
     const service = agents()
     send(201, { agent: await service.create(params.projectId, await body()) })
+  })
+  router.post('/projects/:projectId/agents/import', async ({ params, body, send }) => {
+    const service = agents()
+    send(200, await service.importFiles(params.projectId, await body()))
+  })
+  router.post('/projects/:projectId/agents/export', async ({ params, body, send }) => {
+    const service = agents()
+    send(200, await service.exportFiles(params.projectId, await body()))
   })
   router.put('/projects/:projectId/agents/:name', async ({ params, body, send }) => {
     const service = agents()
