@@ -282,8 +282,10 @@ Task status and claims are **derived** by folding `events` in order; the fold is
 ```ts
 interface BoardView {              // the one payload for REST and SSE
   v: 1
-  project: { projectId, repoName, baseBranch, roadmapPath, baseCommit: string | null,
-             verifyCommand: string }   // check run before a merge; '' = none
+  project: { projectId, repoName, baseBranch, roadmapPath, baseCommit: string | null,   // null in db mode
+             verifyCommand: string,     // check run before a merge; '' = none
+             roadmapSource: 'git' | 'db', roadmapVersion: number | null,   // stored document version in db mode (0 when none), null in git mode
+             configVersion: number }    // +1 on every settings/source write (docs/features/roadmap-store.md)
   title: string | null
   errors: { code: string; message: string; line?: number }[]
   milestones: { id; title; description; progress: { done: number; total: number };
@@ -332,7 +334,7 @@ Base path `/api/roadmap-board`. The route registers with `auth: 'required'`, and
 | POST | `/reload` | `{ projectId }` | `BoardView` |
 | POST | `/tasks/:taskId/approve` | `{ projectId, merge?, confirmation? }` | `BoardView`; 202 + `BoardView` for a confirmed own-branch approval (§10.6); `merge: false` (boolean) approves without merging |
 | POST | `/tasks/:taskId/merge` | `{ projectId, confirmation }` | 202 + `BoardView` (§10.6) |
-| PUT | `/projects/:projectId/settings` | `{ baseBranch?, roadmapPath?, verifyCommand? }` | `BoardView` |
+| PUT | `/projects/:projectId/settings` | `{ baseBranch?, roadmapPath?, verifyCommand?, baseConfigVersion? }` | `BoardView` (stale `baseConfigVersion` → `409 config-version-conflict`) |
 | POST | `/tasks/:taskId/feedback` | `{ projectId, text }` | `BoardView` |
 | POST | `/tasks/:taskId/release` | `{ projectId, reason? }` | `BoardView` |
 | POST | `/tasks/:taskId/reopen` | `{ projectId }` | `BoardView` |

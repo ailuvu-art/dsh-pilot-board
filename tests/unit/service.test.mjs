@@ -185,6 +185,9 @@ test('refresh derives the view from parser + fold: title, milestones, progress, 
     roadmapPath: 'ROADMAP.md',
     baseCommit: 'c0ffee0000000000000000000000000000000001',
     verifyCommand: '',
+    roadmapSource: 'git',
+    roadmapVersion: null,
+    configVersion: 1,
   })
   assert.equal(view.integrating, null)
   assert.deepEqual(view.errors, [])

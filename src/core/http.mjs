@@ -103,6 +103,8 @@ export function createRouter() {
     post: (path, handler) => add('POST', path, handler),
     /** @param {string} path @param {RouteHandler} handler */
     put: (path, handler) => add('PUT', path, handler),
+    /** @param {string} path @param {RouteHandler} handler */
+    delete: (path, handler) => add('DELETE', path, handler),
     /**
      * Find the route of a request.
      * @param {string} method @param {string} rest

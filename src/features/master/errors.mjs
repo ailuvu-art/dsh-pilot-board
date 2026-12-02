@@ -6,7 +6,6 @@ export const fail = defineErrors({
   'proposal-stale': 409,
   'proposal-closed': 409,
   'unknown-proposal': 404,
-  'base-busy': 409,
   'session-not-supervisable': 403,
   'invalid-master-message': 400,
   'master-unavailable': 503,

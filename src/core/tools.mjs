@@ -29,8 +29,13 @@ export function renderStatus(result) {
   const { view } = result
   const lines = []
   const missing = view.errors.find((error) => error.code === 'roadmap-missing')
-  lines.push(`Roadmap: ${view.title ?? '(untitled)'} — ${view.project.repoName} · branch ${view.project.baseBranch} · ${view.project.roadmapPath}`)
-  lines.push(`Base commit: ${view.project.baseCommit ?? 'none (branch or file missing)'}`)
+  if (view.project.roadmapSource === 'db') {
+    lines.push(`Roadmap: ${view.title ?? '(untitled)'} — ${view.project.repoName} · database (v${view.project.roadmapVersion ?? 0})`)
+    lines.push(`Source: database, version ${view.project.roadmapVersion ?? 0}`)
+  } else {
+    lines.push(`Roadmap: ${view.title ?? '(untitled)'} — ${view.project.repoName} · branch ${view.project.baseBranch} · ${view.project.roadmapPath}`)
+    lines.push(`Base commit: ${view.project.baseCommit ?? 'none (branch or file missing)'}`)
+  }
   if (missing !== undefined) {
     lines.push('')
     lines.push(`${missing.code}: ${missing.message}`)

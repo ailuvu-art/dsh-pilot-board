@@ -46,7 +46,7 @@ flowchart TD
 
 ## The kernel (`src/core/`)
 
-- `service.mjs` owns projects, the ledger fold, views, the project write chain, and the task lifecycle (claim, note, submit, block, approve, feedback, release, reopen, integration state). It exposes a frozen **`Kernel`** port to features: `requireRecord`, `serialize`, `readRoadmap`, `viewOf`, `publish`, `republishShown`, `projectForCwd`, `ownTaskOf`, `findTask`, `refresh`, `table`, `config`, `now`, `logger`.
+- `service.mjs` owns projects, the ledger fold, views, the project write chain, and the task lifecycle (claim, note, submit, block, approve, feedback, release, reopen, integration state). It exposes a frozen **`Kernel`** port to features: `requireRecord`, `serialize`, `readRoadmap`, `viewOf`, `publish`, `republishShown`, `projectForCwd`, `ownTaskOf`, `findTask`, `refresh`, `table`, `config`, `now`, `logger`, and (M12.2) `readRoadmapDoc`, `writeRoadmapDoc`, `assertNotIntegrating`, `assertConfigVersion`, `setWatchEnabled`, `bumpAgentsRevision`, `feedbackReservations`. View derivation lives in `view.mjs`; the pure roadmap document model in `roadmap-doc.mjs`, `roadmap-text.mjs` and `roadmap-markdown.mjs`.
 - Features **write only inside `kernel.serialize(projectId, …)`**, so a project's writes stay ordered.
 - `http.mjs` is the router plus request helpers (`readBody`, `requiredString`, `optionalString`, `requiredQuery`, `required`, `BOARD_ACTOR`). `routes.mjs` holds the core routes. `sse.mjs` holds the live stream.
 - `tool-kit.mjs` is the shared tool wrapper (`run`, `requireString`, `output`, `clampText`, `renderError`). `tools.mjs` holds the core `roadmap_*` tools.
@@ -120,7 +120,7 @@ No file in `src/`, `client/`, or `index.mjs` may exceed **600 lines**. The legac
 | Area | Today | Target |
 |---|---|---|
 | `index.mjs` host wiring | Builds each feature service by hand | A per-feature `setup(host)` hook in the descriptor |
-| `src/core/service.mjs` (1,366 lines) | Integration consent and the human ops still live in the kernel | Move integration state into `features/integration` behind a kernel hook |
+| `src/core/service.mjs` (1,225 lines; view derivation moved to `view.mjs` in M12.2) | Integration consent and the human ops still live in the kernel | Move integration state into `features/integration` behind a kernel hook |
 | Client components | `600-components.js`, `630-task-chat.js`, and `610-milestone-feedback-ui.js` are large | UI slot registry (card actions, panels) so features register UI the way they register routes |
 | Big test files | `tests/unit/client.test.mjs`, `tests/host/api.test.mjs` | One test file per feature |
 | SPEC / CONTRACTS | One file each | Existing sections moved into `docs/features/<id>.md` over time |

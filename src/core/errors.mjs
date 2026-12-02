@@ -45,6 +45,11 @@ export const STATUS_BY_CODE = Object.freeze({
   'integration-confirmation-required': 409,
   'not-integrable': 409,
   'integration-unavailable': 503,
+  // Stored roadmaps (M12.2): the lazy domain, settings versions, and codes several features throw.
+  'roadmap-store-unavailable': 503,
+  'config-version-conflict': 409,
+  'unknown-milestone': 404,
+  'base-busy': 409,
 })
 
 /** @param {keyof typeof STATUS_BY_CODE} code @param {string} message @param {Record<string, unknown>} [details] */
