@@ -104,6 +104,8 @@
         feedbackInboxComponent: (props) => FeedbackInbox(props),
         compactRoadmap: CompactRoadmap,
         /** M12.3 stored roadmap: request builder, conflict diff, reorder, panel, tool. */
+        /** M13.2 blank-board onboarding: the blank rule, the hook, the card and the per-page claims. */
+        onboarding: { blankBoard, useOnboarding, blankCard: BlankBoard, claimed: ONBOARDING_CLAIMED, key: ONBOARDING_KEY },
         roadmapStore: { roadmapEditRequest, roadmapConflictChanges, roadmapTarget, movedIds, parseDepends, panel: RoadmapStorePanel, form: RoadmapForm, tool: RoadmapStoreTool, path: roadmapStorePath },
         /** M5.1 QA reports: the controller, the task filter and the views. */
         qaReportStore: createQaReportStore,
@@ -215,6 +217,7 @@
           FEEDBACK_DRAFTS.clear()
           OPEN_INBOXES.clear()
           LIVE_INBOXES.clear()
+          ONBOARDING_CLAIMED.clear()
         },
         /** What the transport does after a browser "online" event. */
         recover: () => recoverAll(),

@@ -506,6 +506,7 @@
         ? `${activeQaTask.status}:${activeQaTask.lastSummary ?? ''}:${updatedAtOf(activeQaTask) ?? ''}`
         : ''
       const qaReports = useTaskQaReports(viewProject, activeQaTask?.id ?? null, qaRefreshKey)
+      const onboarding = useOnboarding({ store, projectId, view, chatId, openChat, compact })
       // The picker follows the projects the Host knows.
       useEffect(() => {
         if (projectId !== null) onRefreshProjects?.()
@@ -657,7 +658,7 @@
           'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
           onClick: () => setAgentsProjectId(projectId),
         }, h(Glyph, { name: 'agents', size: 16 })),
-        compact ? null : h(RoadmapStoreTool, { key: 'roadmap-store', store, projectId, view, t }),
+        compact ? null : h(RoadmapStoreTool, { key: 'roadmap-store', store, projectId, view, t, openRequest: onboarding.editorRequest }),
         h('button', { type: 'button', className: `rb-btn rb-kb-tool${masterOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
           'aria-label': t('master.open'), title: t('master.open'), 'aria-pressed': masterOpen, onClick: () => openChat(MASTER_CHAT) }, h(Glyph, { name: 'chat', size: 16 })),
         compact ? h('button', {
@@ -725,7 +726,7 @@
         state.streamError === null ? null : h('p', { className: 'rb-notice rb-kb-notice', role: 'status' },
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
-        h(ErrorsBlock, { errors: view.errors, t }),
+        h(ErrorsBlock, { errors: onboarding.errors, t }),
         !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
           KANBAN_COLUMNS.map(id => {
             const name = t(`kanban.column.${id}`)
@@ -736,7 +737,7 @@
             }, h(Glyph, { name: COLUMN_GLYPH[id], size: 12 }), h('span', null, name), h('span', { className: 'rb-kb-count' }, count))
           })),
         model.chips.length + model.total === 0
-          ? h('p', { className: 'rb-notice rb-kb-notice' }, t('milestones.empty'))
+          ? h(BlankBoard, { ...onboarding, t })
           : noResults
             ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
             : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {

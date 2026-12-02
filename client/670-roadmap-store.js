@@ -131,7 +131,7 @@
      * The roadmap panel: source badge and switch (with the rollback
      * confirmation), import and export, and — in db mode — the editor.
      */
-    function RoadmapStorePanel({ store, projectId, view, t }) {
+    function RoadmapStorePanel({ store, projectId, view, t, initialForm = null }) {
       const project = view?.project ?? {}
       const db = project.roadmapSource === 'db'
       const [doc, setDoc] = useState(null)
@@ -153,6 +153,11 @@
         })
         return () => { cancelled = true }
       }, [projectId, db, project.roadmapVersion])
+      // Opened by a quick action (the blank board's Add a milestone): start in that form.
+      // Mount-only on purpose: the dialog remounts this panel on every open.
+      useEffect(() => {
+        if (db && initialForm !== null) openForm(initialForm)
+      }, [])
 
       const run = (call, done) => {
         if (busy) return Promise.resolve()
@@ -290,16 +295,23 @@
      * Toolbar button + modal dialog for the roadmap source and editor. Escape
      * inside a form closes that form; elsewhere it closes the dialog.
      */
-    function RoadmapStoreTool({ store, projectId, view, t }) {
+    function RoadmapStoreTool({ store, projectId, view, t, openRequest = null }) {
       const [openFor, setOpenFor] = useState(null)
+      const [initialForm, setInitialForm] = useState(null)
       const buttonRef = useRef(null)
       const open = projectId !== null && openFor === projectId
+      // Each new request (`{ nonce, form }`) opens the dialog on that form.
+      useEffect(() => {
+        if (openRequest === null || projectId === null) return
+        setInitialForm(openRequest.form ?? null)
+        setOpenFor(projectId)
+      }, [openRequest?.nonce])
       const bind = useCallback((dialog) => { if (dialog !== null && !dialog.open) dialog.showModal?.() }, [])
       const label = view?.project?.roadmapSource === 'db' ? t('roadmapStore.openDb', { version: view.project.roadmapVersion ?? 0 }) : t('roadmapStore.open')
       return [
         h('button', {
           key: 'rs-button', type: 'button', ref: buttonRef, className: `rb-btn rb-kb-tool${open ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null || view === null,
-          'aria-label': label, title: label, 'aria-haspopup': 'dialog', 'data-roadmap-store-open': '', onClick: () => setOpenFor(projectId),
+          'aria-label': label, title: label, 'aria-haspopup': 'dialog', 'data-roadmap-store-open': '', onClick: () => { setInitialForm(null); setOpenFor(projectId) },
         }, h(Glyph, { name: 'doc', size: 16 })),
         !open ? null : h('dialog', {
           key: `rs:${projectId}`, ref: bind, className: 'rb-kb-agents-dialog rb-rs-dialog', 'aria-labelledby': 'rb-rs-title',
@@ -311,6 +323,6 @@
           h('span', { className: 'rb-grow' }),
           h('button', { type: 'button', className: 'rb-btn rb-btn-icon', 'aria-label': t('roadmapStore.close'), title: t('roadmapStore.close'), onClick: () => setOpenFor(null) },
             h(Glyph, { name: 'x', size: 14 }))),
-        h('div', { className: 'rb-kb-drawerbody' }, h(RoadmapStorePanel, { store, projectId, view, t }))),
+        h('div', { className: 'rb-kb-drawerbody' }, h(RoadmapStorePanel, { store, projectId, view, t, initialForm }))),
       ]
     }
