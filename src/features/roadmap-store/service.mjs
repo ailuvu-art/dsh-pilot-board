@@ -15,6 +15,7 @@ import { RoadmapError } from '../../core/errors.mjs'
 import { commitFileToBase as commitFileToBaseDefault } from '../../core/git-commit.mjs'
 import * as gitModule from '../../core/git.mjs'
 import { fold } from '../../core/ledger.mjs'
+import { normalizeFreeText } from '../../core/roadmap-text.mjs'
 import {
   addMilestoneDoc, addTaskDoc, emptyRoadmapDoc, removeMilestoneDoc, removeTaskDoc, reorderMilestones, reorderTasks,
   updateMilestoneDoc, updateTaskDoc,
@@ -116,11 +117,11 @@ export function extendService(kernel, deps = {}) {
 
   /** `<main worktree>/<roadmapPath>`, refusing an escaping path or a symlink on the way. */
   async function exportTarget(record) {
-    const root = git.mainWorktreeRoot?.(record.commonDir) ?? gitModule.mainWorktreeRoot(record.commonDir)
+    const root = (typeof git.mainWorktreeRoot === 'function' ? git : gitModule).mainWorktreeRoot(record.commonDir)
     if (root === null) throw fail('no-working-tree', 'The project has no main working tree to write into.')
     const target = path.resolve(root, record.roadmapPath)
     const relative = path.relative(root, target)
-    if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
+    if (relative === '' || relative.split(path.sep)[0] === '..' || path.isAbsolute(relative)) {
       throw fail('roadmap-invalid', `${record.roadmapPath} is outside the working tree.`)
     }
     let walked = root
@@ -138,6 +139,7 @@ export function extendService(kernel, deps = {}) {
     const text = renderRoadmapMarkdown(doc)
     const { root, target } = await exportTarget(record)
     let commit = null
+    let warnings = []
     if (commitToBase) {
       const expected = await git.baseHead(record.commonDir, record.baseBranch, gitOptions)
       const result = await commitFileToBase(root, {
@@ -146,11 +148,12 @@ export function extendService(kernel, deps = {}) {
       }, gitOptions)
       if (!result.ok) throw fail('base-busy', `Cannot commit to ${record.baseBranch}: ${result.reason}.`)
       commit = result.commit
+      warnings = result.warnings ?? []
     } else {
       await fs.mkdir(path.dirname(target), { recursive: true })
       await atomicWriteFile(target, text)
     }
-    return { path: target, bytes: Buffer.byteLength(text, 'utf8'), commit }
+    return { path: target, bytes: Buffer.byteLength(text, 'utf8'), commit, warnings }
   }
 
   /** Import Markdown into a new document version (both modes). Inside the slot. */
@@ -203,6 +206,7 @@ export function extendService(kernel, deps = {}) {
         kernel.assertNotIntegrating(projectId)
         kernel.assertConfigVersion(record, input.baseConfigVersion)
         let roadmap = current
+        let warnings = []
         if (input.source === 'db') {
           const mode = input.mode ?? (current === null ? 'import' : 'existing')
           if (mode === 'existing') {
@@ -221,11 +225,11 @@ export function extendService(kernel, deps = {}) {
           }
         } else if (input.exportToFile === true || input.commitToBase === true) {
           if (current === null) throw fail('roadmap-empty', 'No database roadmap to export.')
-          await exportToTree(record, current, input.commitToBase === true)
+          warnings = (await exportToTree(record, current, input.commitToBase === true)).warnings
         }
         // Document (or file) first, then the record: a crash between them leaves the source unchanged.
         await setSource(record, input.source)
-        return { ...await publishNow(projectId), roadmap }
+        return { ...await publishNow(projectId), roadmap, ...(warnings.length > 0 ? { warnings } : {}) }
       })
     },
 
@@ -265,7 +269,12 @@ export function extendService(kernel, deps = {}) {
     },
 
     roadmapSetMeta: (projectId, { baseVersion, title, preamble }) => edit(projectId, baseVersion, doc => ({
-      doc: { ...doc, title: title === undefined ? doc.title : title, preamble: preamble === undefined ? doc.preamble : preamble },
+      doc: {
+        ...doc,
+        // Same normalization as every other edit: a form value may end in a newline; a blank title is no title.
+        title: title === undefined ? doc.title : title === null ? null : (title.trim() || null),
+        preamble: preamble === undefined ? doc.preamble : normalizeFreeText(preamble),
+      },
     })),
 
     roadmapAddMilestone: (projectId, { baseVersion, ...input }) => edit(projectId, baseVersion, (doc, { reserved }) => addMilestoneDoc(doc, input, { reserved })),

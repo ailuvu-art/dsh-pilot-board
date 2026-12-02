@@ -324,4 +324,4 @@ export function createIntegrator({ service, config, git = gitModule, check = run
 - Verification owed by a changed rebase persists across retries and checkpoints, independent of the latest attempt outcome.
 - A retry after a partial success (merged and recorded, approve failed) only approves.
 - Tests: `tests/host/integrate.test.mjs`.
-- Storage-domain roadmap, project agents, and config (M12): [docs/features/roadmap-store.md](docs/features/roadmap-store.md).
+- Storage-domain roadmap, project agents, and config (M12): [docs/features/roadmap-store.md](docs/features/roadmap-store.md) (M12.2 Kernel port additions: §1.3; `createRoadmapService` options `roadmaps`, `reservationsOf`, `parseRoadmapDoc`: §1.3, §10).

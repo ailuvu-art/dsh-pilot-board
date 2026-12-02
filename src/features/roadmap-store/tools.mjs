@@ -3,9 +3,25 @@
 /** One milestone section of canonical Markdown: its `## <id>:` heading up to the next `## ` heading. */
 export function milestoneSection(markdown, milestoneId) {
   const lines = markdown.split('\n')
-  const start = lines.findIndex(line => new RegExp(`^## ${milestoneId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`).test(line))
+  // Headings inside a fenced block are content, not structure.
+  /** @type {string|null} */
+  let fence = null
+  const structural = lines.map((line) => {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+    if (fence !== null) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && marker[2].trim() === '') fence = null
+      return false
+    }
+    if (marker) {
+      fence = marker[1]
+      return false
+    }
+    return true
+  })
+  const heading = new RegExp(`^## ${milestoneId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`)
+  const start = lines.findIndex((line, index) => structural[index] && heading.test(line))
   if (start < 0) return null
-  let end = lines.findIndex((line, index) => index > start && /^## /.test(line))
+  let end = lines.findIndex((line, index) => index > start && structural[index] && /^## /.test(line))
   if (end < 0) end = lines.length
   return `${lines.slice(start, end).join('\n').trimEnd()}\n`
 }

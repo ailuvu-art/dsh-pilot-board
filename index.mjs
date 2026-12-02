@@ -89,6 +89,7 @@ export function installHost(ctx, config, domainSpecs) {
       // M12.2: stored roadmap documents (lazy domain) and the feedback rows that reserve task ids.
       roadmaps: store.roadmaps,
       reservationsOf: store.feedback === undefined ? undefined : projectId => store.feedback.list(projectId),
+      parseRoadmapDoc: (await import('./src/domain.mjs')).roadmapDocParser(),
       delegate: delegatePorts,
       sessionParent: (id) => {
         const header = ctx.get('sessions')?.get?.(id)?.header

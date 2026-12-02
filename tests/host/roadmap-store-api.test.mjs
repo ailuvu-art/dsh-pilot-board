@@ -495,3 +495,98 @@ test('cutover compensation: a failed record write leaves git active and the orph
     await service.close()
   }
 })
+
+test('meta edits normalize like every other edit: trailing newline, padded title, blank title', async () => {
+  const repo = await newRepo()
+  const service = newService()
+  const { call, stop } = await serve(service)
+  try {
+    const projectId = await service.projectForCwd(repo)
+    await cutover(call, projectId)
+    const meta = await call('PUT', `/projects/${projectId}/roadmap/meta`, { baseVersion: 1, title: '  New  ', preamble: 'Context.\n\n' })
+    assert.equal(meta.status, 200, JSON.stringify(meta.body))
+    assert.deepEqual([meta.body.roadmap.title, meta.body.roadmap.preamble], ['New', 'Context.'])
+    const blank = await call('PUT', `/projects/${projectId}/roadmap/meta`, { baseVersion: 2, title: '   ' })
+    assert.equal(blank.body.roadmap.title, null)
+  } finally {
+    await stop()
+    await service.close()
+  }
+})
+
+test('a running merge refuses deletes and source switches first (integration-running)', async () => {
+  const repo = await newRepo()
+  const service = newService()
+  const { call, stop } = await serve(service)
+  try {
+    const projectId = await service.projectForCwd(repo)
+    await cutover(call, projectId)
+    await service.claim({ sessionId: 's1', cwd: repo, taskId: 'M1.1' })
+    service.setIntegrating(projectId, { taskId: 'M1.1', step: 'preflight' })
+    const task = await call('DELETE', `/projects/${projectId}/roadmap/tasks/M1.1`, { baseVersion: 1 })
+    assert.deepEqual([task.status, task.body.code], [409, 'integration-running'])
+    const milestone = await call('DELETE', `/projects/${projectId}/roadmap/milestones/M1`, { baseVersion: 1 })
+    assert.deepEqual([milestone.status, milestone.body.code], [409, 'integration-running'])
+    const source = await call('POST', `/projects/${projectId}/roadmap/source`, { source: 'git', baseConfigVersion: 2 })
+    assert.deepEqual([source.status, source.body.code], [409, 'integration-running'])
+    service.setIntegrating(projectId, null)
+    const active = await call('DELETE', `/projects/${projectId}/roadmap/tasks/M1.1`, { baseVersion: 1 })
+    assert.deepEqual([active.status, active.body.code], [409, 'task-active'])
+    assert.equal((await call('GET', `/projects/${projectId}/roadmap`)).body.version, 1)
+  } finally {
+    await stop()
+    await service.close()
+  }
+})
+
+test('rollback compensation: the export is written first; a failed record write keeps the database source', async () => {
+  const repo = await newRepo()
+  const table = memoryTable()
+  let failRollback = false
+  const flaky = { ...table, get: key => table.get(key), entries: () => table.entries(), put: async (key, value) => {
+    if (failRollback && value.roadmapSource === 'git') throw new Error('disk full')
+    return table.put(key, value)
+  } }
+  const service = createRoadmapService({ table: flaky, roadmaps: memoryRoadmapTable(), config: resolveConfig({ gitTimeoutMs: 10_000 }) })
+  const { call, stop } = await serve(service)
+  try {
+    const projectId = await service.projectForCwd(repo)
+    await cutover(call, projectId)
+    await call('POST', `/projects/${projectId}/roadmap/milestones`, { baseVersion: 1, title: 'Only in the database' })
+    failRollback = true
+    const crashed = await call('POST', `/projects/${projectId}/roadmap/source`, { source: 'git', baseConfigVersion: 2, exportToFile: true })
+    assert.equal(crashed.status, 500)
+    assert.equal(table.get(projectId).roadmapSource, 'db', 'the source stays db')
+    assert.match(await fs.readFile(path.join(repo, 'ROADMAP.md'), 'utf8'), /## M2: Only in the database/, 'the export was written first')
+    failRollback = false
+    const retried = await call('POST', `/projects/${projectId}/roadmap/source`, { source: 'git', baseConfigVersion: 2, exportToFile: true })
+    assert.deepEqual([retried.status, retried.body.project.roadmapSource], [200, 'git'])
+    assert.equal((await call('GET', `/projects/${projectId}/roadmap`)).body.version, 2, 'the document is kept')
+  } finally {
+    await stop()
+    await service.close()
+  }
+})
+
+test('parse before put: a document the storage schema rejects is never written', async () => {
+  const repo = await newRepo()
+  const roadmaps = memoryRoadmapTable()
+  let reject = false
+  const parseRoadmapDoc = doc => {
+    if (reject) throw new Error('invalid-record: schema refused')
+    return doc
+  }
+  const service = createRoadmapService({ table: memoryTable(), roadmaps, parseRoadmapDoc, config: resolveConfig({ gitTimeoutMs: 10_000 }) })
+  const { call, stop } = await serve(service)
+  try {
+    const projectId = await service.projectForCwd(repo)
+    await cutover(call, projectId)
+    reject = true
+    const refused = await call('POST', `/projects/${projectId}/roadmap/milestones`, { baseVersion: 1, title: 'Never stored' })
+    assert.equal(refused.status, 500)
+    assert.equal((await roadmaps.get(projectId)).version, 1)
+  } finally {
+    await stop()
+    await service.close()
+  }
+})

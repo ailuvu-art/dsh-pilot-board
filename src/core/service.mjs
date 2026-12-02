@@ -41,7 +41,7 @@
  *             put: (key: string, value: ProjectRecord) => Promise<void> }} Table
  * @typedef {typeof import('./git.mjs')} GitModule
  * @typedef {{ parsed: ReturnType<import('./parser.mjs').parseRoadmap>, commit: string|null, missing: boolean, unmerged: string[],
- *             unmergedChecked?: boolean, roadmapVersion?: number|null, docUpdatedAt?: number|null, missingMessage?: string|null }} Telemetry
+ *             roadmapVersion?: number|null, docUpdatedAt?: number|null, missingMessage?: string|null }} Telemetry
  * @typedef {import('./roadmap-doc.mjs').RoadmapDoc} RoadmapDoc
  * @typedef {{ get: (projectId: string) => Promise<RoadmapDoc|undefined>, put: (projectId: string, doc: RoadmapDoc) => Promise<void>,
  *             isOpen: () => boolean, close: () => Promise<void> }} RoadmapTable
@@ -49,31 +49,17 @@
  * @typedef {{ get: (key: string) => any, entries: () => Iterable<[string, any]>, put: (key: string, value: any) => Promise<void> }} RowTable
  */
 
-import { createRequire } from 'node:module'
 import { fail, RoadmapError } from './errors.mjs'
 import { markedFeedback, undeliverableMarker } from './feedback-text.mjs'
 import * as gitModule from './git.mjs'
 import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
 import { parseRoadmap, taskIndex } from './parser.mjs'
-import { docToParsed, roadmapDocSchema } from './roadmap-doc.mjs'
+import { docToParsed } from './roadmap-doc.mjs'
 import { memoryRoadmapTable, memoryTable, newProjectRecord } from './store.mjs'
 import { ACTIVE, TIMELINE_LIMIT, VIEW_VERSION, blankRoadmap, decorateView, deriveView, isPlainString, lastSeq, needsUnmerged, sourceOf, targetOf } from './view.mjs'
 
 export { isPlainString }
 
-/** zod, when the Host provides it (tests usually run without): parses a document before every write. */
-let zodCache
-function roadmapDocParser() {
-  if (zodCache === undefined) {
-    try {
-      const zod = createRequire(import.meta.url)('zod')
-      zodCache = roadmapDocSchema(zod.z ?? zod)
-    } catch {
-      zodCache = null
-    }
-  }
-  return zodCache
-}
 
 /**
  * Text of the SPEC §7 follow-up message delivered to a claimant session.
@@ -147,6 +133,7 @@ function claimMetadata(claim) {
  * @param {{ info?: Function, warn?: Function }} [options.logger]
  * @param {RoadmapTable} [options.roadmaps] stored roadmap documents (lazy domain); memory when omitted
  * @param {(projectId: string) => Promise<any[]>} [options.reservationsOf] milestone feedback rows (reserved/retired task ids)
+ * @param {(doc: RoadmapDoc) => RoadmapDoc} [options.parseRoadmapDoc] the storage schema's parse (src/domain.mjs); throws on an invalid document
  * @param {ReadonlyArray<(kernel: Kernel) => Record<string, Function> & { close?: () => Promise<void> }>} [options.extensions]
  *   feature services (`extendService`); their methods join the returned service, `close` joins its close
  * @returns {RoadmapService}
@@ -162,6 +149,7 @@ export function createRoadmapService({
   logger,
   roadmaps = memoryRoadmapTable(memoryTable()),
   reservationsOf,
+  parseRoadmapDoc,
   extensions = [],
 } = {}) {
   if (table === undefined || table === null) throw new TypeError('dsh-roadmap-board: createRoadmapService needs a table')
@@ -222,9 +210,8 @@ export function createRoadmapService({
 
   /** Schema-check, then store a document; the caller holds `serialize`. @param {string} projectId @param {RoadmapDoc} next */
   async function writeRoadmapDoc(projectId, next) {
-    const schema = roadmapDocParser()
-    const doc = schema === null ? next : schema.parse(next)
-    await roadmaps.put(projectId, doc)
+    // The storage schema validates only at the next open: a bad document would brick every project then.
+    await roadmaps.put(projectId, typeof parseRoadmapDoc === 'function' ? parseRoadmapDoc(next) : next)
   }
 
   /** Task ids held by milestone feedback drafts and cancelled drafts. @param {string} projectId @returns {Promise<Set<string>>} */
@@ -340,7 +327,6 @@ export function createRoadmapService({
         commit: null,
         missing: doc === null,
         unmerged,
-        unmergedChecked: true,
         roadmapVersion: doc?.version ?? 0,
         docUpdatedAt: doc?.updatedAt ?? null,
         missingMessage: doc === null ? `No stored roadmap in database for ${record.repoName}; import ROADMAP.md or create a milestone.` : null,
@@ -353,9 +339,9 @@ export function createRoadmapService({
       logger?.warn?.(`roadmap-board: cannot read ${record.roadmapPath} on ${record.baseBranch}: ${String(error?.message ?? error)}`)
     }
     if (file === null || file === undefined || typeof file.text !== 'string') {
-      return { parsed: blankRoadmap(), commit: null, missing: true, unmerged, unmergedChecked: true }
+      return { parsed: blankRoadmap(), commit: null, missing: true, unmerged }
     }
-    return { parsed: parseRoadmap(file.text), commit: file.commit ?? null, missing: false, unmerged, unmergedChecked: true }
+    return { parsed: parseRoadmap(file.text), commit: file.commit ?? null, missing: false, unmerged }
   }
 
   /**

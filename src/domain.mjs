@@ -311,6 +311,21 @@ export function roadmapQaBlobDomainSpec() {
 }
 
 /**
+ * The storage schema's parse of one roadmap document (M12.2 §3.4): the kernel
+ * runs it before every put, so a document the next open would reject is never written.
+ * @returns {((doc: any) => any) | undefined} undefined when zod is not installed (tests)
+ */
+export function roadmapDocParser() {
+  let schema
+  try {
+    schema = roadmapDocSchema(zodModule())
+  } catch {
+    return undefined
+  }
+  return doc => schema.parse(doc)
+}
+
+/**
  * The roadmap documents domain (M12.2; docs/features/roadmap-store.md §2): one
  * `RoadmapDoc` per project, keyed by project id. Opened lazily, so a project on
  * 'git' never holds a document in memory.

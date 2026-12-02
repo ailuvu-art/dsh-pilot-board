@@ -300,6 +300,8 @@ test('schema: maximum accepted values parse and one over fails', { skip: zodSkip
     updatedAt: 1,
   }
   assert.equal(schema.safeParse(max).success, true)
+  // A reopen re-parses the stored JSON: the maximum document comes back intact.
+  assert.deepEqual(schema.parse(JSON.parse(JSON.stringify(max))), max)
   const over = [
     (d) => { d.title = 't'.repeat(TITLE_MAX + 1) },
     (d) => { d.preamble = 'p'.repeat(DESCRIPTION_MAX + 1) },
