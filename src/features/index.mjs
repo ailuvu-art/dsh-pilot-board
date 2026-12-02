@@ -11,6 +11,7 @@ import * as activity from './activity/index.mjs'
 import * as agents from './agents/index.mjs'
 import * as delegate from './delegate/index.mjs'
 import * as integration from './integration/index.mjs'
+import * as manualCompletion from './manual-completion/index.mjs'
 import * as master from './master/index.mjs'
 import * as milestoneFeedback from './milestone-feedback/index.mjs'
 import * as pilot from './pilot/index.mjs'
@@ -24,6 +25,7 @@ export const FEATURES = Object.freeze([
   agents,
   delegate,
   integration,
+  manualCompletion,
   master,
   milestoneFeedback,
   pilot,

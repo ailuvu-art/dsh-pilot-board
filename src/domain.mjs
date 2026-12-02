@@ -27,7 +27,7 @@ export function ledgerEventSchema(z) {
   return z.object({
     seq: z.number().int(),
     taskId: z.string(),
-    kind: z.enum(['claim', 'note', 'submit', 'block', 'unblock', 'approve', 'feedback', 'release', 'reopen', 'integrate']),
+    kind: z.enum(['claim', 'note', 'submit', 'block', 'unblock', 'approve', 'mark-done', 'feedback', 'release', 'reopen', 'integrate']),
     actor: z.enum(['agent', 'human', 'system']),
     sessionId: z.string().optional(),
     worktree: z.string().optional(),

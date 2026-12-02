@@ -160,18 +160,27 @@
       return undefined
     }
 
-    /** Release / Reopen are allowed by the state, per SPEC §5. */
+    /** Release / Reopen / Mark as done are allowed by the state, per SPEC §5. */
     const ACTIONS_FOR = {
-      todo: [],
+      todo: ['mark-done'],
       in_progress: ['release'],
       blocked: ['release'],
       review: ['release'],
       done: ['reopen'],
     }
 
-    /** The kinds an actions menu offers for one task. */
+    /** The kinds an actions menu offers for one task status (no payload-aware filtering). */
     function actionsAllowed(status) {
       return ACTIONS_FOR[status] ?? []
+    }
+
+    /**
+     * The kinds the actions menu offers for one task: a To Do task a session
+     * already holds (defensively) is not manually completable, because the
+     * ledger transition starts from an unclaimed To Do.
+     */
+    function actionsForTask(task) {
+      return actionsAllowed(task?.status).filter(kind => kind !== 'mark-done' || task?.claim === null || task?.claim === undefined)
     }
 
     /** Backoff for the stream: 1s, 2s, 4s … capped at 30s. */

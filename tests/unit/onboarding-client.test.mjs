@@ -450,7 +450,7 @@ test('an editor request opens the roadmap dialog on the New milestone form', asy
   const dialog = render().filter(Boolean).find(node => node.type === 'dialog')
   assert.ok(dialog, 'the request opens the dialog')
   const panel = walk(dialog).find(node => node.type === hooks.roadmapStore.panel)
-  assert.equal(panel.props.initialForm, 'milestone-new')
+  assert.deepEqual(panel.props.initialForm, { nonce: 1, form: 'milestone-new' })
 
   // The panel starts in that form.
   const panelHarness = hookHarness()

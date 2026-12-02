@@ -713,8 +713,10 @@ test('pure helpers describe the board', () => {
   assert.equal(index.get('M1.1').milestoneId, 'M1')
   assert.equal(index.get('M9.9').removed, true)
 
-  // Release / Reopen follow SPEC §5.
-  assert.deepEqual(hooks.actionsAllowed('todo'), [])
+  // Release / Reopen / Mark as done follow SPEC §5 (2026-12-02 design).
+  assert.deepEqual(hooks.actionsAllowed('todo'), ['mark-done'])
+  assert.deepEqual(hooks.actionsForTask({ status: 'todo', claim: null }), ['mark-done'])
+  assert.deepEqual(hooks.actionsForTask({ status: 'todo', claim: { sessionId: 's1' } }), [], 'a claimed To Do card is never completed here')
   assert.deepEqual(hooks.actionsAllowed('in_progress'), ['release'])
   assert.deepEqual(hooks.actionsAllowed('review'), ['release'])
   assert.deepEqual(hooks.actionsAllowed('done'), ['reopen'])

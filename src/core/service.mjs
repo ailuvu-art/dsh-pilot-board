@@ -439,8 +439,9 @@ export function createRoadmapService({
   }
 
   /**
-   * Validate `commands` in order against the current ledger, then record them.
-   * It runs inside a write slot of its own; nothing else may write meanwhile.
+   * Validate `commands` in order against the current ledger, then record them,
+   * inside the project's write slot. `beforePersist(record, { telemetry, index }, commands)`
+   * runs after validation and before writing; throwing writes nothing.
    * @param {string} projectId
    * @param {Record<string, any>[] | ((view: BoardView) => Record<string, any>[])} commands
    * @returns {Promise<BoardView>}
@@ -490,7 +491,7 @@ export function createRoadmapService({
         }
         appended.push(event)
       }
-      await beforePersist?.(record, telemetry)
+      await beforePersist?.(record, { telemetry, index }, commands)
       return persist(projectId, appended, telemetry)
     })
   }
@@ -867,7 +868,7 @@ export function createRoadmapService({
       if (caller.worktree !== null) command.worktree = caller.worktree
       if (caller.branch !== null) command.branch = caller.branch
       let feedback
-      const next = await commit(projectId, [command], async (record, telemetry) => {
+      const next = await commit(projectId, [command], async (record, { telemetry }) => {
         if (claimGuards.length) assertClaimable(viewOf(record, telemetry), taskId, op.sessionId)
         const checkpoint = record.checkpoints?.find(entry => entry.taskId === taskId)
         const state = fold(record.events, record.checkpoints).get(taskId)
@@ -1088,7 +1089,7 @@ export function createRoadmapService({
    */
   const kernel = Object.freeze({
     table, config, now, logger,
-    requireRecord, serialize, readRoadmap, viewOf, publish, republishShown,
+    requireRecord, serialize, commit, readRoadmap, viewOf, publish, republishShown,
     projectForCwd, ownTaskOf, findTask, refresh,
     readRoadmapDoc, writeRoadmapDoc, assertNotIntegrating, assertConfigVersion, setWatchEnabled, bumpAgentsRevision, feedbackReservations,
     addClaimGuard, completeTasks, setIntegrating: (projectId, value) => api.setIntegrating(projectId, value),

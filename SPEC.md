@@ -103,6 +103,7 @@ stateDiagram-v2
   in_progress --> blocked: block (agent)
   blocked --> in_progress: unblock (agent)
   review --> done: approve (human)
+  todo --> done: mark-done (human, work done outside the board)
   review --> in_progress: feedback (human)
   in_progress --> todo: release (human) / auto-release on error
   blocked --> todo: release (human) / auto-release on error
@@ -117,6 +118,7 @@ stateDiagram-v2
 | `block` / `unblock` | agent | caller holds the claim; `block` needs a `reason` and takes an optional `needsHumanInput` (`needs_human_input` on the tool, boolean); `true` marks the block as waiting for the human until the next block, unblock or release |
 | `note` | agent | caller holds the claim (any active state) |
 | `approve` | human | task is `review`; clears the claim |
+| `mark-done` | human | task is `todo` and unclaimed (work finished outside the board) and its milestone is not dropped; clears the claim, records no claim, review or merge (docs/features/manual-completion.md) |
 | `feedback` | human | task is `review`; text non-empty; claim kept |
 | `release` | human | task is `in_progress`, `blocked`, or `review` |
 | `reopen` | human | task is `done`; reassigned to the last claimant's session when it still exists, otherwise moved to `todo`. The fold accepts a reopen with a `sessionId` only when it is that last claimant, ignores one with an empty `sessionId`, and never changes `lastClaimant` |
@@ -231,7 +233,7 @@ interface LedgerEvent {
   seq: number                      // monotonic per project
   taskId: string
   kind: 'claim' | 'note' | 'submit' | 'block' | 'unblock'
-      | 'approve' | 'feedback' | 'release' | 'reopen' | 'integrate'
+      | 'approve' | 'mark-done' | 'feedback' | 'release' | 'reopen' | 'integrate'
   actor: 'agent' | 'human' | 'system'
   sessionId?: string               // claimant for agent events
   worktree?: string
@@ -321,6 +323,7 @@ interface Activity {
 ```
 
 Storage-domain roadmap, project agents, and per-project config (M12): [docs/features/roadmap-store.md](docs/features/roadmap-store.md).
+A human marks unclaimed To Do work done without review (2026-12-02): [docs/features/manual-completion.md](docs/features/manual-completion.md).
 New repositories without ROADMAP.md start on a blank stored board with Master onboarding (M13): [docs/features/onboarding.md](docs/features/onboarding.md).
 
 ## 10. HTTP API (web composition)
@@ -333,6 +336,7 @@ Base path `/api/roadmap-board`. The route registers with `auth: 'required'`, and
 | GET | `/view` | `?projectId=` or `?sessionId=` | `BoardView` |
 | GET | `/stream` | `?projectId=` | SSE of `BoardView` |
 | POST | `/reload` | `{ projectId }` | `BoardView` |
+| POST | `/tasks/:taskId/mark-done` | `{ projectId }` | `BoardView` (human-only; unclaimed `todo` → `done`, no merge; docs/features/manual-completion.md) |
 | POST | `/tasks/:taskId/approve` | `{ projectId, merge?, confirmation? }` | `BoardView`; 202 + `BoardView` for a confirmed own-branch approval (§10.6); `merge: false` (boolean) approves without merging |
 | POST | `/tasks/:taskId/merge` | `{ projectId, confirmation }` | 202 + `BoardView` (§10.6) |
 | PUT | `/projects/:projectId/settings` | `{ baseBranch?, roadmapPath?, verifyCommand?, baseConfigVersion? }` | `BoardView` (stale `baseConfigVersion` → `409 config-version-conflict`) |

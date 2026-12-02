@@ -64,6 +64,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-menu-item:disabled{color:var(--dsw-alias-label-tertiary);cursor:not-allowed}
 .rb-menu-item-danger{color:var(--dsw-alias-state-error-primary)}
 .rb-menu-item-danger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger)}
+.rb-quick{position:relative;display:inline-flex}
+.rb-kb-pop.rb-quick-pop{right:0;top:28px;min-width:200px;padding:6px}
+.rb-quick-hint{margin:2px 4px 4px;font-size:11px;line-height:1.4;white-space:normal;max-width:220px}
+.rb-menu .rb-confirm{display:flex;flex-direction:column;gap:6px;padding:4px;width:220px;white-space:normal}
+.rb-menu .rb-confirm .rb-caption{margin:0;font-size:11px;line-height:1.4}
 .rb-errors{border:1px solid var(--dsw-alias-state-error-primary);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);padding:8px 10px}
 .rb-error-list{margin:4px 0 0;padding-left:16px;display:flex;flex-direction:column;gap:2px}
 .rb-error-code{color:var(--dsw-alias-state-error-primary);font-weight:600}

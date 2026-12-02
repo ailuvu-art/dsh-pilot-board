@@ -433,7 +433,7 @@
           'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
           onClick: () => setAgentsProjectId(projectId),
         }, h(Glyph, { name: 'agents', size: 16 })),
-        compact ? null : h(RoadmapStoreTool, { key: 'roadmap-store', store, projectId, view, t, openRequest: onboarding.editorRequest }),
+        compact ? null : h(RoadmapCreateTools, { store, projectId, view, t, fallbackRequest: onboarding.editorRequest }),
         h('button', {
           type: 'button', className: `rb-btn rb-kb-tool${pilotOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
           'aria-label': t('pilot.open'), title: t('pilot.open'), 'aria-pressed': pilotOpen, 'data-pilot-tool': '',
