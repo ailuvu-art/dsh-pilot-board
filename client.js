@@ -531,6 +531,7 @@ window.__ModuleLoader__.load({
       'roadmapStore.cancel': 'Cancel',
       'roadmapStore.save': 'Save',
       'roadmapStore.saved': 'Saved.',
+      'roadmapStore.taskMilestoneGone': 'Milestone {id} is not in this roadmap; choose a milestone again.',
       'roadmapStore.form.meta': 'Roadmap title and introduction',
       'roadmapStore.form.milestone-new': 'New milestone',
       'roadmapStore.form.milestone-edit': 'Edit milestone',
@@ -6052,10 +6053,21 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         if (!db || pendingForm.current === null) return
         const pending = pendingForm.current
-        pendingForm.current = null
         const form = typeof pending === 'string' ? { form: pending } : pending
-        openForm(form.form ?? form.kind, form.milestoneId === undefined ? {} : { milestoneId: form.milestoneId })
-      }, [db])
+        const kind = form.form ?? form.kind
+        // A task form needs its milestone in this document; wait for the document,
+        // then say so instead of opening a form that would post to a missing id.
+        if (kind === 'task-new' && form.milestoneId !== undefined) {
+          if (doc === null) return
+          if (!(Array.isArray(doc.milestones) ? doc.milestones : []).some(item => item.id === form.milestoneId)) {
+            pendingForm.current = null
+            setNotice(t('roadmapStore.taskMilestoneGone', { id: form.milestoneId }))
+            return
+          }
+        }
+        pendingForm.current = null
+        openForm(kind, form.milestoneId === undefined ? {} : { milestoneId: form.milestoneId })
+      }, [db, doc?.version])
 
       const run = (call, done) => {
         if (busy) return Promise.resolve()

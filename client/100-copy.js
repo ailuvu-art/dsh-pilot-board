@@ -485,6 +485,7 @@
       'roadmapStore.cancel': 'Cancel',
       'roadmapStore.save': 'Save',
       'roadmapStore.saved': 'Saved.',
+      'roadmapStore.taskMilestoneGone': 'Milestone {id} is not in this roadmap; choose a milestone again.',
       'roadmapStore.form.meta': 'Roadmap title and introduction',
       'roadmapStore.form.milestone-new': 'New milestone',
       'roadmapStore.form.milestone-edit': 'Edit milestone',

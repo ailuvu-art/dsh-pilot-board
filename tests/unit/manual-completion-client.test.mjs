@@ -268,3 +268,26 @@ test('the blank board request still opens the dialog, once, through the shared c
   // The next blank-board request reopens the dialog with a fresh nonce.
   assert.equal(panelOf(settle({ nonce: 2, form: 'milestone-new' }))?.props.initialForm.nonce, 2)
 })
+
+test('a task form whose milestone is absent after a switch says so instead of posting to a missing id', async () => {
+  const doc = (milestones) => ({ projectId: 'p', version: 3, title: 'Fixture', preamble: '', importedFrom: null, updatedAt: 3, milestones })
+  const milestone = (id) => ({ id, title: id, description: '', dropped: null, tasks: [] })
+  const dbView = { ...VIEW(), project: { ...VIEW().project, roadmapSource: 'db', roadmapVersion: 3 } }
+  const run = async (initialForm, milestones) => {
+    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ roadmap: doc(milestones) }) })
+    const harness = hookHarness()
+    const render = () => harness.render(() => expandKeep(hooks.roadmapStore.panel({ store: {}, projectId: 'p', view: dbView, t: keyT, initialForm })))
+    let tree = []
+    for (let i = 0; i < 6; i += 1) {
+      tree = render()
+      harness.flush()
+      await new Promise(done => setImmediate(done))
+    }
+    return tree
+  }
+  const forms = (tree) => tree.filter(node => node.type === 'form').map(node => node.props['data-roadmap-form'])
+  assert.deepEqual(forms(await run({ form: 'task-new', milestoneId: 'M1' }, [milestone('M1')])), ['task-new'])
+  const missing = await run({ form: 'task-new', milestoneId: 'M2' }, [milestone('M1')])
+  assert.deepEqual(forms(missing), [], 'no form opens for a milestone this document does not have')
+  assert.ok(textOf(missing).includes('roadmapStore.taskMilestoneGone'), 'the human is told why and can pick again')
+})
