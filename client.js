@@ -65,15 +65,25 @@ window.__ModuleLoader__.load({
       'actor.system': 'System',
       'agents.title': 'Project agents',
       'agents.count': '{count} agents',
-      'agents.hint': 'Agents live in .agent/agents of the main working tree. In each task, the main agent delegates work to them.',
+      'agents.hint': 'The board stores project agents. In each task, the main agent delegates work to them. Export writes them to .agent/agents for Codex and Claude Code.',
+      'agents.sync.title': 'Files in .agent/agents',
+      'agents.sync.synced': 'In sync with .agent/agents.',
+      'agents.sync.unsynced': '.agent/agents differs from the board; export to update the files, or import to take the files.',
+      'agents.sync.no-worktree': 'This repository has no main working tree, so agents cannot be exported.',
+      'agents.sync.import': 'Import from .agent/agents',
+      'agents.sync.export': 'Export to .agent/agents',
+      'agents.sync.force': 'Overwrite and export',
+      'agents.sync.conflict': 'Edited outside the board: {files}. Import them first, or overwrite them.',
+      'agents.sync.imported': 'Imported: {added} added, {updated} updated, {kept} kept.',
+      'agents.sync.exported': 'Exported; {count} files written.',
       'agents.loading': 'Loading agents…',
       'agents.empty': 'No agents yet. Add one with New agent.',
       'agents.new': 'New agent',
       'agents.edit': 'Edit',
       'agents.remove': 'Remove',
-      'agents.removeConfirm': 'Remove the file',
+      'agents.removeConfirm': 'Remove the agent',
       'agents.removeCancel': 'Keep',
-      'agents.invalid': 'Invalid file: {reason}',
+      'agents.invalid': 'Invalid file in .agent/agents, not imported: {reason}',
       'agents.reason': 'Reason: {reason}',
       'agents.model.label': 'Model for {name}',
       'agents.model.loading': 'Loading model choices…',
@@ -174,9 +184,11 @@ window.__ModuleLoader__.load({
       'error.model-not-assigned': 'The agent has no model yet.',
       'error.models-unavailable': 'The DSH model list is not available.',
       'error.invalid-agent': 'The agent is not valid.',
-      'error.agent-invalid': 'The agent file is invalid.',
+      'error.agent-invalid': 'An agent file in .agent/agents is invalid; nothing was imported.',
       'error.agent-not-found': 'The agent no longer exists.',
-      'error.agent-conflict': 'The file changed on disk or already exists; the board now shows the current file. Review it and try again.',
+      'error.agent-conflict': 'The agents changed since you opened them, or the name already exists; the board now shows the current agents. Review and try again.',
+      'error.agent-file-conflict': 'An agent file was edited outside the board; nothing was exported.',
+      'error.config-version-conflict': 'The project settings changed since you opened them; the form shows the current settings. Review and save again.',
       'error.agents-unavailable': 'Project agents are not available on this Host.',
       'error.link-conflict': 'A link path is taken; nothing was changed.',
       'errors.title': 'Roadmap problems',
@@ -2120,6 +2132,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [baseBranch, setBaseBranch] = useState(() => String(view?.project?.baseBranch ?? ''))
       const [roadmapPath, setRoadmapPath] = useState(() => String(view?.project?.roadmapPath ?? ''))
       const [verifyCommand, setVerifyCommand] = useState(() => String(view?.project?.verifyCommand ?? ''))
+      // The settings version this form was opened at (M12.4): a save from a stale form is 409, never a silent overwrite.
+      const [baseConfigVersion, setBaseConfigVersion] = useState(() => view?.project?.configVersion)
       const first = useRef(null)
       useEffect(() => {
         if (typeof first.current?.focus === 'function') first.current.focus()
@@ -2134,7 +2148,17 @@ textarea.rb-input{min-height:54px;resize:vertical}
           onClose()
           return
         }
-        onSave(patch).then(onClose, onError)
+        if (Number.isInteger(baseConfigVersion)) patch.baseConfigVersion = baseConfigVersion
+        onSave(patch).then(onClose, (failure) => {
+          if (failure?.code === 'config-version-conflict') {
+            // Show the settings as they are now; the next save is checked against them.
+            setBaseBranch(String(view?.project?.baseBranch ?? ''))
+            setRoadmapPath(String(view?.project?.roadmapPath ?? ''))
+            setVerifyCommand(String(view?.project?.verifyCommand ?? ''))
+            setBaseConfigVersion(Number.isInteger(failure?.details?.configVersion) ? failure.details.configVersion : view?.project?.configVersion)
+          }
+          onError(failure)
+        })
       }
       return h('div', {
         className: 'rb-card', id: 'rb-settings', role: 'group', 'aria-label': t('header.settingsTitle'),
@@ -2576,7 +2600,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
           inputBadge({ task, onChat, t, noChatKey: inTask ? 'input.noChatHere' : 'input.noChat' }),
           h('p', { className: 'rb-attention-text' }, task.blockerReason || t('attention.noReason')))))
     }
-
     /* ── milestone feedback inbox ─────────────────────────────────────────── */
 
     /** An inline error: our copy, the Host's own message, and Try again when the failure is retryable. */
@@ -4428,7 +4451,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }, h(Glyph, { name: 'x', size: 14 }))),
       h('div', { className: 'rb-kb-drawerbody' },
         agentsBlocked ? h('p', { className: 'rb-notice', role: 'alert' }, t('kanban.subagentsUnsaved')) : null,
-        h(AgentsPanel, { projectId, t, embedded: true, onDraftChange: onAgentsDraft })))
+        h(AgentsPanel, { projectId, t, embedded: true, onDraftChange: onAgentsDraft, agentsRevision: view?.agentsRevision })))
       const clearFilters = () => {
         setQuery('')
         setHidden([])
@@ -4640,28 +4663,37 @@ textarea.rb-input{min-height:54px;resize:vertical}
           onOpenTask: open,
         }) : null)
     }
-
-    /* ── project agents (spec 2026-11-28-agent-directory §3) ─────────────── */
+    /* ── project agents (spec 2026-11-28-agent-directory §3; M12.4 stored definitions) ── */
 
     const agentsPath = (projectId, suffix = '') => `/projects/${encodeURIComponent(projectId)}/agents${suffix}`
 
-    /** GET /projects/:id/agents. */
+    /** GET /projects/:id/agents: `{ version, agents, invalid, syncStatus }`. */
     async function loadAgents(projectId) {
       const payload = await request(agentsPath(projectId))
-      return Array.isArray(payload?.agents) ? payload.agents : []
+      return {
+        version: Number.isInteger(payload?.version) ? payload.version : 0,
+        agents: Array.isArray(payload?.agents) ? payload.agents : [],
+        invalid: Array.isArray(payload?.invalid) ? payload.invalid : [],
+        syncStatus: typeof payload?.syncStatus === 'string' ? payload.syncStatus : null,
+      }
     }
 
-    /** POST a new agent (`hash === null`) or PUT an edit; answers the saved agent. */
-    async function saveAgent(projectId, draft) {
-      const payload = draft.hash === null
-        ? await request(agentsPath(projectId), { method: 'POST', body: { name: draft.name, description: draft.description, body: draft.body } })
-        : await request(agentsPath(projectId, `/${encodeURIComponent(draft.name)}`), { method: 'PUT', body: { description: draft.description, body: draft.body, hash: draft.hash } })
+    /** POST a new agent or PUT an edit at the directory version the human read; answers the saved agent. */
+    async function saveAgent(projectId, draft, baseVersion) {
+      const payload = draft.isNew === true
+        ? await request(agentsPath(projectId), { method: 'POST', body: { name: draft.name, description: draft.description, body: draft.body, baseVersion } })
+        : await request(agentsPath(projectId, `/${encodeURIComponent(draft.name)}`), { method: 'PUT', body: { description: draft.description, body: draft.body, baseVersion } })
       return payload?.agent ?? null
     }
 
-    /** POST /projects/:id/agents/:name/remove with the hash the human saw. */
-    function removeAgentRequest(projectId, name, hash) {
-      return request(agentsPath(projectId, `/${encodeURIComponent(name)}/remove`), { method: 'POST', body: { hash } })
+    /** POST /projects/:id/agents/:name/remove at the directory version the human saw. */
+    function removeAgentRequest(projectId, name, baseVersion) {
+      return request(agentsPath(projectId, `/${encodeURIComponent(name)}/remove`), { method: 'POST', body: { baseVersion } })
+    }
+
+    /** POST /projects/:id/agents/import (`{ baseVersion, mode }`) or /export (`{ force }`). */
+    function syncAgentsRequest(projectId, action, body) {
+      return request(agentsPath(projectId, `/${action}`), { method: 'POST', body })
     }
 
     /** GET /projects/:id/models: the live DSH catalog. */
@@ -4797,11 +4829,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [name, setName] = useState(() => draft.name)
       const [description, setDescription] = useState(() => draft.description)
       const [body, setBody] = useState(() => draft.body)
-      const isNew = draft.hash === null
+      const isNew = draft.isNew === true
       const title = isNew ? t('agents.form.newTitle') : t('agents.form.editTitle', { name: draft.name })
       const submit = (event) => {
         event?.preventDefault?.()
-        onSave({ name: name.trim(), description, body, hash: draft.hash })
+        onSave({ name: name.trim(), description, body, isNew })
       }
       return h('form', { className: 'rb-card rb-agent-form', onSubmit: submit, 'aria-label': title },
         h('h4', { className: 'rb-section-title' }, title),
@@ -4830,7 +4862,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /** One agent: name, status, purpose (or why the file is invalid), actions and model control. */
     function AgentDirRow({ agent, t, busy, confirming, onEdit, onAskRemove, onCancelRemove, onRemove, modelControl = null }) {
       const status = AGENT_STATUSES.includes(agent.status) ? agent.status : 'invalid'
-      const locked = busy === true || agent.hash === null
+      // An invalid file is not a stored agent: fix it on disk, then import it.
+      const locked = busy === true || status === 'invalid'
       return h('li', { className: 'rb-agent-dir-row' },
         h('div', { className: 'rb-row rb-wrap' },
           h('span', { className: 'rb-mono' }, String(agent.name)),
@@ -4850,16 +4883,43 @@ textarea.rb-input{min-height:54px;resize:vertical}
         modelControl)
     }
 
-    const NEW_DRAFT = Object.freeze({ name: '', description: '', body: '', hash: null })
+    const NEW_DRAFT = Object.freeze({ name: '', description: '', body: '', isNew: true })
+
+    /**
+     * Explicit sync with `.agent/agents` (M12.4): status, Import (merge) and
+     * Export; an export refused for outside edits offers Overwrite.
+     */
+    function AgentSync({ syncStatus, busy, notice, conflict, t, onImport, onExport }) {
+      const status = ['synced', 'unsynced', 'no-worktree'].includes(syncStatus) ? syncStatus : null
+      const noTree = status === 'no-worktree'
+      return h('div', { className: 'rb-agent-sync' },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('h4', { className: 'rb-section-title' }, t('agents.sync.title')),
+          h('span', { className: 'rb-grow' }),
+          h('button', { type: 'button', className: 'rb-btn', disabled: busy === true || noTree, onClick: onImport }, t('agents.sync.import')),
+          h('button', { type: 'button', className: 'rb-btn', disabled: busy === true || noTree, onClick: () => onExport(false) }, t('agents.sync.export'))),
+        status === null ? null : h('p', { className: 'rb-caption', 'data-sync-status': status }, t(`agents.sync.${status}`)),
+        notice === null ? null : h('p', { className: 'rb-notice', role: 'status' }, notice),
+        conflict === null ? null : h('div', { className: 'rb-row rb-wrap', role: 'alert' },
+          h('p', { className: 'rb-notice rb-notice-error' }, t('agents.sync.conflict', { files: conflict.join(', ') })),
+          h('button', { type: 'button', className: 'rb-btn rb-btn-danger', disabled: busy === true, onClick: () => onExport(true) }, t('agents.sync.force'))))
+    }
 
     /**
      * The project-level agents section. Collapsed by default; opening it loads
-     * the agents and live models. `initial` seeds state (tests and snapshots).
-     * @param {{ projectId: string|null, t: Function, initial?: { open?: boolean, agents?: any[], models?: any, draft?: any } }} props
+     * the agents and live models, and it re-reads them whenever the board's
+     * `agentsRevision` moves (another tab or the Master changed them, M12.4).
+     * `initial` seeds state (tests and snapshots).
+     * @param {{ projectId: string|null, t: Function, agentsRevision?: number, initial?: { open?: boolean, agents?: any[], version?: number, syncStatus?: string, models?: any, draft?: any } }} props
      */
-    function AgentsPanel({ projectId, t, initial, embedded = false, onDraftChange }) {
+    function AgentsPanel({ projectId, t, initial, embedded = false, onDraftChange, agentsRevision }) {
       const [open, setOpen] = useState(() => embedded || initial?.open === true)
       const [agents, setAgents] = useState(() => initial?.agents ?? null)
+      // The stored directory version every write sends as baseVersion (0 before the first write).
+      const [version, setVersion] = useState(() => initial?.version ?? 0)
+      const [syncStatus, setSyncStatus] = useState(() => initial?.syncStatus ?? null)
+      const [syncNotice, setSyncNotice] = useState(null)
+      const [fileConflict, setFileConflict] = useState(null)
       const [models, setModels] = useState(() => initial?.models ?? null)
       const [modelsLoading, setModelsLoading] = useState(false)
       const [modelSaving, setModelSaving] = useState(false)
@@ -4884,7 +4944,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
         setModelsLoading(true)
         setModelsError(null)
         return Promise.all([
-          loadAgents(projectId).then(latest(setAgents), latest(failure => {
+          loadAgents(projectId).then(latest((directory) => {
+            setAgents(directory.agents)
+            setVersion(directory.version)
+            setSyncStatus(directory.syncStatus)
+          }), latest(failure => {
             setError(failure)
             setAgents(previous => previous ?? [])
           })),
@@ -4901,8 +4965,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         if (open) void refresh()
       }, [open, refresh])
+      // A change made elsewhere (another tab, the Master, a sync) moves agentsRevision on the stream.
+      const seenRevision = useRef(agentsRevision)
+      useEffect(() => {
+        if (seenRevision.current === agentsRevision) return
+        seenRevision.current = agentsRevision
+        if (open) void refresh()
+      }, [agentsRevision, open, refresh])
 
-      /** One request at a time; a stale save reloads the form with the file as it is now (spec §3). */
+      /** One request at a time; a stale save reloads the form with the stored agent as it is now. */
       const run = (work, after) => {
         setBusy(true)
         setError(null)
@@ -4914,11 +4985,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
           (failure) => {
             setBusy(false)
             setError(failure)
-            const current = failure?.details?.agent
-            if (failure?.code === 'agent-conflict' && current !== null && typeof current === 'object' && typeof current.hash === 'string' && draft !== null && draft.hash !== null) {
-              setDraft({ name: current.name, description: current.description, body: current.body, hash: current.hash })
+            const latest = Array.isArray(failure?.details?.agents) ? failure.details.agents : null
+            if (failure?.code === 'agent-conflict' && latest !== null) {
+              setAgents(latest)
+              if (Number.isInteger(failure.details.version)) setVersion(failure.details.version)
+              const current = draft !== null && draft.isNew !== true ? latest.find(agent => agent.name === draft.name) : undefined
+              if (current !== undefined) setDraft({ name: current.name, description: current.description, body: current.body, isNew: false, version: failure.details.version })
             }
-            // The list is stale: show the files as they are now, so a retry uses the current hash.
+            // The list is stale: show the agents as they are now, so a retry uses the current version.
             if (failure?.code === 'agent-conflict' || failure?.code === 'agent-not-found') {
               setConfirming(null)
               void refresh()
@@ -4927,14 +5001,34 @@ textarea.rb-input{min-height:54px;resize:vertical}
           },
         )
       }
-      const save = (next) => run(() => saveAgent(projectId, next)).then(() => {
+      const save = (next) => run(() => saveAgent(projectId, next, version)).then(() => {
         setDraft(null)
         return refresh()
       }).catch(() => {})
-      const remove = (agent) => run(() => removeAgentRequest(projectId, agent.name, agent.hash)).then(() => {
+      const remove = (agent) => run(() => removeAgentRequest(projectId, agent.name, version)).then(() => {
         setConfirming(null)
         return refresh()
       }).catch(() => {})
+      const importFiles = () => {
+        setSyncNotice(null)
+        setFileConflict(null)
+        return run(() => syncAgentsRequest(projectId, 'import', { baseVersion: version, mode: 'merge' })).then((answer) => {
+          const counts = answer?.counts ?? {}
+          setSyncNotice(t('agents.sync.imported', { added: counts.added ?? 0, updated: counts.updated ?? 0, kept: counts.kept ?? 0 }) + (answer?.warning ? ` ${answer.warning}` : ''))
+          return refresh()
+        }).catch(() => {})
+      }
+      const exportFiles = (force) => {
+        setSyncNotice(null)
+        setFileConflict(null)
+        return run(() => syncAgentsRequest(projectId, 'export', force ? { force: true } : {})).then((answer) => {
+          const count = Array.isArray(answer?.written) ? answer.written.length : 0
+          setSyncNotice(t('agents.sync.exported', { count }) + (answer?.warning ? ` ${answer.warning}` : ''))
+          return refresh()
+        }).catch((failure) => {
+          if (failure?.code === 'agent-file-conflict' && Array.isArray(failure?.details?.files)) setFileConflict(failure.details.files.map(file => String(file.path ?? file.name)))
+        })
+      }
 
       const changeModel = (agent, selection) => {
         setModelSaving(true)
@@ -4947,7 +5041,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const list = Array.isArray(agents) ? agents : []
       const rows = list.map(agent => h(AgentDirRow, {
         key: agent.name, agent, t, busy, confirming: confirming === agent.name,
-        onEdit: () => setDraft({ name: agent.name, description: agent.description, body: agent.body, hash: agent.hash }),
+        onEdit: () => setDraft({ name: agent.name, description: agent.description, body: agent.body, isNew: false, version }),
         onAskRemove: () => setConfirming(agent.name),
         onCancelRemove: () => setConfirming(null),
         onRemove: () => remove(agent),
@@ -4968,7 +5062,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         open ? h(AgentError, { error, t }) : null,
         open ? h(AgentError, { error: modelsError, t }) : null,
         open && draft !== null
-          ? h(AgentForm, { key: draft.hash ?? 'new', draft, busy, t, onCancel: () => { setDraft(null); setError(null) }, onSave: save })
+          ? h(AgentForm, { key: draft.isNew === true ? 'new' : `${draft.name}@${draft.version ?? ''}`, draft, busy, t, onCancel: () => { setDraft(null); setError(null) }, onSave: save })
           : null,
         !open ? null
           : agents === null ? h('p', { className: 'rb-notice', role: 'status' }, t('agents.loading'))
@@ -4977,9 +5071,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
                   h(MasterModelRow, { key: 'master', projectId, models, t }), rows),
                 list.length === 0 ? h('p', { key: 'empty', className: 'rb-notice' }, t('agents.empty')) : null,
               ],
+        open ? h(AgentSync, { key: `sync:${projectId}`, syncStatus, busy, notice: syncNotice, conflict: fileConflict, t, onImport: importFiles, onExport: exportFiles }) : null,
         open ? h(AgentLinks, { key: `links:${projectId}`, projectId, t }) : null)
     }
-
     /* ── QA reports (M5.1) ────────────────────────────────────────────────── */
 
     const emptyQaReports = (projectId = null) => ({ projectId, list: [], loaded: false, loadError: null, evidence: new Map() })
@@ -6195,8 +6289,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
           models: loadModels,
           setModel: setAgentModel,
           list: (projectId) => loadAgents(projectId),
-          save: (projectId, draft) => saveAgent(projectId, draft),
-          remove: (projectId, name, hash) => removeAgentRequest(projectId, name, hash),
+          save: (projectId, draft, baseVersion) => saveAgent(projectId, draft, baseVersion),
+          remove: (projectId, name, baseVersion) => removeAgentRequest(projectId, name, baseVersion),
+          sync: (projectId, action, body) => syncAgentsRequest(projectId, action, body),
         },
         renderSnapshot: (view, customT, sessionId, loadError, openSession, capabilities) => renderSnapshot(view, customT, sessionId, loadError, openSession, capabilities),
         /** Open a just-started session, retrying while the client does not list it; `wait` replaces the timer. */

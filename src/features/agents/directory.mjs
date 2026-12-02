@@ -9,14 +9,15 @@
  *
  * @typedef {{ name: string, description: string, body: string, extra: string[], hash: string|null, error: string|null }} AgentFile
  */
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
 import { BODY_MAX_BYTES, DESCRIPTION_MAX, NAME_MAX, fieldsError, nameError, normalizeBody } from '../../core/agent-fields.mjs'
+import { atomicWrite } from '../../core/atomic-write.mjs'
 import { fail } from './errors.mjs'
 
-export { BODY_MAX_BYTES, DESCRIPTION_MAX, NAME_MAX, fieldsError, nameError, normalizeBody }
+export { BODY_MAX_BYTES, DESCRIPTION_MAX, NAME_MAX, atomicWrite, fieldsError, nameError, normalizeBody }
 export const AGENTS_DIR = Object.freeze(['.agent', 'agents'])
 /** A file larger than this is listed as invalid without being parsed. */
 export const FILE_MAX_BYTES = 64 * 1024
@@ -160,18 +161,6 @@ export async function readRegular(file, maxBytes = FILE_MAX_BYTES) {
   const info = await lstatOrNull(file)
   if (info === null || !info.isFile() || info.size > maxBytes) return null
   return fs.readFile(file, 'utf8')
-}
-
-/** Write through a temporary file in the same directory, then rename over the target. */
-export async function atomicWrite(dir, fileName, text) {
-  const temp = path.join(dir, `.${fileName}.${randomBytes(6).toString('hex')}.tmp`)
-  await fs.writeFile(temp, text, { flag: 'wx' })
-  try {
-    await fs.rename(temp, path.join(dir, fileName))
-  } catch (error) {
-    await fs.rm(temp, { force: true })
-    throw error
-  }
 }
 
 /** One directory entry as an AgentFile; null when the entry does not exist. */

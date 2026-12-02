@@ -92,9 +92,9 @@ test('host: a claimed main session delegates to two mapped agents in the worktre
   const call = (name, args, id) => f.tools.get(name).execute(args, f.exec(id))
 
   // Two project agents: reviewer and qa; only reviewer gets a model.
-  for (const [name, description] of [['reviewer', 'Reviews diffs.'], ['qa', 'Verifies the work.'], ['other', 'Second reviewer.']]) {
+  for (const [index, [name, description]] of [['reviewer', 'Reviews diffs.'], ['qa', 'Verifies the work.'], ['other', 'Second reviewer.']].entries()) {
     const created = await json(`/projects/${projectId}/agents`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, description, body: `You are ${name}.` }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, description, body: `You are ${name}.`, baseVersion: index }),
     })
     assert.equal(created.agent.name, name)
   }

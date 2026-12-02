@@ -115,12 +115,17 @@ export function installHost(ctx, config, domainSpecs) {
       roadmaps: { read: service.readRoadmapDoc, write: service.writeRoadmapDoc, publish: projectId => service.refresh(projectId, { force: true }) },
     })
     host.feedback = feedback
-    // Main-tree agents with board-owned mappings to live DSH models.
+    // Stored agent definitions (M12.4) with board-owned mappings to live DSH models;
+    // writes share the project write slot, and every change republishes the board.
     const models = createModelsPort(ctx)
     const agents = createAgentService({
       rootOf: projectId => service.projectRoot(projectId),
       mappings: store.agents ?? null,
       models,
+      serialize: service.serialize,
+      revision: service.bumpAgentsRevision,
+      republish: service.republishShown,
+      parseDirectory: (await import('./src/domain.mjs')).agentDirectoryParser(),
     })
     host.agents = agents
     masterPorts.agents = agents
@@ -262,7 +267,7 @@ async function openTable(ctx, domainSpecs) {
       masterSessions: memoryTable(),
       masterProposals: memoryTable(),
       qaBlobs: memoryBlobTable(),
-      agents: agentTables({ mappings: memoryTable(), delegations: memoryTable() }),
+      agents: agentTables({ mappings: memoryTable(), delegations: memoryTable(), definitions: memoryTable() }),
       roadmaps: memoryRoadmapTable(memoryTable()),
     }
   }

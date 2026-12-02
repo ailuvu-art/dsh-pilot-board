@@ -15,7 +15,7 @@ const files = [
 const OLD = /phase|(?<!ex)plan|kế hoạch|\bpha\b/i
 // The filesystem's approved planLinks identifier computes a read-only preview.
 const LINK_PREVIEW_IDENTIFIER = /\bplanLinks\b/g
-const LINK_PREVIEW_FILES = new Set(['src/features/agents/directory.mjs', 'src/features/agents/service.mjs'])
+const LINK_PREVIEW_FILES = new Set(['src/features/agents/directory.mjs', 'src/features/agents/service.mjs', 'src/features/agents/sync.mjs'])
 
 // `plan` is also an approved immutable revision type, not the old task name.
 // The board's revision copy (M3.3) names that type: any `revision.*` copy key line.

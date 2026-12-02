@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module'
 import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC, QA_BLOB_DOMAIN_SPEC, ROADMAPS_DOMAIN_SPEC } from './core/store.mjs'
 import { roadmapDocSchema } from './core/roadmap-doc.mjs'
+import { agentDirectoryDocSchema } from './features/agents/schema.mjs'
 import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './features/milestone-feedback/service.mjs'
 import { masterProposalSchema, masterSessionSchema } from './features/master/schema.mjs'
 import { qaBlobSchema, qaEvidenceSchema, qaReportSchema } from './features/qa-reports/schema.mjs'
@@ -283,6 +284,8 @@ export function agentDelegationSchema(z) {
 /**
  * The agents domain (M7.2): model mappings per project agent, and the
  * registry of subagents the board started (M7.3). Opened on first use.
+ * M12.4 adds `definitions` (one agent directory document per project); a
+ * declared table with no records loads empty, so the version stays 1.
  */
 export function roadmapAgentsDomainSpec() {
   const storageDomain = require('@deepseek-ai/dsh-storage-domain')
@@ -291,8 +294,27 @@ export function roadmapAgentsDomainSpec() {
     name: AGENTS_DOMAIN_SPEC.name,
     version: AGENTS_DOMAIN_SPEC.version,
     layout: 'per-record',
-    tables: { mappings: storageDomain.domainTable(agentMappingSchema(z)), delegations: storageDomain.domainTable(agentDelegationSchema(z)) },
+    tables: {
+      mappings: storageDomain.domainTable(agentMappingSchema(z)),
+      delegations: storageDomain.domainTable(agentDelegationSchema(z)),
+      definitions: storageDomain.domainTable(agentDirectoryDocSchema(z)),
+    },
   })
+}
+
+/**
+ * The storage schema's parse of one agent directory document (M12.4 §3.4):
+ * the agents service runs it before every put.
+ * @returns {((doc: any) => any) | undefined} undefined when zod is not installed (tests)
+ */
+export function agentDirectoryParser() {
+  let schema
+  try {
+    schema = agentDirectoryDocSchema(zodModule())
+  } catch {
+    return undefined
+  }
+  return doc => schema.parse(doc)
 }
 
 /**

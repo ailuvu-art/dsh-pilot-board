@@ -559,7 +559,7 @@
         }, h(Glyph, { name: 'x', size: 14 }))),
       h('div', { className: 'rb-kb-drawerbody' },
         agentsBlocked ? h('p', { className: 'rb-notice', role: 'alert' }, t('kanban.subagentsUnsaved')) : null,
-        h(AgentsPanel, { projectId, t, embedded: true, onDraftChange: onAgentsDraft })))
+        h(AgentsPanel, { projectId, t, embedded: true, onDraftChange: onAgentsDraft, agentsRevision: view?.agentsRevision })))
       const clearFilters = () => {
         setQuery('')
         setHidden([])
@@ -771,4 +771,3 @@
           onOpenTask: open,
         }) : null)
     }
-

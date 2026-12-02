@@ -42,6 +42,8 @@
       const [baseBranch, setBaseBranch] = useState(() => String(view?.project?.baseBranch ?? ''))
       const [roadmapPath, setRoadmapPath] = useState(() => String(view?.project?.roadmapPath ?? ''))
       const [verifyCommand, setVerifyCommand] = useState(() => String(view?.project?.verifyCommand ?? ''))
+      // The settings version this form was opened at (M12.4): a save from a stale form is 409, never a silent overwrite.
+      const [baseConfigVersion, setBaseConfigVersion] = useState(() => view?.project?.configVersion)
       const first = useRef(null)
       useEffect(() => {
         if (typeof first.current?.focus === 'function') first.current.focus()
@@ -56,7 +58,17 @@
           onClose()
           return
         }
-        onSave(patch).then(onClose, onError)
+        if (Number.isInteger(baseConfigVersion)) patch.baseConfigVersion = baseConfigVersion
+        onSave(patch).then(onClose, (failure) => {
+          if (failure?.code === 'config-version-conflict') {
+            // Show the settings as they are now; the next save is checked against them.
+            setBaseBranch(String(view?.project?.baseBranch ?? ''))
+            setRoadmapPath(String(view?.project?.roadmapPath ?? ''))
+            setVerifyCommand(String(view?.project?.verifyCommand ?? ''))
+            setBaseConfigVersion(Number.isInteger(failure?.details?.configVersion) ? failure.details.configVersion : view?.project?.configVersion)
+          }
+          onError(failure)
+        })
       }
       return h('div', {
         className: 'rb-card', id: 'rb-settings', role: 'group', 'aria-label': t('header.settingsTitle'),
@@ -498,4 +510,3 @@
           inputBadge({ task, onChat, t, noChatKey: inTask ? 'input.noChatHere' : 'input.noChat' }),
           h('p', { className: 'rb-attention-text' }, task.blockerReason || t('attention.noReason')))))
     }
-

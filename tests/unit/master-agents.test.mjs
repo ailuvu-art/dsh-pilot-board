@@ -1,46 +1,52 @@
 /** Unit: agent file and model-map proposals (M10.4) — applied through the agents port only on Confirm. */
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 
 import { memoryTable } from '../../src/core/store.mjs'
 import { createMaster } from '../../src/features/master/service.mjs'
 
-const hashOf = a => createHash('sha256').update(`${a.description}\n${a.body}`).digest('hex')
 const conflict = message => Object.assign(new Error(message), { code: 'agent-conflict' })
 const notFound = message => Object.assign(new Error(message), { code: 'agent-not-found' })
 
+/** A versioned agents port like the M12.4 service: every definition write bumps `version`. */
 function fixture({ serialize = (_p, fn) => fn() } = {}) {
   const files = new Map()
   const mappings = new Map()
-  const put = a => { const row = { ...a, error: a.error ?? null }; row.hash = a.hash ?? hashOf(row); files.set(row.name, row); return row }
+  const invalid = []
+  let version = 0
+  const put = a => { const row = { name: a.name, description: a.description, body: a.body, extra: [], error: null }; files.set(row.name, row); version += 1; return row }
   put({ name: 'reviewer', description: 'R', body: 'Old.' })
   const calls = []
+  const check = base => { if (base !== version) throw conflict(`The agent directory changed (version ${version})`) }
   const agents = {
-    list: async () => [...files.values()].map(a => ({ ...a, model: mappings.get(a.name) ?? null, status: 'ready' })),
+    directory: async () => ({
+      version, invalid: [...invalid], syncStatus: 'synced',
+      agents: [...files.values()].map(a => ({ ...a, model: mappings.get(a.name) ?? null, status: 'ready', version })),
+    }),
+    list: async () => (await agents.directory()).agents,
     models: async () => ({ choices: [{ provider: 'p', model: 'big', efforts: [{ id: 'high' }] }, { provider: 'p', model: 'small', efforts: [] }] }),
-    async create(_p, { name, description, body }) {
+    async createUnlocked(_p, { name, description, body, baseVersion }) {
       calls.push(['create', name])
+      check(baseVersion)
       if (files.has(name)) throw conflict(`Agent ${name} already exists`)
       return put({ name, description, body })
     },
-    async update(_p, name, { description, body, hash }) {
+    async updateUnlocked(_p, name, { description, body, baseVersion }) {
       calls.push(['update', name])
-      const current = files.get(name)
-      if (current === undefined) throw notFound(`No agent ${name}`)
-      if (current.hash !== hash) throw conflict('changed on disk')
+      check(baseVersion)
+      if (!files.has(name)) throw notFound(`No agent ${name}`)
       return put({ name, description, body })
     },
-    async remove(_p, name, { hash }) {
+    async removeUnlocked(_p, name, { baseVersion }) {
       calls.push(['remove', name])
-      const current = files.get(name)
-      if (current === undefined) throw notFound(`No agent ${name}`)
-      if (current.hash !== hash) throw conflict('changed on disk')
+      check(baseVersion)
+      if (!files.has(name)) throw notFound(`No agent ${name}`)
       files.delete(name)
       mappings.delete(name)
-      return { removed: name }
+      version += 1
+      return { removed: name, version }
     },
-    async setModel(_p, name, { selection }) {
+    async setModelUnlocked(_p, name, { selection }) {
       calls.push(['setModel', name])
       if (!files.has(name)) throw notFound(`No agent ${name}`)
       if (selection === null) mappings.delete(name)
@@ -48,6 +54,7 @@ function fixture({ serialize = (_p, fn) => fn() } = {}) {
       return {}
     },
   }
+  const remove = name => { files.delete(name); version += 1 }
   const delivered = []
   const sessions = {
     available: () => true, create: async () => 'm1',
@@ -55,13 +62,14 @@ function fixture({ serialize = (_p, fn) => fn() } = {}) {
     isArchived: () => false, exists: async () => true, selectModel: async () => {}, cancel: async () => {},
   }
   const sessionsTable = memoryTable()
+  const proposalsTable = memoryTable()
   let ids = 0
   const master = createMaster({
-    sessionsTable, proposalsTable: memoryTable(), now: () => 5, createId: () => `q${++ids}`,
+    sessionsTable, proposalsTable, now: () => 5, createId: () => `q${++ids}`,
     ports: { sessions, agents, modelsPort: { check: async () => null }, activityOf: () => null },
     port: { rootOf: () => '/repo', projectForCwd: async () => 'p1', readView: async () => ({ milestones: [] }), serialize: (p, fn) => serialize(p, fn), republish: () => {}, refresh: async () => {} },
   })
-  return { master, files, mappings, calls, delivered, put, sessionsTable }
+  return { master, files, mappings, calls, delivered, put, remove, invalid, sessionsTable, proposalsTable, version: () => version }
 }
 const caller = { sessionId: 'm1', cwd: '/repo' }
 
@@ -71,17 +79,17 @@ async function opened() {
   return f
 }
 
-test('upsert proposes create (hash null) or update (current hash) with a readable diff; nothing is written', async () => {
+test('upsert proposes create or update pinned to the directory version with a readable diff; nothing is written', async () => {
   const f = await opened()
   const create = await f.master.proposeAgent(caller, { kind: 'agent-upsert', name: 'qa', description: 'QA', body: 'Verify.' })
   assert.equal(create.status, 'pending')
-  assert.equal(JSON.parse(create.payload).hash, null)
+  assert.deepEqual([JSON.parse(create.payload).create, JSON.parse(create.payload).baseAgentVersion], [true, 1])
   assert.equal(create.summary, 'Create agent qa')
   assert.match(create.diff, /^\+\+\+ b\/\.agent\/agents\/qa\.md$/m)
   assert.match(create.diff, /^\+name: qa$/m)
   assert.match(create.diff, /^\+Verify\.$/m)
   const update = await f.master.proposeAgent(caller, { kind: 'agent-upsert', name: 'reviewer', description: 'R2', body: 'New.' })
-  assert.equal(JSON.parse(update.payload).hash, f.files.get('reviewer').hash)
+  assert.deepEqual([JSON.parse(update.payload).create, JSON.parse(update.payload).baseAgentVersion], [false, 1])
   assert.equal(update.summary, 'Edit agent reviewer')
   for (const line of ['-description: "R"', '+description: "R2"', '-Old.', '+New.', ' name: reviewer']) assert.ok(update.diff.split('\n').includes(line), line)
   assert.deepEqual(f.calls, [], 'propose never writes')
@@ -113,14 +121,14 @@ test('only the Master may propose; a missing agents port is master-unavailable',
   await assert.rejects(f.master.proposeAgent(caller, { kind: 'agent-remove', name: 'reviewer' }), { code: 'master-unavailable' })
 })
 
-test('Confirm applies an edit through the agents port; an outside edit makes it stale and keeps the file', async () => {
+test('Confirm applies an edit through the unlocked agents port; another edit first makes it stale and keeps that edit', async () => {
   const f = await opened()
   const p = await f.master.proposeAgent(caller, { kind: 'agent-upsert', name: 'reviewer', description: 'R2', body: 'New.' })
   f.put({ name: 'reviewer', description: 'Outside', body: 'Edited.' })
   await assert.rejects(f.master.confirm('p1', p.id), { code: 'proposal-stale' })
   assert.equal(f.master.proposals.get('p1', p.id).status, 'stale')
   assert.equal(f.files.get('reviewer').description, 'Outside')
-  assert.match(f.delivered.at(-1).text, /is stale: The agent file changed/)
+  assert.match(f.delivered.at(-1).text, /is stale: The project agents changed/)
   const q = await f.master.proposeAgent(caller, { kind: 'agent-upsert', name: 'reviewer', description: 'R3', body: 'x' })
   const applied = await f.master.confirm('p1', q.id)
   assert.equal(applied.status, 'applied')
@@ -128,7 +136,7 @@ test('Confirm applies an edit through the agents port; an outside edit makes it 
   assert.match(f.delivered.at(-1).text, /Confirmed: Edit agent reviewer — applied\./)
 })
 
-test('a create is stale when the file appeared after the draft', async () => {
+test('a create is stale when the agent appeared after the draft', async () => {
   const f = await opened()
   const p = await f.master.proposeAgent(caller, { kind: 'agent-upsert', name: 'qa', description: 'QA', body: 'Verify.' })
   f.put({ name: 'qa', description: 'Other', body: 'Mine.' })
@@ -136,38 +144,48 @@ test('a create is stale when the file appeared after the draft', async () => {
   assert.equal(f.files.get('qa').description, 'Other')
 })
 
-test('an upsert of a currently invalid file warns that Confirm replaces it', async () => {
+test('an upsert named like an invalid file on disk creates the agent and warns about the export', async () => {
   const f = await opened()
-  f.put({ name: 'broken', description: '', body: '', error: 'missing frontmatter' })
+  f.invalid.push({ name: 'broken', error: 'missing frontmatter' })
   const p = await f.master.proposeAgent(caller, { kind: 'agent-upsert', name: 'broken', description: 'Fixed', body: 'Works.' })
-  assert.deepEqual(p.warnings, ['The current file is invalid (missing frontmatter); Confirm replaces it.'])
+  assert.equal(p.summary, 'Create agent broken')
+  assert.deepEqual(p.warnings, ['.agent/agents/broken.md on disk is invalid (missing frontmatter); exporting will need force to replace it.'])
   assert.equal((await f.master.confirm('p1', p.id)).status, 'applied')
   assert.equal(f.files.get('broken').description, 'Fixed')
-  assert.equal(f.files.get('broken').error, null)
+})
+
+test('a pending proposal drafted before stored definitions (hash payload) is stale on Confirm', async () => {
+  const f = await opened()
+  const p = await f.master.proposeAgent(caller, { kind: 'agent-upsert', name: 'reviewer', description: 'R2', body: 'New.' })
+  const row = f.master.proposals.get('p1', p.id)
+  const legacy = { ...row, payload: JSON.stringify({ name: 'reviewer', description: 'R2', body: 'New.', hash: 'abc' }) }
+  await f.proposalsTable.put(p.id, legacy)
+  await assert.rejects(f.master.confirm('p1', p.id), { code: 'proposal-stale', message: /before agent definitions moved/ })
+  assert.deepEqual(f.calls, [])
 })
 
 test('model-map is stale when the agent was removed after the draft', async () => {
   const f = await opened()
   const map = await f.master.proposeAgent(caller, { kind: 'model-map', agent: 'reviewer', selection: { kind: 'default' } })
-  f.files.delete('reviewer')
-  await assert.rejects(f.master.confirm('p1', map.id), { code: 'proposal-stale', message: /The agent file changed/ })
+  f.remove('reviewer')
+  await assert.rejects(f.master.confirm('p1', map.id), { code: 'proposal-stale', message: /The project agents changed/ })
   assert.equal(f.master.proposals.get('p1', map.id).status, 'stale')
 })
 
 test('an agent proposal is master-unavailable when the agents feature cannot read the catalog', async () => {
   const f = await opened()
-  f.master.__ports.agents.list = async () => { throw Object.assign(new Error('Agent models are not available on this Host yet.'), { code: 'models-unavailable' }) }
+  f.master.__ports.agents.directory = async () => { throw Object.assign(new Error('Agent models are not available on this Host yet.'), { code: 'models-unavailable' }) }
   await assert.rejects(f.master.proposeAgent(caller, { kind: 'agent-remove', name: 'reviewer' }), { code: 'master-unavailable' })
   assert.deepEqual(f.master.proposals.list('p1'), [])
 })
 
-test('remove applies only after Confirm and is stale when the file changed or vanished', async () => {
+test('remove applies only after Confirm and is stale when the directory changed or the agent vanished', async () => {
   const f = await opened()
   f.mappings.set('reviewer', { kind: 'route', provider: 'p', model: 'big' })
   const rm = await f.master.proposeAgent(caller, { kind: 'agent-remove', name: 'reviewer' })
   assert.equal(rm.summary, 'Remove agent reviewer')
   assert.match(rm.diff, /^-name: reviewer$/m)
-  assert.deepEqual(rm.warnings, ['Its model mapping (p/big) is removed too.'])
+  assert.deepEqual(rm.warnings, ['Its model mapping (p/big) is removed too.', 'An exported .agent/agents/reviewer.md stays on disk; delete it by hand if the CLIs should stop seeing it.'])
   assert.ok(f.files.has('reviewer'))
   assert.equal((await f.master.confirm('p1', rm.id)).status, 'applied')
   assert.ok(!f.files.has('reviewer'))
@@ -175,7 +193,7 @@ test('remove applies only after Confirm and is stale when the file changed or va
 
   f.put({ name: 'reviewer', description: 'R', body: 'Old.' })
   const again = await f.master.proposeAgent(caller, { kind: 'agent-remove', name: 'reviewer' })
-  f.files.delete('reviewer')
+  f.remove('reviewer')
   await assert.rejects(f.master.confirm('p1', again.id), { code: 'proposal-stale' })
 })
 
@@ -204,7 +222,7 @@ test('model-map refuses unknown agents, unavailable models, bad shapes and no-op
   await assert.rejects(propose('reviewer', undefined), { code: 'proposal-invalid' })
   await assert.rejects(propose('reviewer', null), { code: 'proposal-invalid', message: /changes nothing/ })
   await assert.rejects(propose('master', { kind: 'default' }), { code: 'proposal-invalid', message: /changes nothing/ })
-  f.put({ name: 'broken', description: '', body: '', error: 'missing frontmatter' })
+  f.invalid.push({ name: 'broken', error: 'missing frontmatter' })
   await assert.rejects(propose('broken', { kind: 'default' }), { code: 'proposal-invalid', message: /invalid/ })
   assert.deepEqual(f.master.proposals.list('p1'), [])
 })
@@ -246,7 +264,7 @@ test('model-map is stale when the model left the catalog before Confirm', async 
 test('Confirm is stale, not stuck pending, when the agents service rejects the draft as invalid-agent', async () => {
   const f = await opened()
   const p = await f.master.proposeAgent(caller, { kind: 'agent-upsert', name: 'reviewer', description: 'R2', body: 'New.' })
-  f.master.__ports.agents.update = async () => { throw Object.assign(new Error('description is longer than 512 characters'), { code: 'invalid-agent' }) }
+  f.master.__ports.agents.updateUnlocked = async () => { throw Object.assign(new Error('description is longer than 512 characters'), { code: 'invalid-agent' }) }
   await assert.rejects(f.master.confirm('p1', p.id), { code: 'proposal-stale', message: /no longer valid: description is longer than 512 characters/ })
   assert.equal(f.master.proposals.get('p1', p.id).status, 'stale')
   assert.equal(f.files.get('reviewer').description, 'R')

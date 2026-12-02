@@ -131,16 +131,25 @@ export function serializeAgent({ name, description, body, extra? }) → string
 export async function listAgents(root) → AgentFile[] ; readAgent(root, name) → AgentFile|null
 export async function writeAgent(root, { name, description, body, hash }) → AgentFile   // hash null = create
 export async function removeAgent(root, name, hash) → void
-export async function projectDir(root, parts, { create }) → string|null ; atomicWrite(dir, fileName, text) ; readRegular(file) → string|null
+export async function projectDir(root, parts, { create }) → string|null ; atomicWrite(dir, fileName, text) /* re-export of core/atomic-write */ ; readRegular(file) → string|null
+
+// src/features/agents/schema.mjs — agentDefinitionEntrySchema(z), agentDirectoryDocSchema(z) (wired in src/domain.mjs, table `definitions`)
+// src/features/agents/directory-doc.mjs — pure: derivedDirectory, nextDirectory, syncStatusOf, importFiles, sameContent
+// src/features/agents/sync.mjs — createAgentSync(internals) → { exportUnlocked, importUnlocked, applyLinksUnlocked }
 
 // src/features/agents/service.mjs
-export function createAgentService({ rootOf, mappings?, models? }) → {
-  list(projectId) → AgentView[] ; create(projectId, { name, description, body }) → AgentView
-  update(projectId, name, { description, body, hash }) → AgentView ; remove(projectId, name, { hash }) → { removed }
+export function createAgentService({ rootOf, mappings?, models?, now?, serialize?, revision?, republish?, parseDirectory? }) → {
+  list(projectId) → AgentView[] ; directory(projectId) → { version, agents, invalid, syncStatus }   // reads; never write, never lock
+  create(projectId, { name, description, body, baseVersion }) → AgentView
+  update(projectId, name, { description, body, baseVersion }) → AgentView ; remove(projectId, name, { baseVersion }) → { removed, version }
+  createUnlocked / updateUnlocked / removeUnlocked / setModelUnlocked   // same, for callers already on the write slot (Master Confirm)
+  exportFiles(projectId, { force? }) ; importFiles(projectId, { baseVersion, mode? }) ; links(projectId) ; applyLinks(projectId)
   setModel(projectId, name, { selection }) → AgentView ; models(projectId) → Catalog
   roster(projectId) → { name, description, route }[]   // ready only (M7.3)
   resolveForDelegation(projectId, name) → { agent, route }   // throws agent-not-found / agent-invalid / model-not-assigned / model-unavailable
-}   // rootOf = RoadmapService.projectRoot (main working tree, null for bare); mutations serialised per project
+}   // rootOf = RoadmapService.projectRoot (main working tree, null for bare); `serialize` = the kernel's write slot
+    // (private chain when omitted); `revision`/`republish` = bumpAgentsRevision/republishShown; `mappings` = agentTables
+    // with getDirectory/putDirectory (store.mjs). M12.4: docs/features/roadmap-store.md §7.3, §11.
 ```
 - Shapes and codes: SPEC §10.7. `git.mainWorktreeRoot(commonDir)` → string|null.
 

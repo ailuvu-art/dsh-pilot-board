@@ -1,7 +1,8 @@
 /**
  * Host test: Master agent and model proposals (M10.4) over the real roadmap
  * service, the real agents service on a temp repo, and the master_* tools.
- * A proposal changes no file until the human confirms it.
+ * A proposal changes nothing until the human confirms it; Confirm writes the
+ * stored definitions (M12.4) on the shared write slot, never the file.
  */
 
 import assert from 'node:assert/strict'
@@ -70,8 +71,12 @@ async function setup() {
   const service = createRoadmapService({ table: memoryTable(), config, masterSessions: memoryTable(), masterProposals: memoryTable(), masterPorts })
   const agents = createAgentService({
     rootOf: projectId => service.projectRoot(projectId),
-    mappings: agentTables({ mappings: memoryTable(), delegations: memoryTable() }),
+    mappings: agentTables({ mappings: memoryTable(), delegations: memoryTable(), definitions: memoryTable() }),
     models,
+    // The kernel's write slot, as index.mjs wires it: Confirm must not re-enter it.
+    serialize: service.serialize,
+    revision: service.bumpAgentsRevision,
+    republish: service.republishShown,
   })
   masterPorts.agents = agents
   const projectId = await service.projectForCwd(repo)
@@ -83,15 +88,19 @@ async function setup() {
 }
 const idOf = text => /^Proposal (\S+) \(pending\)/.exec(text)?.[1]
 
-test('an agent edit changes the file only after Confirm', async () => {
+test('an agent edit changes the stored definition only after Confirm; the file waits for an export', async () => {
   const f = await setup()
   try {
     const text = await f.call('master_propose_agent_upsert', { name: 'reviewer', description: 'Reviews diffs and tests.', body: 'Find bugs and gaps.' })
     assert.match(text, /^Proposal \S+ \(pending\): Edit agent reviewer$/m)
     assert.match(text, /^\+description: "Reviews diffs and tests\."$/m)
     assert.equal(await fs.readFile(f.file, 'utf8'), REVIEWER, 'propose writes nothing')
+    assert.equal((await f.agents.directory(f.projectId)).version, 0)
     const confirmed = await f.service.masterConfirm(f.projectId, idOf(text))
     assert.equal(confirmed.status, 'applied')
+    assert.equal(await fs.readFile(f.file, 'utf8'), REVIEWER, 'Confirm does not dirty the main working tree')
+    assert.equal((await f.agents.directory(f.projectId)).version, 1)
+    await f.agents.exportFiles(f.projectId)
     assert.match(await fs.readFile(f.file, 'utf8'), /^description: "Reviews diffs and tests\."$/m)
     const reviewer = (await f.agents.list(f.projectId)).find(a => a.name === 'reviewer')
     assert.equal(reviewer.description, 'Reviews diffs and tests.')
@@ -106,16 +115,15 @@ test('an agent edit changes the file only after Confirm', async () => {
   }
 })
 
-test('an outside edit between propose and Confirm makes the proposal stale and keeps the edit', async () => {
+test('a board edit between propose and Confirm makes the proposal stale and keeps that edit', async () => {
   const f = await setup()
   try {
     const id = idOf(await f.call('master_propose_agent_upsert', { name: 'reviewer', description: 'Mine.', body: 'New.' }))
-    const outside = '---\nname: reviewer\ndescription: Edited outside.\n---\n\nOutside body.\n'
-    await fs.writeFile(f.file, outside)
+    await f.agents.update(f.projectId, 'reviewer', { description: 'Edited on the board.', body: 'Board body.', baseVersion: 0 })
     await assert.rejects(f.service.masterConfirm(f.projectId, id), { code: 'proposal-stale' })
-    assert.equal(await fs.readFile(f.file, 'utf8'), outside)
+    assert.equal((await f.agents.list(f.projectId)).find(a => a.name === 'reviewer').description, 'Edited on the board.')
     assert.equal((await f.service.masterInfo(f.projectId)).proposals.find(p => p.id === id).status, 'stale')
-    assert.match(f.delivered.at(-1).text, /is stale: The agent file changed/)
+    assert.match(f.delivered.at(-1).text, /is stale: The project agents changed/)
   } finally {
     await f.service.close?.()
   }
@@ -126,7 +134,11 @@ test('create, model map and remove apply through the agents service on Confirm',
   try {
     const created = idOf(await f.call('master_propose_agent_upsert', { name: 'qa', description: 'QA.', body: 'Verify.' }))
     await assert.rejects(fs.access(path.join(f.repo, '.agent', 'agents', 'qa.md')))
+    const before = f.service.view(f.projectId).agentsRevision
     await f.service.masterConfirm(f.projectId, created)
+    assert.ok((await f.agents.list(f.projectId)).some(a => a.name === 'qa'))
+    assert.ok(f.service.view(f.projectId).agentsRevision > before, 'Confirm bumps the agents revision')
+    await f.agents.exportFiles(f.projectId)
     assert.match(await fs.readFile(path.join(f.repo, '.agent', 'agents', 'qa.md'), 'utf8'), /^name: qa$/m)
 
     const mapText = await f.call('master_propose_model_map', { agent: 'qa', selection: { kind: 'route', provider: 'p', model: 'big', reasoning_effort: 'high' } })
@@ -147,8 +159,10 @@ test('create, model map and remove apply through the agents service on Confirm',
 
     const masterMap = await f.call('master_propose_model_map', { agent: 'master', selection: { kind: 'route', provider: 'p', model: 'big' } })
     assert.match(masterMap, /^Warning: Applies to the next New conversation\.$/m)
+    const beforeMaster = f.service.view(f.projectId).agentsRevision
     await f.service.masterConfirm(f.projectId, idOf(masterMap))
     assert.deepEqual((await f.service.masterInfo(f.projectId)).model, { kind: 'route', provider: 'p', model: 'big' })
+    assert.ok(f.service.view(f.projectId).agentsRevision > beforeMaster, 'a master-role model-map bumps the agents revision')
 
     const masterClear = await f.call('master_propose_model_map', { agent: 'master', selection: { kind: 'none' } })
     assert.match(masterClear, /^-p\/big\n\+DSH default$/m)
@@ -159,7 +173,7 @@ test('create, model map and remove apply through the agents service on Confirm',
     assert.ok((await f.agents.list(f.projectId)).some(a => a.name === 'qa'))
     await f.service.masterConfirm(f.projectId, removed)
     assert.ok(!(await f.agents.list(f.projectId)).some(a => a.name === 'qa'))
-    await assert.rejects(fs.access(path.join(f.repo, '.agent', 'agents', 'qa.md')))
+    await fs.access(path.join(f.repo, '.agent', 'agents', 'qa.md')) // export never deletes an agent file
   } finally {
     await f.service.close?.()
   }

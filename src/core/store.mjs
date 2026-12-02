@@ -13,7 +13,8 @@
  * - `dsh_roadmap_board_feedback_v1`: table `feedback`, key = a deterministic
  *   encoding of `[projectId, feedbackId]`, value = one milestone feedback record.
  *
- * - `dsh_roadmap_board_agents_v1`: tables `mappings` and `delegations`.
+ * - `dsh_roadmap_board_agents_v1`: tables `mappings`, `delegations` and
+ *   (M12.4) `definitions`, key = projectId, value = one agent directory document.
  *
  * - `dsh_roadmap_board_roadmaps_v1`: table `roadmaps`, key = projectId, value =
  *   one RoadmapDoc per project (docs/features/roadmap-store.md §2).
@@ -52,10 +53,11 @@ export const QA_BLOB_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_qa_b
 const tupleKey = (prefix, tuple) => `${prefix}_${Buffer.from(JSON.stringify(tuple), 'utf8').toString('base64url')}`
 
 /**
- * The agent service's tables over two key/value tables.
- * @param {{ mappings: any, delegations: any }} kv
+ * The agent service's tables over three key/value tables. `definitions`
+ * defaults to a memory table (unit tests that only exercise mappings).
+ * @param {{ mappings: any, delegations: any, definitions?: any }} kv
  */
-export function agentTables({ mappings, delegations }) {
+export function agentTables({ mappings, delegations, definitions = memoryTable() }) {
   return {
     getMapping: async (projectId, agent) => {
       const row = mappings.get(tupleKey('am', [projectId, agent]))
@@ -66,13 +68,19 @@ export function agentTables({ mappings, delegations }) {
     deleteMapping: async (projectId, agent) => { await mappings.delete(tupleKey('am', [projectId, agent])) },
     listDelegations: async () => Array.from(delegations.entries(), ([, row]) => row).filter(row => typeof row?.childSessionId === 'string'),
     putDelegation: async row => { await delegations.put(tupleKey('dg', [row.projectId, row.childSessionId]), row) },
+    /** @param {string} projectId */
+    getDirectory: async projectId => {
+      const doc = definitions.get(projectId)
+      return doc?.projectId === projectId ? doc : undefined
+    },
+    putDirectory: async doc => { await definitions.put(doc.projectId, doc) },
   }
 }
 
 /** The agent tables over a lazily opened agents domain. @param {ArchiveOpener} opener */
 export function lazyAgentTables(opener) {
   const domain = lazyDomain(opener, 'agents-unavailable', 'Agent storage')
-  const tables = handle => agentTables({ mappings: handle.table('mappings'), delegations: handle.table('delegations') })
+  const tables = handle => agentTables({ mappings: handle.table('mappings'), delegations: handle.table('delegations'), definitions: handle.table('definitions') })
   /** @param {string} method */
   const via = method => (...args) => domain.call(handle => tables(handle)[method](...args))
   return {
@@ -82,6 +90,8 @@ export function lazyAgentTables(opener) {
     deleteMapping: via('deleteMapping'),
     listDelegations: via('listDelegations'),
     putDelegation: via('putDelegation'),
+    getDirectory: via('getDirectory'),
+    putDirectory: via('putDirectory'),
     isOpen: domain.isOpen,
     close: domain.close,
   }

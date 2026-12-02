@@ -1154,27 +1154,32 @@ function agentsFixture(t) {
 }
 const AGENTS_PATH = '/projects/proj-a/agents'
 
-test('agents: create, list, update and remove through HTTP', async (t) => {
+test('agents: create, list, update and remove through HTTP with baseVersion', async (t) => {
   const { origin } = await server({ agents: agentsFixture(t) })
-  const created = await request(origin, 'POST', AGENTS_PATH, { name: 'reviewer', description: 'Reviews diffs.', body: 'Find bugs.' })
+  const empty = await request(origin, 'GET', AGENTS_PATH)
+  assert.deepEqual(empty.body, { version: 0, agents: [], invalid: [], syncStatus: 'synced' })
+  const created = await request(origin, 'POST', AGENTS_PATH, { name: 'reviewer', description: 'Reviews diffs.', body: 'Find bugs.', baseVersion: 0 })
   assert.equal(created.status, 201)
-  assert.equal(created.body.agent.status, 'not-assigned')
+  assert.deepEqual([created.body.agent.status, created.body.agent.version], ['not-assigned', 1])
   const listed = await request(origin, 'GET', AGENTS_PATH)
-  assert.deepEqual(listed.body.agents.map(a => a.name), ['reviewer'])
-  const updated = await request(origin, 'PUT', `${AGENTS_PATH}/reviewer`, { description: 'Reviews.', body: 'Find bugs.', hash: created.body.agent.hash })
+  assert.deepEqual([listed.body.version, listed.body.agents.map(a => a.name), listed.body.syncStatus], [1, ['reviewer'], 'unsynced'])
+  const updated = await request(origin, 'PUT', `${AGENTS_PATH}/reviewer`, { description: 'Reviews.', body: 'Find bugs.', baseVersion: 1 })
   assert.equal(updated.status, 200)
   assert.equal(updated.body.agent.description, 'Reviews.')
-  const stale = await request(origin, 'PUT', `${AGENTS_PATH}/reviewer`, { description: 'Again.', body: 'x', hash: created.body.agent.hash })
+  const stale = await request(origin, 'PUT', `${AGENTS_PATH}/reviewer`, { description: 'Again.', body: 'x', baseVersion: 1 })
   assert.equal(stale.status, 409)
   assert.equal(stale.body.code, 'agent-conflict')
-  assert.equal(stale.body.agent.description, 'Reviews.', 'a conflict carries the file as it is now')
-  const removed = await request(origin, 'POST', `${AGENTS_PATH}/reviewer/remove`, { hash: updated.body.agent.hash })
-  assert.deepEqual([removed.status, removed.body], [200, { removed: 'reviewer' }])
+  assert.equal(stale.body.version, 2)
+  assert.equal(stale.body.agents[0].description, 'Reviews.', 'a conflict carries the directory as it is now')
+  const missing = await request(origin, 'PUT', `${AGENTS_PATH}/reviewer`, { description: 'Again.', body: 'x' })
+  assert.deepEqual([missing.status, missing.body.code], [400, 'invalid-agent'])
+  const removed = await request(origin, 'POST', `${AGENTS_PATH}/reviewer/remove`, { baseVersion: 2 })
+  assert.deepEqual([removed.status, removed.body], [200, { removed: 'reviewer', version: 3 }])
 })
 
 test('agents: errors and methods', async (t) => {
   const { origin } = await server({ agents: agentsFixture(t) })
-  assert.equal((await request(origin, 'POST', AGENTS_PATH, { name: 'Bad Name', description: 'x', body: 'y' })).body.code, 'invalid-agent')
+  assert.equal((await request(origin, 'POST', AGENTS_PATH, { name: 'Bad Name', description: 'x', body: 'y', baseVersion: 0 })).body.code, 'invalid-agent')
   assert.equal((await request(origin, 'GET', '/projects/nope/agents')).body.code, 'unknown-project')
   const wrong = await request(origin, 'DELETE', AGENTS_PATH)
   assert.equal(wrong.status, 405)
@@ -1189,11 +1194,11 @@ test('models: catalog and model mapping through HTTP', async (t) => {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const catalog = { default: { provider: 'omni', model: 'codex' }, choices: [{ provider: 'omni', providerName: 'Omni', model: 'codex', modelName: 'Codex', efforts: [] }], failures: [] }
   const models = { available: () => true, catalog: async () => catalog, defaultSelection: () => catalog.default, check: async () => null }
-  const mappings = agentTables({ mappings: memoryTable(), delegations: memoryTable() })
+  const mappings = agentTables({ mappings: memoryTable(), delegations: memoryTable(), definitions: memoryTable() })
   const agents = createAgentService({ rootOf: () => root, mappings, models })
   const { origin } = await server({ agents })
   assert.deepEqual((await request(origin, 'GET', '/projects/proj-a/models')).body, { models: catalog })
-  await request(origin, 'POST', AGENTS_PATH, { name: 'qa', description: 'Checks.', body: 'Check.' })
+  await request(origin, 'POST', AGENTS_PATH, { name: 'qa', description: 'Checks.', body: 'Check.', baseVersion: 0 })
   const mapped = await request(origin, 'PUT', `${AGENTS_PATH}/qa/model`, { selection: { kind: 'route', provider: 'omni', model: 'codex' } })
   assert.deepEqual([mapped.status, mapped.body.agent.status], [200, 'ready'])
   const refused = await request(origin, 'PUT', `${AGENTS_PATH}/qa/model`, { selection: { kind: 'route', provider: 'omni', model: 'gone' } })
