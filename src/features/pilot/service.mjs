@@ -29,6 +29,7 @@ import {
 } from './model.mjs'
 import { blindQaPrompt, gateResumeMessage, pilotPhaseInstructions } from './prompts.mjs'
 import { pilotRowParser } from './schema.mjs'
+import { createPilotSkills } from './skills-service.mjs'
 
 const execFileAsync = promisify(execFile)
 const messageOf = error => String(error?.message ?? error)
@@ -73,6 +74,7 @@ async function resolveGitCommit(gitDir, commit, timeoutMs = 5000) {
 export function extendService(kernel, deps = {}) {
   const pilots = deps.pilots ?? memoryPilotsTable()
   const pilotPorts = deps.pilotPorts ?? {}
+  const pilotSkills = createPilotSkills({ kernel, pilotPorts })
   const validate = pilotRowParser()
   const gitTimeoutMs = kernel.config?.gitTimeoutMs ?? 5000
 
@@ -557,6 +559,7 @@ export function extendService(kernel, deps = {}) {
   }
 
   return {
+    ...pilotSkills,
     pilotHydrate,
     pilotProject,
     pilotCreateRow,

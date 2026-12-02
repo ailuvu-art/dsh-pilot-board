@@ -194,6 +194,14 @@ export function installHost(ctx, config, domainSpecs) {
     const pilotStarter = createPilotStarter({
       service, git: gitModule, sessions: sessionsPort, goals: pilotPorts.goals,
       gitOptions: { timeoutMs: config.gitTimeoutMs }, rosterText: async projectId => renderRoster(await agents.roster(projectId)),
+      // A project-level Superpowers setup is committed on the pilot branch, so
+      // the main checkout stays clean and the skills are reviewed with the work.
+      installProjectSkills: async ({ projectId, worktree }) => {
+        const { commitProjectSuperpowersInWorktree } = await import('./src/features/pilot/skills.mjs')
+        const { missing } = await service.pilotSkillsStatus({ projectId })
+        await commitProjectSuperpowersInWorktree({ worktree, missingOnly: missing })
+        await service.pilotSkillsApplied({ projectId })
+      },
     })
     // Reconciliation runs once the goal service and the session controller exist,
     // whenever that happens: a late provider must not skip it forever.
