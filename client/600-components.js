@@ -150,7 +150,7 @@
         h('button', {
           type: 'button', className: 'rb-btn rb-btn-icon', 'aria-haspopup': 'menu', 'aria-expanded': open,
           'aria-label': label, title: label, disabled: disabled === true,
-          // With the confirmation open the trigger asks again: the menu closes and writes nothing.
+          // With the confirmation open the trigger backs out to the menu; it never writes.
           onClick: () => (open && confirming === null ? close() : open ? setConfirming(null) : setOpen(true)),
         }, '⋯'),
         open === true ? h('div', { className: 'rb-menu', role: confirming === null ? 'menu' : 'group', 'aria-label': label },

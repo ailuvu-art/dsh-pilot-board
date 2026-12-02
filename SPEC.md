@@ -336,6 +336,7 @@ Base path `/api/roadmap-board`. The route registers with `auth: 'required'`, and
 | GET | `/view` | `?projectId=` or `?sessionId=` | `BoardView` |
 | GET | `/stream` | `?projectId=` | SSE of `BoardView` |
 | POST | `/reload` | `{ projectId }` | `BoardView` |
+| POST | `/tasks/:taskId/mark-done` | `{ projectId }` | `BoardView` (human-only; unclaimed `todo` → `done`, no merge; docs/features/manual-completion.md) |
 | POST | `/tasks/:taskId/approve` | `{ projectId, merge?, confirmation? }` | `BoardView`; 202 + `BoardView` for a confirmed own-branch approval (§10.6); `merge: false` (boolean) approves without merging |
 | POST | `/tasks/:taskId/merge` | `{ projectId, confirmation }` | 202 + `BoardView` (§10.6) |
 | PUT | `/projects/:projectId/settings` | `{ baseBranch?, roadmapPath?, verifyCommand?, baseConfigVersion? }` | `BoardView` (stale `baseConfigVersion` → `409 config-version-conflict`) |

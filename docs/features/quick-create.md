@@ -22,12 +22,12 @@ persisted.
 - **Same version rule:** every write carries `baseVersion`; a concurrent edit
   answers `409 roadmap-version-conflict` and the form keeps its draft on the
   latest version (the dialog's existing conflict handling).
-- Cancel, Escape, and a click outside close the popover without a write.
+- The `+` button toggles the popover closed, Escape closes it from inside, and a click outside closes it; none of these writes anything.
 
 ## HTTP routes
 
 Reuses `POST …/roadmap/milestones` and `POST …/roadmap/milestones/:milestoneId/tasks`
-from `docs/features/roadmap-store.md` §8.1. No new route.
+from `docs/features/roadmap-store.md` §8.1 (under §8. HTTP API). No new route.
 
 ## Agent tools
 

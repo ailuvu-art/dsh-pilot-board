@@ -468,7 +468,7 @@ The `definitions` document becomes authoritative for board agents and for the M7
 
 ## 8. HTTP API, agent tools, error codes, and client contract
 
-## 8.1 Routes (`src/features/roadmap-store/routes.mjs`, M12.2)
+### 8.1 Routes (`src/features/roadmap-store/routes.mjs`, M12.2)
 
 The board's toolbar **Add** button creates milestones and tasks without the Master: [quick-create.md](quick-create.md).
 

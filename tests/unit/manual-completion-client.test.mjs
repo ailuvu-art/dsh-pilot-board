@@ -39,11 +39,19 @@ function hookHarness() {
       if (!(at in slots)) slots[at] = { current: initial }
       return slots[at]
     },
-    useEffect() {},
+    useEffect(fn, deps) {
+      const at = cursor++
+      const before = slots[at]
+      if (before !== undefined && sameDeps(before.deps, deps)) return
+      slots[at] = { deps }
+      pending.push(fn)
+    },
     useLayoutEffect() {},
     useCallback: fn => fn,
     useMemo: fn => fn(),
   }
+  const pending = []
+  const sameDeps = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((dep, index) => Object.is(dep, b[index]))
   return {
     render(fn) {
       const previous = currentHooks
@@ -54,6 +62,11 @@ function hookHarness() {
       } finally {
         currentHooks = previous
       }
+    },
+    /** Run the effects queued by the last render (their state updates show on the next render). */
+    flush() {
+      const run = pending.splice(0)
+      for (const effect of run) effect()
     },
   }
 }
@@ -83,6 +96,18 @@ const textOf = (node) => {
   if (typeof node !== 'object') return ''
   if (typeof node.type === 'function') return textOf(node.type(node.props ?? {}))
   return textOf(node.props?.children)
+}
+/** Like `expand`, but keeps function components as nodes (they are still rendered). */
+function expandKeep(node, out = []) {
+  if (Array.isArray(node)) { for (const child of node) expandKeep(child, out); return out }
+  if (node === null || typeof node !== 'object' || !('type' in node)) return out
+  if (typeof node.type === 'function') {
+    out.push(node)
+    return expandKeep(node.type(node.props ?? {}), out)
+  }
+  out.push(node)
+  expandKeep(node.props?.children, out)
+  return out
 }
 const buttonNamed = (tree, name) => expand(tree).find(node => node.type === 'button' && textOf(node).trim() === name)
 const buttonLabelled = (tree, label) => expand(tree).find(node => node.type === 'button' && node.props?.['aria-label'] === label)
@@ -214,4 +239,32 @@ test('every copy key the new actions use exists', () => {
     'quickCreate.open', 'quickCreate.milestone', 'quickCreate.task', 'quickCreate.pickMilestone', 'quickCreate.noMilestones', 'quickCreate.gitHint']) {
     assert.ok(Object.hasOwn(hooks.copy, key), `missing copy ${key}`)
   }
+})
+
+test('the blank board request still opens the dialog, once, through the shared counter', () => {
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ roadmap: null }) })
+  const harness = hookHarness()
+  // Expand inside the harness: the nested components call hooks too.
+  const render = (fallback) => harness.render(() => expandKeep(hooks.roadmapCreateTools({ store: {}, projectId: 'p', view: VIEW(), t: keyT, fallbackRequest: fallback })))
+  // Effects queue state updates, so settle through a few renders.
+  const settle = (fallback) => {
+    let tree = []
+    for (let i = 0; i < 6; i += 1) {
+      tree = render(fallback)
+      harness.flush()
+    }
+    return tree
+  }
+  const panelOf = (tree) => tree.find(node => node.type === hooks.roadmapStore.panel)
+  assert.equal(panelOf(settle(null)), undefined, 'nothing is open before a request')
+
+  // A blank-board request becomes a counted request, so the dialog opens.
+  const fallback = { nonce: 1, form: 'milestone-new' }
+  assert.deepEqual(panelOf(settle(fallback))?.props.initialForm, { nonce: 1, form: 'milestone-new' })
+
+  // The same request on unrelated re-renders is not applied twice.
+  assert.deepEqual(panelOf(settle(fallback))?.props.initialForm, { nonce: 1, form: 'milestone-new' })
+
+  // The next blank-board request reopens the dialog with a fresh nonce.
+  assert.equal(panelOf(settle({ nonce: 2, form: 'milestone-new' }))?.props.initialForm.nonce, 2)
 })

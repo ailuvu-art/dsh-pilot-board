@@ -2279,7 +2279,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h('button', {
           type: 'button', className: 'rb-btn rb-btn-icon', 'aria-haspopup': 'menu', 'aria-expanded': open,
           'aria-label': label, title: label, disabled: disabled === true,
-          // With the confirmation open the trigger asks again: the menu closes and writes nothing.
+          // With the confirmation open the trigger backs out to the menu; it never writes.
           onClick: () => (open && confirming === null ? close() : open ? setConfirming(null) : setOpen(true)),
         }, '⋯'),
         open === true ? h('div', { className: 'rb-menu', role: confirming === null ? 'menu' : 'group', 'aria-label': label },
@@ -3292,18 +3292,19 @@ textarea.rb-input{min-height:54px;resize:vertical}
      */
     function RoadmapCreateTools({ store, projectId, view, t, fallbackRequest = null }) {
       const [request, setRequest] = useState(null)
-      // A new blank-board request joins the same counter, so it always reopens the dialog.
+      // One nonce sequence for both entries: no two requests can share a key.
+      const nextNonce = useRef(1)
       const seenFallback = useRef(fallbackRequest?.nonce ?? null)
       useEffect(() => {
         const nonce = fallbackRequest?.nonce ?? null
         if (nonce === null || nonce === seenFallback.current || fallbackRequest?.form === undefined) return
         seenFallback.current = nonce
-        setRequest(current => ({ nonce: (current?.nonce ?? 0) + 1, form: fallbackRequest.form }))
+        setRequest({ nonce: nextNonce.current++, form: fallbackRequest.form })
       }, [fallbackRequest?.nonce])
       return [
         h(QuickCreate, {
           key: 'quick-create', store, projectId, view, t,
-          onOpenForm: ({ form, milestoneId }) => setRequest(current => ({ nonce: (current?.nonce ?? 0) + 1, form, milestoneId })),
+          onOpenForm: ({ form, milestoneId }) => setRequest({ nonce: nextNonce.current++, form, milestoneId }),
         }),
         h(RoadmapStoreTool, { key: 'roadmap-store', store, projectId, view, t, openRequest: request ?? fallbackRequest }),
       ]

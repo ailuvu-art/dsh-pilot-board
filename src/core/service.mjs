@@ -485,14 +485,14 @@ export function createRoadmapService({
   }
 
   /**
-   * Validate `commands` in order against the current ledger, then record them.
-   * It runs inside a write slot of its own; nothing else may write meanwhile.
+   * Validate `commands` in order against the current ledger, then record them,
+   * inside the project's write slot. `beforePersist(record, { telemetry, index }, commands)`
+   * runs after validation and before writing; throwing writes nothing.
    * @param {string} projectId
    * @param {{ kind: string, taskId: string, actor: string, sessionId?: string, worktree?: string,
    *           branch?: string, text?: string }[]} commands
    * @returns {Promise<BoardView>}
    */
-  /** Apply ledger commands on the project's write slot. `beforePersist(record, { telemetry, index }, commands)` runs after validation and before writing; throwing writes nothing. */
   function commit(projectId, commands, beforePersist) {
     return serialize(projectId, async () => {
       const record = requireRecord(projectId)

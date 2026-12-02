@@ -75,18 +75,19 @@
      */
     function RoadmapCreateTools({ store, projectId, view, t, fallbackRequest = null }) {
       const [request, setRequest] = useState(null)
-      // A new blank-board request joins the same counter, so it always reopens the dialog.
+      // One nonce sequence for both entries: no two requests can share a key.
+      const nextNonce = useRef(1)
       const seenFallback = useRef(fallbackRequest?.nonce ?? null)
       useEffect(() => {
         const nonce = fallbackRequest?.nonce ?? null
         if (nonce === null || nonce === seenFallback.current || fallbackRequest?.form === undefined) return
         seenFallback.current = nonce
-        setRequest(current => ({ nonce: (current?.nonce ?? 0) + 1, form: fallbackRequest.form }))
+        setRequest({ nonce: nextNonce.current++, form: fallbackRequest.form })
       }, [fallbackRequest?.nonce])
       return [
         h(QuickCreate, {
           key: 'quick-create', store, projectId, view, t,
-          onOpenForm: ({ form, milestoneId }) => setRequest(current => ({ nonce: (current?.nonce ?? 0) + 1, form, milestoneId })),
+          onOpenForm: ({ form, milestoneId }) => setRequest({ nonce: nextNonce.current++, form, milestoneId }),
         }),
         h(RoadmapStoreTool, { key: 'roadmap-store', store, projectId, view, t, openRequest: request ?? fallbackRequest }),
       ]
