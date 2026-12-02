@@ -62,13 +62,15 @@ function setup({ config = {}, cwd = WT_A, deliverFeedback } = {}) {
 
 // ── shape ──────────────────────────────────────────────────────────────────
 
-test('twenty tools with the documented shape', () => {
+test('thirty tools with the documented shape', () => {
   const { tools } = setup()
   assert.deepEqual(tools.map((tool) => tool.name), [
     // Core tools first, then each feature's tools in registry order (src/features/index.mjs).
     'roadmap_status', 'roadmap_claim', 'roadmap_note', 'roadmap_submit', 'roadmap_block', 'roadmap_unblock',
     'roadmap_delegate',
-    'master_board_status', 'master_activity', 'master_list_agents', 'master_propose_milestone_add', 'master_propose_milestone_drop', 'master_propose_milestone_restore', 'master_propose_agent_upsert', 'master_propose_agent_remove', 'master_propose_model_map', 'master_message_session', 'master_stop_session', 'roadmap_report_qa',
+    'master_board_status', 'master_activity', 'master_list_agents', 'master_propose_milestone_add', 'master_propose_milestone_drop', 'master_propose_milestone_restore', 'master_propose_agent_upsert', 'master_propose_agent_remove', 'master_propose_model_map', 'master_message_session', 'master_stop_session',
+    'pilot_status', 'pilot_ask', 'pilot_submit_spec', 'pilot_submit_plan', 'pilot_task_done', 'pilot_finish_implementation', 'pilot_record_review', 'pilot_start_blind_qa', 'pilot_record_qa', 'pilot_block',
+    'roadmap_report_qa',
     'roadmap_export_markdown',
   ])
   for (const tool of tools) {

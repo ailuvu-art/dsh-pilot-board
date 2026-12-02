@@ -70,6 +70,8 @@ stateDiagram-v2
 
 Questions and design reviews happen in the embedded task chat: an agent that needs a decision calls `roadmap_block` with `needs_human_input: true`, and the human answers in the chat. The Approve & Merge confirmation shows the task's latest QA report and warns when the branch HEAD moved past the tested commit; `GET /api/roadmap-board/projects/<projectId>/qa-reports?taskId=<id>` answers `{ reports, branchHead }` (`branchHead` is the task branch's full sha, or `null`). See [docs/features/qa-reports.md](docs/features/qa-reports.md).
 
+A milestone can be piloted end to end: **Pilot ▶** runs one goal-driven session through spec, plan approval, implementation, local review, blind QA and the final merge — see [docs/features/pilot.md](docs/features/pilot.md).
+
 The project is resolved from the session's working directory, so start each agent session inside a worktree of the repository.
 
 ## Start a task

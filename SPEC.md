@@ -458,6 +458,8 @@ See [docs/features/qa-reports.md](docs/features/qa-reports.md) (M5.1: `roadmap_r
 
 See [docs/features/master.md](docs/features/master.md) (M10.2: one Master session per project, `master_*` read tools, `/projects/:projectId/master` routes).
 
+See [docs/features/pilot.md](docs/features/pilot.md) (M14.2–M14.5: one goal-driven pilot per milestone, `pilot_*` tools, `/pilot/*` routes, optional Superpowers setup).
+
 ## 11. Configuration (`cordis.patch.yml`)
 
 | Key | Default | Meaning |

@@ -17,8 +17,10 @@ export * from './core/service.mjs'
  * @returns {import('./core/service.mjs').RoadmapService}
  */
 export function createRoadmapService(options = {}) {
+  const pilotPorts = options.pilotPorts ?? {}
+  const featureDeps = { ...options, pilotPorts }
   const extensions = FEATURES
     .filter(feature => typeof feature.extendService === 'function')
-    .map(feature => kernel => feature.extendService(kernel, options))
-  return createKernelService({ ...options, extensions: [...extensions, ...(options.extensions ?? [])] })
+    .map(feature => kernel => feature.extendService(kernel, featureDeps))
+  return createKernelService({ ...featureDeps, extensions: [...extensions, ...(options.extensions ?? [])] })
 }

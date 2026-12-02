@@ -24,6 +24,7 @@ export const STATUS_BY_CODE = Object.freeze({
   'unknown-project': 404,
   'already-claimed': 409,
   'milestone-dropped': 409,
+  'milestone-piloted': 409,
   'dependencies-open': 409,
   'session-has-claim': 409,
   'not-claim-holder': 403,

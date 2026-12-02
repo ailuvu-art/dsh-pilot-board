@@ -559,22 +559,3 @@
       'time.days': '{count}d ago',
       'time.date': '{date}',
       'timeline.empty': 'Nothing has happened yet.',
-    })
-
-    /** Interpolate `{name}` placeholders against the English `COPY` table. */
-    function t(key, params) {
-      const template = Object.hasOwn(COPY, key) ? COPY[key] : key
-      if (!params || typeof params !== 'object') return template
-      return template.replace(/\{(\w+)\}/g, (_, name) => (params[name] === undefined || params[name] === null ? '' : String(params[name])))
-    }
-
-    /**
-     * Each store schedules on its own task: a cancelled timer chain belongs to
-     * the transport. (The browser has one timer set per page; a test runner can
-     * only fake the global timers, which is what the transport uses.)
-     */
-    const scheduleFor = (store) => store.schedule ??= {
-      setTimeout: (handler, delay) => globalThis.setTimeout(handler, delay),
-      clearTimeout: (handle) => globalThis.clearTimeout(handle),
-    }
-

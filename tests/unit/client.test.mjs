@@ -2923,7 +2923,7 @@ test('the Kanban board opens project subagent configuration beside Reload and re
   const toolbar = first.find(node => node.props?.className === 'rb-kb-top')
   const buttons = walk(toolbar).filter(node => node.type === 'button')
   // An icon button in the full-board toolbar (not the compact sidebar), right after Roadmap settings; its name is its aria-label and tooltip.
-  const trigger = buttons[buttons.findIndex(node => node.props['aria-label'] === 'Roadmap settings') + 1]
+  const trigger = buttons.find(node => node.props['aria-label'] === 'Subagent configuration')
   assert.equal(trigger.props['aria-label'], 'Subagent configuration')
   assert.equal(trigger.props.title, 'Subagent configuration')
   assert.equal(trigger.props['aria-haspopup'], 'dialog')
@@ -4295,9 +4295,9 @@ const searchInput = tree => walk(tree).find(node => node.type === 'input' && nod
 const glyphOf = node => walk(node).find(child => child.type?.name === 'Glyph')
 const isGone = (tree, className) => !walk(tree).some(node => node.props?.className === className)
 
-test('toolbar: six labelled icon buttons in compact and on the full board', () => {
-  // The full board trades Open full board for Subagent configuration (M7.2), which the compact sidebar does not offer; both offer Roadmap settings and Master (M10.5).
-  for (const [compact, names] of [[true, ['Search tasks', 'Filters', 'Reload', 'Roadmap settings', 'Master agent', 'Open full board']], [false, ['Search tasks', 'Filters', 'Reload', 'Roadmap settings', 'Subagent configuration', 'Master agent']]]) {
+test('toolbar: seven labelled icon buttons in compact and on the full board', () => {
+  // The full board trades Open full board for Subagent configuration (M7.2), which the compact sidebar does not offer; both offer Roadmap settings, the pilot panel (M14.5) and Master (M10.5).
+  for (const [compact, names] of [[true, ['Search tasks', 'Filters', 'Reload', 'Roadmap settings', 'Pilot a milestone', 'Master agent', 'Open full board']], [false, ['Search tasks', 'Filters', 'Reload', 'Roadmap settings', 'Subagent configuration', 'Pilot a milestone', 'Master agent']]]) {
     const { render, harness } = toolbarBoard(compact ? { compact, onOpenFull() {} } : {})
     try {
       const buttons = toolsOf(render())

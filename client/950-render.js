@@ -129,6 +129,10 @@
         taskChatPane: TaskChatPane,
         /** M10.5 Master pane: requests, the pane, a proposal card, the built-in master model row. */
         masterRequests, MASTER_CHAT, masterPane: MasterPane, proposalCard: ProposalCard, masterModelRow: MasterModelRow,
+        /** M14.5 milestone pilot: requests, the board section, gates, strip and helpers. */
+        pilotRequests, pilotSection: PilotBoardSection, pilotStrip: PilotStrip, pilotGate: PilotGate,
+        pilotPlanGate: PilotPlanGate, pilotReviewGate: PilotReviewGate, pilotQuestionGate: PilotQuestionGate,
+        pilotSkillsPanel: PilotSkillsPanel, pilotStartDialog: PilotStartDialog, pilotBranchName, pilotableMilestone, pilotRevisionDiff,
         chatBoundary: ChatBoundary,
         glyphs: GLYPHS,
         taskConversation: TaskConversation,

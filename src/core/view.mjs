@@ -183,6 +183,7 @@ export function deriveView(parsed, record, { states = fold(record.events, record
       roadmapPath: record.roadmapPath,
       baseCommit: null,
       verifyCommand: record.verifyCommand ?? '',
+      pilotConfig: { superpowers: record.pilotConfig?.superpowers === true, superpowersInstall: record.pilotConfig?.superpowersInstall ?? null, maxGoalRounds: record.pilotConfig?.maxGoalRounds ?? 200 },
       roadmapSource: source,
       roadmapVersion: source === 'db' ? (roadmapVersion ?? 0) : null,
       configVersion: record.configVersion ?? 1,

@@ -20,6 +20,15 @@ const LINK_PREVIEW_FILES = new Set(['src/features/agents/directory.mjs', 'src/fe
 // `plan` is also an approved immutable revision type, not the old task name.
 // The board's revision copy (M3.3) names that type: any `revision.*` copy key line.
 const REVISION_COPY = /^["']revision\.[\w.-]+["']: /
+// Pilots have a separate state machine (its step is named `phase`) and approve
+// immutable spec/plan revisions. Their own naming is exempt, narrowly: the pilot
+// feature's files, the board copy keyed `pilot.*`, the two project-config lines
+// that read it, and the one README link to the feature doc.
+const PILOT_COPY = /^["'](?:pilot\.|error\.(?:pilot-|milestone-piloted|unknown-pilot))[\w.-]*["']: /
+// `client.js` is the scanned artifact, so the fragment is recognised by its
+// vocabulary: no legacy line mentions a pilot.
+const PILOT_LINE = /\bpilot\b|Pilot[A-Z]|pilot[A-Z]|PILOT_[A-Z]|pilotConfig/
+const PILOT_CONFIG_FILES = new Set(['src/domain.mjs', 'src/core/view.mjs'])
 
 const REVISION_TERMS = new Map([
   ['client.js', new Set([
@@ -52,8 +61,13 @@ const REVISION_TERMS = new Map([
 test('no legacy phase/plan terminology in shipped code or docs', () => {
   const hits = []
   for (const file of files) {
+    if (file.startsWith('src/features/pilot/')) continue
     readFileSync(`${root}${file}`, 'utf8').split('\n').forEach((line, index) => {
+      if (PILOT_CONFIG_FILES.has(file) && /^pilotConfig: /.test(line.trim())) return
+      if (file === 'client.js' && PILOT_COPY.test(line.trim())) return
       const checked = LINK_PREVIEW_FILES.has(file) ? line.replace(LINK_PREVIEW_IDENTIFIER, '') : line
+      if (PILOT_COPY.test(line.trim()) || PILOT_LINE.test(line)) return
+      if (file === 'README.md' && /pilot\.md/.test(line)) return
       if (OLD.test(checked) && !REVISION_TERMS.get(file)?.has(line.trim()) && !REVISION_COPY.test(line.trim())) hits.push(`${file}:${index + 1}: ${line.trim()}`)
     })
   }

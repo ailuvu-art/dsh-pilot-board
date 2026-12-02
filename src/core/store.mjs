@@ -45,6 +45,7 @@ export const AGENTS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_agent
 
 /** Stored roadmap documents (M12.2): opened on the first db-mode read, roadmap-store call, or cutover. */
 export const ROADMAPS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_roadmaps_v1', version: 1 })
+export const PILOTS_DOMAIN_SPEC = Object.freeze({ name: 'roadmap-board-pilots', version: 1 })
 
 /** QA evidence content domain identity (M5.1): large, so opened only when evidence is written or read. */
 export const QA_BLOB_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_qa_blobs_v1', version: 1 })
@@ -224,6 +225,35 @@ export function lazyDomain(opener, code, what) {
   }
 }
 
+export function pilotsTable(raw) {
+  const all = () => Array.from(raw.entries(), ([, row]) => row)
+  return {
+    get: id => raw.get(id),
+    put: row => raw.put(row.id, row),
+    entries: () => raw.entries(),
+    all,
+    listByProject: projectId => all().filter(row => row.projectId === projectId),
+  }
+}
+
+export function memoryPilotsTable(kv = memoryTable()) {
+  return { ...pilotsTable(kv), entriesSync: () => kv.entries() }
+}
+
+/** @param {ArchiveOpener} opener */
+export function lazyPilotsTable(opener) {
+  const domain = lazyDomain(opener, 'roadmap-store-unavailable', 'Pilot storage')
+  const rows = handle => pilotsTable(handle.table('pilots'))
+  return {
+    get: id => domain.call(async handle => rows(handle).get(id)),
+    put: row => domain.call(async handle => rows(handle).put(row)),
+    listByProject: projectId => domain.call(async handle => rows(handle).listByProject(projectId)),
+    all: () => domain.call(async handle => rows(handle).all()),
+    isOpen: domain.isOpen,
+    close: domain.close,
+  }
+}
+
 /** The feedback table over a lazily opened feedback domain (M6.1). @param {ArchiveOpener} opener */
 export function lazyFeedbackTable(opener) {
   const domain = lazyDomain(opener, 'feedback-unavailable', 'Feedback storage')
@@ -372,9 +402,11 @@ export function archiveTable(domain) {
  * @param {ArchiveOpener} [agentsDomain] how to open the agents domain; omit for none
  * @param {ArchiveOpener} [qaBlobDomain] how to open the QA evidence content domain (M5.1); omit for none
  * @param {ArchiveOpener} [roadmapsDomain] how to open the roadmap documents domain (M12.2); omit for none
+ * @param {ArchiveOpener} [pilotsDomain] how to open the pilot domain; omit for none
  */
-export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlobDomain, roadmapsDomain) {
+export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlobDomain, roadmapsDomain, pilotsDomain) {
   const active = domain.table('projects')
+  const pilots = pilotsDomain === undefined ? undefined : lazyPilotsTable(pilotsDomain)
   const roadmaps = roadmapsDomain === undefined ? undefined : lazyRoadmapTable(roadmapsDomain)
   const qaBlobs = qaBlobDomain === undefined ? undefined : lazyBlobTable(qaBlobDomain)
   const feedback = feedbackDomain === undefined ? undefined : lazyFeedbackTable(feedbackDomain)
@@ -421,7 +453,9 @@ export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlo
     feedback,
     agents,
     roadmaps,
+    pilots,
     close: async () => {
+      await pilots?.close()
       await roadmaps?.close()
       await qaBlobs?.close()
       await agents?.close()

@@ -25,6 +25,7 @@
  *   republish: (projectId: string) => void,
  *   serialize: <T>(projectId: string, fn: () => Promise<T>) => Promise<T>,
  *   parentOf?: (sessionId: string) => string|undefined,
+ *   pilotTarget?: (projectId: string, lineage: string[], taskId: string) => Promise<{ id: string, branch: string|null }|null>,
  * }} QaPort
  */
 
@@ -275,20 +276,38 @@ export function createQaReports({
      * read before anything is written; evidence rows go first, so a report is
      * only listed once all of its evidence exists.
      * @param {{ sessionId: string, cwd: string, parent?: string }} caller `parent`: the session that delegated to the caller
-     * @param {{ commit: unknown, build?: unknown, summary?: unknown, results: unknown }} input
+     * @param {{ commit: unknown, build?: unknown, summary?: unknown, results: unknown, taskId?: unknown }} input
      * @returns {Promise<QaReportSummary & { superseded: ReportRef|null }>}
      */
     async report(caller, input = /** @type {any} */ ({})) {
       const sessionId = caller?.sessionId
       if (typeof sessionId !== 'string' || sessionId === '') throw fail('invalid-transition', 'the tool call has no session id')
       const { commit, build: buildLabel, summary: summaryText, results } = checkReportInput(input ?? {})
+      let requestedTaskId = null
+      if (input?.taskId !== undefined && input?.taskId !== null) {
+        if (typeof input.taskId !== 'string') throw invalid('task_id must be a string.')
+        if (input.taskId.trim() !== '') requestedTaskId = input.taskId.trim()
+      }
+      const resolveTarget = async (pid, chain) => {
+        const holder = taskOfLineage(await service.readView(pid), chain)
+        if (holder !== null) {
+          if (requestedTaskId !== null && holder.id !== requestedTaskId) {
+            throw fail('not-claim-holder', `This session works on ${holder.id}, not ${requestedTaskId}; nothing was filed.`)
+          }
+          return { id: holder.id, branch: holder.claim?.branch ?? null }
+        }
+        if (requestedTaskId !== null && typeof service.pilotTarget === 'function') {
+          const piloted = await service.pilotTarget(pid, chain, requestedTaskId)
+          if (piloted !== null && piloted !== undefined) return { id: piloted.id, branch: piloted.branch ?? null }
+        }
+        return null
+      }
       const cwd = caller.cwd
       const projectId = await service.projectForCwd(cwd)
       requireStorage()
       const lineage = lineageOf(caller)
-      const view = await service.readView(projectId)
-      const task = taskOfLineage(view, lineage)
-      if (task === null) {
+      const target = await resolveTarget(projectId, lineage)
+      if (target === null) {
         throw fail('not-claim-holder', 'Filing a QA report needs an in-progress task claim held by this session or by the session that delegated to it.')
       }
       const full = await git.resolveCommit(service.projectGitDir(projectId), commit, gitOptions)
@@ -312,13 +331,13 @@ export function createQaReports({
         if (closed) throw closing()
         requireStorage()
         // The claim may have changed while files were read: check it again, in order.
-        const holder = taskOfLineage(await service.readView(projectId), lineage)
-        if (holder?.id !== task.id) {
+        const holder = await resolveTarget(projectId, lineage)
+        if (holder?.id !== target.id) {
           throw fail('not-claim-holder', holder === null
-            ? `Task ${task.id} is no longer in progress for this session; nothing was filed.`
-            : `This session now works on ${holder.id}, not ${task.id}; nothing was filed. Report again for ${holder.id} if intended.`)
+            ? `Task ${target.id} is no longer in progress for this session; nothing was filed.`
+            : `This session now works on ${holder.id}, not ${target.id}; nothing was filed. Report again for ${holder.id} if intended.`)
         }
-        const earlier = byTask(projectId).get(task.id) ?? []
+        const earlier = byTask(projectId).get(target.id) ?? []
         const previous = earlier.at(-1) ?? null
         // Strictly after the previous report, so "latest" never depends on a clock tie.
         const at = Math.max(now(), (previous?.at ?? 0) + 1)
@@ -341,7 +360,7 @@ export function createQaReports({
               if (known?.sha256 !== sha256 || typeof known.content !== 'string') await blobs.put(blob, { sha256, content: item.content, at })
               /** @type {QaEvidence} */
               const stored = {
-                id, projectId, taskId: task.id, reportId, title: item.title, kind: item.kind, mediaType: item.mediaType,
+                id, projectId, taskId: target.id, reportId, title: item.title, kind: item.kind, mediaType: item.mediaType,
                 length: item.length, blob, at,
               }
               await evidence.put(id, stored)
@@ -351,7 +370,7 @@ export function createQaReports({
           }
           /** @type {QaReport} */
           const stored = {
-            id: reportId, projectId, taskId: task.id, commit: full, build: buildLabel, branch: task.claim?.branch ?? null,
+            id: reportId, projectId, taskId: target.id, commit: full, build: buildLabel, branch: holder.branch ?? null,
             summary: summaryText, results: rows, author: sessionId, at,
           }
           await reports.put(reportId, stored)
@@ -462,12 +481,13 @@ export function createQaReports({
  * The feature's `extendService` hook: the QA methods on the RoadmapService
  * facade, built on the kernel port only.
  * @param {import('../../core/service.mjs').Kernel} kernel
- * @param {{ qaReports?: RowTable, qaEvidence?: RowTable, qaBlobs?: BlobTable, sessionParent?: (sessionId: string) => string|undefined }} deps
+ * @param {{ qaReports?: RowTable, qaEvidence?: RowTable, qaBlobs?: BlobTable, sessionParent?: (sessionId: string) => string|undefined, pilotPorts?: Record<string, any>, git?: any }} deps
  */
-export function extendService(kernel, { qaReports, qaEvidence, qaBlobs, sessionParent } = {}) {
+export function extendService(kernel, { qaReports, qaEvidence, qaBlobs, sessionParent, pilotPorts, git } = {}) {
   const { requireRecord, readRoadmap, viewOf } = kernel
   const qa = createQaReports({
     reports: qaReports, evidence: qaEvidence, blobs: qaBlobs, config: kernel.config, now: kernel.now, logger: kernel.logger,
+    ...(typeof git?.resolveCommit === 'function' ? { git } : {}),
     port: {
       projectForCwd: kernel.projectForCwd,
       projectGitDir: projectId => requireRecord(projectId).commonDir,
@@ -478,8 +498,13 @@ export function extendService(kernel, { qaReports, qaEvidence, qaBlobs, sessionP
       republish: kernel.republishShown,
       serialize: kernel.serialize,
       parentOf: sessionParent,
+      pilotTarget: (projectId, lineage, taskId) => pilotPorts?.pilotTarget?.(projectId, lineage, taskId) ?? null,
     },
   })
+  if (pilotPorts) {
+    pilotPorts.listQaReports = projectId => qa.list({ projectId })
+    pilotPorts.qaReportsOf = pilotPorts.listQaReports
+  }
   return {
     close: qa.close,
     reportQa: qa.report,

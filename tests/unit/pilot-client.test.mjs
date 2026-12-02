@@ -1,0 +1,209 @@
+/**
+ * Unit tests for M14.5, the milestone pilot on the board client (client.js):
+ * the branch the start dialog promises, which milestones may be piloted, the
+ * strip of a running pilot, the three gate cards, the Superpowers setup, and
+ * the copy that labels them.
+ *
+ * The bundle loads through a stub module loader and a stub `react`, as
+ * `master-client.test.mjs` does; a real React commit is left to GUI QA.
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const source = readFileSync(resolve(root, 'client.js'), 'utf8')
+
+function createElement(type, props, ...children) {
+  const flat = children.flat(Infinity).filter(child => child !== null && child !== undefined && typeof child !== 'boolean')
+  return { type, props: { ...(props ?? {}), children: flat } }
+}
+class StubComponent {
+  constructor(props) { this.props = props; this.state = {} }
+}
+StubComponent.prototype.isReactComponent = {}
+const STUB_HOOKS = {
+  useCallback: fn => fn,
+  useEffect: () => undefined,
+  useLayoutEffect: () => undefined,
+  useMemo: fn => fn(),
+  useRef: value => ({ current: value }),
+  useState: value => [typeof value === 'function' ? value() : value, () => {}],
+  useReducer: (_reducer, value) => [value, () => {}],
+  useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
+  useId: () => ':r0:',
+  useContext: () => ({}),
+}
+const stubReact = { createElement, Fragment: Symbol('Fragment'), Component: StubComponent }
+for (const name of Object.keys(STUB_HOOKS)) stubReact[name] = (...args) => STUB_HOOKS[name](...args)
+
+let registered
+globalThis.window = { __ModuleLoader__: { load: (entry) => { registered = entry } } }
+new Function(source)()
+const face = registered.factory((specifier) => {
+  if (specifier === 'react') return stubReact
+  throw new Error(`unexpected module request: ${specifier}`)
+})
+const hooks = face.testHooks()
+const t = hooks.t
+
+function expand(node, out = []) {
+  if (Array.isArray(node)) { for (const child of node) expand(child, out); return out }
+  if (node === null || typeof node !== 'object' || !('type' in node)) return out
+  if (typeof node.type === 'function') return expand(node.type(node.props ?? {}), out)
+  out.push(node)
+  expand(node.props?.children, out)
+  return out
+}
+function textOf(node) {
+  if (node === null || node === undefined) return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  if (typeof node !== 'object') return ''
+  if (typeof node.type === 'function') return textOf(node.type(node.props ?? {}))
+  return textOf(node.props?.children)
+}
+
+const PROJECT = { projectId: 'p', baseBranch: 'main', verifyCommand: 'npm test', configVersion: 3 }
+const VIEW = {
+  project: PROJECT,
+  milestones: [
+    { id: 'M1', title: 'Ship it!', description: '', progress: { done: 0, total: 2 }, dropped: null, tasks: [
+      { id: 'M1.1', title: 'One', status: 'todo', depends: [] },
+      { id: 'M1.2', title: 'Two', status: 'todo', depends: ['M1.1'] },
+    ] },
+    { id: 'M2', title: 'Old', description: '', progress: { done: 1, total: 1 }, dropped: null, tasks: [{ id: 'M2.1', title: 'Done', status: 'done', depends: [] }] },
+    { id: 'M3', title: 'Gone', description: '', progress: { done: 0, total: 1 }, dropped: { date: '2026-12-01', reason: 'no' }, tasks: [{ id: 'M3.1', title: 'X', status: 'dropped', depends: [] }] },
+  ],
+  errors: [],
+  removedTasks: [],
+  updatedAt: 1,
+}
+
+const PILOT = {
+  id: 'run-1', projectId: 'p', milestoneId: 'M1', milestoneTitle: 'Ship it!', taskIds: ['M1.1', 'M1.2'],
+  sessionId: 'sess-pilot', goalId: 'goal-1', branch: 'pilot/m1-ship-it', worktree: '/wt/m1', phase: 'implementing',
+  goalDisarmed: false, lastMerge: null, taskProgress: { 'M1.1': { done: true } }, revisions: [], reviews: [], qaRuns: [], pendingQuestion: null,
+  roundsStarted: 3, maxGoalRounds: 200, confirmation: 'abc123',
+}
+
+test('the start dialog promises the branch the Host derives and only offers pilotable milestones', () => {
+  assert.equal(hooks.pilotBranchName('M14', 'Milestone pilot!'), 'pilot/m14-milestone-pilot')
+  const [m1, m2, m3] = VIEW.milestones
+  assert.equal(hooks.pilotableMilestone(m1, []), true)
+  assert.equal(hooks.pilotableMilestone(m2, []), false, 'all tasks done')
+  assert.equal(hooks.pilotableMilestone(m3, []), false, 'dropped')
+  assert.equal(hooks.pilotableMilestone(m1, [PILOT]), false, 'already piloted')
+
+  const dialog = hooks.pilotStartDialog({ view: VIEW, projectId: 'p', pilots: [], busy: false, onStart: () => {}, onClose: () => {}, t })
+  const nodes = expand(dialog)
+  assert.deepEqual(nodes.filter(node => node.type === 'option').map(option => option.props.value), ['M1'])
+  const text = textOf(dialog)
+  assert.match(text, /pilot\/m1-ship-it/)
+  assert.match(text, /2 open tasks/)
+  assert.ok(nodes.some(node => node.props && node.props['data-pilot-start-confirm'] === 'M1'))
+
+  const empty = textOf(hooks.pilotStartDialog({ view: { ...VIEW, milestones: [m2] }, projectId: 'p', pilots: [], busy: false, t }))
+  assert.match(empty, /No milestone can be piloted/)
+})
+
+test('the strip shows the step, task progress, rounds, and its controls', () => {
+  const nodes = expand(hooks.pilotStrip({ pilot: PILOT, busy: false, onAction: {}, t }))
+  const text = textOf(hooks.pilotStrip({ pilot: PILOT, busy: false, onAction: {}, t }))
+  assert.match(text, /M1/)
+  assert.match(text, /Implementing/)
+  assert.match(text, /Tasks 1\/2/)
+  assert.match(text, /Round 3\/200/)
+  const step = nodes.find(node => node.props && node.props['data-pilot-step'] !== undefined)
+  assert.equal(step.props['data-pilot-step'], 'implementing')
+
+  assert.match(textOf(hooks.pilotStrip({ pilot: { ...PILOT, goalDisarmed: true }, busy: false, onAction: {}, t })), /not continuing on its own/)
+  assert.match(textOf(hooks.pilotStrip({ pilot: { ...PILOT, lastMerge: { outcome: 'conflict' } }, busy: false, onAction: {}, t })), /returned the pilot to implementation/)
+  assert.match(textOf(hooks.pilotStrip({ pilot: { ...PILOT, phase: 'done' }, busy: false, onAction: {}, t })), /Merged/)
+})
+
+test('a question gate carries the pilot text and an answer box', () => {
+  const pilot = { ...PILOT, phase: 'asking', pendingQuestion: { id: 'q1', question: 'Which target?' } }
+  const nodes = expand(hooks.pilotQuestionGate({ pilot, busy: false, onAction: {}, t }))
+  assert.match(textOf(hooks.pilotQuestionGate({ pilot, busy: false, onAction: {}, t })), /Which target\?/)
+  assert.ok(nodes.some(node => node.type === 'textarea'))
+  assert.equal(textOf(hooks.pilotGate({ pilot, busy: false, onAction: {}, t })).includes('Which target?'), true)
+})
+
+test('the plan gate shows the revision, the change diff and both decisions', () => {
+  const pilot = { ...PILOT, phase: 'awaiting_approval', revisions: [
+    { number: 1, spec: 'Spec one', plan: 'Plan one' },
+    { number: 2, spec: 'Spec one', plan: 'Plan two' },
+  ] }
+  const expanded = hooks.pilotPlanGate({ pilot, busy: false, onAction: {}, t })
+  const nodes = expand(expanded)
+  assert.ok(nodes.some(node => node.props && node.props['data-pilot-approve'] === 'run-1'), 'Approve names this pilot')
+  assert.ok(nodes.some(node => node.props && node.props['data-pilot-changes'] === 'run-1'), 'Request changes is present')
+  assert.match(textOf(expanded), /Revision 2/)
+  assert.match(textOf(expanded), /Spec one/)
+  assert.deepEqual(hooks.pilotRevisionDiff('a\nb', 'a\nc'), ['- b', '+ c'])
+})
+
+test('the review gate shows the review, the blind QA and names the merge it asks to consent to', () => {
+  const pilot = { ...PILOT, phase: 'awaiting_review', reviews: [{ commit: 'abcdef1234', verdict: 'clean', summary: 'ok', deferredMinors: ['nits'], at: 1 }],
+    qaRuns: [{ commit: 'abcdef1234', verdict: 'approve', reportIds: ['r1', 'r2'], at: 2 }] }
+  const plain = hooks.pilotReviewGate({ pilot, project: PROJECT, busy: false, onAction: {}, t })
+  const text = textOf(plain)
+  assert.match(text, /Code review: clean at abcdef1/)
+  assert.match(text, /Deferred minors: nits/)
+  assert.match(text, /Blind QA: approve at abcdef1/)
+  assert.match(text, /QA reports: r1, r2/)
+  assert.ok(!text.includes('Rebase and merge'), 'the merge sentence waits for the confirmation')
+  assert.ok(expand(plain).some(node => node.props && node.props['data-pilot-confirm'] === 'run-1'))
+})
+
+test('the skills panel enables an install, or offers the two install scopes', () => {
+  const installed = { status: 'installed', missing: [], enabled: false, installQueued: false, source: { repo: 'https://github.com/obra/superpowers.git', tag: 'v4.3.1' } }
+  const nodes = expand(hooks.pilotSkillsPanel({ projectId: 'p', skills: installed, busy: false, onAction: { configVersion: 3 }, t }))
+  assert.ok(nodes.some(node => node.props && node.props['data-pilot-skills-toggle'] === 'p'))
+  assert.equal(textOf(hooks.pilotSkillsPanel({ projectId: 'p', skills: installed, busy: false, onAction: {}, t })).includes('Missing:'), false)
+
+  const partial = { ...installed, status: 'partial', missing: ['writing-plans', 'verification-before-completion'] }
+  const partialNodes = expand(hooks.pilotSkillsPanel({ projectId: 'p', skills: partial, busy: false, onAction: { configVersion: 3 }, t }))
+  assert.deepEqual(partialNodes.filter(node => node.props && node.props['data-pilot-skills-install'] !== undefined).map(node => node.props['data-pilot-skills-install']), ['user', 'project'])
+  const partialText = textOf(hooks.pilotSkillsPanel({ projectId: 'p', skills: partial, busy: false, onAction: {}, t }))
+  assert.match(partialText, /writing-plans/)
+  assert.match(partialText, /~\/\.agents\/skills/)
+
+  assert.match(textOf(hooks.pilotSkillsPanel({ projectId: 'p', skills: { ...partial, installQueued: true }, busy: false, onAction: {}, t })), /Queued: the skills are committed on the next pilot branch/)
+})
+
+test('the pilot copy is present for every step and error code', () => {
+  for (const step of ['spec', 'asking', 'planning', 'awaiting_approval', 'implementing', 'local_review', 'qa', 'awaiting_review', 'merging', 'paused', 'blocked', 'done', 'aborted']) {
+    assert.notEqual(t(`pilot.phase.${step}`), `pilot.phase.${step}`, step)
+  }
+  for (const code of ['pilot-goal-unavailable', 'pilot-not-startable', 'milestone-piloted', 'pilot-wrong-phase', 'pilot-gate-unmet', 'pilot-not-owner', 'pilot-stale-revision', 'pilot-skills-install-failed', 'unknown-pilot', 'pilot-start-failed']) {
+    assert.notEqual(t(`error.${code}`), `error.${code}`, code)
+  }
+  assert.match(t('pilot.gate.confirm', { branch: 'b', base: 'main', worktree: 'w', count: 2 }), /Rebase and merge b into main, remove worktree w, and mark 2 tasks done\./)
+})
+
+test('the pilot requests build the documented HTTP calls', async () => {
+  const built = []
+  globalThis.fetch = async (url, init = {}) => {
+    built.push({ method: init.method ?? 'GET', path: String(url), body: init.body === undefined ? undefined : JSON.parse(init.body) })
+    return { ok: true, status: 200, json: async () => ({}) }
+  }
+  await hooks.pilotRequests.start('p', 'M1')
+  await hooks.pilotRequests.decide('run-1', { gate: 'review', decision: 'approve', confirmation: 'tok' })
+  await hooks.pilotRequests.setSkills('p', true, 3)
+  await hooks.pilotRequests.installSkills('p', 'project', 3)
+  await hooks.pilotRequests.get('p', 'M1')
+  assert.deepEqual(built.map(call => `${call.method} ${call.path}`), [
+    'POST /api/roadmap-board/pilot/start',
+    'POST /api/roadmap-board/pilot/runs/run-1/decide',
+    'PUT /api/roadmap-board/pilot/skills/enabled',
+    'POST /api/roadmap-board/pilot/skills/install',
+    'GET /api/roadmap-board/pilot/projects/p/milestones/M1',
+  ])
+  assert.deepEqual(built[0].body, { projectId: 'p', milestoneId: 'M1' })
+  assert.deepEqual(built[1].body, { gate: 'review', decision: 'approve', confirmation: 'tok' })
+  assert.deepEqual(built[3].body, { projectId: 'p', scope: 'project', baseConfigVersion: 3 })
+})
