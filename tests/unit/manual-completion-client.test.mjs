@@ -291,3 +291,29 @@ test('a task form whose milestone is absent after a switch says so instead of po
   assert.deepEqual(forms(missing), [], 'no form opens for a milestone this document does not have')
   assert.ok(textOf(missing).includes('roadmapStore.taskMilestoneGone'), 'the human is told why and can pick again')
 })
+
+test('a switch is not mistaken for a missing milestone while the stored document is still shown', async () => {
+  const docOf = (version, ids) => ({ projectId: 'p', version, title: 'Fixture', preamble: '', importedFrom: null, updatedAt: version, milestones: ids.map(id => ({ id, title: id, description: '', dropped: null, tasks: [] })) })
+  const gitView = { ...VIEW('git'), project: { ...VIEW().project, roadmapSource: 'git', roadmapVersion: null } }
+  const dbView = (version) => ({ ...VIEW(), project: { ...VIEW().project, roadmapSource: 'db', roadmapVersion: version } })
+  // The git-mode read answers the stored v3 document; after the switch the imported v4 answers.
+  const answers = [docOf(3, ['M2']), docOf(4, ['M1'])]
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ roadmap: answers.shift() ?? docOf(4, ['M1']) }) })
+  const harness = hookHarness()
+  const render = (view) => harness.render(() => expandKeep(hooks.roadmapStore.panel({ store: {}, projectId: 'p', view, t: keyT, initialForm: { form: 'task-new', milestoneId: 'M1' } })))
+  const notices = []
+  const steps = async (view, rounds) => {
+    let tree = []
+    for (let i = 0; i < rounds; i += 1) {
+      tree = render(view)
+      harness.flush()
+      notices.push(textOf(tree).includes('roadmapStore.taskMilestoneGone'))
+      await new Promise(done => setImmediate(done))
+    }
+    return tree
+  }
+  await steps(gitView, 3)
+  const tree = await steps(dbView(4), 8)
+  assert.ok(tree.some(node => node.type === 'form' && node.props['data-roadmap-form'] === 'task-new'), 'the form opens for the imported milestone')
+  assert.equal(notices.some(Boolean), false, 'no false "milestone gone" while the switch settles')
+})

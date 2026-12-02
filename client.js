@@ -6058,7 +6058,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
         // A task form needs its milestone in this document; wait for the document,
         // then say so instead of opening a form that would post to a missing id.
         if (kind === 'task-new' && form.milestoneId !== undefined) {
-          if (doc === null) return
+          // Wait for the document the view names: right after a switch, `doc` is still the
+          // stored document the board no longer shows, and its milestones are not the target's.
+          if (doc === null || (Number.isInteger(project.roadmapVersion) && doc.version !== project.roadmapVersion)) return
           if (!(Array.isArray(doc.milestones) ? doc.milestones : []).some(item => item.id === form.milestoneId)) {
             pendingForm.current = null
             setNotice(t('roadmapStore.taskMilestoneGone', { id: form.milestoneId }))
@@ -6067,7 +6069,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }
         pendingForm.current = null
         openForm(kind, form.milestoneId === undefined ? {} : { milestoneId: form.milestoneId })
-      }, [db, doc?.version])
+      }, [db, doc?.version, project.roadmapVersion])
 
       const run = (call, done) => {
         if (busy) return Promise.resolve()
