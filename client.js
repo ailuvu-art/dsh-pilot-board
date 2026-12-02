@@ -5014,8 +5014,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
         setDraft(null)
         return refresh()
       }).catch(() => {})
-      const remove = (agent) => run(() => removeAgentRequest(projectId, agent.name, confirming?.name === agent.name ? confirming.version : version)).then(() => {
+      const remove = (agent) => run(() => removeAgentRequest(projectId, agent.name, confirming?.name === agent.name ? confirming.version : version)).then((answer) => {
         setConfirming(null)
+        setSyncNotice(typeof answer?.warning === 'string' ? answer.warning : null)
         return refresh()
       }).catch(() => {})
       const importFiles = () => {
