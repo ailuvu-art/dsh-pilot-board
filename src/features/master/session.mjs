@@ -4,7 +4,7 @@
  * conversation; the `master` model selection applies to new sessions only.
  */
 import { fail } from './errors.mjs'
-import { masterKickoff } from './prompt.mjs'
+import { isBlankBoard, masterKickoff } from './prompt.mjs'
 
 const DEFAULT = Object.freeze({ kind: 'default' })
 /** MasterInfo carries every pending proposal and only this many of the most recent closed ones (the pane shows exactly that). */
@@ -64,7 +64,7 @@ export function createSessionManager({ table, proposals, ports, port, now }) {
       const route = routeOf(current.model)
       if (route !== null) await s.selectModel(sessionId, route)
       const view = await port.readView(projectId)
-      delivered = await s.deliver(sessionId, masterKickoff({ repoName: view?.project?.repoName ?? projectId }))
+      delivered = await s.deliver(sessionId, masterKickoff({ repoName: view?.project?.repoName ?? projectId, empty: isBlankBoard(view) }))
     } catch (error) {
       throw orphaned(sessionId, String(error?.message ?? error), error)
     }

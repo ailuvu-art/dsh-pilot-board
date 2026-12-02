@@ -16,7 +16,8 @@ import { after, before, test } from 'node:test'
 
 import { resolveConfig } from '../../src/core/config.mjs'
 import { createRoadmapService } from '../../src/service.mjs'
-import { memoryTable } from '../../src/core/store.mjs'
+import { memoryTable, newProjectRecord } from '../../src/core/store.mjs'
+import { resolveProject } from '../../src/core/git.mjs'
 import { createTools } from '../../src/tools.mjs'
 
 const ROADMAP = `# Roadmap: Host fixture
@@ -134,7 +135,7 @@ test('two sessions in two worktrees claim different tasks on one board', async (
   }
 })
 
-test('a project whose base branch has no roadmap shows roadmap-missing', async () => {
+test('a git-backed project whose base branch has no roadmap shows roadmap-missing', async () => {
   const table = memoryTable()
   const config = resolveConfig({ gitTimeoutMs: 10_000 })
   const missing = path.join(root, 'no-roadmap')
@@ -145,6 +146,9 @@ test('a project whose base branch has no roadmap shows roadmap-missing', async (
   await fs.writeFile(path.join(missing, 'README.md'), '# nothing here\n')
   git(missing, 'add', '--', 'README.md')
   git(missing, 'commit', '-q', '-m', 'readme')
+  // A project recorded in git mode before it lost ROADMAP.md (M13.1 keeps it on git).
+  const project = await resolveProject(missing)
+  await table.put(project.projectId, newProjectRecord({ ...project, baseBranch: 'main', roadmapPath: 'ROADMAP.md' }, 1))
 
   const service = createRoadmapService({ table, config })
   try {

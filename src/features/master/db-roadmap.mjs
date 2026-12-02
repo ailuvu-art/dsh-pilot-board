@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto'
 import { RoadmapError } from '../../core/errors.mjs'
 import { fold } from '../../core/ledger.mjs'
-import { addMilestoneDoc, addTaskDoc, docIds, nextMilestoneId, updateMilestoneDoc } from '../../core/roadmap-doc.mjs'
+import { addMilestoneDoc, addTaskDoc, docIds, emptyRoadmapDoc, nextMilestoneId, updateMilestoneDoc } from '../../core/roadmap-doc.mjs'
 import { renderRoadmapMarkdown, verifyDoc } from '../../core/roadmap-markdown.mjs'
 import { fail } from './errors.mjs'
 import { lineDiff } from './roadmap-edit.mjs'
@@ -24,6 +24,14 @@ const nonBlank = value => typeof value === 'string' && value.trim() !== ''
 
 /** The rendered Markdown hash of a document (version and timestamps are not rendered). */
 export const docHash = doc => sha(renderRoadmapMarkdown(doc))
+
+/**
+ * The uninitialized roadmap of a project with no stored document (M13.1;
+ * docs/features/onboarding.md): version 0, titled like the roadmap editor's
+ * first document, so the first Confirm writes version 1. `updatedAt` is not
+ * rendered (the hash ignores it) and Confirm overwrites it, so 0 is fine.
+ */
+export const blankDoc = record => ({ ...emptyRoadmapDoc({ projectId: record.projectId, title: record.repoName, now: 0 }), version: 0 })
 
 /** A pure-model edit error becomes `proposal-invalid`; anything else is rethrown. */
 function asInvalid(fn) {
@@ -110,8 +118,9 @@ function addPayload(doc, input, reserved) {
  * Draft a db-mode proposal: `{ kind, payload, summary, diff, baseCommit: null, fileHash, afterHash }`.
  * @param {{ doc: object|null, record: object, kind: string, input: object, today: string, reserved: Set<string> }} args
  */
-export function dbRoadmapProposal({ doc, record, kind, input, today, reserved }) {
-  if (doc === null || doc === undefined) throw invalid('The project has no stored roadmap yet; import ROADMAP.md or create a milestone first.')
+export function dbRoadmapProposal({ doc: stored, record, kind, input, today, reserved }) {
+  // No stored document yet: draft on the blank roadmap at version 0 (M13.1).
+  const doc = stored ?? blankDoc(record)
   let payload
   if (kind === 'milestone-add') payload = addPayload(doc, input, new Set([...reserved, ...docIds(doc)]))
   else if (kind === 'milestone-drop') {
@@ -136,8 +145,8 @@ export function dbRoadmapProposal({ doc, record, kind, input, today, reserved })
  * @returns {Promise<{ commit: null, warnings: string[], resultVersion: number, resultHash: string, written: boolean }>}
  */
 export async function applyDbProposal({ proposal, payload, record, readDoc, writeDoc, now, stale }) {
-  const doc = await readDoc(record.projectId)
   const base = payload.baseVersion
+  const doc = (await readDoc(record.projectId)) ?? (base === 0 ? blankDoc(record) : null)
   if (doc !== null && doc.version === base + 1 && docHash(doc) === proposal.afterHash) {
     // Written before a crash closed the proposal: close it without writing again.
     return { commit: null, warnings: [], resultVersion: doc.version, resultHash: proposal.afterHash, written: false }

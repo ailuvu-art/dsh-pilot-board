@@ -5,7 +5,7 @@
  */
 import * as git from '../../core/git.mjs'
 import { agentAppliers, agentProposal } from './agent-proposals.mjs'
-import { createApplier, readBase } from './apply.mjs'
+import { createApplier, readBaseOrBlank } from './apply.mjs'
 import { fail } from './errors.mjs'
 import { createProposalStore } from './proposals.mjs'
 import { dbRoadmapProposal } from './db-roadmap.mjs'
@@ -67,7 +67,7 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
         const record = port.record(projectId)
         const draft = record.roadmapSource === 'db'
           ? await dbDraft(projectId, record, input ?? {})
-          : roadmapProposal({ file: await readBase(record, gitOptions), view: await port.readView(projectId), kind: input?.kind, input: input ?? {}, now })
+          : roadmapProposal({ file: await readBaseOrBlank(record, gitOptions), view: await port.readView(projectId), kind: input?.kind, input: input ?? {}, now })
         const created = await proposals.create({ projectId, sessionId, ...draft })
         port.republish(projectId)
         return created

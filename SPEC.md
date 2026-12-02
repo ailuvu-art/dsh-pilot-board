@@ -321,6 +321,7 @@ interface Activity {
 ```
 
 Storage-domain roadmap, project agents, and per-project config (M12): [docs/features/roadmap-store.md](docs/features/roadmap-store.md).
+New repositories without ROADMAP.md start on a blank stored board with Master onboarding (M13): [docs/features/onboarding.md](docs/features/onboarding.md).
 
 ## 10. HTTP API (web composition)
 

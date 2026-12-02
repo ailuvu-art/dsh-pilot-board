@@ -9,6 +9,8 @@ import { addMilestone, dropMilestone, lineDiff, newMilestoneId, restoreMilestone
 
 export const sha = text => createHash('sha256').update(text, 'utf8').digest('hex')
 export const ROADMAP_KINDS = Object.freeze(['milestone-add', 'milestone-drop', 'milestone-restore'])
+/** The head of a ROADMAP.md that a milestone-add creates. */
+export const NEW_FILE = '# Roadmap\n\n'
 const CLAIMED = new Set(['in_progress', 'blocked', 'review'])
 const pad = n => String(n).padStart(2, '0')
 /** The host's local calendar date (YYYY-MM-DD) of `date`: the host time zone decides the drop date. */
@@ -21,7 +23,8 @@ const today = now => localDay(new Date(now()))
  * Edit errors are already `proposal-invalid`.
  */
 export function editRoadmap(text, kind, payload) {
-  if (kind === 'milestone-add') return addMilestone(text, payload).text
+  // M13.1: a missing ROADMAP.md (empty text at the tip) is created with a title line.
+  if (kind === 'milestone-add') return addMilestone(text === '' ? NEW_FILE : text, payload).text
   if (kind === 'milestone-drop') return dropMilestone(text, payload?.milestoneId, { date: payload?.date, reason: payload?.reason }).text
   if (kind === 'milestone-restore') return restoreMilestone(text, payload?.milestoneId).text
   throw fail('proposal-invalid', `Unknown roadmap proposal kind ${String(kind)}; use ${ROADMAP_KINDS.join(', ')}.`)
@@ -83,7 +86,7 @@ export function proposalSummary(kind, payload) {
  */
 export function roadmapProposal({ file, view, kind, input, now, edit = editRoadmap }) {
   if (!ROADMAP_KINDS.includes(kind)) throw fail('proposal-invalid', `Unknown roadmap proposal kind ${String(kind)}; use ${ROADMAP_KINDS.join(', ')}.`)
-  if (file === null || file === undefined) throw fail('proposal-invalid', 'ROADMAP.md is missing on the base branch.')
+  if (file === null || file === undefined) throw fail('proposal-invalid', 'The base branch has no commit yet, so ROADMAP.md cannot be created there; make a first commit or switch the project to the stored roadmap.')
   const endings = lineEndingProblem(file.text)
   if (endings !== null) throw fail('proposal-invalid', endings)
   const payload = payloadOf(kind, input ?? {}, now, file.text, view)
