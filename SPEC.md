@@ -318,6 +318,8 @@ interface Activity {
 }
 ```
 
+Storage-domain roadmap, project agents, and per-project config (M12): [docs/features/roadmap-store.md](docs/features/roadmap-store.md).
+
 ## 10. HTTP API (web composition)
 
 Base path `/api/roadmap-board`. The route registers with `auth: 'required'`, and every request first passes the guard in `src/core/admission.mjs`: on DSH ≥ 0.2.3 the web server admits the request and only a live `owner` Peer passes (401 without a live Peer or when `peer.signal` is aborted, 403 for another principal); on DSH ≤ 0.2.2 the guard applies `ctx.connection.requestRejection`; when neither is available the guard fails closed with 401. Every admission refusal sets `Cache-Control: no-store`. On DSH ≥ 0.2.3 an open `/stream` response closes immediately when `peer.signal` aborts on logout.
