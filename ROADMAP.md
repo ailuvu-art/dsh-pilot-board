@@ -201,3 +201,17 @@ Add client fragments (client/NNN-*.js and COPY keys in client/100-copy.js) to sw
 Store project agent definitions and per-project board config (roadmapSource, verifyCommand, project defaults) in DSH storage-domain tables with baseVersion concurrency and SSE sync so updates take effect without repo commits, and provide explicit import/export sync to .agent/agents/*.md and CLI link artifacts so M7.4 Codex and Claude Code agent discovery stays intact.
 - Done when: agent definitions and per-project config persist across host restarts, sync live across clients, reject stale baseVersion writes with 409, and export valid .agent/agents/*.md files compatible with M7.4 CLI discovery; npm run check, npm test, and QA pass
 - Depends: M12.2
+
+## M13: Zero-friction new-repo onboarding and Master walkthrough
+
+Let any new git repository without ROADMAP.md on main (including a fresh git init with zero commits) open directly onto a clean blank DB-backed board without roadmap-missing errors, automatically open the Master agent on first visit, introduce the board workflow, and walk the user through confirming Milestone M1.
+
+### M13.1: DB-first blank-repo bootstrap and Master M1 onboarding kickoff
+Update first-sight project creation (projectForCwd and view derivation) so a repository with no ROADMAP.md on its base branch (including an unborn branch right after git init or a repo with commits and no ROADMAP.md) defaults to roadmapSource 'db' and renders an error-free blank board (milestones: [], roadmapVersion: 0) while preserving 'git' mode when ROADMAP.md exists on the base branch and keeping roadmap-missing when a git-backed project with ledger history loses ROADMAP.md. Update dbRoadmapProposal and applyDbProposal in src/features/master/db-roadmap.mjs (plus git-mode propose/apply when ROADMAP.md is absent on an existing base branch) so master_propose_milestone_add and Confirm bootstrap M1 from an empty/uninitialized roadmap (baseVersion 0 -> version 1), and extend masterKickoff in src/features/master/prompt.mjs with an empty-board onboarding prompt that introduces the board and walks the user through shaping and confirming M1. Document in docs/features/onboarding.md.
+- Done when: unit and host tests verify a fresh git init repo (0 commits) and a repo with commits but no ROADMAP.md both open on a clean blank 'db' board with no roadmap-missing error, existing ROADMAP.md repos stay on 'git', Master proposes and confirms M1 from baseVersion 0, and masterKickoff includes onboarding guidance when milestones are empty; npm run check, npm test, and QA pass
+- Depends: M12.3
+
+### M13.2: Blank-board UI and automatic Master walkthrough on first open
+Add client onboarding UI in a new fragment (client/680-onboarding.js and COPY keys in client/100-copy.js): render a clean blank board state when a project has zero milestones (with quick actions to open the Master guide, add a milestone directly via the roadmap editor, or initialize DB mode on a legacy git-missing project), and automatically open the Master pane once on a blank project that has no Master session yet without forcing it back open after the user closes it or on SSE updates.
+- Done when: in the live GUI opening a brand-new git init repo with no ROADMAP.md shows a blank board with zero error banners, automatically opens the Master pane once, delivers the board intro and M1 walkthrough, and confirming the proposed M1 card populates Ready on the board and survives reload; QA records captures and session/proposal IDs
+- Depends: M13.1, M12.4
