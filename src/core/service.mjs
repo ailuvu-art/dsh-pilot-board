@@ -211,7 +211,10 @@ export function createRoadmapService({
   /** Schema-check, then store a document; the caller holds `serialize`. @param {string} projectId @param {RoadmapDoc} next */
   async function writeRoadmapDoc(projectId, next) {
     // The storage schema validates only at the next open: a bad document would brick every project then.
-    await roadmaps.put(projectId, typeof parseRoadmapDoc === 'function' ? parseRoadmapDoc(next) : next)
+    const doc = typeof parseRoadmapDoc === 'function' ? await Promise.resolve().then(() => parseRoadmapDoc(next)).catch((error) => {
+      throw fail('roadmap-invalid', `The roadmap document does not fit its storage schema: ${String(error?.message ?? error).slice(0, 500)}`)
+    }) : next
+    await roadmaps.put(projectId, doc)
   }
 
   /** Task ids held by milestone feedback drafts and cancelled drafts. @param {string} projectId @returns {Promise<Set<string>>} */

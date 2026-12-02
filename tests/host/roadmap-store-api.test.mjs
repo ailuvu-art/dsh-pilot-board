@@ -583,7 +583,7 @@ test('parse before put: a document the storage schema rejects is never written',
     await cutover(call, projectId)
     reject = true
     const refused = await call('POST', `/projects/${projectId}/roadmap/milestones`, { baseVersion: 1, title: 'Never stored' })
-    assert.equal(refused.status, 500)
+    assert.deepEqual([refused.status, refused.body.code], [422, 'roadmap-invalid'])
     assert.equal((await roadmaps.get(projectId)).version, 1)
   } finally {
     await stop()

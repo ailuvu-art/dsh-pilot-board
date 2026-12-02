@@ -120,7 +120,7 @@ No file in `src/`, `client/`, or `index.mjs` may exceed **600 lines**. The legac
 | Area | Today | Target |
 |---|---|---|
 | `index.mjs` host wiring | Builds each feature service by hand | A per-feature `setup(host)` hook in the descriptor |
-| `src/core/service.mjs` (1,225 lines; view derivation moved to `view.mjs` in M12.2) | Integration consent and the human ops still live in the kernel | Move integration state into `features/integration` behind a kernel hook |
+| `src/core/service.mjs` (1,228 lines; view derivation moved to `view.mjs` in M12.2) | Integration consent and the human ops still live in the kernel | Move integration state into `features/integration` behind a kernel hook |
 | Client components | `600-components.js`, `630-task-chat.js`, and `610-milestone-feedback-ui.js` are large | UI slot registry (card actions, panels) so features register UI the way they register routes |
 | Big test files | `tests/unit/client.test.mjs`, `tests/host/api.test.mjs` | One test file per feature |
 | SPEC / CONTRACTS | One file each | Existing sections moved into `docs/features/<id>.md` over time |
