@@ -150,11 +150,12 @@
         h('button', {
           type: 'button', className: 'rb-btn rb-btn-icon', 'aria-haspopup': 'menu', 'aria-expanded': open,
           'aria-label': label, title: label, disabled: disabled === true,
-          onClick: () => (open ? close() : setOpen(true)),
+          // With the confirmation open the trigger asks again: the menu closes and writes nothing.
+          onClick: () => (open && confirming === null ? close() : open ? setConfirming(null) : setOpen(true)),
         }, '⋯'),
-        open === true ? h('div', { className: 'rb-menu', role: 'menu', 'aria-label': label },
+        open === true ? h('div', { className: 'rb-menu', role: confirming === null ? 'menu' : 'group', 'aria-label': label },
           confirming === 'mark-done'
-            ? h('div', { className: 'rb-confirm', 'data-confirm': 'mark-done' },
+            ? h('div', { className: 'rb-confirm', role: 'group', 'aria-label': t('task.markDone'), 'data-confirm': 'mark-done' },
               h('p', { className: 'rb-caption' }, t('task.markDoneConfirm')),
               h('div', { className: 'rb-row' },
                 h('button', { key: 'cancel', type: 'button', className: 'rb-btn', disabled: disabled === true, onClick: close }, t('task.cancel')),

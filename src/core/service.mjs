@@ -60,7 +60,6 @@ import { memoryRoadmapTable, memoryTable, newProjectRecord } from './store.mjs'
 import { ACTIVE, TIMELINE_LIMIT, VIEW_VERSION, blankRoadmap, decorateView, deriveView, isPlainString, lastSeq, needsUnmerged, sourceOf, targetOf } from './view.mjs'
 
 export { isPlainString }
-
 /**
  * Text of the SPEC §7 follow-up message delivered to a claimant session.
  * @param {{ id: string, title: string }} task @param {string} text human feedback
@@ -493,6 +492,7 @@ export function createRoadmapService({
    *           branch?: string, text?: string }[]} commands
    * @returns {Promise<BoardView>}
    */
+  /** Apply ledger commands on the project's write slot. `beforePersist(record, { telemetry, index }, commands)` runs after validation and before writing; throwing writes nothing. */
   function commit(projectId, commands, beforePersist) {
     return serialize(projectId, async () => {
       const record = requireRecord(projectId)
@@ -538,7 +538,7 @@ export function createRoadmapService({
         }
         appended.push(event)
       }
-      await beforePersist?.(record, { telemetry, index })
+      await beforePersist?.(record, { telemetry, index }, commands)
       return persist(projectId, appended, telemetry)
     })
   }

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { applyCommand, fold } from '../../src/core/ledger.mjs'
+import { refuseDroppedMilestone } from '../../src/features/manual-completion/guard.mjs'
 import { RoadmapError } from '../../src/core/errors.mjs'
 
 let clock = 1_000
@@ -45,11 +46,11 @@ test('manual completion never starts from a claim, review, or done state', () =>
   ])
   throwsCode(() => applyCommand(reviewed, cmd('mark-done', 'human')), 'invalid-transition')
 
-  const done = ledger([cmd('approve', 'human')].slice(0, 0).concat([
+  const done = ledger([
     cmd('claim', 'agent', 'M1.1', { sessionId: 'agent-1' }),
     cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'ready' }),
     cmd('approve', 'human'),
-  ]))
+  ])
   throwsCode(() => applyCommand(done, cmd('mark-done', 'human')), 'invalid-transition')
 })
 
@@ -77,4 +78,14 @@ test('a hand-written agent mark-done event does not change the state', () => {
   const event = { seq: 1, taskId: 'M1.1', kind: 'mark-done', actor: 'agent', sessionId: 'agent-1', at: at() }
   assert.equal(fold([event]).get('M1.1').status, 'todo')
   assert.deepEqual(fold([event]).get('M1.1').events.map(item => item.kind), ['mark-done'])
+})
+
+test('the roadmap guard refuses a dropped milestone and ignores unknown or unknown-shape tasks', () => {
+  const index = new Map([['M1.1', { milestoneId: 'M1' }], ['M2.1', { milestoneId: 'M2' }]])
+  const milestones = [{ id: 'M1', dropped: null }, { id: 'M2', dropped: { date: '2026-12-01', reason: 'later' } }]
+  assert.deepEqual(refuseDroppedMilestone({ milestones, index }, 'M1.1'), { ok: true, milestoneId: null })
+  assert.deepEqual(refuseDroppedMilestone({ milestones, index }, 'M2.1'), { ok: false, milestoneId: 'M2' })
+  // The ledger owns "unknown task"; the guard does not invent a second refusal.
+  assert.deepEqual(refuseDroppedMilestone({ milestones, index }, 'NOPE'), { ok: true, milestoneId: null })
+  assert.deepEqual(refuseDroppedMilestone({}, 'M1.1'), { ok: true, milestoneId: null })
 })

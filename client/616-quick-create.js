@@ -75,6 +75,14 @@
      */
     function RoadmapCreateTools({ store, projectId, view, t, fallbackRequest = null }) {
       const [request, setRequest] = useState(null)
+      // A new blank-board request joins the same counter, so it always reopens the dialog.
+      const seenFallback = useRef(fallbackRequest?.nonce ?? null)
+      useEffect(() => {
+        const nonce = fallbackRequest?.nonce ?? null
+        if (nonce === null || nonce === seenFallback.current || fallbackRequest?.form === undefined) return
+        seenFallback.current = nonce
+        setRequest(current => ({ nonce: (current?.nonce ?? 0) + 1, form: fallbackRequest.form }))
+      }, [fallbackRequest?.nonce])
       return [
         h(QuickCreate, {
           key: 'quick-create', store, projectId, view, t,

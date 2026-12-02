@@ -123,6 +123,14 @@ test('Mark as done asks once, cancels without a request, and confirms exactly on
   assert.ok(expand(tree).some(node => node.props?.['data-confirm'] === 'mark-done'), 'the menu asks before writing')
   assert.deepEqual(calls, [], 'opening and confirming is not yet a write')
 
+  // The trigger never traps the user in the confirmation: asking again closes it.
+  buttonNamed(tree, '⋯').props.onClick()
+  tree = render()
+  assert.equal(expand(tree).some(node => node.props?.['data-confirm'] === 'mark-done'), false, 'the trigger closes the confirmation')
+  assert.deepEqual(calls, [])
+  buttonNamed(tree, 'task.markDone').props.onClick()
+  tree = render()
+
   buttonNamed(tree, 'task.cancel').props.onClick()
   tree = render()
   assert.equal(expand(tree).some(node => node.props?.['data-confirm'] === 'mark-done'), false)

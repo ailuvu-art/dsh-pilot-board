@@ -468,9 +468,9 @@ The `definitions` document becomes authoritative for board agents and for the M7
 
 ## 8. HTTP API, agent tools, error codes, and client contract
 
-#The board's toolbar **Add** button creates milestones and tasks without the Master: [quick-create.md](quick-create.md).
-
 ## 8.1 Routes (`src/features/roadmap-store/routes.mjs`, M12.2)
+
+The board's toolbar **Add** button creates milestones and tasks without the Master: [quick-create.md](quick-create.md).
 
 JSON only (`content-type: application/json`, including `{}` and `DELETE` bodies) behind the Host auth guard. **Every mutating roadmap-document route answers the published `BoardView` at the top level with an extra `roadmap` key** (the new `RoadmapDoc`), and the create/delete routes add `milestone`/`task`/`removed`. `POST /roadmap/export-file` is the one exception (it is a file/commit action): it answers `{ path, bytes, commit, view }` and is not passed to `mutate()`. That is deliberate: the board's `mutate()` passes the whole answer to `applyView()` (`client/400-store.js`), so a wrapper like `{ version, roadmap, view }` would replace the board with a payload that has no `project` or `milestones`; top-level views keep the stream/revision guard working unchanged, and `view.project.roadmapVersion` carries the version. Every route is registered with the non-overlapping `order/...` paths (§1.3):
 
