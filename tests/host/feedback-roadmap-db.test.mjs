@@ -206,12 +206,12 @@ test('reconcile rules: duplicate-marker, misplaced-marker, removed destination, 
   assert.equal((await k.taskOf('M1.3')).feedbackId, collide.id)
 })
 
-test('the board allocates past feedback reservations, and the shared slot orders feedback with roadmap edits', async () => {
+test('the board allocates past feedback reservations, and two concurrent feedback writes on the shared slot both land', async () => {
   const f = await setup()
   const row = await draft(f, { taskId: 'M1.5' })
   const created = await addTask(f, 'M1', { title: 'Board task' })
   assert.equal(created.task.id, 'M1.6')
-  // Concurrent: a feedback preparation and a roadmap edit on one slot never interleave (no 409, both land).
+  // Concurrent: two feedback writes on one slot never interleave (both document writes land, in order).
   const item = await f.add('second')
   const base = (await f.doc()).version
   const [prepared, edited] = await Promise.all([

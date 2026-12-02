@@ -234,9 +234,10 @@ test('git mode shows the switch and no editor; Switch to database posts the conf
   tree = render()
   assert.equal(expand(tree).some(node => node.props?.['data-roadmap-form'] !== undefined || node.type === 'ol'), false)
   reply('POST /projects/p/roadmap/source', { body: { ...VIEW(1, { viewRevision: 5 }), roadmap: DOC(1) } })
+  assert.equal(expand(tree).some(node => node.type === 'button' && textOf(node).startsWith('roadmapStore.switchExisting')), false)
   expand(tree).find(node => node.type === 'button' && textOf(node) === 'roadmapStore.switchToDb').props.onClick()
   await settle(); await settle()
-  assert.deepEqual(calls.at(-1), { method: 'POST', path: '/projects/p/roadmap/source', body: { source: 'db', baseConfigVersion: 2 } })
+  assert.deepEqual(calls.at(-1), { method: 'POST', path: '/projects/p/roadmap/source', body: { source: 'db', mode: 'import', baseConfigVersion: 2 } })
   assert.equal(store.view.project.roadmapSource, 'db')
 })
 
@@ -268,4 +269,33 @@ test('every roadmapStore copy key the fragment uses exists', () => {
   for (const code of ['roadmap-version-conflict', 'roadmap-source-git', 'task-has-dependents', 'task-active', 'duplicate-roadmap-id', 'invalid-roadmap-edit', 'roadmap-empty', 'config-version-conflict', 'roadmap-store-unavailable']) {
     assert.ok(Object.hasOwn(hooks.copy, `error.${code}`), code)
   }
+})
+
+test('git mode with a stored document: import replaces it at its version, or the stored one is chosen explicitly', async () => {
+  hooks.clear()
+  const store = hooks.store('s-rs4')
+  const view = VIEW(null)
+  view.project.roadmapSource = 'git'
+  hooks.seedView(store, view)
+  store.attached = 1
+  reply('GET /projects/p/roadmap', { body: { source: 'git', version: 4, roadmap: DOC(4) } })
+  const harness = hookHarness()
+  const render = () => harness.render(() => rs.panel({ store, projectId: 'p', view: store.view, t: keyT }))
+  render(); harness.flush(); await settle()
+  let tree = render()
+  assert.equal(expand(tree).some(node => node.type === 'ol'), false, 'no editor in git mode')
+  assert.ok(expand(tree).some(node => node.props?.['data-roadmap-stored'] === '4'))
+  reply('POST /projects/p/roadmap/source', { body: { ...VIEW(5, { viewRevision: 7 }) } })
+  expand(tree).find(node => node.type === 'button' && textOf(node) === 'roadmapStore.switchToDb').props.onClick()
+  await settle(); await settle()
+  assert.deepEqual(calls.at(-1).body, { source: 'db', mode: 'import', baseVersion: 4, baseConfigVersion: 2 })
+  hooks.seedView(store, view)
+  tree = render()
+  expand(tree).find(node => node.type === 'button' && textOf(node).startsWith('roadmapStore.switchExisting')).props.onClick()
+  await settle(); await settle()
+  assert.deepEqual(calls.at(-1).body, { source: 'db', mode: 'existing', baseConfigVersion: 2 })
+})
+
+test('a new-milestone 409 does not claim the item was removed', () => {
+  assert.deepEqual(rs.roadmapConflictChanges({}, DOC(2), 'milestone-new', {}), [])
 })

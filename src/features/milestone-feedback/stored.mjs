@@ -46,18 +46,21 @@ export function createStoredFollowUps(roadmaps, { now, publish }) {
   return {
     withFollowUp,
     /**
-     * Write a document built by `withFollowUp` and publish the board.
+     * Write a document built by `withFollowUp` (§1.4 step 2).
      * @param {string} projectId @param {{ doc: object, task: object }} prepared
      * @returns {Promise<{ task: object, roadmapVersion: number }>}
      */
     async insert(projectId, prepared) {
       await roadmaps.write(projectId, prepared.doc)
+      return { task: prepared.task, roadmapVersion: prepared.doc.version }
+    },
+    /** Publish the board once the item is linked too, so no board shows it half done. */
+    async publish(projectId) {
       try {
         await publish?.(projectId)
       } catch {
-        // The document is written; the next refresh shows it.
+        // Both writes are stored; the next refresh shows them.
       }
-      return { task: prepared.task, roadmapVersion: prepared.doc.version }
     },
   }
 }

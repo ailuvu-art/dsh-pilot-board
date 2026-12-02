@@ -176,6 +176,7 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
     await table.put(next)
     const answer = { state: 'linked', feedback: present(next, view) }
     if (inserted === undefined) return answer
+    await stored.publish(row.projectId)
     return { ...answer, task: inserted.task, feedbackVersion: next.version, roadmapVersion: inserted.roadmapVersion }
   }
 

@@ -52,6 +52,7 @@
     function roadmapTarget(doc, kind, { milestoneId, taskId } = {}) {
       if (doc === null || doc === undefined) return null
       if (kind === 'meta') return { title: doc.title ?? '', preamble: doc.preamble ?? '' }
+      if (kind === 'milestone-new') return {}
       const milestone = (doc.milestones ?? []).find(m => m.id === milestoneId)
       if (kind.startsWith('milestone')) return milestone === undefined ? null : { title: milestone.title, description: milestone.description, dropped: milestone.dropped }
       if (kind === 'task-new') return milestone === undefined ? null : {}
@@ -140,11 +141,12 @@
       const [form, setForm] = useState(null)
       const [armed, setArmed] = useState(null)
       const [rollback, setRollback] = useState(null)
-      const version = db ? (doc?.version ?? project.roadmapVersion ?? 0) : 0
+      // In git mode `doc` is the stored (not shown) document, if any: the switch must say whether it imports or reuses it.
+      const version = doc?.version ?? (db ? project.roadmapVersion ?? 0 : 0)
       // Every published version (this tab's or another's, via SSE) re-reads the document.
       useEffect(() => {
         let cancelled = false
-        if (!db || projectId === null) { setDoc(null); return undefined }
+        if (projectId === null) { setDoc(null); return undefined }
         request(roadmapStorePath(projectId)).then((answer) => { if (!cancelled) setDoc(answer?.roadmap ?? null) }, (failed) => { if (!cancelled) setError(failed) })
         return () => { cancelled = true }
       }, [projectId, db, project.roadmapVersion])
@@ -216,8 +218,11 @@
           h('span', { className: 'rb-chip rb-mono', 'data-roadmap-source': db ? 'db' : 'git' },
             db ? t('roadmapStore.source.db', { version }) : t('roadmapStore.source.git', { branch: base }))),
         h('p', { className: 'rb-caption' }, db ? t('roadmapStore.hint.db') : t('roadmapStore.hint.git', { path, base })),
+        !db && version > 0 ? h('p', { className: 'rb-caption', 'data-roadmap-stored': String(version) }, t('roadmapStore.hint.stored', { version })) : null,
         h('div', { className: 'rb-row rb-wrap' },
-          db ? null : rsButton('to-db', t('roadmapStore.switchToDb'), () => switchSource({ source: 'db' }), busy, { className: 'rb-btn rb-btn-primary' }),
+          // An existing stored document is never silently reused: importing replaces it at its version, or the human picks it explicitly.
+          db ? null : rsButton('to-db', t('roadmapStore.switchToDb'), () => switchSource({ source: 'db', mode: 'import', ...(version > 0 ? { baseVersion: version } : {}) }), busy, { className: 'rb-btn rb-btn-primary' }),
+          db || version === 0 ? null : rsButton('to-db-existing', t('roadmapStore.switchExisting', { version }), () => switchSource({ source: 'db', mode: 'existing' }), busy),
           db && rollback === null ? rsButton('to-git', t('roadmapStore.switchToGit'), () => setRollback({ exportToFile: true, commitToBase: false }), busy) : null,
           db ? confirmable(armed, setArmed, 'import', t('roadmapStore.import'), importFile, busy, t) : null,
           rsButton('copy', t('roadmapStore.export'), copyMarkdown, busy),

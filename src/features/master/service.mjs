@@ -31,6 +31,7 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
   /** A db-mode roadmap draft (M12.3): pinned to the stored document's version and rendered hash. */
   async function dbDraft(projectId, record, input) {
     const kind = input.kind
+    if (typeof port.readDoc !== 'function') throw fail('master-unavailable', 'Stored roadmaps are not available on this Host yet; retry.')
     if (!ROADMAP_KINDS.includes(kind)) throw fail('proposal-invalid', `Unknown roadmap proposal kind ${String(kind)}; use ${ROADMAP_KINDS.join(', ')}.`)
     const view = await port.readView(projectId)
     const reserved = new Set([...(view?.removedTasks ?? []).map(task => task.id), ...await (port.reservations?.(projectId) ?? new Set())])
@@ -54,7 +55,7 @@ export function createMaster({ sessionsTable, proposalsTable, ports, port, now =
       return port.serialize(projectId, async () => {
         sessions.requireCurrent(projectId, sessionId)
         const record = port.record(projectId)
-        const draft = record.roadmapSource === 'db' && typeof port.readDoc === 'function'
+        const draft = record.roadmapSource === 'db'
           ? await dbDraft(projectId, record, input ?? {})
           : roadmapProposal({ file: await readBase(record, gitOptions), view: await port.readView(projectId), kind: input?.kind, input: input ?? {}, now })
         const created = await proposals.create({ projectId, sessionId, ...draft })

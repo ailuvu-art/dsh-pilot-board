@@ -144,7 +144,7 @@
     }
 
     /** A prepared follow-up task: what to publish, how, and where publication stands. */
-    function DraftPanel({ item, milestones, baseBranch, roadmapPath, state, controls, t }) {
+    function DraftPanel({ item, milestones, baseBranch, roadmapPath, stored = false, state, controls, t }) {
       const preview = item.preview ?? {}
       const conversion = item.conversion ?? {}
       const taskId = String(preview.taskId ?? conversion.taskId ?? '')
@@ -181,12 +181,14 @@
       return h('div', { className: 'rb-feedback-draft' },
         h('h5', { className: 'rb-section-title' }, t('feedback.draftTitle', { id: taskId, milestone: milestoneLabel })),
         h('span', { className: 'rb-caption rb-mono' }, commit === null ? t('feedback.draftNoBase') : t('feedback.draftBase', { commit })),
-        h('p', { className: 'rb-feedback-text' }, t('feedback.draftSteps', { base, milestone: destinationId, path: String(roadmapPath ?? 'ROADMAP.md') })),
-        h('pre', { className: 'rb-pre rb-mono rb-feedback-markdown' }, markdown),
+        // db mode (M12.3): the board writes the task itself, so there is no Markdown to publish by hand.
+        h('p', { className: 'rb-feedback-text' }, stored ? t('feedback.draftStepsDb', { milestone: destinationId })
+          : t('feedback.draftSteps', { base, milestone: destinationId, path: String(roadmapPath ?? 'ROADMAP.md') })),
+        stored ? null : h('pre', { className: 'rb-pre rb-mono rb-feedback-markdown' }, markdown),
         status,
         notice === undefined ? null : h('p', { className: 'rb-caption', role: 'status' }, t(`feedback.${notice}`)),
         h('div', { className: 'rb-row rb-wrap' },
-          h('button', { type: 'button', className: 'rb-btn', disabled: markdown === '', onClick: () => { void controls?.copy(item.id, markdown) } }, t('feedback.copy')),
+          stored ? null : h('button', { type: 'button', className: 'rb-btn', disabled: markdown === '', onClick: () => { void controls?.copy(item.id, markdown) } }, t('feedback.copy')),
           h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: () => { void controls?.submit('reconcile', item.id) } },
             busy ? t('feedback.working') : t('feedback.check')),
           publication.state === 'conflict' && conflict?.kind === 'collision'
@@ -259,7 +261,7 @@
       if (item.status === 'linked') parts.push(h(LinkedTarget, { key: 'target', item, index, t }))
       const added = state.notices.get(`added:${item.id}`)
       if (item.status === 'linked' && typeof added === 'string') parts.push(h('p', { key: 'added', className: 'rb-notice rb-notice-ok', role: 'status' }, t('feedback.addedToRoadmap', { id: added })))
-      if (converting) parts.push(h(DraftPanel, { key: 'draft', item, milestones, baseBranch, roadmapPath, state, controls, t }))
+      if (converting) parts.push(h(DraftPanel, { key: 'draft', item, milestones, baseBranch, roadmapPath, stored, state, controls, t }))
       if (item.status === 'pending' && !converting) {
         if (form === undefined) {
           parts.push(h('div', { key: 'actions', className: 'rb-row rb-wrap' },

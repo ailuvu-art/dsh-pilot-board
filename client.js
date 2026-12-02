@@ -236,6 +236,8 @@ window.__ModuleLoader__.load({
       'feedback.convertCriteria': 'Done when (one criterion per line)',
       'feedback.convertDestination': 'Destination milestone',
       'feedback.convertSubmit': 'Prepare task',
+      'feedback.addedToRoadmap': 'Added {id} to the roadmap.',
+      'feedback.draftStepsDb': 'This follow-up is not in the database roadmap yet. Check again to add it to {milestone}, regenerate on an id collision, or cancel the draft.',
       'feedback.convertHintDb': 'Adds an ordinary todo task with no dependencies to the database roadmap at once, and links this item to it.',
       'feedback.convertSubmitDb': 'Add task to roadmap',
       'feedback.draftTitle': 'Follow-up task {id} in {milestone}',
@@ -466,6 +468,8 @@ window.__ModuleLoader__.load({
       'roadmapStore.hint.git': 'The board reads {path} from {base}. Switch to the database to edit the roadmap here, with live updates for every open board.',
       'roadmapStore.hint.db': 'The roadmap is stored in the database. Edits apply at once and every open board updates live.',
       'roadmapStore.switchToDb': 'Switch to database (import ROADMAP.md)',
+      'roadmapStore.switchExisting': 'Switch to database (use stored v{version})',
+      'roadmapStore.hint.stored': 'A stored database roadmap (v{version}) exists from an earlier switch. Importing replaces it with ROADMAP.md; or switch to it as it is.',
       'roadmapStore.switchToGit': 'Switch back to Git',
       'roadmapStore.switchedDb': 'The roadmap now lives in the database.',
       'roadmapStore.switchedGit': 'The board reads the roadmap from Git again.',
@@ -516,7 +520,6 @@ window.__ModuleLoader__.load({
       'roadmapStore.conflict.removed': 'This item was removed meanwhile.',
       'roadmapStore.conflict.reapply': 'Apply on latest',
       'roadmapStore.conflict.discard': 'Discard',
-      'feedback.addedToRoadmap': 'Added {id} to the roadmap.',
       'error.roadmap-store-unavailable': 'Roadmap storage is not available right now; try again.',
       'error.roadmap-version-conflict': 'The roadmap changed meanwhile; the latest version is shown. Try again.',
       'error.config-version-conflict': 'Project settings changed meanwhile; reload and try again.',
@@ -2720,7 +2723,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** A prepared follow-up task: what to publish, how, and where publication stands. */
-    function DraftPanel({ item, milestones, baseBranch, roadmapPath, state, controls, t }) {
+    function DraftPanel({ item, milestones, baseBranch, roadmapPath, stored = false, state, controls, t }) {
       const preview = item.preview ?? {}
       const conversion = item.conversion ?? {}
       const taskId = String(preview.taskId ?? conversion.taskId ?? '')
@@ -2757,12 +2760,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h('div', { className: 'rb-feedback-draft' },
         h('h5', { className: 'rb-section-title' }, t('feedback.draftTitle', { id: taskId, milestone: milestoneLabel })),
         h('span', { className: 'rb-caption rb-mono' }, commit === null ? t('feedback.draftNoBase') : t('feedback.draftBase', { commit })),
-        h('p', { className: 'rb-feedback-text' }, t('feedback.draftSteps', { base, milestone: destinationId, path: String(roadmapPath ?? 'ROADMAP.md') })),
-        h('pre', { className: 'rb-pre rb-mono rb-feedback-markdown' }, markdown),
+        // db mode (M12.3): the board writes the task itself, so there is no Markdown to publish by hand.
+        h('p', { className: 'rb-feedback-text' }, stored ? t('feedback.draftStepsDb', { milestone: destinationId })
+          : t('feedback.draftSteps', { base, milestone: destinationId, path: String(roadmapPath ?? 'ROADMAP.md') })),
+        stored ? null : h('pre', { className: 'rb-pre rb-mono rb-feedback-markdown' }, markdown),
         status,
         notice === undefined ? null : h('p', { className: 'rb-caption', role: 'status' }, t(`feedback.${notice}`)),
         h('div', { className: 'rb-row rb-wrap' },
-          h('button', { type: 'button', className: 'rb-btn', disabled: markdown === '', onClick: () => { void controls?.copy(item.id, markdown) } }, t('feedback.copy')),
+          stored ? null : h('button', { type: 'button', className: 'rb-btn', disabled: markdown === '', onClick: () => { void controls?.copy(item.id, markdown) } }, t('feedback.copy')),
           h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: () => { void controls?.submit('reconcile', item.id) } },
             busy ? t('feedback.working') : t('feedback.check')),
           publication.state === 'conflict' && conflict?.kind === 'collision'
@@ -2835,7 +2840,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       if (item.status === 'linked') parts.push(h(LinkedTarget, { key: 'target', item, index, t }))
       const added = state.notices.get(`added:${item.id}`)
       if (item.status === 'linked' && typeof added === 'string') parts.push(h('p', { key: 'added', className: 'rb-notice rb-notice-ok', role: 'status' }, t('feedback.addedToRoadmap', { id: added })))
-      if (converting) parts.push(h(DraftPanel, { key: 'draft', item, milestones, baseBranch, roadmapPath, state, controls, t }))
+      if (converting) parts.push(h(DraftPanel, { key: 'draft', item, milestones, baseBranch, roadmapPath, stored, state, controls, t }))
       if (item.status === 'pending' && !converting) {
         if (form === undefined) {
           parts.push(h('div', { key: 'actions', className: 'rb-row rb-wrap' },
@@ -5671,6 +5676,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     function roadmapTarget(doc, kind, { milestoneId, taskId } = {}) {
       if (doc === null || doc === undefined) return null
       if (kind === 'meta') return { title: doc.title ?? '', preamble: doc.preamble ?? '' }
+      if (kind === 'milestone-new') return {}
       const milestone = (doc.milestones ?? []).find(m => m.id === milestoneId)
       if (kind.startsWith('milestone')) return milestone === undefined ? null : { title: milestone.title, description: milestone.description, dropped: milestone.dropped }
       if (kind === 'task-new') return milestone === undefined ? null : {}
@@ -5759,11 +5765,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [form, setForm] = useState(null)
       const [armed, setArmed] = useState(null)
       const [rollback, setRollback] = useState(null)
-      const version = db ? (doc?.version ?? project.roadmapVersion ?? 0) : 0
+      // In git mode `doc` is the stored (not shown) document, if any: the switch must say whether it imports or reuses it.
+      const version = doc?.version ?? (db ? project.roadmapVersion ?? 0 : 0)
       // Every published version (this tab's or another's, via SSE) re-reads the document.
       useEffect(() => {
         let cancelled = false
-        if (!db || projectId === null) { setDoc(null); return undefined }
+        if (projectId === null) { setDoc(null); return undefined }
         request(roadmapStorePath(projectId)).then((answer) => { if (!cancelled) setDoc(answer?.roadmap ?? null) }, (failed) => { if (!cancelled) setError(failed) })
         return () => { cancelled = true }
       }, [projectId, db, project.roadmapVersion])
@@ -5835,8 +5842,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('span', { className: 'rb-chip rb-mono', 'data-roadmap-source': db ? 'db' : 'git' },
             db ? t('roadmapStore.source.db', { version }) : t('roadmapStore.source.git', { branch: base }))),
         h('p', { className: 'rb-caption' }, db ? t('roadmapStore.hint.db') : t('roadmapStore.hint.git', { path, base })),
+        !db && version > 0 ? h('p', { className: 'rb-caption', 'data-roadmap-stored': String(version) }, t('roadmapStore.hint.stored', { version })) : null,
         h('div', { className: 'rb-row rb-wrap' },
-          db ? null : rsButton('to-db', t('roadmapStore.switchToDb'), () => switchSource({ source: 'db' }), busy, { className: 'rb-btn rb-btn-primary' }),
+          // An existing stored document is never silently reused: importing replaces it at its version, or the human picks it explicitly.
+          db ? null : rsButton('to-db', t('roadmapStore.switchToDb'), () => switchSource({ source: 'db', mode: 'import', ...(version > 0 ? { baseVersion: version } : {}) }), busy, { className: 'rb-btn rb-btn-primary' }),
+          db || version === 0 ? null : rsButton('to-db-existing', t('roadmapStore.switchExisting', { version }), () => switchSource({ source: 'db', mode: 'existing' }), busy),
           db && rollback === null ? rsButton('to-git', t('roadmapStore.switchToGit'), () => setRollback({ exportToFile: true, commitToBase: false }), busy) : null,
           db ? confirmable(armed, setArmed, 'import', t('roadmapStore.import'), importFile, busy, t) : null,
           rsButton('copy', t('roadmapStore.export'), copyMarkdown, busy),
