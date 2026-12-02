@@ -210,10 +210,8 @@ export function createRoadmapService({
 
   /** Schema-check, then store a document; the caller holds `serialize`. @param {string} projectId @param {RoadmapDoc} next */
   async function writeRoadmapDoc(projectId, next) {
-    // The storage schema validates only at the next open: a bad document would brick every project then.
-    const doc = typeof parseRoadmapDoc === 'function' ? await Promise.resolve().then(() => parseRoadmapDoc(next)).catch((error) => {
-      throw fail('roadmap-invalid', `The roadmap document does not fit its storage schema: ${String(error?.message ?? error).slice(0, 500)}`)
-    }) : next
+    let doc = next // storage validates only at the next open, so parse first: a bad document would brick every project then
+    try { if (typeof parseRoadmapDoc === 'function') doc = parseRoadmapDoc(next) } catch (error) { throw fail('roadmap-invalid', `The roadmap document does not fit its storage schema: ${String(error?.message ?? error).slice(0, 500)}`) }
     await roadmaps.put(projectId, doc)
   }
 
@@ -856,8 +854,7 @@ export function createRoadmapService({
       if (table.get(projectId) === undefined) throw fail('unknown-project', `unknown project: ${String(projectId)}`)
       const state = liveOf(projectId)
       state.subscribers.add(fn)
-      // A db project never polls git: its writes publish directly.
-      armWatch(projectId, state)
+      armWatch(projectId, state) // never in db mode: its writes publish directly
       return () => {
         state.subscribers.delete(fn)
         if (state.subscribers.size === 0) disarmWatch(state)
