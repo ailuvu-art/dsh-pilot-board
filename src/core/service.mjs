@@ -609,9 +609,7 @@ export function createRoadmapService({
 
   const claimGuards = []
   function addClaimGuard(fn) { if (typeof fn === 'function') claimGuards.push(fn) }
-  function guardClaim(view, task, milestone, sessionId) {
-    for (const guard of claimGuards) guard({ projectId: view.project.projectId, view, task, milestone, sessionId })
-  }
+  const guardClaim = (view, task, milestone, sessionId) => { for (const guard of claimGuards) guard({ projectId: view.project.projectId, view, task, milestone, sessionId }) }
 
   /** @param {BoardView} view @param {string} sessionId @returns {string[]} */
   function claimableOf(view, sessionId) {
