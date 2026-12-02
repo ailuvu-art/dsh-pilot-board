@@ -110,6 +110,9 @@ export function installHost(ctx, config, domainSpecs) {
       table: store.feedback,
       readView: projectId => service.readView(projectId),
       knowsProject: projectId => service.listProjects().some(project => project.projectId === projectId),
+      // M12.3: one write slot per project, and db-mode follow-ups written into the stored roadmap.
+      serialize: service.serialize,
+      roadmaps: { read: service.readRoadmapDoc, write: service.writeRoadmapDoc, publish: projectId => service.refresh(projectId, { force: true }) },
     })
     host.feedback = feedback
     // Main-tree agents with board-owned mappings to live DSH models.

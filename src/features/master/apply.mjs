@@ -6,11 +6,13 @@
 import { RoadmapError } from '../../core/errors.mjs'
 import { commitFileToBase, commitParents } from '../../core/git-commit.mjs'
 import { readBaseFile } from '../../core/git.mjs'
+import { applyDbProposal } from './db-roadmap.mjs'
 import { fail } from './errors.mjs'
 import { ROADMAP_KINDS, editRoadmap, sha } from './propose.mjs'
 
 const PREFIX = '[Roadmap master]'
 const REPLACED = 'A newer Master conversation replaced the one that drafted this.'
+const SOURCE_CHANGED = 'Project roadmap source changed since this proposal was drafted.'
 
 /** ROADMAP.md at the base tip; a git failure (timeout, git missing, bad config) is a coded `base-busy`. */
 export async function readBase(record, gitOptions) {
@@ -50,8 +52,22 @@ export function createApplier({ proposals, port, ports, currentMaster, gitOption
     throw fail('proposal-stale', reason)
   }
 
+  /** db mode (M12.3, §7.2): the stored document at the drafted version; git and the main tree are never touched. */
+  async function applyDb(projectId, proposal, record, payload) {
+    const outcome = await applyDbProposal({
+      proposal, payload, record, readDoc: port.readDoc, writeDoc: port.writeDoc, now: port.now ?? Date.now,
+      stale: reason => stale(projectId, proposal, reason),
+    })
+    await port.refresh(projectId)
+    return outcome
+  }
+
   async function applyRoadmap(projectId, proposal) {
     const record = port.record(projectId)
+    const payload = JSON.parse(proposal.payload)
+    const db = record.roadmapSource === 'db'
+    if (db !== (payload?.source === 'db')) return stale(projectId, proposal, SOURCE_CHANGED)
+    if (db) return applyDb(projectId, proposal, record, payload)
     const file = await readBase(record, gitOptions)
     if (file !== null && file.commit !== proposal.baseCommit && await alreadyApplied(record, file, proposal, gitOptions)) {
       await port.refresh(projectId)
@@ -60,7 +76,6 @@ export function createApplier({ proposals, port, ports, currentMaster, gitOption
     if (file === null || file.commit !== proposal.baseCommit || sha(file.text) !== proposal.fileHash) {
       return stale(projectId, proposal, 'ROADMAP.md or the base branch changed since this proposal was drafted.')
     }
-    const payload = JSON.parse(proposal.payload)
     let after
     try {
       after = editRoadmap(file.text, proposal.kind, payload)
@@ -91,8 +106,10 @@ export function createApplier({ proposals, port, ports, currentMaster, gitOption
       if (apply === undefined) throw fail('proposal-invalid', `No applier for ${proposal.kind} proposals on this Host.`)
       const outcome = await apply(projectId, proposal, { stale: reason => stale(projectId, proposal, reason) })
       const notes = outcome?.warnings?.join(' ') || null
-      const closed = await proposals.close(projectId, id, { status: 'applied', commit: outcome?.commit ?? null, reason: notes })
-      await tell(closed, `${PREFIX} Confirmed: ${closed.summary} — applied${closed.commit ? ` as ${closed.commit.slice(0, 7)}` : ''}.${notes ? ` ${notes}` : ''}`)
+      const result = Number.isInteger(outcome?.resultVersion) ? { resultVersion: outcome.resultVersion, resultHash: outcome.resultHash ?? null } : {}
+      const closed = await proposals.close(projectId, id, { status: 'applied', commit: outcome?.commit ?? null, reason: notes, ...result })
+      const where = closed.commit ? ` as ${closed.commit.slice(0, 7)}` : Number.isInteger(closed.resultVersion) ? ` (roadmap v${closed.resultVersion})` : ''
+      await tell(closed, `${PREFIX} Confirmed: ${closed.summary} — applied${where}.${notes ? ` ${notes}` : ''}`)
       port.republish(projectId)
       return closed
     }),

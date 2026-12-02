@@ -27,11 +27,13 @@ export function createProposalStore({ table, now = Date.now, createId = randomUU
       await table.put(row.id, row)
       return row
     },
-    async close(projectId, id, { status, reason = null, commit = null }) {
+    async close(projectId, id, { status, reason = null, commit = null, resultVersion, resultHash }) {
       if (!CLOSED.includes(status)) throw fail('proposal-invalid', `a proposal closes as ${CLOSED.join(', ')}; got ${String(status)}`)
       const row = get(projectId, id)
       if (row.status !== 'pending') throw fail('proposal-closed', `proposal ${id} is already ${row.status}`)
       const next = { ...row, status, reason, commit, closedAt: now() }
+      // M12.3: a db-mode Confirm records the document version and rendered hash it wrote.
+      if (Number.isInteger(resultVersion)) Object.assign(next, { resultVersion, resultHash: resultHash ?? null })
       await table.put(id, next)
       return next
     },

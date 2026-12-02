@@ -29,6 +29,7 @@
 import { randomUUID } from 'node:crypto'
 import { fail } from './errors.mjs'
 import { checkPublication, nextTaskId, normalizeDraft, renderTaskMarkdown, verifyTaskMarkdown } from './roadmap.mjs'
+import { createStoredFollowUps, isDbView } from './stored.mjs'
 
 /** The single source of the category and status vocabularies (the storage schema derives from these). */
 export const FEEDBACK_CATEGORIES = Object.freeze(['bug', 'addition', 'change'])
@@ -83,16 +84,25 @@ function findTask(view, taskId) {
  * @param {() => string} [options.createId] new feedback id
  * @param {(projectId: string) => boolean} [options.knowsProject] whether the Host knows a project
  *   (sync, no Git read); without it `counts` answers `{}` for an unknown project
+ * @param {<T>(projectId: string, fn: () => Promise<T>) => Promise<T>} [options.serialize] the kernel's project
+ *   write slot (M12.3); without it a private chain orders this service's writes
+ * @param {{ read: Function, write: Function, publish?: Function }} [options.roadmaps] the stored-roadmap port
+ *   (M12.3): in db mode a follow-up task is written into the document instead of published by hand
  */
-export function createFeedbackService({ table, readView, now = Date.now, createId = () => `fb_${randomUUID()}`, knowsProject } = {}) {
+export function createFeedbackService({ table, readView, now = Date.now, createId = () => `fb_${randomUUID()}`, knowsProject, serialize: shared, roadmaps } = {}) {
   if (table === undefined || table === null) throw new TypeError('dsh-roadmap-board: createFeedbackService needs a table')
   if (typeof readView !== 'function') throw new TypeError('dsh-roadmap-board: createFeedbackService needs readView')
 
   /** @type {Map<string, Promise<unknown>>} one mutation chain per project */
   const chains = new Map()
 
+  const stored = roadmaps === undefined || roadmaps === null ? null : createStoredFollowUps(roadmaps, { now, publish: roadmaps.publish })
+  /** Whether follow-ups of this view are written into the stored roadmap. */
+  const writesDoc = view => stored !== null && isDbView(view)
+
   /** @template T @param {string} projectId @param {() => Promise<T>} fn @returns {Promise<T>} */
   function serialize(projectId, fn) {
+    if (typeof shared === 'function') return shared(projectId, fn)
     const previous = chains.get(projectId) ?? Promise.resolve()
     const run = previous.then(fn, fn)
     const tail = run.then(() => {}, () => {})
@@ -130,12 +140,32 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
    * @returns {Promise<{ state: 'linked'|'awaiting-publication'|'conflict'|'error', feedback: object, conflict?: object, error?: object }>}
    */
   async function reconcileRow(row, view) {
-    const publication = publicationOf(row, view)
+    let publication = publicationOf(row, view)
+    if (publication.state === 'awaiting-publication' && writesDoc(view)) {
+      // db mode (§1.4): no marker yet, so insert the task (one document write), then link.
+      const { destinationMilestoneId, taskId } = row.conversion
+      if (!view.milestones.some(milestone => milestone.id === destinationMilestoneId)) {
+        publication = { state: 'conflict', conflict: { kind: 'misplaced-marker',
+          message: `Milestone ${destinationMilestoneId} was removed from the roadmap; cancel this draft and prepare ${taskId} again with another destination.` } }
+      } else {
+        const inserted = await stored.insert(row.projectId, await stored.withFollowUp(row.projectId, row))
+        return link(row, await readView(row.projectId), inserted)
+      }
+    }
     if (publication.state !== 'published') {
       return { state: publication.state, feedback: present(row, view, publication),
         ...(publication.state === 'conflict' ? { conflict: publication.conflict } : {}),
         ...(publication.state === 'error' ? { error: publication.error } : {}) }
     }
+    return link(row, view)
+  }
+
+  /**
+   * Mark a prepared item linked to its own task (§1.4 step 3). `inserted`
+   * (db mode) names the task just written and the new document version.
+   * @param {FeedbackRecord} row @param {BoardView} view @param {{ task: object, roadmapVersion: number }} [inserted]
+   */
+  async function link(row, view, inserted) {
     /** @type {FeedbackRecord} */
     const next = {
       ...row,
@@ -144,7 +174,9 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
       resolution: { actor: row.conversion.actor, at: now(), targetTaskId: row.conversion.taskId },
     }
     await table.put(next)
-    return { state: 'linked', feedback: present(next, view) }
+    const answer = { state: 'linked', feedback: present(next, view) }
+    if (inserted === undefined) return answer
+    return { ...answer, task: inserted.task, feedbackVersion: next.version, roadmapVersion: inserted.roadmapVersion }
   }
 
   /**
@@ -171,8 +203,12 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
       },
     }
     await table.put(next)
-    return { feedback: present(next, view), preview: previewOf(next) }
+    // `record` is the stored row, for a db-mode caller that links it next; the route answers feedback + preview.
+    return { feedback: present(next, view), preview: previewOf(next), record: next }
   }
+
+  /** The git-mode answer of a preparation: `{ feedback, preview }`. */
+  const withoutRecord = ({ record, ...answer }) => answer
 
   /**
    * Every task id a new draft must avoid: roadmap tasks, removed tasks that
@@ -396,7 +432,9 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
           const { destinationMilestoneId: milestoneId, title: draftTitle, criteria: draftCriteria } = current.conversion
           if (!view.milestones.some(entry => entry.id === milestoneId)) throw fail('unknown-milestone', `unknown milestone: ${milestoneId}`)
           const taskId = nextTaskId(milestoneId, await takenIds(projectId, view))
-          return save(current, view, { milestoneId, taskId, title: draftTitle, criteria: draftCriteria }, actor)
+          const saved = await save(current, view, { milestoneId, taskId, title: draftTitle, criteria: draftCriteria }, actor)
+          // db mode: the new id is free, so reconciling inserts the task and links the item at once.
+          return writesDoc(view) ? reconcileRow(saved.record, view) : withoutRecord(saved)
         }
 
         const draft = normalizeDraft({ title, criteria })
@@ -404,7 +442,8 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
         if (converting(current)) {
           const prepared = current.conversion
           if (prepared.destinationMilestoneId === milestoneId && prepared.title === draft.title && prepared.criteria === draft.criteria) {
-            // A retry of the same preparation: the same draft, never a second one.
+            // A retry of the same preparation: the same draft, never a second one (db mode finishes it).
+            if (writesDoc(view)) return reconcileRow(current, view)
             return { feedback: present(current, view), preview: previewOf(current) }
           }
           throw conflictWith(`Feedback ${current.id} already has a prepared follow-up task ${prepared.taskId}; publish it and reconcile.`)
@@ -413,7 +452,13 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
         requireRoadmap(view)
         if (!view.milestones.some(entry => entry.id === milestoneId)) throw fail('unknown-milestone', `unknown milestone: ${String(milestoneId)}`)
         const taskId = nextTaskId(milestoneId, await takenIds(projectId, view))
-        return save(current, view, { milestoneId, taskId, ...draft }, actor)
+        if (!writesDoc(view)) return withoutRecord(await save(current, view, { milestoneId, taskId, ...draft }, actor))
+        // db mode (§1.4): verify the inserted document first, then save the draft, write the task, and link.
+        const conversion = { destinationMilestoneId: milestoneId, taskId, title: draft.title, criteria: draft.criteria }
+        const prepared = await stored.withFollowUp(String(projectId), { id: current.id, conversion })
+        const saved = await save(current, view, { milestoneId, taskId, ...draft }, actor)
+        const inserted = await stored.insert(String(projectId), prepared)
+        return link(saved.record, await readView(projectId), inserted)
       })
     },
 
