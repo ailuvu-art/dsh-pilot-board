@@ -1,6 +1,7 @@
 /** Storage domain specs (SPEC §9, P2.2), built lazily so tests never need DSH packages. */
 import { createRequire } from 'node:module'
-import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC, QA_BLOB_DOMAIN_SPEC } from './core/store.mjs'
+import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC, QA_BLOB_DOMAIN_SPEC, ROADMAPS_DOMAIN_SPEC } from './core/store.mjs'
+import { roadmapDocSchema } from './core/roadmap-doc.mjs'
 import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './features/milestone-feedback/service.mjs'
 import { masterProposalSchema, masterSessionSchema } from './features/master/schema.mjs'
 import { qaBlobSchema, qaEvidenceSchema, qaReportSchema } from './features/qa-reports/schema.mjs'
@@ -84,6 +85,9 @@ export function projectRecordSchema(z) {
     checkpoints: z.array(checkpoint).optional(),
     sequenceFloor: z.number().int().optional(),
     verifyCommand: z.string().optional(),
+    // M12.2: where the roadmap lives and the settings version. Optional: undefined reads 'git' and 1.
+    roadmapSource: z.enum(['git', 'db']).optional(),
+    configVersion: z.number().int().positive().optional(),
     // Passive compatibility for question exchanges already stored on disk.
     questions: z.array(z.object({
       id: z.string(),
@@ -303,5 +307,20 @@ export function roadmapQaBlobDomainSpec() {
     version: QA_BLOB_DOMAIN_SPEC.version,
     layout: 'per-record',
     tables: { blobs: storageDomain.domainTable(qaBlobSchema(zodModule())) },
+  })
+}
+
+/**
+ * The roadmap documents domain (M12.2; docs/features/roadmap-store.md §2): one
+ * `RoadmapDoc` per project, keyed by project id. Opened lazily, so a project on
+ * 'git' never holds a document in memory.
+ */
+export function roadmapStoreDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  return storageDomain.defineDomain({
+    name: ROADMAPS_DOMAIN_SPEC.name,
+    version: ROADMAPS_DOMAIN_SPEC.version,
+    layout: 'per-record',
+    tables: { roadmaps: storageDomain.domainTable(roadmapDocSchema(zodModule())) },
   })
 }

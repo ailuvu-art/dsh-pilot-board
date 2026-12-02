@@ -2,7 +2,6 @@
 import { defineErrors } from '../../core/errors.mjs'
 
 export const fail = defineErrors({
-  'unknown-milestone': 404,
   'unknown-feedback': 404,
   'feedback-conflict': 409,
 })

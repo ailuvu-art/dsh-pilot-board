@@ -15,6 +15,9 @@
  *
  * - `dsh_roadmap_board_agents_v1`: tables `mappings` and `delegations`.
  *
+ * - `dsh_roadmap_board_roadmaps_v1`: table `roadmaps`, key = projectId, value =
+ *   one RoadmapDoc per project (docs/features/roadmap-store.md §2).
+ *
  * The archive, feedback and agents domains are opened lazily, on first use:
  * DSH validates and loads every declared table of a domain at `open`, so an
  * eagerly opened archive table would hold every archived event in memory on
@@ -38,6 +41,9 @@ export const FEEDBACK_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_fee
 
 /** Agent model mappings and the delegation registry (M7.2, M7.3). */
 export const AGENTS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_agents_v1', version: 1 })
+
+/** Stored roadmap documents (M12.2): opened on the first db-mode read, roadmap-store call, or cutover. */
+export const ROADMAPS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_roadmaps_v1', version: 1 })
 
 /** QA evidence content domain identity (M5.1): large, so opened only when evidence is written or read. */
 export const QA_BLOB_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_qa_blobs_v1', version: 1 })
@@ -78,6 +84,34 @@ export function lazyAgentTables(opener) {
     putDelegation: via('putDelegation'),
     isOpen: domain.isOpen,
     close: domain.close,
+  }
+}
+
+/**
+ * The roadmap documents over a lazily opened roadmaps domain (M12.2): one
+ * `RoadmapDoc` per project, keyed by its project id (a valid record key as is).
+ * @param {ArchiveOpener} opener
+ */
+export function lazyRoadmapTable(opener) {
+  const domain = lazyDomain(opener, 'roadmap-store-unavailable', 'Roadmap storage')
+  return {
+    /** @param {string} projectId */
+    get: projectId => domain.call(async handle => handle.table('roadmaps').get(projectId)),
+    /** @param {string} projectId @param {any} doc */
+    put: (projectId, doc) => domain.call(async handle => { await handle.table('roadmaps').put(projectId, doc) }),
+    isOpen: domain.isOpen,
+    close: domain.close,
+  }
+}
+
+/** The roadmap documents over a memory table, with the lazy table's async API (tests, no storage facility). */
+export function memoryRoadmapTable(kv = memoryTable()) {
+  return {
+    get: async (/** @type {string} */ projectId) => kv.get(projectId),
+    put: async (/** @type {string} */ projectId, /** @type {any} */ doc) => { await kv.put(projectId, doc) },
+    isOpen: () => true,
+    close: async () => {},
+    kv,
   }
 }
 
@@ -327,9 +361,11 @@ export function archiveTable(domain) {
  * @param {ArchiveOpener} [feedbackDomain] how to open the feedback domain; omit for none
  * @param {ArchiveOpener} [agentsDomain] how to open the agents domain; omit for none
  * @param {ArchiveOpener} [qaBlobDomain] how to open the QA evidence content domain (M5.1); omit for none
+ * @param {ArchiveOpener} [roadmapsDomain] how to open the roadmap documents domain (M12.2); omit for none
  */
-export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlobDomain) {
+export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlobDomain, roadmapsDomain) {
   const active = domain.table('projects')
+  const roadmaps = roadmapsDomain === undefined ? undefined : lazyRoadmapTable(roadmapsDomain)
   const qaBlobs = qaBlobDomain === undefined ? undefined : lazyBlobTable(qaBlobDomain)
   const feedback = feedbackDomain === undefined ? undefined : lazyFeedbackTable(feedbackDomain)
   const agents = agentsDomain === undefined ? undefined : lazyAgentTables(agentsDomain)
@@ -374,7 +410,9 @@ export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlo
     },
     feedback,
     agents,
+    roadmaps,
     close: async () => {
+      await roadmaps?.close()
       await qaBlobs?.close()
       await agents?.close()
       await feedback?.close()

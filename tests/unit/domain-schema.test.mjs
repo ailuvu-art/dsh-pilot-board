@@ -148,3 +148,12 @@ test('passive schemas keep legacy questions and revision/artifact tables readabl
   assert.equal(legacy.artifact.parse({ id: artId, projectId: 'p', taskId: 'M1.1', revisionId: revId, kind: 'html', title: 'Mock', content: '<p>ok</p>', author: 's1', at: 3 }).id, artId)
   assert.equal(legacy.revisionFeedback.parse({ id: fbId, projectId: 'p', taskId: 'M1.1', revisionId: revId, artifactId: artId, text: 'Looks good', actor: 'human', at: 4 }).id, fbId)
 })
+
+test('ProjectRecord keeps roadmapSource and configVersion (M12.2); older records still validate', { skip }, () => {
+  const schema = projectRecordSchema(z)
+  const stored = { ...record([claim]), roadmapSource: 'db', configVersion: 3 }
+  assert.deepEqual(schema.parse(JSON.parse(JSON.stringify(stored))), stored)
+  assert.deepEqual(schema.parse(record([claim])), record([claim]))
+  assert.equal(schema.safeParse({ ...stored, roadmapSource: 'svn' }).success, false)
+  assert.equal(schema.safeParse({ ...stored, configVersion: 0 }).success, false)
+})

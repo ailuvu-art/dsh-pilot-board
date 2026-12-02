@@ -45,14 +45,14 @@
 const DEPENDENCY_PLACEHOLDERS = new Set(['—', '–', '-', 'none'])
 
 /** `## M1: Title` — the milestone id is `M` plus digits. */
-const MILESTONE_HEADING = /^(M\d+)\s*:\s*(.*)$/
+export const MILESTONE_HEADING = /^(M\d+)\s*:\s*(.*)$/
 
 /** `### M1.2: Title` — the task id is `<milestone id>.<digits>`. */
-const TASK_HEADING = /^(M\d+\.\d+)\s*:\s*(.*)$/
+export const TASK_HEADING = /^(M\d+\.\d+)\s*:\s*(.*)$/
 
 /** Old `P` headings (before the Milestone/Task rename). */
-const LEGACY_MILESTONE_HEADING = /^P\d+\s*:/
-const LEGACY_TASK_HEADING = /^P\d+\.\d+\s*:/
+export const LEGACY_MILESTONE_HEADING = /^P\d+\s*:/
+export const LEGACY_TASK_HEADING = /^P\d+\.\d+\s*:/
 
 /**
  * A milestone feedback marker on its own line (≤ 3 leading spaces): links a
@@ -64,10 +64,10 @@ export const FEEDBACK_MARKER = /^ {0,3}<!--[ \t]*roadmap-feedback:([A-Za-z0-9_][
 export const DROPPED_MARKER = /^ {0,3}<!--[ \t]*roadmap-dropped:[ \t]*(\d{4}-\d{2}-\d{2})[ \t]*\|[ \t]*(\S(?:.*?\S)?)[ \t]*-->[ \t]*$/
 
 /** Any ATX heading; recognized with at most 3 leading spaces (CommonMark). */
-const ATX_HEADING = /^ {0,3}(#{1,6})[ \t]+(.*)$/
+export const ATX_HEADING = /^ {0,3}(#{1,6})[ \t]+(.*)$/
 
 /** Fenced code block opener/closer; `rest` is the info string or trailing text. */
-const CODE_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
+export const CODE_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 
 /**
  * Metadata bullets. The label may be plain (`- Depends: x`) or wrapped in
@@ -77,16 +77,16 @@ const CODE_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
  *
  * Each pattern's second capture group is the raw value.
  */
-const META_BOLD_COLON = /^[ \t]*[-*+][ \t]+(?:\*\*|__)[ \t]*(done when|depends)[ \t]*:[ \t]*(?:\*\*|__)[ \t]*(.*)$/i
-const META_BOLD_LABEL = /^[ \t]*[-*+][ \t]+(?:\*\*|__)[ \t]*(done when|depends)[ \t]*(?:\*\*|__)[ \t]*:[ \t]*(.*)$/i
-const META_BULLET = /^[ \t]*[-*+][ \t]+(done when|depends)[ \t]*(?:\*\*|__)?[ \t]*:[ \t]*(.*)$/i
+export const META_BOLD_COLON = /^[ \t]*[-*+][ \t]+(?:\*\*|__)[ \t]*(done when|depends)[ \t]*:[ \t]*(?:\*\*|__)[ \t]*(.*)$/i
+export const META_BOLD_LABEL = /^[ \t]*[-*+][ \t]+(?:\*\*|__)[ \t]*(done when|depends)[ \t]*(?:\*\*|__)[ \t]*:[ \t]*(.*)$/i
+export const META_BULLET = /^[ \t]*[-*+][ \t]+(done when|depends)[ \t]*(?:\*\*|__)?[ \t]*:[ \t]*(.*)$/i
 
 /**
  * Normalize line endings and a leading BOM so all line numbers stay 1-based.
  * @param {string} text
  * @returns {string}
  */
-function normalizeText(text) {
+export function normalizeText(text) {
   return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
 }
 
@@ -95,7 +95,7 @@ function normalizeText(text) {
  * @param {string} raw
  * @returns {string}
  */
-function cleanHeadingText(raw) {
+export function cleanHeadingText(raw) {
   return raw.replace(/\s+#+\s*$/, '').trim()
 }
 
@@ -105,7 +105,7 @@ function cleanHeadingText(raw) {
  * @param {string} line
  * @returns {number} columns
  */
-function leadingIndent(line) {
+export function leadingIndent(line) {
   let columns = 0
   for (let i = 0; i < line.length; i += 1) {
     const ch = line[i]
@@ -123,7 +123,7 @@ const startsBlock = (line) => leadingIndent(line) <= 3
  * An indented code block line: tab- or 4+-space-indented and not blank.
  * @param {string} line
  */
-const isIndentedCode = (line) => line.trim() !== '' && !startsBlock(line)
+export const isIndentedCode = (line) => line.trim() !== '' && !startsBlock(line)
 
 /**
  * Match a metadata bullet. The label may be plain (`Done when:`) or wrapped in
@@ -131,7 +131,7 @@ const isIndentedCode = (line) => line.trim() !== '' && !startsBlock(line)
  * @param {string} line
  * @returns {{ label: 'done when' | 'depends', value: string } | null}
  */
-function matchMetaBullet(line) {
+export function matchMetaBullet(line) {
   for (const pattern of [META_BOLD_COLON, META_BOLD_LABEL, META_BULLET]) {
     const match = pattern.exec(line)
     if (match) {
@@ -168,7 +168,7 @@ function parseDepends(value) {
  * @param {string[]} lines
  * @returns {string}
  */
-function finalizeDescription(lines) {
+export function finalizeDescription(lines) {
   const out = lines.map((line) => line.replace(/\s+$/, ''))
   while (out.length > 0 && out[0].trim() === '') out.shift()
   while (out.length > 0 && out[out.length - 1].trim() === '') out.pop()

@@ -91,7 +91,7 @@ export async function deleteBranch(root, branch, opts) → { ok, message }   // 
 
 ## src/core/store.mjs  (lead)
 `memoryTable()` and `fromDomain(domain)` like dsh-working-note; table `projects`, key projectId, value `ProjectRecord` (SPEC §9).
-- `fromDomain(domain, archives?, feedbackDomain?)`: the archive (`dsh_roadmap_board_archive_v2`) and feedback (`dsh_roadmap_board_feedback_v1`, table `feedback`, key `feedbackKey(projectId, id)`) domains open lazily on first use.
+- `fromDomain(domain, archives?, feedbackDomain?, agentsDomain?, qaBlobDomain?, roadmapsDomain?)`: the archive (`dsh_roadmap_board_archive_v2`), feedback (`dsh_roadmap_board_feedback_v1`, table `feedback`, key `feedbackKey(projectId, id)`), agents, QA evidence and roadmap documents (`dsh_roadmap_board_roadmaps_v1`, table `roadmaps`, key projectId; M12.2, see docs/features/roadmap-store.md) domains open lazily on first use.
 - `feedbackTable(kv)` → `{ list(projectId), get(projectId, id), put(row) }` (async) over a key/value table; `lazyFeedbackTable(opener)` adds lazy open. Every open or table failure becomes `feedback-unavailable` (503); a `closed` or `unknown-state` failure closes and drops the handle so the next call reopens.
 
 ## src/features/milestone-feedback/service.mjs  (lead)

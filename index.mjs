@@ -86,6 +86,9 @@ export function installHost(ctx, config, domainSpecs) {
       masterProposals: store.masterProposals,
       masterPorts,
       qaBlobs: store.qaBlobs,
+      // M12.2: stored roadmap documents (lazy domain) and the feedback rows that reserve task ids.
+      roadmaps: store.roadmaps,
+      reservationsOf: store.feedback === undefined ? undefined : projectId => store.feedback.list(projectId),
       delegate: delegatePorts,
       sessionParent: (id) => {
         const header = ctx.get('sessions')?.get?.(id)?.header
@@ -242,7 +245,7 @@ export async function cwdOfSession(ctx, sessionId) {
  * and agents domains open on first use.
  */
 async function openTable(ctx, domainSpecs) {
-  const { memoryTable, memoryBlobTable, fromDomain, feedbackTable, agentTables } = await import('./src/core/store.mjs')
+  const { memoryTable, memoryBlobTable, memoryRoadmapTable, fromDomain, feedbackTable, agentTables } = await import('./src/core/store.mjs')
   const facility = ctx.get('storageDomain')
   if (facility === undefined) {
     const table = memoryTable()
@@ -256,6 +259,7 @@ async function openTable(ctx, domainSpecs) {
       masterProposals: memoryTable(),
       qaBlobs: memoryBlobTable(),
       agents: agentTables({ mappings: memoryTable(), delegations: memoryTable() }),
+      roadmaps: memoryRoadmapTable(memoryTable()),
     }
   }
   const specs = { ...await import('./src/domain.mjs'), ...domainSpecs }
@@ -271,6 +275,9 @@ async function openTable(ctx, domainSpecs) {
     open,
   }, {
     spec: specs.roadmapQaBlobDomainSpec,
+    open,
+  }, {
+    spec: specs.roadmapStoreDomainSpec,
     open,
   })
 }

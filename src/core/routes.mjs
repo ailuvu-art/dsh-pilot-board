@@ -55,7 +55,10 @@ export function routes(router, { service, cwdOfSession, streams }) {
     for (const field of ['baseBranch', 'roadmapPath']) {
       if (patch[field] !== undefined && patch[field].trim() === '') throw badRequest(`"${field}" must not be empty.`)
     }
-    send(200, await service.setProjectSettings(projectId, patch))
+    // Optional optimistic check (M12.2): a stale editor gets 409 config-version-conflict.
+    const base = input.baseConfigVersion
+    if (base !== undefined && base !== null && !Number.isInteger(base)) throw badRequest('"baseConfigVersion" must be an integer.')
+    send(200, await service.setProjectSettings(projectId, base === undefined || base === null ? patch : { ...patch, baseConfigVersion: base }))
   })
 
   router.post('/tasks/:taskId/feedback', async ({ params, body, send }) => {
