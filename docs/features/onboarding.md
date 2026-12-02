@@ -1,6 +1,6 @@
 # onboarding — blank-repo bootstrap and Master M1 walkthrough
 
-Roadmap task: M13.1 · Code: `src/core/first-sight.mjs`, `src/core/service.mjs` (`projectForCwd`, `readRoadmap`), `src/features/master/` (`db-roadmap.mjs`, `apply.mjs`, `prompt.mjs`) · UI: M13.2
+Roadmap tasks: M13.1, M13.2 · Code: `src/core/first-sight.mjs`, `src/core/service.mjs` (`projectForCwd`, `readRoadmap`), `src/features/master/` (`db-roadmap.mjs`, `apply.mjs`, `prompt.mjs`) · UI: `client/680-onboarding.js`
 
 ## Behaviour
 
@@ -77,6 +77,36 @@ A board with milestones gets the unchanged rules. The kickoff is delivered once
 per Master conversation; a New conversation on a still-blank board gets the
 walkthrough again.
 
+### Blank board UI (M13.2)
+
+The client mirrors `isBlankBoard` (`blankBoard(view)` in
+`client/680-onboarding.js`). On a blank board the Kanban board shows a
+"Start your roadmap" card instead of five empty columns:
+
+| Board | Card text | Quick actions |
+|---|---|---|
+| db, no document | empty board, start with M1 | Open the Master guide · Add a milestone |
+| git, `ROADMAP.md` absent (legacy, `roadmap-missing`) | no `ROADMAP.md` on the base branch | Open the Master guide · Use a database roadmap |
+| git, file without milestones | the file has no milestones yet | Open the Master guide |
+
+- **Open the Master guide** puts the Master pane in the chat seat.
+- **Add a milestone** (full board only; the compact tab has no roadmap
+  editor) opens the roadmap editor dialog on its New milestone form.
+- **Use a database roadmap** switches the project with
+  `POST /projects/:id/roadmap/source { source: 'db', mode: 'empty' }`.
+- The card explains `roadmap-missing`, so that error is not listed again in
+  the error banner; any other error makes the board not blank.
+
+**Automatic Master open.** When a board shows a blank project, it reads
+`GET /projects/:id/master` once; when the project has no Master session
+(`sessionId: null`) and no chat is open, it opens the Master pane, whose
+mount creates the Master with the onboarding kickoff. The open happens once
+per browser and project (`localStorage` key
+`dsh-roadmap-board.onboarding.master.<projectId>`) and once per page (a
+claim taken before the request), so closing the pane, later SSE frames, a
+second board of the same project and a reload never open it again. A failed
+read or a board unmounted before the answer releases the page claim.
+
 ## HTTP routes
 
 None new. `GET /view` (by `projectId` or `sessionId`) and the stream answer the blank board above; the first view through a session in the repository creates the record.
@@ -98,4 +128,4 @@ records keep their source.
 
 ## Copy
 
-None (the blank-board UI is M13.2).
+`onboarding.*` keys in `client/100-copy.js` (the blank card and its actions).

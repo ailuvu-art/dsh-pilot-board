@@ -427,6 +427,17 @@ window.__ModuleLoader__.load({
       'error.unknown-proposal': 'This proposal no longer exists.',
       'error.base-busy': 'The main checkout is busy (uncommitted changes, a merge or rebase, or another commit). Nothing was applied; try again when it is clean.',
       'milestones.empty': 'No milestones in ROADMAP.md yet.',
+      'onboarding.title': 'Start your roadmap',
+      'onboarding.body.db': 'This board is empty. Let the Master agent introduce the board and shape Milestone M1 with you, or add a milestone yourself.',
+      'onboarding.body.git': '{path} on {base} has no milestones yet. Let the Master agent introduce the board and propose Milestone M1 with you.',
+      'onboarding.body.missing': 'There is no {path} on {base} yet. Keep the roadmap in the database to start from a blank board, or let the Master agent propose Milestone M1 with you.',
+      'onboarding.step.milestones': 'A milestone groups tasks; each task says when it is done and what it depends on.',
+      'onboarding.step.agents': 'Ready tasks can be claimed by agents, which work on them and submit them.',
+      'onboarding.step.review': 'You review each submitted task and approve it to Done, or send feedback.',
+      'onboarding.master': 'Open the Master guide',
+      'onboarding.addMilestone': 'Add a milestone',
+      'onboarding.initDb': 'Use a database roadmap',
+      'onboarding.initializing': 'Switching…',
       'milestones.progress': '{done} of {total} done',
       'qa.sectionShow': 'QA reports ({count})',
       'qa.sectionHide': 'Hide QA reports ({count})',
@@ -600,7 +611,6 @@ window.__ModuleLoader__.load({
       setTimeout: (handler, delay) => globalThis.setTimeout(handler, delay),
       clearTimeout: (handle) => globalThis.clearTimeout(handle),
     }
-
     /* ── transport ────────────────────────────────────────────────────────── */
 
     /** A request failure carrying the Host's stable `code` when it sent one. */
@@ -1970,6 +1980,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-attn-icon{display:inline-flex;color:var(--dsw-alias-state-warn-primary)}
 .rb-kb-notice{margin:8px 16px 0}
 .rb-kb-status{padding:16px}
+.rb-onb{margin:16px;max-width:640px;display:flex;flex-direction:column;gap:8px}
+.rb-onb p{margin:0}
+.rb-onb-steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:2px;color:var(--dsw-alias-label-secondary)}
 .rb-kb-board{flex:1 1 auto;min-height:0;display:flex;gap:10px;padding:12px 16px;overflow:auto;align-items:flex-start}
 .rb-kb-col{--rb-tone:var(--dsw-alias-label-tertiary);box-sizing:border-box;flex:1 1 0;min-width:220px;max-height:100%;display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1)}
 .rb-kb-c-locked{--rb-tone:var(--dsw-alias-label-tertiary)}
@@ -2087,7 +2100,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
       existing?.remove?.()
       ownsStyle = false
     }
-
     /* ── components ───────────────────────────────────────────────────────── */
 
     /** `t`, with a guard for a stubbed locale that echoes keys. */
@@ -4403,6 +4415,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         ? `${activeQaTask.status}:${activeQaTask.lastSummary ?? ''}:${updatedAtOf(activeQaTask) ?? ''}`
         : ''
       const qaReports = useTaskQaReports(viewProject, activeQaTask?.id ?? null, qaRefreshKey)
+      const onboarding = useOnboarding({ store, projectId, view, chatId, openChat, compact })
       // The picker follows the projects the Host knows.
       useEffect(() => {
         if (projectId !== null) onRefreshProjects?.()
@@ -4554,7 +4567,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
           onClick: () => setAgentsProjectId(projectId),
         }, h(Glyph, { name: 'agents', size: 16 })),
-        compact ? null : h(RoadmapStoreTool, { key: 'roadmap-store', store, projectId, view, t }),
+        compact ? null : h(RoadmapStoreTool, { key: 'roadmap-store', store, projectId, view, t, openRequest: onboarding.editorRequest }),
         h('button', { type: 'button', className: `rb-btn rb-kb-tool${masterOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
           'aria-label': t('master.open'), title: t('master.open'), 'aria-pressed': masterOpen, onClick: () => openChat(MASTER_CHAT) }, h(Glyph, { name: 'chat', size: 16 })),
         compact ? h('button', {
@@ -4622,7 +4635,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         state.streamError === null ? null : h('p', { className: 'rb-notice rb-kb-notice', role: 'status' },
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
-        h(ErrorsBlock, { errors: view.errors, t }),
+        h(ErrorsBlock, { errors: onboarding.errors, t }),
         !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
           KANBAN_COLUMNS.map(id => {
             const name = t(`kanban.column.${id}`)
@@ -4633,7 +4646,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
             }, h(Glyph, { name: COLUMN_GLYPH[id], size: 12 }), h('span', null, name), h('span', { className: 'rb-kb-count' }, count))
           })),
         model.chips.length + model.total === 0
-          ? h('p', { className: 'rb-notice rb-kb-notice' }, t('milestones.empty'))
+          ? h(BlankBoard, { ...onboarding, t })
           : noResults
             ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
             : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
@@ -5859,7 +5872,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * The roadmap panel: source badge and switch (with the rollback
      * confirmation), import and export, and — in db mode — the editor.
      */
-    function RoadmapStorePanel({ store, projectId, view, t }) {
+    function RoadmapStorePanel({ store, projectId, view, t, initialForm = null }) {
       const project = view?.project ?? {}
       const db = project.roadmapSource === 'db'
       const [doc, setDoc] = useState(null)
@@ -5881,6 +5894,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
         })
         return () => { cancelled = true }
       }, [projectId, db, project.roadmapVersion])
+      // Opened by a quick action (the blank board's Add a milestone): start in that form.
+      useEffect(() => {
+        if (db && initialForm !== null) openForm(initialForm)
+      }, [])
 
       const run = (call, done) => {
         if (busy) return Promise.resolve()
@@ -6018,16 +6035,23 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * Toolbar button + modal dialog for the roadmap source and editor. Escape
      * inside a form closes that form; elsewhere it closes the dialog.
      */
-    function RoadmapStoreTool({ store, projectId, view, t }) {
+    function RoadmapStoreTool({ store, projectId, view, t, openRequest = null }) {
       const [openFor, setOpenFor] = useState(null)
+      const [initialForm, setInitialForm] = useState(null)
       const buttonRef = useRef(null)
       const open = projectId !== null && openFor === projectId
+      // Each new request (`{ nonce, form }`) opens the dialog on that form.
+      useEffect(() => {
+        if (openRequest === null || projectId === null) return
+        setInitialForm(openRequest.form ?? null)
+        setOpenFor(projectId)
+      }, [openRequest?.nonce])
       const bind = useCallback((dialog) => { if (dialog !== null && !dialog.open) dialog.showModal?.() }, [])
       const label = view?.project?.roadmapSource === 'db' ? t('roadmapStore.openDb', { version: view.project.roadmapVersion ?? 0 }) : t('roadmapStore.open')
       return [
         h('button', {
           key: 'rs-button', type: 'button', ref: buttonRef, className: `rb-btn rb-kb-tool${open ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null || view === null,
-          'aria-label': label, title: label, 'aria-haspopup': 'dialog', 'data-roadmap-store-open': '', onClick: () => setOpenFor(projectId),
+          'aria-label': label, title: label, 'aria-haspopup': 'dialog', 'data-roadmap-store-open': '', onClick: () => { setInitialForm(null); setOpenFor(projectId) },
         }, h(Glyph, { name: 'doc', size: 16 })),
         !open ? null : h('dialog', {
           key: `rs:${projectId}`, ref: bind, className: 'rb-kb-agents-dialog rb-rs-dialog', 'aria-labelledby': 'rb-rs-title',
@@ -6039,8 +6063,128 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('span', { className: 'rb-grow' }),
           h('button', { type: 'button', className: 'rb-btn rb-btn-icon', 'aria-label': t('roadmapStore.close'), title: t('roadmapStore.close'), onClick: () => setOpenFor(null) },
             h(Glyph, { name: 'x', size: 14 }))),
-        h('div', { className: 'rb-kb-drawerbody' }, h(RoadmapStorePanel, { store, projectId, view, t }))),
+        h('div', { className: 'rb-kb-drawerbody' }, h(RoadmapStorePanel, { store, projectId, view, t, initialForm }))),
       ]
+    }
+    /* ── blank-board onboarding (M13.2, docs/features/onboarding.md) ──────── */
+
+    /** Per browser: the Master pane was opened automatically once for this project. */
+    const ONBOARDING_KEY = 'dsh-roadmap-board.onboarding.master'
+    /** Per page: projects whose automatic open is claimed (or done), so a frame or a second board never repeats it. */
+    const ONBOARDING_CLAIMED = new Set()
+
+    /**
+     * Whether a BoardView is a blank board (as the Host's `isBlankBoard`): no
+     * milestones, no removed tasks, and no error other than `roadmap-missing`.
+     * Answers `{ db, missing }` (`missing`: a git project whose roadmap file is
+     * absent, the legacy case the database switch fixes), or null.
+     */
+    function blankBoard(view) {
+      if (view === null || typeof view !== 'object') return null
+      const errors = Array.isArray(view.errors) ? view.errors : []
+      if ((view.milestones?.length ?? 0) > 0 || (view.removedTasks?.length ?? 0) > 0) return null
+      if (errors.some(error => error?.code !== 'roadmap-missing')) return null
+      const db = view.project?.roadmapSource === 'db'
+      return { db, missing: !db && errors.length > 0 }
+    }
+
+    function onboardedBefore(projectId) {
+      try {
+        return globalThis.localStorage?.getItem(`${ONBOARDING_KEY}.${projectId}`) === '1'
+      } catch {
+        return false
+      }
+    }
+
+    function rememberOnboarded(projectId) {
+      try {
+        globalThis.localStorage?.setItem(`${ONBOARDING_KEY}.${projectId}`, '1')
+      } catch {
+        // Private mode or a full quota: the page-level claim still holds.
+      }
+    }
+
+    /**
+     * The board's onboarding state. On a blank board of a project with no
+     * Master session yet, the Master pane opens once (per browser and project):
+     * closing it, later frames and other boards never open it again. Answers
+     * the props of {@link BlankBoard}, the errors the board still lists (the
+     * blank card explains `roadmap-missing` itself) and the roadmap editor
+     * request a quick action raises.
+     */
+    function useOnboarding({ store, projectId, view, chatId, openChat, compact }) {
+      const blank = projectId !== null && view?.project?.projectId === projectId ? blankBoard(view) : null
+      const [editorRequest, setEditorRequest] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const live = useRef({ mounted: true, chatId })
+      live.current.chatId = chatId
+      useEffect(() => {
+        live.current.mounted = true
+        return () => { live.current.mounted = false }
+      }, [])
+      const isBlank = blank !== null
+      useEffect(() => {
+        if (!isBlank || ONBOARDING_CLAIMED.has(projectId) || onboardedBefore(projectId)) return
+        // Claimed before the request: frames that land meanwhile see it.
+        ONBOARDING_CLAIMED.add(projectId)
+        masterRequests.info(projectId).then((info) => {
+          if (!live.current.mounted) {
+            ONBOARDING_CLAIMED.delete(projectId)
+            return
+          }
+          // A Master conversation exists already: the human has met it.
+          if (typeof info?.sessionId === 'string' && info.sessionId !== '') return
+          rememberOnboarded(projectId)
+          // Never take the seat from a chat the human opened meanwhile.
+          if (live.current.chatId === null) openChat(MASTER_CHAT)
+        }, () => { ONBOARDING_CLAIMED.delete(projectId) })
+      }, [isBlank, projectId])
+      const missing = blank?.missing === true
+      const errors = missing ? view.errors.filter(item => item?.code !== 'roadmap-missing') : view?.errors
+      const initDb = () => {
+        if (busy) return
+        setBusy(true)
+        setError(null)
+        mutate(store, projectId, roadmapStorePath(projectId, '/source'), {
+          body: { source: 'db', mode: 'empty', baseConfigVersion: view?.project?.configVersion ?? 1 },
+        }).catch(setError).finally(() => setBusy(false))
+      }
+      return {
+        blank, errors, editorRequest, busy, error,
+        project: view?.project ?? {},
+        onOpenMaster: () => openChat(MASTER_CHAT),
+        // The roadmap editor lives in the full board's toolbar only.
+        onAddMilestone: blank?.db === true && !compact ? () => setEditorRequest(current => ({ nonce: (current?.nonce ?? 0) + 1, form: 'milestone-new' })) : null,
+        onInitDb: missing ? initDb : null,
+      }
+    }
+
+    /**
+     * The blank board: what the board is for and how to start M1, with quick
+     * actions (Master guide, New milestone in the roadmap editor, or the
+     * database switch for a git project without its roadmap file). Any other
+     * empty board keeps the plain notice.
+     */
+    function BlankBoard({ blank, project, busy, error, onOpenMaster, onAddMilestone, onInitDb, t }) {
+      if (blank === null || blank === undefined) return h('p', { className: 'rb-notice rb-kb-notice' }, t('milestones.empty'))
+      const kind = blank.db ? 'db' : blank.missing ? 'missing' : 'git'
+      const params = { path: String(project?.roadmapPath ?? 'ROADMAP.md'), base: String(project?.baseBranch ?? 'main') }
+      return h('section', { className: 'rb-card rb-onb', 'aria-labelledby': 'rb-onb-title', 'data-roadmap-blank': kind },
+        h('h3', { id: 'rb-onb-title', className: 'rb-section-title' }, t('onboarding.title')),
+        h('p', null, t(`onboarding.body.${kind}`, params)),
+        h('ol', { className: 'rb-onb-steps' },
+          ['milestones', 'agents', 'review'].map(step => h('li', { key: step }, t(`onboarding.step.${step}`)))),
+        h('div', { className: 'rb-row rb-wrap' },
+          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', 'data-onboarding-action': 'master', onClick: onOpenMaster },
+            h(Glyph, { name: 'chat', size: 12 }), t('onboarding.master')),
+          typeof onAddMilestone !== 'function' ? null : h('button', {
+            type: 'button', className: 'rb-btn', 'data-onboarding-action': 'milestone', onClick: onAddMilestone,
+          }, t('onboarding.addMilestone')),
+          typeof onInitDb !== 'function' ? null : h('button', {
+            type: 'button', className: 'rb-btn', 'data-onboarding-action': 'init-db', disabled: busy, 'aria-busy': busy || undefined, onClick: onInitDb,
+          }, busy ? t('onboarding.initializing') : t('onboarding.initDb'))),
+        h(ErrorLine, { error, t }))
     }
     /* ── registration ─────────────────────────────────────────────────────── */
 
@@ -6323,6 +6467,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         feedbackInboxComponent: (props) => FeedbackInbox(props),
         compactRoadmap: CompactRoadmap,
         /** M12.3 stored roadmap: request builder, conflict diff, reorder, panel, tool. */
+        /** M13.2 blank-board onboarding: the blank rule, the hook, the card and the per-page claims. */
+        onboarding: { blankBoard, useOnboarding, blankCard: BlankBoard, claimed: ONBOARDING_CLAIMED, key: ONBOARDING_KEY },
         roadmapStore: { roadmapEditRequest, roadmapConflictChanges, roadmapTarget, movedIds, parseDepends, panel: RoadmapStorePanel, form: RoadmapForm, tool: RoadmapStoreTool, path: roadmapStorePath },
         /** M5.1 QA reports: the controller, the task filter and the views. */
         qaReportStore: createQaReportStore,
@@ -6434,6 +6580,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           FEEDBACK_DRAFTS.clear()
           OPEN_INBOXES.clear()
           LIVE_INBOXES.clear()
+          ONBOARDING_CLAIMED.clear()
         },
         /** What the transport does after a browser "online" event. */
         recover: () => recoverAll(),
