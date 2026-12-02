@@ -200,6 +200,7 @@ window.__ModuleLoader__.load({
       'event.unblock': 'unblocked',
       'event.integrate': 'merge',
       'event.approve': 'approved',
+      'event.mark-done': 'marked as done',
       'event.feedback': 'sent feedback',
       'event.release': 'released',
       'event.reopen': 'reopened',
@@ -510,6 +511,12 @@ window.__ModuleLoader__.load({
       'roadmapStore.editorTitle': 'Roadmap editor',
       'roadmapStore.empty': 'No milestones yet. Add one with New milestone.',
       'roadmapStore.meta.edit': 'Edit title',
+      'quickCreate.open': 'Add to the roadmap',
+      'quickCreate.milestone': 'New milestone',
+      'quickCreate.task': 'New task',
+      'quickCreate.pickMilestone': 'New task in…',
+      'quickCreate.noMilestones': 'Add a milestone first.',
+      'quickCreate.gitHint': 'This board reads {path}. To add milestones and tasks here, switch it to a database roadmap first.',
       'roadmapStore.milestone.new': 'New milestone',
       'roadmapStore.milestone.edit': 'Edit',
       'roadmapStore.milestone.delete': 'Delete',
@@ -524,6 +531,7 @@ window.__ModuleLoader__.load({
       'roadmapStore.cancel': 'Cancel',
       'roadmapStore.save': 'Save',
       'roadmapStore.saved': 'Saved.',
+      'roadmapStore.taskMilestoneGone': 'Milestone {id} is not in this roadmap; choose a milestone again.',
       'roadmapStore.form.meta': 'Roadmap title and introduction',
       'roadmapStore.form.milestone-new': 'New milestone',
       'roadmapStore.form.milestone-edit': 'Edit milestone',
@@ -576,6 +584,10 @@ window.__ModuleLoader__.load({
       'task.timelineShow': 'Show timeline ({count})',
       'task.timelineHide': 'Hide timeline ({count})',
       'task.actions': 'Actions for {id}',
+      'task.markDone': 'Mark as done',
+      'task.markDoneConfirm': 'Only mark this done if the work is already complete. This unlocks dependent tasks and merges nothing.',
+      'task.markDoneYes': 'Mark as done',
+      'task.cancel': 'Cancel',
       'task.release': 'Release',
       'task.reopen': 'Reopen',
       'task.notes': 'Notes',
@@ -840,18 +852,27 @@ window.__ModuleLoader__.load({
       return undefined
     }
 
-    /** Release / Reopen are allowed by the state, per SPEC §5. */
+    /** Release / Reopen / Mark as done are allowed by the state, per SPEC §5. */
     const ACTIONS_FOR = {
-      todo: [],
+      todo: ['mark-done'],
       in_progress: ['release'],
       blocked: ['release'],
       review: ['release'],
       done: ['reopen'],
     }
 
-    /** The kinds an actions menu offers for one task. */
+    /** The kinds an actions menu offers for one task status (no payload-aware filtering). */
     function actionsAllowed(status) {
       return ACTIONS_FOR[status] ?? []
+    }
+
+    /**
+     * The kinds the actions menu offers for one task: a To Do task a session
+     * already holds (defensively) is not manually completable, because the
+     * ledger transition starts from an unclaimed To Do.
+     */
+    function actionsForTask(task) {
+      return actionsAllowed(task?.status).filter(kind => kind !== 'mark-done' || task?.claim === null || task?.claim === undefined)
     }
 
     /** Backoff for the stream: 1s, 2s, 4s … capped at 30s. */
@@ -1875,6 +1896,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-menu-item:disabled{color:var(--dsw-alias-label-tertiary);cursor:not-allowed}
 .rb-menu-item-danger{color:var(--dsw-alias-state-error-primary)}
 .rb-menu-item-danger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger)}
+.rb-quick{position:relative;display:inline-flex}
+.rb-kb-pop.rb-quick-pop{right:0;top:28px;min-width:200px;padding:6px}
+.rb-quick-hint{margin:2px 4px 4px;font-size:11px;line-height:1.4;white-space:normal;max-width:220px}
+.rb-menu .rb-confirm{display:flex;flex-direction:column;gap:6px;padding:4px;width:220px;white-space:normal}
+.rb-menu .rb-confirm .rb-caption{margin:0;font-size:11px;line-height:1.4}
 .rb-errors{border:1px solid var(--dsw-alias-state-error-primary);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);padding:8px 10px}
 .rb-error-list{margin:4px 0 0;padding-left:16px;display:flex;flex-direction:column;gap:2px}
 .rb-error-code{color:var(--dsw-alias-state-error-primary);font-weight:600}
@@ -2227,26 +2253,54 @@ textarea.rb-input{min-height:54px;resize:vertical}
         text === null ? null : h('span', { className: 'rb-timeline-text' }, text))
     }
 
-    /** Release / Reopen for one task, shown only where SPEC §5 allows it. */
+    /**
+     * Release / Reopen / Mark as done for one task, shown only where SPEC §5
+     * allows it. Manual completion asks once, because it writes Done without a
+     * review and unlocks dependents.
+     */
     function TaskActions({ task, disabled, run, t }) {
       const [open, setOpen] = useState(false)
-      const kinds = actionsAllowed(task.status)
+      const [confirming, setConfirming] = useState(null)
+      const kinds = actionsForTask(task)
       if (kinds.length === 0 || typeof run !== 'function') return null
       const label = t('task.actions', { id: task.id })
+      const choose = (kind) => {
+        if (kind === 'mark-done') {
+          setConfirming(kind)
+          return
+        }
+        setOpen(false)
+        run(kind, task.id)
+      }
+      const close = () => {
+        setOpen(false)
+        setConfirming(null)
+      }
       return h('div', { className: 'rb-actions' },
         h('button', {
           type: 'button', className: 'rb-btn rb-btn-icon', 'aria-haspopup': 'menu', 'aria-expanded': open,
           'aria-label': label, title: label, disabled: disabled === true,
-          onClick: () => setOpen(value => !value),
+          // With the confirmation open the trigger backs out to the menu; it never writes.
+          onClick: () => (open && confirming === null ? close() : open ? setConfirming(null) : setOpen(true)),
         }, '⋯'),
-        open === true ? h('div', { className: 'rb-menu', role: 'menu', 'aria-label': label }, kinds.map(kind => h('button', {
-          key: kind, type: 'button', role: 'menuitem', disabled: disabled === true,
-          className: `rb-menu-item${kind === 'release' ? ' rb-menu-item-danger' : ''}`,
-          onClick: () => {
-            setOpen(false)
-            run(kind, task.id)
-          },
-        }, t(`task.${kind}`)))) : null)
+        open === true ? h('div', { className: 'rb-menu', role: confirming === null ? 'menu' : 'group', 'aria-label': label },
+          confirming === 'mark-done'
+            ? h('div', { className: 'rb-confirm', role: 'group', 'aria-label': t('task.markDone'), 'data-confirm': 'mark-done' },
+              h('p', { className: 'rb-caption' }, t('task.markDoneConfirm')),
+              h('div', { className: 'rb-row' },
+                h('button', { key: 'cancel', type: 'button', className: 'rb-btn', disabled: disabled === true, onClick: close }, t('task.cancel')),
+                h('button', {
+                  key: 'yes', type: 'button', className: 'rb-btn rb-btn-primary', disabled: disabled === true,
+                  onClick: () => {
+                    close()
+                    run('mark-done', task.id)
+                  },
+                }, t('task.markDoneYes'))))
+            : kinds.map(kind => h('button', {
+              key: kind, type: 'button', role: 'menuitem', disabled: disabled === true,
+              className: `rb-menu-item${kind === 'release' ? ' rb-menu-item-danger' : ''}`,
+              onClick: () => choose(kind),
+            }, t(kind === 'mark-done' ? 'task.markDone' : `task.${kind}`)))) : null)
     }
 
     /** What Approve or Merge will do; confirming is the human's consent to the deletions (spec §1). */
@@ -3162,6 +3216,100 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('span', { className: 'rb-kb-tag' }, milestone.id), ' ', String(milestone.title ?? ''), ' ',
           h('span', { className: 'rb-caption' }, t('dropped.meta', { date: milestone.dropped.date, reason: milestone.dropped.reason }))))))
     }
+    /* ── add a milestone or task without the Master (quick create) ──────────── */
+
+    /** The milestones a new task can join: active, non-dropped ones in roadmap order. */
+    function quickCreateMilestones(view) {
+      return validMilestones(view).filter(milestone => milestone.dropped === null || milestone.dropped === undefined)
+    }
+
+    /**
+     * Toolbar "Add": one question per step (milestone, then task), handing the
+     * chosen form to the roadmap dialog. A git-sourced board cannot be edited in
+     * place, so the dialog explains the switch and opens the chosen form once
+     * the database roadmap is live (the ids survive the import).
+     */
+    function QuickCreate({ store, projectId, view, t, onOpenForm }) {
+      const [open, setOpen] = useState(false)
+      const [picking, setPicking] = useState(false)
+      const buttonRef = useRef(null)
+      const popoverRef = useRef(null)
+      const close = () => {
+        setOpen(false)
+        setPicking(false)
+      }
+      useOutsidePointerDown(open, popoverRef, buttonRef, close)
+      if (projectId === null || view === null || typeof onOpenForm !== 'function') return null
+      const db = view?.project?.roadmapSource === 'db'
+      const milestones = quickCreateMilestones(view)
+      const path = String(view?.project?.roadmapPath ?? 'ROADMAP.md')
+      const label = t('quickCreate.open')
+      /** Open the form for one milestone (task) or the document (milestone). */
+      const openForm = (form, milestoneId) => {
+        close()
+        onOpenForm({ form, milestoneId })
+      }
+      const newTask = () => {
+        if (milestones.length === 0) return
+        if (milestones.length === 1) openForm('task-new', milestones[0].id)
+        else setPicking(true)
+      }
+      const item = (key, text, onClick, disabled) => h('button', {
+        key, type: 'button', role: 'menuitem', className: 'rb-menu-item', disabled: disabled === true, onClick,
+      }, text)
+      return h('div', { className: 'rb-quick', 'data-kanban-new': '' },
+        h('button', {
+          type: 'button', ref: buttonRef, className: `rb-btn rb-kb-tool${open ? ' rb-kb-tool-active' : ''}`,
+          'aria-label': label, title: label, 'aria-haspopup': 'menu', 'aria-expanded': open, disabled: false,
+          onClick: () => (open ? close() : setOpen(true)),
+        }, h(Glyph, { name: 'plus', size: 16 })),
+        !open ? null : h('div', {
+          ref: popoverRef, className: 'rb-kb-pop rb-quick-pop', role: 'menu', 'aria-label': label,
+          onKeyDown: (event) => {
+            if (event?.key !== 'Escape') return
+            event.preventDefault?.()
+            event.stopPropagation?.()
+            close()
+            buttonRef.current?.focus?.()
+          },
+        },
+        !db ? h('p', { className: 'rb-caption rb-quick-hint' }, t('quickCreate.gitHint', { path })) : null,
+        !picking
+          ? [
+            item('milestone', t('quickCreate.milestone'), () => openForm('milestone-new')),
+            item('task', t('quickCreate.task'), newTask, milestones.length === 0),
+            milestones.length === 0 ? h('p', { key: 'none', className: 'rb-caption rb-quick-hint' }, t('quickCreate.noMilestones')) : null,
+          ]
+          : [
+            h('p', { key: 'pick', className: 'rb-caption rb-quick-hint' }, t('quickCreate.pickMilestone')),
+            ...milestones.map(milestone => item(milestone.id, `${milestone.id} · ${String(milestone.title ?? '')}`, () => openForm('task-new', milestone.id))),
+          ]))
+    }
+
+    /**
+     * Toolbar entry for human roadmap edits: "Add" (milestone/task) and the
+     * roadmap dialog it opens. The dialog also serves the blank board's own
+     * request, so a quick create never hides that one.
+     */
+    function RoadmapCreateTools({ store, projectId, view, t, fallbackRequest = null }) {
+      const [request, setRequest] = useState(null)
+      // One nonce sequence for both entries: no two requests can share a key.
+      const nextNonce = useRef(1)
+      const seenFallback = useRef(fallbackRequest?.nonce ?? null)
+      useEffect(() => {
+        const nonce = fallbackRequest?.nonce ?? null
+        if (nonce === null || nonce === seenFallback.current || fallbackRequest?.form === undefined) return
+        seenFallback.current = nonce
+        setRequest({ nonce: nextNonce.current++, form: fallbackRequest.form })
+      }, [fallbackRequest?.nonce])
+      return [
+        h(QuickCreate, {
+          key: 'quick-create', store, projectId, view, t,
+          onOpenForm: ({ form, milestoneId }) => setRequest({ nonce: nextNonce.current++, form, milestoneId }),
+        }),
+        h(RoadmapStoreTool, { key: 'roadmap-store', store, projectId, view, t, openRequest: request ?? fallbackRequest }),
+      ]
+    }
     /* ── Shared main and compact Kanban board ─────────────────────────────── */
 
     /**
@@ -3334,6 +3482,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // A round speech bubble: the Chat action, distinct from `msg` (open questions).
       chat: ['M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z'],
       doc: ['M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z', 'M14 3v6h6'],
+      plus: ['M12 5v14', 'M5 12h14'],
       ban: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M5.7 5.7l12.6 12.6'],
       x: ['M18 6L6 18', 'M6 6l12 12'],
       search: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M21 21l-4.3-4.3'],
@@ -4569,7 +4718,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
           onClick: () => setAgentsProjectId(projectId),
         }, h(Glyph, { name: 'agents', size: 16 })),
-        compact ? null : h(RoadmapStoreTool, { key: 'roadmap-store', store, projectId, view, t, openRequest: onboarding.editorRequest }),
+        compact ? null : h(RoadmapCreateTools, { store, projectId, view, t, fallbackRequest: onboarding.editorRequest }),
         h('button', { type: 'button', className: `rb-btn rb-kb-tool${masterOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
           'aria-label': t('master.open'), title: t('master.open'), 'aria-pressed': masterOpen, onClick: () => openChat(MASTER_CHAT) }, h(Glyph, { name: 'chat', size: 16 })),
         compact ? h('button', {
@@ -5896,11 +6045,31 @@ textarea.rb-input{min-height:54px;resize:vertical}
         })
         return () => { cancelled = true }
       }, [projectId, db, project.roadmapVersion])
-      // Opened by a quick action (the blank board's Add a milestone): start in that form.
-      // Mount-only on purpose: the dialog remounts this panel on every open.
+      // Opened by a quick action (the blank board's Add a milestone, or the
+      // toolbar's Add): start in that form. A git board cannot edit, so the form
+      // waits until the human switched to a database roadmap; the ids survive
+      // the import, so the target milestone is still the one they picked.
+      const pendingForm = useRef(initialForm)
       useEffect(() => {
-        if (db && initialForm !== null) openForm(initialForm)
-      }, [])
+        if (!db || pendingForm.current === null) return
+        const pending = pendingForm.current
+        const form = typeof pending === 'string' ? { form: pending } : pending
+        const kind = form.form ?? form.kind
+        // A task form needs its milestone in this document; wait for the document,
+        // then say so instead of opening a form that would post to a missing id.
+        if (kind === 'task-new' && form.milestoneId !== undefined) {
+          // Wait for the document the view names: right after a switch, `doc` is still the
+          // stored document the board no longer shows, and its milestones are not the target's.
+          if (doc === null || (Number.isInteger(project.roadmapVersion) && doc.version !== project.roadmapVersion)) return
+          if (!(Array.isArray(doc.milestones) ? doc.milestones : []).some(item => item.id === form.milestoneId)) {
+            pendingForm.current = null
+            setNotice(t('roadmapStore.taskMilestoneGone', { id: form.milestoneId }))
+            return
+          }
+        }
+        pendingForm.current = null
+        openForm(kind, form.milestoneId === undefined ? {} : { milestoneId: form.milestoneId })
+      }, [db, doc?.version, project.roadmapVersion])
 
       const run = (call, done) => {
         if (busy) return Promise.resolve()
@@ -6046,7 +6215,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // Each new request (`{ nonce, form }`) opens the dialog on that form.
       useEffect(() => {
         if (openRequest === null || projectId === null) return
-        setInitialForm(openRequest.form ?? null)
+        setInitialForm(openRequest)
         setOpenFor(projectId)
       }, [openRequest?.nonce])
       const bind = useCallback((dialog) => { if (dialog !== null && !dialog.open) dialog.showModal?.() }, [])
@@ -6486,6 +6655,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
         /** M13.2 blank-board onboarding: the blank rule, the hook, the card and the per-page claims. */
         onboarding: { blankBoard, useOnboarding, blankCard: BlankBoard, claimed: ONBOARDING_CLAIMED, key: ONBOARDING_KEY },
         roadmapStore: { roadmapEditRequest, roadmapConflictChanges, roadmapTarget, movedIds, parseDepends, panel: RoadmapStorePanel, form: RoadmapForm, tool: RoadmapStoreTool, path: roadmapStorePath },
+        /** Toolbar Add (manual milestone/task creation) and Mark as done's action filter. */
+        quickCreate: QuickCreate,
+        roadmapCreateTools: RoadmapCreateTools,
+        quickCreateMilestones: (view) => quickCreateMilestones(view),
+        actionsForTask: (task) => actionsForTask(task),
         /** M5.1 QA reports: the controller, the task filter and the views. */
         qaReportStore: createQaReportStore,
         taskQaStore: createTaskQaStore,
@@ -6497,6 +6671,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         qaReport: QaReportView,
         qaEvidenceItem: QaEvidenceItemView,
         taskCard: TaskCard,
+        taskActions: TaskActions,
         /** Embedded task chat: the retained-target controller, the pane, and the child-slot body. */
         chatTarget: (getSessions, onChange) => createChatTarget(getSessions, onChange),
         taskChatPane: TaskChatPane,

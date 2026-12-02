@@ -153,11 +153,31 @@
         })
         return () => { cancelled = true }
       }, [projectId, db, project.roadmapVersion])
-      // Opened by a quick action (the blank board's Add a milestone): start in that form.
-      // Mount-only on purpose: the dialog remounts this panel on every open.
+      // Opened by a quick action (the blank board's Add a milestone, or the
+      // toolbar's Add): start in that form. A git board cannot edit, so the form
+      // waits until the human switched to a database roadmap; the ids survive
+      // the import, so the target milestone is still the one they picked.
+      const pendingForm = useRef(initialForm)
       useEffect(() => {
-        if (db && initialForm !== null) openForm(initialForm)
-      }, [])
+        if (!db || pendingForm.current === null) return
+        const pending = pendingForm.current
+        const form = typeof pending === 'string' ? { form: pending } : pending
+        const kind = form.form ?? form.kind
+        // A task form needs its milestone in this document; wait for the document,
+        // then say so instead of opening a form that would post to a missing id.
+        if (kind === 'task-new' && form.milestoneId !== undefined) {
+          // Wait for the document the view names: right after a switch, `doc` is still the
+          // stored document the board no longer shows, and its milestones are not the target's.
+          if (doc === null || (Number.isInteger(project.roadmapVersion) && doc.version !== project.roadmapVersion)) return
+          if (!(Array.isArray(doc.milestones) ? doc.milestones : []).some(item => item.id === form.milestoneId)) {
+            pendingForm.current = null
+            setNotice(t('roadmapStore.taskMilestoneGone', { id: form.milestoneId }))
+            return
+          }
+        }
+        pendingForm.current = null
+        openForm(kind, form.milestoneId === undefined ? {} : { milestoneId: form.milestoneId })
+      }, [db, doc?.version, project.roadmapVersion])
 
       const run = (call, done) => {
         if (busy) return Promise.resolve()
@@ -303,7 +323,7 @@
       // Each new request (`{ nonce, form }`) opens the dialog on that form.
       useEffect(() => {
         if (openRequest === null || projectId === null) return
-        setInitialForm(openRequest.form ?? null)
+        setInitialForm(openRequest)
         setOpenFor(projectId)
       }, [openRequest?.nonce])
       const bind = useCallback((dialog) => { if (dialog !== null && !dialog.open) dialog.showModal?.() }, [])

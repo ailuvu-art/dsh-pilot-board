@@ -60,7 +60,6 @@ import { memoryRoadmapTable, memoryTable, newProjectRecord } from './store.mjs'
 import { ACTIVE, TIMELINE_LIMIT, VIEW_VERSION, blankRoadmap, decorateView, deriveView, isPlainString, lastSeq, needsUnmerged, sourceOf, targetOf } from './view.mjs'
 
 export { isPlainString }
-
 /**
  * Text of the SPEC §7 follow-up message delivered to a claimant session.
  * @param {{ id: string, title: string }} task @param {string} text human feedback
@@ -486,8 +485,9 @@ export function createRoadmapService({
   }
 
   /**
-   * Validate `commands` in order against the current ledger, then record them.
-   * It runs inside a write slot of its own; nothing else may write meanwhile.
+   * Validate `commands` in order against the current ledger, then record them,
+   * inside the project's write slot. `beforePersist(record, { telemetry, index }, commands)`
+   * runs after validation and before writing; throwing writes nothing.
    * @param {string} projectId
    * @param {{ kind: string, taskId: string, actor: string, sessionId?: string, worktree?: string,
    *           branch?: string, text?: string }[]} commands
@@ -538,7 +538,7 @@ export function createRoadmapService({
         }
         appended.push(event)
       }
-      await beforePersist?.(record)
+      await beforePersist?.(record, { telemetry, index }, commands)
       return persist(projectId, appended, telemetry)
     })
   }
@@ -1135,7 +1135,7 @@ export function createRoadmapService({
    */
   const kernel = Object.freeze({
     table, config, now, logger,
-    requireRecord, serialize, readRoadmap, viewOf, publish, republishShown,
+    requireRecord, serialize, commit, readRoadmap, viewOf, publish, republishShown,
     projectForCwd, ownTaskOf, findTask, refresh,
     readRoadmapDoc, writeRoadmapDoc, assertNotIntegrating, assertConfigVersion, setWatchEnabled, bumpAgentsRevision, feedbackReservations,
   })

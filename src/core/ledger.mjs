@@ -9,7 +9,7 @@
  * the result with the transition that was requested.
  *
  * @typedef {'todo'|'in_progress'|'blocked'|'review'|'done'} Status
- * @typedef {'claim'|'note'|'submit'|'block'|'unblock'|'approve'|'feedback'|'release'|'reopen'|'integrate'} EventKind
+ * @typedef {'claim'|'note'|'submit'|'block'|'unblock'|'approve'|'mark-done'|'feedback'|'release'|'reopen'|'integrate'} EventKind
  * @typedef {'agent'|'human'|'system'} Actor
  * @typedef {{ seq: number, taskId: string, kind: EventKind, actor: Actor, sessionId?: string,
  *             worktree?: string, branch?: string, text?: string, outcome?: string, commit?: string,
@@ -58,6 +58,8 @@ const TRANSITIONS = Object.freeze({
   unblock: Object.freeze({ from: Object.freeze(['blocked']), to: 'in_progress' }),
   note: Object.freeze({ from: ACTIVE_STATES, to: null }),
   approve: Object.freeze({ from: Object.freeze(['review']), to: 'done' }),
+  // A human records work completed outside the board: unclaimed To Do → Done, no merge, no review.
+  'mark-done': Object.freeze({ from: Object.freeze(['todo']), to: 'done' }),
   feedback: Object.freeze({ from: Object.freeze(['review']), to: 'in_progress' }),
   release: Object.freeze({ from: ACTIVE_STATES, to: 'todo' }),
   reopen: Object.freeze({ from: Object.freeze(['done']), to: null }),
@@ -65,7 +67,7 @@ const TRANSITIONS = Object.freeze({
 })
 
 const AGENT_KINDS = new Set(['claim', 'note', 'submit', 'block', 'unblock'])
-const HUMAN_KINDS = new Set(['approve', 'feedback', 'release', 'reopen', 'integrate'])
+const HUMAN_KINDS = new Set(['approve', 'mark-done', 'feedback', 'release', 'reopen', 'integrate'])
 const SYSTEM_KINDS = new Set(['release'])
 const KINDS_BY_ACTOR = Object.freeze({ agent: AGENT_KINDS, human: HUMAN_KINDS, system: SYSTEM_KINDS })
 
@@ -175,6 +177,10 @@ function step(prev, ev) {
     }
     case 'approve': {
       if (prev.status !== 'review') return null
+      return applied(prev, ev, { status: 'done', claim: null })
+    }
+    case 'mark-done': {
+      if (prev.status !== 'todo' || prev.claim) return null
       return applied(prev, ev, { status: 'done', claim: null })
     }
     case 'feedback': {
@@ -365,6 +371,9 @@ export function applyCommand(events, cmd, ctx = {}) {
     case 'approve': {
       break
     }
+    case 'mark-done': {
+      break
+    }
     case 'feedback': {
       outText = requireText('feedback text')
       break
@@ -449,7 +458,7 @@ export function applyCommand(events, cmd, ctx = {}) {
       throw fail('invalid-transition', `state machine did not clear the claim on ${taskId}`)
     }
   }
-  if ((kind === 'approve' || kind === 'release') && after.claim !== null) {
+  if ((kind === 'approve' || kind === 'mark-done' || kind === 'release') && after.claim !== null) {
     throw fail('invalid-transition', `state machine did not clear the claim on ${taskId}`)
   }
   if (kind === 'submit' && after.lastSummary !== event.text) {

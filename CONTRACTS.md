@@ -47,7 +47,7 @@ export function capEvents(events, max) → LedgerEvent[]
 /** Session's active claim (in_progress|blocked|review) or null. */
 export function activeClaimOf(state, sessionId) → taskId | null
 ```
-- Transition table, preconditions, error codes: SPEC §5 exactly. Agents (`actor:'agent'`) may only claim/note/submit/block/unblock. Humans: approve/feedback/release/reopen. `system`: release only (auto-release; rejected if task is `review`).
+- Transition table, preconditions, error codes: SPEC §5 exactly. Agents (`actor:'agent'`) may only claim/note/submit/block/unblock. Humans: approve/mark-done/feedback/release/reopen. `system`: release only (auto-release; rejected if task is `review`).
 - `reopen`: if `ctx.sessionExists?.(lastClaimant)` and that session has no other active claim → task goes `in_progress` with claim restored to lastClaimant; else `todo`. Encode the outcome in the event (`sessionId` set ⇒ reassigned).
 - `fold` must be the ONLY place encoding the state machine; `applyCommand` checks by folding then comparing.
 - Tests: `tests/unit/ledger.test.mjs` — every row of SPEC §5 table, every error code, cap behaviour.
