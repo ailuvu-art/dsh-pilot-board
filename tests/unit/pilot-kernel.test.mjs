@@ -80,7 +80,7 @@ test('completeTasks marks tasks done in topological dependency order with pilot 
 
   await service.status({ sessionId: 'sess-observer', cwd: '/repo' })
   const commitSha = 'b'.repeat(40)
-  const view = await kernelRef.completeTasks({
+  const completion = {
     projectId: 'proj-1',
     taskIds: ['M1.1', 'M1.2'],
     sessionId: 'sess-pilot',
@@ -93,7 +93,9 @@ test('completeTasks marks tasks done in topological dependency order with pilot 
       summary: `Merged pilot/m1-piloted into main as ${commitSha.slice(0, 7)}.`,
       detail: 'Removed worktree /worktrees/pilot-m1.',
     },
-  })
+  }
+  const [view, retry] = await Promise.all([kernelRef.completeTasks(completion), kernelRef.completeTasks(completion)])
+  assert.deepEqual(retry.milestones, view.milestones)
 
   const m1 = view.milestones.find((m) => m.id === 'M1')
   assert.deepEqual(m1.progress, { done: 2, total: 2 })

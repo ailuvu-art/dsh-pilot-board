@@ -96,7 +96,12 @@ export function tail(text, max = DETAIL_MAX) {
   return rawTail(String(text ?? '').replace(/\r\n?/g, '\n').trim(), max)
 }
 
-/** Integrate a confirmed branch and persist verification before attempting cleanup. */
+/**
+ * Integrate a confirmed branch. Persistence callbacks default to no-ops: callers
+ * can record verification debt before rebase and the verified merge before cleanup.
+ * The missing-branch recovery via `mergedEarlier` returns `already-merged` directly,
+ * without calling `onVerifiedMerge` again.
+ */
 export async function runMergePipeline({
   project, target, verificationPending = false, config, git = gitModule, check = runCheck, checks = new Set(),
   halted = () => false, onStep: step = () => {}, onPendingVerification = async () => {},

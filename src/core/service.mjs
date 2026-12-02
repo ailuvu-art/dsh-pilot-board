@@ -442,8 +442,7 @@ export function createRoadmapService({
    * Validate `commands` in order against the current ledger, then record them.
    * It runs inside a write slot of its own; nothing else may write meanwhile.
    * @param {string} projectId
-   * @param {{ kind: string, taskId: string, actor: string, sessionId?: string, worktree?: string,
-   *           branch?: string, text?: string }[]} commands
+   * @param {Record<string, any>[] | ((view: BoardView) => Record<string, any>[])} commands
    * @returns {Promise<BoardView>}
    */
   function commit(projectId, commands, beforePersist) {
@@ -467,10 +466,10 @@ export function createRoadmapService({
             event => event.kind === 'integrate' && event.outcome === 'merged' && event.commit === command.mergedCommit)))
         ? { ...ctx, taskExists: () => true }
         : ctx
-      const at = now()
-      /** @type {LedgerEvent[]} */
-      const appended = []
-      for (const command of commands) {
+      const at = now(), appended = []
+      const batch = typeof commands === 'function' ? commands(viewOf(record, telemetry)) : commands
+      if (!batch.length) return publish(projectId, viewOf((await restoreChatLinks(record)).record, telemetry))
+      for (const command of batch) {
         if (command.kind !== 'integrate' && !(command.kind === 'approve' && command.mergedCommit)) {
           assertNotIntegrating(projectId, command.taskId)
         }
@@ -1110,35 +1109,36 @@ export function createRoadmapService({
   return api
 
   /** Complete an already merged batch; call outside the project write slot. */
-  async function completeTasks({ projectId, taskIds, sessionId, branch, worktree = null, summary, merged }) {
-    const record = requireRecord(projectId)
-    const view = viewOf(record, await readRoadmap(record))
-    const tasks = new Map(taskIds.map(id => [id, findTask(view, id).task]))
-    const ordered = new Set()
-    const visiting = new Set()
-    function visit(id) {
-      if (ordered.has(id)) return
-      if (visiting.has(id)) throw fail('invalid-transition', `Dependency cycle in milestone tasks at ${id}.`)
-      visiting.add(id)
-      for (const dep of tasks.get(id).depends) if (tasks.has(dep)) visit(dep)
-      visiting.delete(id)
-      ordered.add(id)
+  function completeTasks({ projectId, taskIds, sessionId, branch, worktree = null, summary, merged }) {
+    return commit(projectId, commandsFor)
+    function commandsFor(view) {
+      const tasks = new Map(taskIds.map(id => [id, findTask(view, id).task]))
+      const ordered = new Set()
+      const visiting = new Set()
+      function visit(id) {
+        if (ordered.has(id)) return
+        if (visiting.has(id)) throw fail('invalid-transition', `Dependency cycle in milestone tasks at ${id}.`)
+        visiting.add(id)
+        for (const dep of tasks.get(id).depends) if (tasks.has(dep)) visit(dep)
+        visiting.delete(id)
+        ordered.add(id)
+      }
+      for (const id of tasks.keys()) visit(id)
+      const commands = []
+      for (const taskId of ordered) {
+        const task = tasks.get(taskId)
+        if (task.status === 'done') continue
+        const agent = { taskId, actor: 'agent', sessionId: task.claim?.sessionId ?? sessionId }
+        const target = task.status === 'todo' ? { branch, ...(worktree ? { worktree } : {}) } : {}
+        if (task.status === 'todo') commands.push({ kind: 'claim', ...agent, ...target })
+        if (task.status === 'blocked') commands.push({ kind: 'unblock', ...agent })
+        if (['todo', 'in_progress', 'blocked'].includes(task.status)) commands.push({ kind: 'submit', ...agent, ...target, text: summary })
+        commands.push({ kind: 'integrate', taskId, actor: 'human', outcome: 'merged', text: merged.summary,
+          commit: merged.commit, verificationPending: false, ...(merged.detail ? { detail: merged.detail } : {}) })
+        commands.push({ kind: 'approve', taskId, actor: 'human', mergedCommit: merged.commit })
+      }
+      return commands
     }
-    for (const id of tasks.keys()) visit(id)
-    const commands = []
-    for (const taskId of ordered) {
-      const task = tasks.get(taskId)
-      if (task.status === 'done') continue
-      const agent = { taskId, actor: 'agent', sessionId: task.claim?.sessionId ?? sessionId }
-      const target = task.status === 'todo' ? { branch, ...(worktree ? { worktree } : {}) } : {}
-      if (task.status === 'todo') commands.push({ kind: 'claim', ...agent, ...target })
-      if (task.status === 'blocked') commands.push({ kind: 'unblock', ...agent })
-      if (['todo', 'in_progress', 'blocked'].includes(task.status)) commands.push({ kind: 'submit', ...agent, ...target, text: summary })
-      commands.push({ kind: 'integrate', taskId, actor: 'human', outcome: 'merged', text: merged.summary,
-        commit: merged.commit, verificationPending: false, ...(merged.detail ? { detail: merged.detail } : {}) })
-      commands.push({ kind: 'approve', taskId, actor: 'human', mergedCommit: merged.commit })
-    }
-    return commands.length ? commit(projectId, commands) : publish(projectId, view)
   }
 }
 
