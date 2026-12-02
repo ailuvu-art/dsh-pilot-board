@@ -5,7 +5,7 @@
  */
 import { RoadmapError } from '../../core/errors.mjs'
 import { commitFileToBase, commitParents } from '../../core/git-commit.mjs'
-import { readBaseFile } from '../../core/git.mjs'
+import { baseHead, readBaseFile } from '../../core/git.mjs'
 import { applyDbProposal } from './db-roadmap.mjs'
 import { fail } from './errors.mjs'
 import { ROADMAP_KINDS, editRoadmap, sha } from './propose.mjs'
@@ -22,6 +22,23 @@ export async function readBase(record, gitOptions) {
     if (error instanceof RoadmapError) throw error
     throw fail('base-busy', `Cannot read ${record.roadmapPath} from ${record.baseBranch}: ${error?.message ?? String(error)}`)
   }
+}
+
+/**
+ * ROADMAP.md at the base tip, or an empty file at the tip when the branch has
+ * commits but no ROADMAP.md (M13.1): a milestone-add then creates the file.
+ * Null only when the branch has no commit.
+ */
+export async function readBaseOrBlank(record, gitOptions) {
+  const file = await readBase(record, gitOptions)
+  if (file !== null) return file
+  let commit
+  try {
+    commit = await baseHead(record.commonDir, record.baseBranch, gitOptions)
+  } catch (error) {
+    throw fail('base-busy', `Cannot read the head of ${record.baseBranch}: ${error?.message ?? String(error)}`)
+  }
+  return commit === null ? null : { commit, text: '' }
 }
 
 /** The tip is this proposal's own commit (committed before a crash closed it): parent is the base, file is the after-text. */
@@ -68,7 +85,7 @@ export function createApplier({ proposals, port, ports, currentMaster, gitOption
     const db = record.roadmapSource === 'db'
     if (db !== (payload?.source === 'db')) return stale(projectId, proposal, SOURCE_CHANGED)
     if (db) return applyDb(projectId, proposal, record, payload)
-    const file = await readBase(record, gitOptions)
+    const file = await readBaseOrBlank(record, gitOptions)
     if (file !== null && file.commit !== proposal.baseCommit && await alreadyApplied(record, file, proposal, gitOptions)) {
       await port.refresh(projectId)
       return { commit: file.commit, warnings: [] }

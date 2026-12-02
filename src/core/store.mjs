@@ -434,6 +434,7 @@ export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlo
 }
 
 /** Build a fresh ProjectRecord. */
-export function newProjectRecord({ projectId, commonDir, repoName, baseBranch, roadmapPath }, at) {
-  return { projectId, commonDir, repoName, baseBranch, roadmapPath, events: [], updatedAt: at }
+export function newProjectRecord({ projectId, commonDir, repoName, baseBranch, roadmapPath, roadmapSource }, at) {
+  const record = { projectId, commonDir, repoName, baseBranch, roadmapPath, events: [], updatedAt: at }
+  return roadmapSource === 'db' ? { ...record, roadmapSource } : record
 }

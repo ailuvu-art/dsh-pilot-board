@@ -83,7 +83,7 @@ export function proposalSummary(kind, payload) {
  */
 export function roadmapProposal({ file, view, kind, input, now, edit = editRoadmap }) {
   if (!ROADMAP_KINDS.includes(kind)) throw fail('proposal-invalid', `Unknown roadmap proposal kind ${String(kind)}; use ${ROADMAP_KINDS.join(', ')}.`)
-  if (file === null || file === undefined) throw fail('proposal-invalid', 'ROADMAP.md is missing on the base branch.')
+  if (file === null || file === undefined) throw fail('proposal-invalid', 'The base branch has no commit yet, so ROADMAP.md cannot be created there; make a first commit or switch the project to the stored roadmap.')
   const endings = lineEndingProblem(file.text)
   if (endings !== null) throw fail('proposal-invalid', endings)
   const payload = payloadOf(kind, input ?? {}, now, file.text, view)

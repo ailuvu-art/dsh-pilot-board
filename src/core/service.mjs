@@ -50,6 +50,7 @@
  */
 
 import { fail, RoadmapError } from './errors.mjs'
+import { firstSightSource } from './first-sight.mjs'
 import { markedFeedback, undeliverableMarker } from './feedback-text.mjs'
 import * as gitModule from './git.mjs'
 import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
@@ -59,7 +60,6 @@ import { memoryRoadmapTable, memoryTable, newProjectRecord } from './store.mjs'
 import { ACTIVE, TIMELINE_LIMIT, VIEW_VERSION, blankRoadmap, decorateView, deriveView, isPlainString, lastSeq, needsUnmerged, sourceOf, targetOf } from './view.mjs'
 
 export { isPlainString }
-
 
 /**
  * Text of the SPEC §7 follow-up message delivered to a claimant session.
@@ -326,11 +326,11 @@ export function createRoadmapService({
       return {
         parsed: doc === null ? { ...blankRoadmap(), feedbackMarkers: [] } : docToParsed(doc),
         commit: null,
-        missing: doc === null,
+        // M13.1: no document yet is a blank board at version 0, not an error.
+        missing: false,
         unmerged,
         roadmapVersion: doc?.version ?? 0,
         docUpdatedAt: doc?.updatedAt ?? null,
-        missingMessage: doc === null ? `No stored roadmap in database for ${record.repoName}; import ROADMAP.md or create a milestone.` : null,
       }
     }
     let file = null
@@ -582,13 +582,11 @@ export function createRoadmapService({
     if (table.get(project.projectId) !== undefined) return project.projectId
     return serialize(project.projectId, async () => {
       if (table.get(project.projectId) === undefined) {
-        const record = newProjectRecord({
-          projectId: project.projectId,
-          commonDir: project.commonDir,
-          repoName: project.repoName,
-          baseBranch: config.baseBranch,
-          roadmapPath: config.roadmapPath,
-        }, now())
+        const { projectId, commonDir, repoName } = project
+        const where = { baseBranch: config.baseBranch, roadmapPath: config.roadmapPath }
+        // M13.1: no roadmap file on the base branch starts a blank stored roadmap.
+        const roadmapSource = await firstSightSource(git, { commonDir, ...where, gitOptions, logger })
+        const record = newProjectRecord({ projectId, commonDir, repoName, ...where, roadmapSource }, now())
         await table.put(record.projectId, record)
       }
       return project.projectId
