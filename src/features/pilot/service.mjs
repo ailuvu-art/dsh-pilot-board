@@ -200,6 +200,11 @@ export function extendService(kernel, deps = {}) {
     return rows.map(row => structuredClone(row))
   }
 
+  function pilotProject(projectId) {
+    const { commonDir, repoName, baseBranch, pilotConfig } = kernel.requireRecord(projectId)
+    return { commonDir, repoName, baseBranch, pilotConfig: { ...pilotConfig } }
+  }
+
   async function pilotCreateRow({
     id,
     projectId,
@@ -490,6 +495,7 @@ export function extendService(kernel, deps = {}) {
 
   return {
     pilotHydrate,
+    pilotProject,
     pilotCreateRow,
     pilotAttachGoal,
     pilotGet,

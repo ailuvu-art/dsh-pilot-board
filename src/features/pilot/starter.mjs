@@ -1,0 +1,90 @@
+import { RoadmapError } from '../../core/errors.mjs'
+import { fail } from './errors.mjs'
+import { checkMilestoneStartable, HUMAN_WAIT_PHASES, isPilotActive, pilotBranchName } from './model.mjs'
+import { pilotGoalObjective, pilotKickoffMessage } from './prompts.mjs'
+
+const messageOf = error => String(error?.message ?? error)
+
+export function createPilotStarter({ service, git, sessions, goals, gitOptions = {}, rosterText = null, installProjectSkills = null }) {
+  async function deliver(sessionId, payload) {
+    try {
+      const agentsText = await rosterText?.(payload.pilot.projectId) ?? null
+      const result = await sessions.deliver(sessionId, pilotKickoffMessage({ ...payload, agentsText }))
+      return result?.ok === true ? { ok: true } : { ok: false, code: String(result?.code ?? 'unknown') }
+    } catch (error) {
+      return { ok: false, code: String(error?.code ?? 'delivery-error') }
+    }
+  }
+
+  async function start({ projectId, milestoneId }) {
+    if (sessions?.available?.() !== true || goals?.available?.() !== true) {
+      throw fail('pilot-goal-unavailable', 'Starting a pilot needs the DSH session controller and the goal service.')
+    }
+    const view = await service.readView(projectId)
+    const listed = await service.pilotList?.({ projectId })
+    const { milestone, openTasks } = checkMilestoneStartable(view, milestoneId, listed?.active ?? listed ?? [])
+    const { commonDir, repoName, baseBranch, pilotConfig = {} } = service.pilotProject(projectId)
+    const target = git.worktreeTarget({ commonDir, repoName, taskId: milestoneId, title: milestone.title })
+    const branch = pilotBranchName(milestoneId, milestone.title)
+    const superpowers = pilotConfig.superpowers === true
+    let created, sessionId
+    let skillsWarning = null
+    try {
+      created = await git.addWorktree({ root: target.root, branch, path: target.path, baseBranch }, gitOptions)
+      if (typeof installProjectSkills === 'function' && pilotConfig.superpowersInstall === 'project') {
+        try {
+          await installProjectSkills({ projectId, worktree: created.path })
+        } catch (error) {
+          skillsWarning = messageOf(error)
+        }
+      }
+      sessionId = await sessions.create(target.root)
+      await sessions.setCwd(sessionId, created.path)
+      const row = await service.pilotCreateRow({
+        projectId, milestoneId, milestoneTitle: milestone.title, taskIds: openTasks.map(task => task.id),
+        sessionId, branch: created.branch, worktree: created.path, superpowers,
+      })
+      const goal = await goals.create(sessionId, { objective: pilotGoalObjective(milestone), maxGoalRounds: pilotConfig.maxGoalRounds ?? 200 })
+      const pilot = await service.pilotAttachGoal(row.id, goal.id)
+      const kickoff = await deliver(sessionId, { pilot, milestone, openTasks, superpowers })
+      return { pilotId: pilot.id, sessionId, worktree: created.path, branch: created.branch, kickoff, skillsWarning }
+    } catch (error) {
+      const kept = created ? `worktree kept at ${created.path}` : `worktree target ${target.path}; nothing was cleaned up`
+      const message = `${messageOf(error)} (${kept}${sessionId ? `; session ${sessionId} kept` : ''})`
+      if (error instanceof RoadmapError) throw new RoadmapError(error.code, message, error.status)
+      throw fail('pilot-start-failed', message)
+    }
+  }
+
+  async function reconcile() {
+    let rows
+    try {
+      rows = await service.pilotHydrate()
+    } catch (error) {
+      return [{ pilotId: null, action: 'error', error: messageOf(error) }]
+    }
+    const results = []
+    for (const row of rows.filter(isPilotActive)) {
+      const pilotId = row.id
+      let action = 'unchanged'
+      try {
+        const goal = await goals.get(row.sessionId)
+        if (!goal || (row.goalId != null && goal.id !== row.goalId)) action = 'missing'
+        else if (HUMAN_WAIT_PHASES.has(row.phase)) {
+          if (goal.phase === 'active') {
+            await goals.pause(row.sessionId, row.goalId)
+            action = 'paused'
+          }
+        } else if (['paused', 'blocked'].includes(goal.phase) || (goal.phase === 'active' && goal.activation === 'disarmed')) {
+          action = 'needs-resume'
+        }
+        results.push({ pilotId, action })
+      } catch (error) {
+        results.push({ pilotId, action: 'error', error: messageOf(error) })
+      }
+    }
+    return results
+  }
+
+  return { start, reconcile }
+}

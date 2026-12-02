@@ -8,6 +8,7 @@ export const errors = Object.freeze({
   'pilot-not-owner': 403,
   'pilot-stale-revision': 409,
   'pilot-goal-unavailable': 503,
+  'pilot-start-failed': 500,
   'pilot-skills-install-failed': 502,
 })
 
