@@ -215,3 +215,32 @@ Update first-sight project creation (projectForCwd and view derivation) so a rep
 Add client onboarding UI in a new fragment (client/680-onboarding.js and COPY keys in client/100-copy.js): render a clean blank board state when a project has zero milestones (with quick actions to open the Master guide, add a milestone directly via the roadmap editor, or initialize DB mode on a legacy git-missing project), and automatically open the Master pane once on a blank project that has no Master session yet without forcing it back open after the user closes it or on SSE updates.
 - Done when: in the live GUI opening a brand-new git init repo with no ROADMAP.md shows a blank board with zero error banners, automatically opens the Master pane once, delivers the board intro and M1 walkthrough, and confirming the proposed M1 card populates Ready on the board and survives reload; QA records captures and session/proposal IDs
 - Depends: M13.1, M12.4
+
+## M14: Milestone pilot
+
+Design: `docs/superpowers/specs/2026-12-02-milestone-pilot-design.md`. Plan: `docs/superpowers/plans/2026-12-02-milestone-pilot.md`. One goal-driven pilot session per milestone carries all open tasks on a single `pilot/<id>-<slug>` branch through spec, plan approval, implementation, local review, blind QA, human review, and merge.
+
+### M14.1: Core merge pipeline and kernel hooks
+Extract the generic rebase, check, merge, and worktree/branch cleanup pipeline into `src/core/integrate.mjs` so task integration and milestone pilot share one implementation, and add `addClaimGuard` and `completeTasks` to the `Kernel` port while lowering the `src/core/service.mjs` line cap.
+- Done when: `src/core/integrate.mjs` drives `src/features/integration/service.mjs` with all existing integration tests green; `kernel.addClaimGuard` blocks claims and hides guarded tasks from `claimable`; `kernel.completeTasks` atomically completes milestone tasks in dependency order with session links and merge commit metadata; `npm run check` and `npm test` pass
+- Depends: —
+
+### M14.2: Pilot state machine, storage and tools
+Implement `src/features/pilot/` (`errors`, `schema`, `model`, `prompts`, `service`, `tools`, `index`), the lazy `roadmap-board-pilots` storage domain, the claim guard for piloted milestones, and optional `task_id` pilot support on `roadmap_report_qa` so blind QA files immutable M5 reports per task.
+- Done when: unit and host tests cover every legal and illegal transition in `model.mjs`, `pilot_*` tool ownership and preconditions, M5 QA report verification on `HEAD` before `qa -> awaiting_review`, and `milestone-piloted` claim refusal; `npm run check` and `npm test` pass
+- Depends: M14.1
+
+### M14.3: Start, goal and gate decisions
+Implement `goal-port.mjs`, `starter.mjs`, `merge.mjs`, `routes.mjs`, and Host wiring in `index.mjs`: create worktree + session + DSH goal on start, pause/resume the goal across human gates, reconcile active pilots on restart without auto-resuming disarmed goals, and run M8 merge + `completeTasks` on final review approval (returning to `implementing` on conflict or check failure).
+- Done when: host tests against a fake goal port and real temporary Git repos verify start order, kept-on-failure error reporting, goal pause/resume at `asking`/`awaiting_approval`/`awaiting_review`, restart reconciliation, clean merge + worktree cleanup + all tasks marked `done`, and merge conflict fallback to `implementing`; `npm run check` and `npm test` pass
+- Depends: M14.2
+
+### M14.4: Superpowers detection and setup
+Implement `src/features/pilot/skills.mjs` and its `/pilot/skills/*` routes to detect Superpowers skills across user (`~/.agents/skills`, `~/.claude/skills`) and project (`.agent/skills`) directories, toggle `pilotConfig.superpowers` with `baseConfigVersion` optimistic concurrency, install missing skills immediately at user level from pinned `obra/superpowers`, or queue project-level installation as the first commit on the next pilot branch without dirtying `main`.
+- Done when: unit and host tests verify `installed`, `partial`, and `missing` detection, non-overwriting user install, temp cleanup on clone failure, 409 `config-version-conflict` on stale toggle writes, and project-level skill commit on pilot start; `npm run check` and `npm test` pass
+- Depends: M14.2
+
+### M14.5: Board UI and end-to-end pilot verification
+Add `client/655-pilot.js`, `client/105-copy-pilot.js`, `.rb-pilot-*` styles, `client/635-kanban-board.js` split, and `docs/features/pilot.md`: render the `Pilot ▶` start action and dialog, active pilot strip (stage, task progress, goal rounds, Pause/Resume/Abort, session chat), human gate cards (Question, Spec+Plan diff approval, Final Review & Merge), and Superpowers setup dialog on full and compact boards.
+- Done when: unit client tests and live GUI QA verify starting a milestone pilot, answering a question or approving spec+plan, viewing blind QA evidence, approving & merging to mark all tasks `done` and clean up the worktree, and toggling/setting up Superpowers in light and dark themes; `npm run build`, `npm run check`, and `npm test` pass
+- Depends: M14.3, M14.4
