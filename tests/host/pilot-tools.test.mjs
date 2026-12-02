@@ -201,6 +201,19 @@ test('pilot_* tools enforce ownership, claim guard, state gates, blind QA prompt
   // 8. pilot_record_qa(approve) fails with pilot-gate-unmet before M5 QA reports exist on headSha; succeeds once filed per task.
   assert.match(await call('pilot_record_qa', { commit: headSha, verdict: 'approve', summary: 'Premature approve' }, 'sess-pilot'), /^Error pilot-gate-unmet:/)
 
+  // Invalid commit format is rejected with pilot-gate-unmet before git lookup.
+  assert.match(await call('pilot_record_qa', { commit: 'not-a-hex-sha!', verdict: 'approve', summary: 'Bad sha' }, 'sess-pilot'), /^Error pilot-gate-unmet:/)
+
+  // Main pilot session (sess-pilot) cannot self-file M5 QA reports without delegating a blind QA subagent!
+  assert.match(
+    await call('roadmap_report_qa', {
+      task_id: 'M1.1',
+      commit: headSha,
+      results: [{ criterion: 'storage persists rows', result: 'pass', evidence: [{ title: 'self', text: 'nope' }] }],
+    }, 'sess-pilot'),
+    /^Error not-claim-holder:/,
+  )
+
   // Blind QA subagent cannot file for M2.1 (outside M1 pilot).
   assert.match(
     await call('roadmap_report_qa', {

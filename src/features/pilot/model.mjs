@@ -57,6 +57,7 @@ export function applyAsk(row, { id, question }, at) {
 
 export function applyAnswer(row, { text }, at) {
   expectPhase(row, ['asking'], 'answering the question')
+  if (!row.pendingQuestion) throw fail('pilot-gate-unmet', 'Pilot has no pending question to answer.')
   return change(row, 'spec', 'human', required(text, 'Answer'), at, { pendingQuestion: { ...row.pendingQuestion, answer: text, answeredAt: at } })
 }
 
@@ -65,11 +66,12 @@ export function applySubmitSpec(row, { spec }, at) {
   return change(row, 'planning', 'agent', 'Spec drafted', at, { draftSpec: required(spec, 'Spec') })
 }
 
-export function applySubmitPlan(row, { spec = row.draftSpec, plan, summary = null }, at) {
+export function applySubmitPlan(row, { spec, plan, summary = null }, at) {
   expectPhase(row, ['planning'], 'submitting the plan')
+  const nextSpec = spec ?? row.draftSpec
   const number = (row.revisions.at(-1)?.number ?? 0) + 1
-  const revision = { number, spec: required(spec, 'Spec'), plan: required(plan, 'Plan'), summary, at }
-  return change(row, 'awaiting_approval', 'agent', `Submitted revision ${number}`, at, { draftSpec: spec, revisions: [...row.revisions, revision] })
+  const revision = { number, spec: required(nextSpec, 'Spec'), plan: required(plan, 'Plan'), summary, at }
+  return change(row, 'awaiting_approval', 'agent', `Submitted revision ${number}`, at, { draftSpec: nextSpec, revisions: [...row.revisions, revision] })
 }
 
 function decide(row, gate, { revision = null, decision, text = null }, at, approved, changes) {
@@ -82,7 +84,8 @@ function decide(row, gate, { revision = null, decision, text = null }, at, appro
 
 export function applyPlanDecision(row, input, at) {
   expectPhase(row, ['awaiting_approval'], 'deciding on the plan')
-  if (input.revision !== row.revisions.at(-1)?.number) throw fail('pilot-stale-revision', 'Decide on the latest revision.')
+  const latest = row.revisions.at(-1)?.number
+  if (!Number.isInteger(latest) || input.revision !== latest) throw fail('pilot-stale-revision', 'Decide on the latest revision.')
   return decide(row, 'plan', input, at, 'implementing', 'planning')
 }
 
@@ -119,19 +122,27 @@ export function applyRecordQa(row, { commit, verdict, summary, reports = [] }, a
   expectPhase(row, ['qa'], 'recording QA')
   if (!['approve', 'reject'].includes(verdict)) throw fail('pilot-gate-unmet', 'Choose approve or reject.')
   if (row.reviews.at(-1)?.commit !== commit) throw fail('pilot-gate-unmet', 'QA must test the reviewed commit.')
-  const passed = row.taskIds.map(id => reports.find(report => report.taskId === id && report.latest === true && report.commit === commit && report.verdict === 'pass'))
-  const missing = row.taskIds.filter((_, index) => !passed[index])
+  const onCommit = row.taskIds.map(id => reports.find(report =>
+    report.taskId === id && report.latest === true && report.commit === commit
+    && (!row.sessionId || !report.author || report.author !== row.sessionId)))
+  const missing = row.taskIds.filter((_, index) => onCommit[index]?.verdict !== 'pass')
   if (verdict === 'approve' && missing.length) throw fail('pilot-gate-unmet', `Missing passing QA on ${commit}: ${missing.join(', ')}.`)
   const pending = row.qaRuns.at(-1)
   const replacePending = pending?.commit === commit && pending.verdict === 'pending'
-  const run = { commit, verdict, summary: required(summary, 'QA summary'), subagentSessionId: replacePending ? pending.subagentSessionId : null, reportIds: passed.filter(Boolean).map(report => report.id), at }
+  const run = { commit, verdict, summary: required(summary, 'QA summary'), subagentSessionId: replacePending ? pending.subagentSessionId : null, reportIds: onCommit.filter(Boolean).map(report => report.id), at }
   const prior = replacePending ? row.qaRuns.slice(0, -1) : row.qaRuns
   return change(row, verdict === 'approve' ? 'awaiting_review' : 'implementing', 'agent', summary, at, { qaRuns: [...prior, run] })
 }
 
 export function applyReviewDecision(row, input, at) {
   expectPhase(row, ['awaiting_review'], 'deciding on final review')
-  return decide(row, 'review', input, at, 'merging', 'implementing')
+  const revision = input?.revision === undefined || input?.revision === null
+    ? null
+    : (Number.isInteger(input.revision) && input.revision > 0 ? input.revision : null)
+  if (input?.revision !== undefined && input?.revision !== null && revision === null) {
+    throw fail('pilot-gate-unmet', 'Review revision must be null or a positive integer.')
+  }
+  return decide(row, 'review', { ...input, revision }, at, 'merging', 'implementing')
 }
 
 export function applyMergeOutcome(row, { outcome, text, commit = null, detail = null, verificationPending }, at) {

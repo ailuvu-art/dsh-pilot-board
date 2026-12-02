@@ -161,6 +161,9 @@ export function extendService(kernel, deps = {}) {
     if (typeof rawCommit !== 'string' || rawCommit.trim() === '') {
       throw fail('pilot-gate-unmet', 'commit is required.')
     }
+    if (!/^[0-9a-fA-F]{7,64}$/.test(rawCommit.trim())) {
+      throw fail('pilot-gate-unmet', 'commit must be a 7–64 character hex SHA.')
+    }
     const gitDir = kernel.requireRecord(projectId).commonDir
     if (typeof deps.git?.resolveCommit === 'function') {
       const full = await deps.git.resolveCommit(gitDir, rawCommit.trim().toLowerCase(), { timeoutMs: gitTimeoutMs })
@@ -183,7 +186,8 @@ export function extendService(kernel, deps = {}) {
 
   pilotPorts.pilotTarget = async (projectId, lineage, taskId) => {
     const rows = await readProjectRows(projectId)
-    const active = rows.find(row => row.phase === 'qa' && lineage.includes(row.sessionId))
+    const active = rows.find(row =>
+      row.phase === 'qa' && lineage[0] !== row.sessionId && lineage.slice(1).includes(row.sessionId))
     if (!active) return null
     if (!active.taskIds.includes(taskId)) {
       throw fail('pilot-gate-unmet', `Task ${taskId} is not part of milestone pilot ${active.milestoneId}.`)

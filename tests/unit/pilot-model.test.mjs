@@ -79,6 +79,52 @@ test('pilot runs all gates without skipping implementation or QA', () => {
   assert.throws(() => m.applyAbort(row, {}), { code: 'pilot-wrong-phase' })
 })
 
+test('model guards self-authored QA reports, failing QA reportIds, null spec fallback, pendingQuestion, and revision validation', () => {
+  const askingWithoutQuestion = { phase: 'asking', pendingQuestion: null, history: [] }
+  assert.throws(() => m.applyAnswer(askingWithoutQuestion, { text: 'Answer' }, 10), { code: 'pilot-gate-unmet' })
+
+  const planningRow = { phase: 'planning', draftSpec: 'Draft Spec', revisions: [], history: [] }
+  const submitted = m.applySubmitPlan(planningRow, { spec: null, plan: 'Plan' }, 11)
+  assert.equal(submitted.revisions[0].spec, 'Draft Spec')
+
+  const corruptApproval = { phase: 'awaiting_approval', revisions: [], decisions: [], history: [] }
+  assert.throws(() => m.applyPlanDecision(corruptApproval, { revision: undefined, decision: 'approve' }, 12), { code: 'pilot-stale-revision' })
+
+  const reviewRow = { phase: 'awaiting_review', decisions: [], history: [] }
+  assert.throws(() => m.applyReviewDecision(reviewRow, { revision: 'bad', decision: 'approve' }, 13), { code: 'pilot-gate-unmet' })
+  const normalizedReview = m.applyReviewDecision(reviewRow, { decision: 'approve' }, 14)
+  assert.equal(normalizedReview.decisions[0].revision, null)
+
+  const qaRow = {
+    sessionId: 'sess-pilot',
+    phase: 'qa',
+    taskIds: ['M1.1'],
+    reviews: [{ commit: 'abc1234', verdict: 'clean', summary: 'ok', deferredMinors: [], at: 1 }],
+    qaRuns: [],
+    history: [],
+  }
+  // Self-authored report by sess-pilot is rejected on approve.
+  assert.throws(
+    () => m.applyRecordQa(qaRow, {
+      commit: 'abc1234',
+      verdict: 'approve',
+      summary: 'Self approved',
+      reports: [{ id: 'self-r1', taskId: 'M1.1', commit: 'abc1234', verdict: 'pass', latest: true, author: 'sess-pilot' }],
+    }, 15),
+    { code: 'pilot-gate-unmet' },
+  )
+
+  // Rejected QA run records the non-self-authored failing report ID on commit.
+  const rejected = m.applyRecordQa(qaRow, {
+    commit: 'abc1234',
+    verdict: 'reject',
+    summary: 'Criterion failed',
+    reports: [{ id: 'sub-fail-1', taskId: 'M1.1', commit: 'abc1234', verdict: 'fail', latest: true, author: 'sess-blind-qa' }],
+  }, 16)
+  assert.equal(rejected.phase, 'implementing')
+  assert.deepEqual(rejected.qaRuns.at(-1).reportIds, ['sub-fail-1'])
+})
+
 test('only unclaimed milestones with completed outside dependencies can start', () => {
   const task = { id: 'M1.1', status: 'todo', depends: ['M1.2', 'M2.1'] }
   const milestone = { id: 'M1', tasks: [task, { id: 'M1.2', status: 'todo' }] }
