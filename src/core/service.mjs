@@ -51,7 +51,7 @@
 
 import { fail, RoadmapError } from './errors.mjs'
 import { firstSightSource } from './first-sight.mjs'
-import { markedFeedback, undeliverableMarker } from './feedback-text.mjs'
+import { approvalMessage, collectFeedback, feedbackMessage, undeliverableMarker } from './feedback-text.mjs'
 import * as gitModule from './git.mjs'
 import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
 import { parseRoadmap, taskIndex } from './parser.mjs'
@@ -59,54 +59,7 @@ import { docToParsed } from './roadmap-doc.mjs'
 import { memoryRoadmapTable, memoryTable, newProjectRecord } from './store.mjs'
 import { ACTIVE, TIMELINE_LIMIT, VIEW_VERSION, blankRoadmap, decorateView, deriveView, isPlainString, lastSeq, needsUnmerged, sourceOf, targetOf } from './view.mjs'
 
-export { isPlainString }
-
-/**
- * Text of the SPEC §7 follow-up message delivered to a claimant session.
- * @param {{ id: string, title: string }} task @param {string} text human feedback
- * @returns {string}
- */
-export function feedbackMessage(task, text) {
-  return `[Roadmap review] Feedback on ${task.id} "${task.title}":\n${text}\nAddress it, then call roadmap_submit again.`
-}
-
-/**
- * Text of the follow-up message delivered to the claimant when a human approves its task.
- * @param {{ id: string, title: string }} task
- * @param {{ base: string, commit: string, notes?: string[] }} [merged] the merge, when the board merged the branch
- * @returns {string}
- */
-export function approvalMessage(task, merged) {
-  const head = `[Roadmap review] Approved ${task.id} "${task.title}": the task is done and your claim is released. Do not change this task further.`
-  if (merged === undefined || merged === null) return head
-  return [head, `Merged into ${merged.base} as ${String(merged.commit).slice(0, 7)}.`, ...(merged.notes ?? [])].join('\n')
-}
-
-/**
- * Every feedback text recorded on one task, oldest first, including texts that
- * a failed delivery carried onto its system release (SPEC §7 step 3: the next
- * claimant receives them). Unknown text shapes are skipped, never thrown on.
- * @param {TaskState|undefined} state
- * @returns {string[]}
- */
-export function collectFeedback(state, precedingEvent) {
-  /** @type {string[]} */
-  const out = []
-  const events = Array.isArray(state?.events) ? state.events : []
-  for (let i = 0; i < events.length; i += 1) {
-    const event = events[i]
-    if (event?.kind === 'feedback' && typeof event.text === 'string' && event.text.trim()) out.push(event.text)
-    if (event?.kind !== 'release' || event.actor !== 'system') continue
-    const carried = markedFeedback(event.text)
-    if (carried === null || !carried.trim()) continue
-    // The marker follows its own feedback event, which already listed the
-    // text (the undo-safe copy): list it only when that event is gone.
-    const previous = i === 0 ? precedingEvent : events[i - 1]
-    const alreadyListed = previous?.kind === 'feedback' && previous.text === carried
-    if (!alreadyListed) out.push(carried)
-  }
-  return out
-}
+export { approvalMessage, collectFeedback, feedbackMessage, isPlainString }
 
 // Overlapping service instances using the same table must share write slots.
 // This is in-process coordination, not a cross-process storage lock.
@@ -538,7 +491,7 @@ export function createRoadmapService({
         }
         appended.push(event)
       }
-      await beforePersist?.(record)
+      await beforePersist?.(record, telemetry)
       return persist(projectId, appended, telemetry)
     })
   }
@@ -654,23 +607,22 @@ export function createRoadmapService({
     throw fail('unknown-task', `unknown task: ${String(taskId)}. Call roadmap_status for the task ids.`)
   }
 
-  /**
-   * Task ids the session may claim now: `todo` tasks with every dependency
-   * `done` (SPEC §5). Empty when the session already holds an active claim.
-   * @param {BoardView} view @param {string} sessionId @returns {string[]}
-   */
+  const claimGuards = []
+  function addClaimGuard(fn) { if (typeof fn === 'function') claimGuards.push(fn) }
+  function guardClaim(view, task, milestone, sessionId) {
+    for (const guard of claimGuards) guard({ projectId: view.project.projectId, view, task, milestone, sessionId })
+  }
+
+  /** @param {BoardView} view @param {string} sessionId @returns {string[]} */
   function claimableOf(view, sessionId) {
-    /** @type {Map<string, Status>} */
-    const status = new Map()
-    for (const milestone of view.milestones) for (const task of milestone.tasks) status.set(task.id, task.status)
-    const busy = ownTaskOf(view, sessionId) !== null
-    /** @type {string[]} */
+    if (ownTaskOf(view, sessionId) !== null) return []
+    const status = new Map(view.milestones.flatMap(({ tasks }) => tasks.map(task => [task.id, task.status])))
     const out = []
-    if (busy) return out
     for (const milestone of view.milestones) {
       for (const task of milestone.tasks) {
-        if (task.status !== 'todo') continue
-        if (task.depends.every((dep) => status.get(dep) === 'done')) out.push(task.id)
+        if (task.status !== 'todo' || !task.depends.every(dep => status.get(dep) === 'done')) continue
+        try { guardClaim(view, task, milestone, sessionId) } catch { continue }
+        out.push(task.id)
       }
     }
     return out
@@ -683,6 +635,7 @@ export function createRoadmapService({
   function assertClaimable(view, taskId, sessionId) {
     const target = findTask(view, taskId)
     if (target.task.status === 'dropped') throw fail('milestone-dropped', `task ${taskId} is in dropped milestone ${target.milestone?.id ?? ''}; restore the milestone first`)
+    guardClaim(view, target.task, target.milestone, sessionId)
     if (target.task.status !== 'todo' || target.task.claim !== null) {
       throw fail('already-claimed', `task ${taskId} is already claimed${target.task.claim ? ` by session ${target.task.claim.sessionId}` : ''} (${target.task.status})`)
     }
@@ -915,7 +868,8 @@ export function createRoadmapService({
       if (caller.worktree !== null) command.worktree = caller.worktree
       if (caller.branch !== null) command.branch = caller.branch
       let feedback
-      const next = await commit(projectId, [command], async record => {
+      const next = await commit(projectId, [command], async (record, telemetry) => {
+        if (claimGuards.length) assertClaimable(viewOf(record, telemetry), taskId, op.sessionId)
         const checkpoint = record.checkpoints?.find(entry => entry.taskId === taskId)
         const state = fold(record.events, record.checkpoints).get(taskId)
         // Read under the write lock and before claiming: an archive error must
@@ -1138,6 +1092,7 @@ export function createRoadmapService({
     requireRecord, serialize, readRoadmap, viewOf, publish, republishShown,
     projectForCwd, ownTaskOf, findTask, refresh,
     readRoadmapDoc, writeRoadmapDoc, assertNotIntegrating, assertConfigVersion, setWatchEnabled, bumpAgentsRevision, feedbackReservations,
+    addClaimGuard, completeTasks, setIntegrating: (projectId, value) => api.setIntegrating(projectId, value),
   })
   // Shared with the feature services the composition root builds after this one (one write slot per project).
   Object.assign(api, { serialize, readRoadmapDoc, writeRoadmapDoc, republishShown, bumpAgentsRevision })
@@ -1153,6 +1108,38 @@ export function createRoadmapService({
   }
 
   return api
+
+  /** Complete an already merged batch; call outside the project write slot. */
+  async function completeTasks({ projectId, taskIds, sessionId, branch, worktree = null, summary, merged }) {
+    const record = requireRecord(projectId)
+    const view = viewOf(record, await readRoadmap(record))
+    const tasks = new Map(taskIds.map(id => [id, findTask(view, id).task]))
+    const ordered = new Set()
+    const visiting = new Set()
+    function visit(id) {
+      if (ordered.has(id)) return
+      if (visiting.has(id)) throw fail('invalid-transition', `Dependency cycle in milestone tasks at ${id}.`)
+      visiting.add(id)
+      for (const dep of tasks.get(id).depends) if (tasks.has(dep)) visit(dep)
+      visiting.delete(id)
+      ordered.add(id)
+    }
+    for (const id of tasks.keys()) visit(id)
+    const commands = []
+    for (const taskId of ordered) {
+      const task = tasks.get(taskId)
+      if (task.status === 'done') continue
+      const agent = { taskId, actor: 'agent', sessionId: task.claim?.sessionId ?? sessionId }
+      const target = task.status === 'todo' ? { branch, ...(worktree ? { worktree } : {}) } : {}
+      if (task.status === 'todo') commands.push({ kind: 'claim', ...agent, ...target })
+      if (task.status === 'blocked') commands.push({ kind: 'unblock', ...agent })
+      if (['todo', 'in_progress', 'blocked'].includes(task.status)) commands.push({ kind: 'submit', ...agent, ...target, text: summary })
+      commands.push({ kind: 'integrate', taskId, actor: 'human', outcome: 'merged', text: merged.summary,
+        commit: merged.commit, verificationPending: false, ...(merged.detail ? { detail: merged.detail } : {}) })
+      commands.push({ kind: 'approve', taskId, actor: 'human', mergedCommit: merged.commit })
+    }
+    return commands.length ? commit(projectId, commands) : publish(projectId, view)
+  }
 }
 
 /**
@@ -1178,6 +1165,9 @@ export function createRoadmapService({
  * @property {(projectId: string, enabled: boolean) => void} setWatchEnabled
  * @property {(projectId: string) => number} bumpAgentsRevision
  * @property {(projectId: string) => Promise<Set<string>>} feedbackReservations
+ * @property {(guard: (info: { projectId: string, view: BoardView, task: TaskView, milestone: MilestoneView|null, sessionId?: string }) => void) => void} addClaimGuard
+ * @property {(input: { projectId: string, taskIds: string[], sessionId: string, branch: string, worktree?: string|null, summary: string, merged: { base: string, commit: string, summary: string, detail?: string } }) => Promise<BoardView>} completeTasks
+ * @property {(projectId: string, value: { taskId: string, step: string }|null) => BoardView} setIntegrating
  */
 
 /**
