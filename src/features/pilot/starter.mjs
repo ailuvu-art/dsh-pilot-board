@@ -6,14 +6,20 @@ import { pilotGoalObjective, pilotKickoffMessage } from './prompts.mjs'
 const messageOf = error => String(error?.message ?? error)
 
 export function createPilotStarter({ service, git, sessions, goals, gitOptions = {}, rosterText = null, installProjectSkills = null }) {
+  /**
+   * The kickoff must reach the pilot session: everything before it is durable
+   * (worktree, branch, row, goal), so a failure is a typed error and the
+   * caller is told what was kept (spec §4). Delivery is never silently dropped.
+   */
   async function deliver(sessionId, payload) {
+    let result
     try {
       const agentsText = await rosterText?.(payload.pilot.projectId) ?? null
-      const result = await sessions.deliver(sessionId, pilotKickoffMessage({ ...payload, agentsText }))
-      return result?.ok === true ? { ok: true } : { ok: false, code: String(result?.code ?? 'unknown') }
+      result = await sessions.deliver(sessionId, pilotKickoffMessage({ ...payload, agentsText }))
     } catch (error) {
-      return { ok: false, code: String(error?.code ?? 'delivery-error') }
+      throw fail('pilot-start-failed', `The kickoff message could not be delivered (${messageOf(error)}).`)
     }
+    if (result?.ok !== true) throw fail('pilot-start-failed', `The kickoff message could not be delivered (${String(result?.code ?? 'unknown')}).`)
   }
 
   async function start({ projectId, milestoneId }) {
@@ -28,15 +34,12 @@ export function createPilotStarter({ service, git, sessions, goals, gitOptions =
     const branch = pilotBranchName(milestoneId, milestone.title)
     const superpowers = pilotConfig.superpowers === true
     let created, sessionId
-    let skillsWarning = null
     try {
       created = await git.addWorktree({ root: target.root, branch, path: target.path, baseBranch }, gitOptions)
+      // A queued project-level setup is committed onto the pilot branch itself,
+      // never the main checkout; a failure keeps the worktree and names it.
       if (typeof installProjectSkills === 'function' && pilotConfig.superpowersInstall === 'project') {
-        try {
-          await installProjectSkills({ projectId, worktree: created.path })
-        } catch (error) {
-          skillsWarning = messageOf(error)
-        }
+        await installProjectSkills({ projectId, worktree: created.path })
       }
       sessionId = await sessions.create(target.root)
       await sessions.setCwd(sessionId, created.path)
@@ -46,8 +49,8 @@ export function createPilotStarter({ service, git, sessions, goals, gitOptions =
       })
       const goal = await goals.create(sessionId, { objective: pilotGoalObjective(milestone), maxGoalRounds: pilotConfig.maxGoalRounds ?? 200 })
       const pilot = await service.pilotAttachGoal(row.id, goal.id)
-      const kickoff = await deliver(sessionId, { pilot, milestone, openTasks, superpowers })
-      return { pilotId: pilot.id, sessionId, worktree: created.path, branch: created.branch, kickoff, skillsWarning }
+      await deliver(sessionId, { pilot, milestone, openTasks, superpowers })
+      return { pilotId: pilot.id, sessionId, worktree: created.path, branch: created.branch }
     } catch (error) {
       const kept = created ? `worktree kept at ${created.path}` : `worktree target ${target.path}; nothing was cleaned up`
       const message = `${messageOf(error)} (${kept}${sessionId ? `; session ${sessionId} kept` : ''})`

@@ -445,7 +445,9 @@ export function extendService(kernel, deps = {}) {
     const initial = await requirePilot(pilotId)
     const saved = await kernel.serialize(initial.projectId, async () => {
       const current = await requirePilot(pilotId)
-      if (gate === 'review' && decision === 'approve' && confirmation !== undefined &&
+      // Consent for the merge is bound to the exact reviewed state, and checked
+      // here so a direct service call cannot skip the human confirmation (M14.3).
+      if (gate === 'review' && decision === 'approve' &&
           confirmation !== pilotConfirmationToken(pilotProject(current.projectId), current)) {
         throw coreFail('integration-confirmation-required', 'The confirmation is missing or outdated. Open the final review again.')
       }

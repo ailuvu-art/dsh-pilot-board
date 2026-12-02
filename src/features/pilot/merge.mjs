@@ -8,6 +8,7 @@ export function createPilotMerger({ service, config, git = gitModule, check, log
   const checks = new Set()
   let stopped = false
   const warn = text => logger?.warn?.(`roadmap-board: ${text}`)
+  const messageOf = error => String(error?.message ?? error)
 
   async function begin({ pilotId, confirmation }) {
     const pilot = await service.pilotGetById(pilotId)
@@ -41,18 +42,43 @@ export function createPilotMerger({ service, config, git = gitModule, check, log
     const { id: pilotId, projectId, branch, worktree, milestoneId, milestoneTitle } = pilot
     const verifyCommand = project.verifyCommand ?? ''
     const reviewed = pilot.qaRuns.at(-1)?.commit
-    async function recordVerified({ commit, summary, notes }) {
-      let detail = notes.join('\n')
+    const short = sha => String(sha ?? '').slice(0, 7)
+    /** Whether a pilot outcome was already recorded, so it is never recorded twice. */
+    let finalized = false
+    /** Record one pilot outcome exactly once. */
+    const finish = payload => {
+      if (finalized) return Promise.resolve(null)
+      finalized = true
+      return service.pilotRecordMergeOutcome({ pilotId, ...payload })
+    }
+    /**
+     * Mark every milestone task done. The merge itself already happened in Git,
+     * so a failure here returns the text to report instead of throwing: the
+     * caller then keeps the branch and worktree, which still hold the work.
+     */
+    async function completeTasks(commit, summary, detail) {
       try {
-        // The lock is keyed to the milestone, not any individual task in the batch.
         await service.completeTasks({ projectId, taskIds: pilot.taskIds, sessionId: pilot.sessionId, branch, worktree, summary,
           merged: { base: project.baseBranch, commit, summary, detail } })
+        return null
       } catch (error) {
-        const text = `Could not complete milestone tasks: ${String(error?.message ?? error)}`
+        const text = `Merged into ${project.baseBranch} as ${short(commit)}, but marking the milestone tasks done failed: ${messageOf(error)}. Branch ${branch} and worktree ${worktree} were kept; retry the final review.`
         warn(text)
-        detail = [detail, text].filter(Boolean).join('\n')
+        return text
       }
-      await service.pilotRecordMergeOutcome({ pilotId, outcome: 'merged', text: summary, commit, detail })
+    }
+    /**
+     * The pipeline calls this once the merge is verified, before any cleanup.
+     * Returning false halts it there, so a batch that could not be accounted
+     * for never loses its branch.
+     */
+    async function recordVerified({ commit, summary, notes }) {
+      const failure = await completeTasks(commit, summary, notes.join('\n'))
+      if (failure !== null) {
+        await finish({ outcome: 'blocked', text: failure, commit })
+        return false
+      }
+      await finish({ outcome: 'merged', text: summary, commit, detail: notes.join('\n') })
       return true
     }
     // Validate the exact reviewed tip when the shared pipeline first reads it,
@@ -62,7 +88,10 @@ export function createPilotMerger({ service, config, git = gitModule, check, log
       const head = await git.branchHead(root, name, options)
       if (name === branch && !readPilotTip) {
         readPilotTip = true
-        if (reviewed && head !== reviewed) return null
+        // The exact reviewed tip, or a tip the base branch already contains:
+        // the latter is a retry finishing a merge whose rebase moved the tip.
+        if (reviewed && head !== null && head !== reviewed &&
+            !(await git.commitInBranch(root, head, project.baseBranch, options))) return null
       }
       return head
     } }
@@ -79,10 +108,18 @@ export function createPilotMerger({ service, config, git = gitModule, check, log
         return current.phase === 'merging' && latest.baseBranch === project.baseBranch && (latest.verifyCommand ?? '') === verifyCommand
       },
     })
-    if (result.outcome !== 'merged' && result.outcome !== 'already-merged') {
-      const failure = result.outcome === 'halted' ? { outcome: 'blocked', text: 'Pilot merge stopped because the board is shutting down.' } : result
-      await service.pilotRecordMergeOutcome({ pilotId, ...failure })
+    if (finalized) return
+    if (result.outcome === 'merged' || result.outcome === 'already-merged') {
+      // The missing-branch recovery returns before the verified callback: the
+      // work is merged, so account for its tasks here.
+      const summary = result.text ?? `Already merged into ${project.baseBranch}.`
+      const failure = await completeTasks(result.commit, summary, null)
+      if (failure !== null) return finish({ outcome: 'blocked', text: failure, commit: result.commit })
+      return finish({ outcome: 'merged', text: summary, commit: result.commit })
     }
+    return finish(result.outcome === 'halted'
+      ? { outcome: 'blocked', text: 'Pilot merge stopped because the board is shutting down.' }
+      : result)
   }
 
   return {

@@ -58,7 +58,7 @@ test('starter provisions and records one worktree, session, goal and kickoff in 
   const result = await f.start()
   assert.deepEqual(f.names(), ['readView', 'pilotList', 'addWorktree', 'create', 'setCwd', 'pilotCreateRow', 'goalCreate', 'pilotAttachGoal', 'deliver'])
   assert.equal(result.branch, 'pilot/m1-pilot-demo')
-  assert.deepEqual(result.kickoff, { ok: true })
+  assert.deepEqual(Object.keys(result).sort(), ['branch', 'pilotId', 'sessionId', 'worktree'])
   assert.equal(f.live.get(result.sessionId), result.worktree)
   await access(join(result.worktree, 'ROADMAP.md'))
   const row = await f.service.pilotGetById(result.pilotId)
@@ -131,16 +131,31 @@ test('restart pauses a human-wait goal but never rearms an agent goal', async t 
   assert.deepEqual(await f.starter.reconcile(), [{ pilotId, action: 'error', error: 'Lost goal service' }])
 })
 
-test('skills install failures and delivery failures are reported without undoing the start', async t => {
-  const f = await fixture(t, {
-    installProjectSkills({ worktree }) { assert.ok(worktree); throw new Error('Could not install') },
-    deliver() { return { ok: false, code: 'delivery-refused' } },
+test('a skills install or kickoff failure is a typed error that keeps what was created', async t => {
+  const skills = await fixture(t, {
+    installProjectSkills() { throw new Error('Could not install') },
   })
-  await f.table.put(f.projectId, { ...f.table.get(f.projectId), pilotConfig: { superpowers: true, superpowersInstall: 'project', maxGoalRounds: 50 } })
-  const result = await f.start()
-  assert.equal(result.skillsWarning, 'Could not install')
-  assert.deepEqual(result.kickoff, { ok: false, code: 'delivery-refused' })
-  assert.equal(f.calls[6][2].maxGoalRounds, 50)
-  assert.match(f.calls.at(-1)[2], /`brainstorming`/)
-  await access(result.worktree)
+  await skills.table.put(skills.projectId, { ...skills.table.get(skills.projectId), pilotConfig: { superpowers: true, superpowersInstall: 'project', maxGoalRounds: 50 } })
+  // The worktree was created before the hook ran and is deliberately kept.
+  const startOnce = skills.start()
+  await assert.rejects(startOnce, error => {
+    assert.equal(error.code, 'pilot-start-failed')
+    assert.match(error.message, /Could not install \(worktree kept at /)
+    return true
+  })
+  assert.match(skills.gitRun('worktree', 'list', '--porcelain'), /pilot\/m1-/)
+
+  const delivery = await fixture(t, { deliver() { return { ok: false, code: 'delivery-refused' } } })
+  await delivery.table.put(delivery.projectId, { ...delivery.table.get(delivery.projectId), pilotConfig: { superpowers: true, maxGoalRounds: 50 } })
+  await assert.rejects(delivery.start(), error => {
+    assert.equal(error.code, 'pilot-start-failed')
+    assert.match(error.message, /delivery-refused/)
+    assert.match(error.message, /; session session kept\)$/)
+    return true
+  })
+  // Everything provisioned before the delivery stays: worktree, row and goal.
+  assert.equal(delivery.calls[6][2].maxGoalRounds, 50)
+  await access(delivery.live.get('session'))
+  const row = await delivery.service.pilotGet({ projectId: delivery.projectId, milestoneId: 'M1' })
+  assert.equal(row.goalId, 'goal')
 })

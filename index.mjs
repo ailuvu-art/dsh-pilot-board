@@ -185,28 +185,33 @@ export function installHost(ctx, config, domainSpecs) {
       }
     })
 
-    let reconciledPilots = false
+    // The pilot session port needs no browser service, so the pilot starter and
+    // its post-restart reconciliation do not depend on the HTTP API coming up.
+    const deliverFeedbackMessage = lifecycle.createFeedbackDelivery(ctx, log)
+    const sessionsPort = lifecycle.createSessionsPort(ctx, { tracker, deliver: deliverFeedbackMessage, cwdOf: (id) => cwdOfSession(ctx, id) })
+    masterPorts.sessions = sessionsPort
+    pilotPorts.sessions = sessionsPort
+    const pilotStarter = createPilotStarter({
+      service, git: gitModule, sessions: sessionsPort, goals: pilotPorts.goals,
+      gitOptions: { timeoutMs: config.gitTimeoutMs }, rosterText: async projectId => renderRoster(await agents.roster(projectId)),
+    })
+    // Reconciliation runs once the goal service and the session controller exist,
+    // whenever that happens: a late provider must not skip it forever.
+    whenAvailable(ctx, ['goals', 'sessionController'], (scope) => {
+      const warnPilot = error => log(`roadmap-board: pilot reconciliation failed: ${String(error?.message ?? error)}`)
+      scope.effect(() => {
+        void pilotStarter.reconcile().then(entries => {
+          for (const entry of entries) if (entry.error) warnPilot(entry.error)
+        }, warnPilot)
+      }, 'roadmap-board: pilot reconciliation')
+    })
+
     whenAvailable(ctx, ['webServer', 'connection'], (scope) => {
       const webServer = scope.get('webServer')
       const connection = scope.get('connection')
       // Always built: sessionController may appear later, so availability is
       // read per request (`startAvailable`) and start() itself refuses with
       // start-unavailable while the controller is missing.
-      const deliver = lifecycle.createFeedbackDelivery(ctx, log)
-      const sessionsPort = lifecycle.createSessionsPort(ctx, { tracker, deliver, cwdOf: (id) => cwdOfSession(ctx, id) })
-      masterPorts.sessions = sessionsPort
-      pilotPorts.sessions = sessionsPort
-      const pilotStarter = createPilotStarter({
-        service, git: gitModule, sessions: sessionsPort, goals: pilotPorts.goals,
-        gitOptions: { timeoutMs: config.gitTimeoutMs }, rosterText: async projectId => renderRoster(await agents.roster(projectId)),
-      })
-      if (!reconciledPilots && pilotPorts.goals.available()) {
-        reconciledPilots = true
-        const warnPilot = error => log(`roadmap-board: pilot reconciliation failed: ${String(error?.message ?? error)}`)
-        void pilotStarter.reconcile().then(entries => {
-          for (const entry of entries) if (entry.error) warnPilot(entry.error)
-        }, warnPilot)
-      }
       const starter = createStarter({
         service, git: gitModule, sessions: sessionsPort, gitOptions: { timeoutMs: config.gitTimeoutMs },
         rosterText: async projectId => renderRoster(await agents.roster(projectId)),
