@@ -173,10 +173,14 @@ export function createFeedbackService({ table, readView, now = Date.now, createI
       status: 'linked',
       resolution: { actor: row.conversion.actor, at: now(), targetTaskId: row.conversion.taskId },
     }
-    await table.put(next)
+    try {
+      await table.put(next)
+    } finally {
+      // db mode has no git poll: publish the written task even when linking failed (the next list links it).
+      if (inserted !== undefined) await stored.publish(row.projectId)
+    }
     const answer = { state: 'linked', feedback: present(next, view) }
     if (inserted === undefined) return answer
-    await stored.publish(row.projectId)
     return { ...answer, task: inserted.task, feedbackVersion: next.version, roadmapVersion: inserted.roadmapVersion }
   }
 

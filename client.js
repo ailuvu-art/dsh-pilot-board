@@ -5771,7 +5771,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         let cancelled = false
         if (projectId === null) { setDoc(null); return undefined }
-        request(roadmapStorePath(projectId)).then((answer) => { if (!cancelled) setDoc(answer?.roadmap ?? null) }, (failed) => { if (!cancelled) setError(failed) })
+        request(roadmapStorePath(projectId)).then((answer) => { if (!cancelled) setDoc(answer?.roadmap ?? null) }, (failed) => {
+          // Git mode only asks whether a stored copy exists; an unavailable store means "nothing stored".
+          if (!cancelled && db) setError(failed)
+        })
         return () => { cancelled = true }
       }, [projectId, db, project.roadmapVersion])
 
