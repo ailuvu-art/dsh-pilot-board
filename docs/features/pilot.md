@@ -4,6 +4,12 @@ A **Pilot ▶** control starts one goal-driven session for a whole milestone. It
 
 Design: `docs/superpowers/specs/2026-12-02-milestone-pilot-design.md`. Plan: `docs/superpowers/plans/2026-12-02-milestone-pilot.md`.
 
+## Where it lives
+
+The full and compact boards each have a **Pilot a milestone** toolbar button. Opening it reads the project's pilots
+and the Superpowers status (a plain board render stays request-free) and shows: **Pilot ▶** to start a milestone, one
+strip per active pilot, the decision card that pilot is waiting on, and the Superpowers setup.
+
 ## Steps
 
 ```mermaid
