@@ -418,7 +418,7 @@
         h(TaskCard, { task, milestoneId: card.milestoneId, index: model.index, now, disabled: busy, handlers, t, expanded: true }),
         feedback === null || milestone === undefined || projectId === null ? null : h(FeedbackInbox, {
           key: `kb-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index: model.index, t,
-          baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath,
+          baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath, stored: view.project?.roadmapSource === 'db',
           capture: { nonce: feedback.nonce, sourceTaskId: feedback.taskId }, onLinked: onFeedbackLinked, onChanged: () => {},
           sessions: sessions === true, openSession: handlers?.openSession,
         })))
@@ -444,8 +444,10 @@
         }, known.map(project => h('option', { key: project.projectId, value: project.projectId },
           t('header.projectOption', { repo: String(project.repoName ?? ''), id: project.projectId })))),
         h('h2', { className: 'rb-kb-title', title: String(view?.title ?? '') }, String(view?.title ?? t('header.untitled'))),
-        view === null ? null : h('span', { className: 'rb-mono rb-caption', title: String(view.project?.baseCommit ?? '') },
-          `${String(view.project?.baseBranch ?? '—')} @ ${commit ?? '—'}`),
+        view === null ? null : view.project?.roadmapSource === 'db'
+          ? h('span', { className: 'rb-mono rb-caption', 'data-roadmap-source': 'db' }, t('roadmapStore.source.db', { version: view.project.roadmapVersion ?? 0 }))
+          : h('span', { className: 'rb-mono rb-caption', title: String(view.project?.baseCommit ?? '') },
+            `${String(view.project?.baseBranch ?? '—')} @ ${commit ?? '—'}`),
         h('span', {
           className: `rb-status${statusClass}`, role: 'status',
           title: state.streamError === null ? statusText

@@ -236,6 +236,8 @@ window.__ModuleLoader__.load({
       'feedback.convertCriteria': 'Done when (one criterion per line)',
       'feedback.convertDestination': 'Destination milestone',
       'feedback.convertSubmit': 'Prepare task',
+      'feedback.convertHintDb': 'Adds an ordinary todo task with no dependencies to the database roadmap at once, and links this item to it.',
+      'feedback.convertSubmitDb': 'Add task to roadmap',
       'feedback.draftTitle': 'Follow-up task {id} in {milestone}',
       'feedback.draftBase': 'Prepared against base commit {commit}',
       'feedback.draftNoBase': 'Prepared without a base commit',
@@ -386,6 +388,7 @@ window.__ModuleLoader__.load({
       'master.warnings': 'Warnings',
       'master.diff': 'Proposed change',
       'master.commit': 'Committed as {commit}',
+      'master.resultVersion': 'Applied to the database roadmap (v{version})',
       'master.builtin': 'built-in',
       'master.builtinHint': 'The Master agent of this board. Only its model can be changed.',
       'master.state.pending': 'Waiting for you',
@@ -453,6 +456,76 @@ window.__ModuleLoader__.load({
       'review.feedbackSend': 'Send feedback',
       'review.feedbackSending': 'Sending…',
       'review.feedbackSent': 'Feedback sent',
+      'roadmapStore.title': 'Roadmap source and editor',
+      'roadmapStore.open': 'Roadmap source (Git)',
+      'roadmapStore.openDb': 'Edit roadmap (database v{version})',
+      'roadmapStore.close': 'Close the roadmap editor',
+      'roadmapStore.sourceTitle': 'Source',
+      'roadmapStore.source.git': 'Git · {branch}',
+      'roadmapStore.source.db': 'Database · v{version}',
+      'roadmapStore.hint.git': 'The board reads {path} from {base}. Switch to the database to edit the roadmap here, with live updates for every open board.',
+      'roadmapStore.hint.db': 'The roadmap is stored in the database. Edits apply at once and every open board updates live.',
+      'roadmapStore.switchToDb': 'Switch to database (import ROADMAP.md)',
+      'roadmapStore.switchToGit': 'Switch back to Git',
+      'roadmapStore.switchedDb': 'The roadmap now lives in the database.',
+      'roadmapStore.switchedGit': 'The board reads the roadmap from Git again.',
+      'roadmapStore.import': 'Import ROADMAP.md',
+      'roadmapStore.imported': 'ROADMAP.md was imported into the database roadmap.',
+      'roadmapStore.export': 'Copy Markdown',
+      'roadmapStore.exportFile': 'Write {path}',
+      'roadmapStore.copied': 'Markdown copied.',
+      'roadmapStore.written': 'Written to {path} (not committed).',
+      'roadmapStore.rollback.title': 'Switch back to Git?',
+      'roadmapStore.rollback.body': 'Git mode shows {base}:{path}. Database edits stay stored but are not shown until you export them.',
+      'roadmapStore.rollback.export': 'Export {path} to the working tree',
+      'roadmapStore.rollback.commit': 'Commit to {base}',
+      'roadmapStore.rollback.confirm': 'Switch to Git',
+      'roadmapStore.editorTitle': 'Roadmap editor',
+      'roadmapStore.empty': 'No milestones yet. Add one with New milestone.',
+      'roadmapStore.meta.edit': 'Edit title',
+      'roadmapStore.milestone.new': 'New milestone',
+      'roadmapStore.milestone.edit': 'Edit',
+      'roadmapStore.milestone.delete': 'Delete',
+      'roadmapStore.milestone.drop': 'Drop',
+      'roadmapStore.milestone.restore': 'Restore',
+      'roadmapStore.task.new': 'New task',
+      'roadmapStore.task.edit': 'Edit',
+      'roadmapStore.task.delete': 'Delete',
+      'roadmapStore.order.up': 'Move {id} up',
+      'roadmapStore.order.down': 'Move {id} down',
+      'roadmapStore.confirmDelete': 'Delete for good',
+      'roadmapStore.cancel': 'Cancel',
+      'roadmapStore.save': 'Save',
+      'roadmapStore.saved': 'Saved.',
+      'roadmapStore.form.meta': 'Roadmap title and introduction',
+      'roadmapStore.form.milestone-new': 'New milestone',
+      'roadmapStore.form.milestone-edit': 'Edit milestone',
+      'roadmapStore.form.milestone-drop': 'Drop milestone',
+      'roadmapStore.form.task-new': 'New task',
+      'roadmapStore.form.task-edit': 'Edit task',
+      'roadmapStore.field.title': 'Title',
+      'roadmapStore.field.preamble': 'Introduction',
+      'roadmapStore.field.description': 'Description',
+      'roadmapStore.field.doneWhen': 'Done when',
+      'roadmapStore.field.depends': 'Depends on (task ids)',
+      'roadmapStore.field.reason': 'Reason',
+      'roadmapStore.field.dropped': 'Dropped state',
+      'roadmapStore.conflict.banner': 'Someone else changed the roadmap (now v{version}). Your draft is kept.',
+      'roadmapStore.conflict.changed': 'Changed meanwhile: {fields}.',
+      'roadmapStore.conflict.untouched': 'This item itself did not change.',
+      'roadmapStore.conflict.removed': 'This item was removed meanwhile.',
+      'roadmapStore.conflict.reapply': 'Apply on latest',
+      'roadmapStore.conflict.discard': 'Discard',
+      'feedback.addedToRoadmap': 'Added {id} to the roadmap.',
+      'error.roadmap-store-unavailable': 'Roadmap storage is not available right now; try again.',
+      'error.roadmap-version-conflict': 'The roadmap changed meanwhile; the latest version is shown. Try again.',
+      'error.config-version-conflict': 'Project settings changed meanwhile; reload and try again.',
+      'error.roadmap-source-git': 'This project reads its roadmap from Git; switch it to the database to edit here.',
+      'error.roadmap-empty': 'There is no database roadmap for that yet.',
+      'error.invalid-roadmap-edit': 'That edit is not valid for the roadmap.',
+      'error.duplicate-roadmap-id': 'That id is already used in the roadmap or its history.',
+      'error.task-has-dependents': 'Other tasks depend on it; change them first.',
+      'error.task-active': 'The task is claimed or in review; finish or release it first.',
       'review.empty': 'Write what needs to change.',
       'status.todo': 'To do',
       'status.in_progress': 'In progress',
@@ -1652,6 +1725,8 @@ window.__ModuleLoader__.load({
             forget(`${action}:${id}`, id, sent)
           }
           if (action === 'reconcile') state.notices.set(key, 'checked')
+          // db mode (M12.3): the follow-up task was written into the stored roadmap and the item linked in place.
+          if (typeof result?.task?.id === 'string') state.notices.set(`added:${result.feedback?.id ?? id}`, result.task.id)
           if (lastAction.get(key)?.action === action) lastAction.delete(key)
         } catch (error) {
           state.errors.set(key, failure(error))
@@ -1930,6 +2005,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-kb-agents-dialog{box-sizing:border-box;width:min(840px,calc(100% - 32px));max-height:calc(100% - 32px);padding:0;overflow:hidden;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}
 .rb-kb-agents-dialog[open]{display:flex;flex-direction:column}
 .rb-kb-agents-dialog::backdrop{background:var(--dsw-alias-bg-mask-1)}
+.rb-rs-dialog .rb-kb-drawerbody{overflow:auto}
+.rb-rs{display:flex;flex-direction:column;gap:10px}
+.rb-rs-list,.rb-rs-tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.rb-rs-milestone{border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);padding:8px}
+.rb-rs-tasks{margin-top:6px;padding-left:14px}
+.rb-rs-task{border-top:1px solid var(--dsw-alias-border-l2);padding-top:4px}
 .rb-kb-drawerbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .rb-kb-sidebar{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:clip}
 .rb-kb-compact{width:100%;height:auto;overflow:clip auto;overscroll-behavior-x:contain}
@@ -2572,7 +2653,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** Link / close / create-follow-up form of one pending item. */
-    function ItemForm({ item, kind, milestones, index, state, controls, t }) {
+    function ItemForm({ item, kind, milestones, index, stored = false, state, controls, t }) {
       const key = `${kind}:${item.id}`
       const values = state.drafts.get(key) ?? {}
       const busy = state.busy === item.id
@@ -2604,7 +2685,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         submitLabel = t('feedback.closeSubmit')
       } else {
         fields.push(
-          h('p', { key: 'hint', className: 'rb-caption rb-feedback-text' }, t('feedback.convertHint')),
+          h('p', { key: 'hint', className: 'rb-caption rb-feedback-text' }, t(stored ? 'feedback.convertHintDb' : 'feedback.convertHint')),
           h('label', { key: 'title', className: 'rb-label' }, t('feedback.convertTitle'),
             h('input', {
               className: 'rb-input', name: 'title', value: String(values.title ?? ''), disabled: busy, autoComplete: 'off',
@@ -2621,7 +2702,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
               onChange: (event) => field({ destinationMilestoneId: String(event.target.value ?? '') }),
             }, milestones.map(milestone => h('option', { key: milestone.id, value: milestone.id }, `${milestone.id}: ${String(milestone.title ?? '')}`)))))
         ready = convertReady(values)
-        submitLabel = t('feedback.convertSubmit')
+        submitLabel = t(stored ? 'feedback.convertSubmitDb' : 'feedback.convertSubmit')
       }
       return h('form', {
         className: 'rb-feedback-form',
@@ -2726,7 +2807,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** One feedback item card. */
-    function FeedbackItem({ item, milestones, index, baseBranch, roadmapPath, state, controls, sessions = false, openSession, t }) {
+    function FeedbackItem({ item, milestones, index, baseBranch, roadmapPath, stored = false, state, controls, sessions = false, openSession, t }) {
       const locked = state.busy !== null
       const form = state.forms.get(item.id)
       const converting = isConverting(item)
@@ -2752,6 +2833,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           h('span', { className: 'rb-caption' }, `${t('feedback.reason')} `), String(item.resolution?.reason ?? '')))
       }
       if (item.status === 'linked') parts.push(h(LinkedTarget, { key: 'target', item, index, t }))
+      const added = state.notices.get(`added:${item.id}`)
+      if (item.status === 'linked' && typeof added === 'string') parts.push(h('p', { key: 'added', className: 'rb-notice rb-notice-ok', role: 'status' }, t('feedback.addedToRoadmap', { id: added })))
       if (converting) parts.push(h(DraftPanel, { key: 'draft', item, milestones, baseBranch, roadmapPath, state, controls, t }))
       if (item.status === 'pending' && !converting) {
         if (form === undefined) {
@@ -2764,7 +2847,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
                   state.busy === item.id ? t('feedback.working') : t('feedback.sessionOpen'))
               : null))
         } else {
-          parts.push(h(ItemForm, { key: 'form', item, kind: form, milestones, index, state, controls, t }))
+          parts.push(h(ItemForm, { key: 'form', item, kind: form, milestones, index, stored, state, controls, t }))
         }
       }
       if (unsent !== '') {
@@ -2781,7 +2864,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * error and kept text stay in view), History for linked and closed items.
      * Every user or Host string is a text child; nothing is parsed as HTML.
      */
-    function FeedbackInboxContent({ milestone, milestones, index, baseBranch, roadmapPath, state, controls, captureRef, sessions = false, openSession, t }) {
+    function FeedbackInboxContent({ milestone, milestones, index, baseBranch, roadmapPath, stored = false, state, controls, captureRef, sessions = false, openSession, t }) {
       const items = Array.isArray(state.items) ? state.items : []
       const pending = items.filter(item => item.status === 'pending')
       const history = items.filter(item => item.status !== 'pending')
@@ -2806,7 +2889,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         state.loaded && shown.length === 0
           ? h('p', { className: 'rb-notice' }, state.filter === 'history' ? t('feedback.emptyHistory') : t('feedback.emptyPending'))
           : null,
-        shown.map(item => h(FeedbackItem, { key: item.id, item, milestones, index, baseBranch, roadmapPath, state, controls, sessions, openSession, t })))
+        shown.map(item => h(FeedbackItem, { key: item.id, item, milestones, index, baseBranch, roadmapPath, stored, state, controls, sessions, openSession, t })))
     }
 
     /** Focus a field and scroll it into view without jumping the whole sidebar. */
@@ -2820,7 +2903,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** The mounted inbox of one milestone: owns its controller, like AttentionSection. */
-    function FeedbackInbox({ projectId, milestone, milestones, index, baseBranch, roadmapPath, capture: open, onLinked, onChanged, sessions = false, openSession, t }) {
+    function FeedbackInbox({ projectId, milestone, milestones, index, baseBranch, roadmapPath, stored = false, capture: open, onLinked, onChanged, sessions = false, openSession, t }) {
       const [state, setState] = useState(emptyInbox)
       const control = useRef(null)
       const callbacks = useRef({ onLinked, onChanged, sessions, openSession })
@@ -2857,7 +2940,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         wantFocus.current = false
         focusField(captureRef.current)
       })
-      return h(FeedbackInboxContent, { milestone, milestones, index, baseBranch, roadmapPath, state, controls: control.current, captureRef, sessions, openSession, t })
+      return h(FeedbackInboxContent, { milestone, milestones, index, baseBranch, roadmapPath, stored, state, controls: control.current, captureRef, sessions, openSession, t })
     }
 
     /** Whether this Host can start sessions: asked once per mount, cached per page load. */
@@ -3006,7 +3089,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       h('div', { className: 'rb-kb-drawerbody' },
         h(FeedbackInbox, {
           key: `kb-ms-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones: usableMilestones(view),
-          index: model.index, baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath,
+          index: model.index, baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath, stored: view.project?.roadmapSource === 'db',
           onLinked: onFeedbackLinked, onChanged: onFeedbackChanged, sessions: sessions === true, openSession, t,
         })))
     }
@@ -3452,7 +3535,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h(TaskCard, { task, milestoneId: card.milestoneId, index: model.index, now, disabled: busy, handlers, t, expanded: true }),
         feedback === null || milestone === undefined || projectId === null ? null : h(FeedbackInbox, {
           key: `kb-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index: model.index, t,
-          baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath,
+          baseBranch: view.project?.baseBranch, roadmapPath: view.project?.roadmapPath, stored: view.project?.roadmapSource === 'db',
           capture: { nonce: feedback.nonce, sourceTaskId: feedback.taskId }, onLinked: onFeedbackLinked, onChanged: () => {},
           sessions: sessions === true, openSession: handlers?.openSession,
         })))
@@ -3478,8 +3561,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }, known.map(project => h('option', { key: project.projectId, value: project.projectId },
           t('header.projectOption', { repo: String(project.repoName ?? ''), id: project.projectId })))),
         h('h2', { className: 'rb-kb-title', title: String(view?.title ?? '') }, String(view?.title ?? t('header.untitled'))),
-        view === null ? null : h('span', { className: 'rb-mono rb-caption', title: String(view.project?.baseCommit ?? '') },
-          `${String(view.project?.baseBranch ?? '—')} @ ${commit ?? '—'}`),
+        view === null ? null : view.project?.roadmapSource === 'db'
+          ? h('span', { className: 'rb-mono rb-caption', 'data-roadmap-source': 'db' }, t('roadmapStore.source.db', { version: view.project.roadmapVersion ?? 0 }))
+          : h('span', { className: 'rb-mono rb-caption', title: String(view.project?.baseCommit ?? '') },
+            `${String(view.project?.baseBranch ?? '—')} @ ${commit ?? '—'}`),
         h('span', {
           className: `rb-status${statusClass}`, role: 'status',
           title: state.streamError === null ? statusText
@@ -4436,6 +4521,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
           onClick: () => setAgentsProjectId(projectId),
         }, h(Glyph, { name: 'agents', size: 16 })),
+        compact ? null : h(RoadmapStoreTool, { key: 'roadmap-store', store, projectId, view, t }),
         h('button', { type: 'button', className: `rb-btn rb-kb-tool${masterOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
           'aria-label': t('master.open'), title: t('master.open'), 'aria-pressed': masterOpen, onClick: () => openChat(MASTER_CHAT) }, h(Glyph, { name: 'chat', size: 16 })),
         compact ? h('button', {
@@ -5316,6 +5402,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           diff.split('\n').map((line, index) => h('span', { key: index, className: diffLineClass(line) }, `${line}\n`))),
         !pending && typeof proposal?.reason === 'string' && proposal.reason !== '' ? h('p', { className: 'rb-caption' }, proposal.reason) : null,
         !pending && commit !== null ? h('p', { className: 'rb-caption rb-mono', title: commit }, t('master.commit', { commit: commit.slice(0, 7) })) : null,
+        !pending && commit === null && Number.isInteger(proposal?.resultVersion) ? h('p', { className: 'rb-caption rb-mono' }, t('master.resultVersion', { version: proposal.resultVersion })) : null,
         h(ErrorLine, { error, t }),
         !pending ? null : rejecting
           ? h('div', { className: 'rb-row rb-wrap' },
@@ -5529,6 +5616,314 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h(AgentModelSelect, { agent: { name: 'master', model: info.model ?? { kind: 'default' } }, models, busy, t, onChange: change }),
         info.modelPending ? h('p', { className: 'rb-caption' }, t('master.modelPendingRow')) : null,
         h(ErrorLine, { error, t }))
+    }
+    /* ── stored roadmap: source switch, import/export, editor (M12.3; docs/features/roadmap-store.md §8.4) ── */
+
+    const roadmapStorePath = (projectId, rest = '') => `/projects/${encodeURIComponent(projectId)}/roadmap${rest}`
+    const enc = id => encodeURIComponent(String(id))
+
+    /** "M1.2, M1.3" → ['M1.2', 'M1.3']; blanks and repeats dropped. */
+    function parseDepends(text) {
+      return [...new Set(String(text ?? '').split(/[\s,]+/).map(id => id.trim()).filter(id => id !== '' && id !== '—'))]
+    }
+
+    /** The ids of `list` with the one at `index` moved by `delta`, or null when it cannot move. */
+    function movedIds(list, index, delta) {
+      const ids = list.map(item => item.id)
+      const to = index + delta
+      if (index < 0 || index >= ids.length || to < 0 || to >= ids.length) return null
+      const [id] = ids.splice(index, 1)
+      ids.splice(to, 0, id)
+      return ids
+    }
+
+    /**
+     * The request of one editor action: `{ method, path, body }` against
+     * `/projects/:id/roadmap…`. Every body carries `baseVersion`, the document
+     * version the human saw (409 roadmap-version-conflict when it moved).
+     */
+    function roadmapEditRequest(kind, { milestoneId, taskId, ids } = {}, values = {}, baseVersion) {
+      const body = { baseVersion }
+      const text = key => String(values[key] ?? '')
+      switch (kind) {
+        case 'meta': return { method: 'PUT', path: '/meta', body: { ...body, title: text('title').trim() === '' ? null : text('title'), preamble: text('preamble') } }
+        case 'milestone-new': return { method: 'POST', path: '/milestones', body: { ...body, title: text('title'), description: text('description') } }
+        case 'milestone-edit': return { method: 'PUT', path: `/milestones/${enc(milestoneId)}`, body: { ...body, title: text('title'), description: text('description') } }
+        case 'milestone-drop': return { method: 'PUT', path: `/milestones/${enc(milestoneId)}`, body: { ...body, dropped: { reason: text('reason') } } }
+        case 'milestone-restore': return { method: 'PUT', path: `/milestones/${enc(milestoneId)}`, body: { ...body, dropped: null } }
+        case 'milestone-delete': return { method: 'DELETE', path: `/milestones/${enc(milestoneId)}`, body }
+        case 'milestone-order': return { method: 'PUT', path: '/order/milestones', body: { ...body, milestoneIds: ids } }
+        case 'task-new': return { method: 'POST', path: `/milestones/${enc(milestoneId)}/tasks`, body: { ...body, ...taskFields(values) } }
+        case 'task-edit': return { method: 'PUT', path: `/tasks/${enc(taskId)}`, body: { ...body, ...taskFields(values) } }
+        case 'task-delete': return { method: 'DELETE', path: `/tasks/${enc(taskId)}`, body }
+        case 'task-order': return { method: 'PUT', path: `/order/milestones/${enc(milestoneId)}/tasks`, body: { ...body, taskIds: ids } }
+        default: throw new BoardError('invalid-roadmap-edit', `Unknown roadmap edit ${String(kind)}.`)
+      }
+    }
+
+    /** Task form values as the API takes them. */
+    function taskFields(values) {
+      const doneWhen = String(values.doneWhen ?? '')
+      return { title: String(values.title ?? ''), description: String(values.description ?? ''), doneWhen: doneWhen.trim() === '' ? null : doneWhen, depends: parseDepends(values.depends) }
+    }
+
+    /** The item a form edits, found in a document: `{ title, description, … }`, or null. */
+    function roadmapTarget(doc, kind, { milestoneId, taskId } = {}) {
+      if (doc === null || doc === undefined) return null
+      if (kind === 'meta') return { title: doc.title ?? '', preamble: doc.preamble ?? '' }
+      const milestone = (doc.milestones ?? []).find(m => m.id === milestoneId)
+      if (kind.startsWith('milestone')) return milestone === undefined ? null : { title: milestone.title, description: milestone.description, dropped: milestone.dropped }
+      if (kind === 'task-new') return milestone === undefined ? null : {}
+      const task = (doc.milestones ?? []).flatMap(m => m.tasks ?? []).find(item => item.id === taskId)
+      return task === undefined ? null : { title: task.title, description: task.description, doneWhen: task.doneWhen ?? '', depends: (task.depends ?? []).join(', ') }
+    }
+
+    /**
+     * What changed in the edited item between the version a form opened on
+     * and the latest document of a 409: `['removed']`, or the field names.
+     */
+    function roadmapConflictChanges(original, latestDoc, kind, target) {
+      const latest = roadmapTarget(latestDoc, kind, target)
+      if (latest === null) return ['removed']
+      return Object.keys(original ?? {}).filter(key => JSON.stringify(original[key] ?? null) !== JSON.stringify(latest[key] ?? null))
+    }
+
+    /** Form fields per kind (labels are `roadmapStore.field.<name>`). */
+    const ROADMAP_FORM_FIELDS = {
+      'meta': [['title', 'input'], ['preamble', 'area']],
+      'milestone-new': [['title', 'input'], ['description', 'area']],
+      'milestone-edit': [['title', 'input'], ['description', 'area']],
+      'milestone-drop': [['reason', 'input']],
+      'task-new': [['title', 'input'], ['description', 'area'], ['doneWhen', 'area'], ['depends', 'input']],
+      'task-edit': [['title', 'input'], ['description', 'area'], ['doneWhen', 'area'], ['depends', 'input']],
+    }
+
+    /** One open editor form; the draft survives a 409 until the human applies it on the latest version or discards it. */
+    function RoadmapForm({ form, busy, onChange, onSubmit, onCancel, t }) {
+      const fields = ROADMAP_FORM_FIELDS[form.kind] ?? []
+      const ready = fields.length === 0 || form.kind === 'meta' || String(form.values[fields[0][0]] ?? '').trim() !== ''
+      const conflict = form.conflict
+      return h('form', {
+        className: 'rb-feedback-form rb-rs-form', 'data-roadmap-form': form.kind, 'aria-label': t(`roadmapStore.form.${form.kind}`),
+        onSubmit: (event) => { event?.preventDefault?.(); if (ready && !busy) onSubmit() },
+        // Escape closes this form only, never the whole dialog under it.
+        onKeyDown: (event) => {
+          if (event?.key !== 'Escape' || event.isComposing === true) return
+          event.preventDefault?.()
+          event.stopPropagation?.()
+          if (!busy) onCancel()
+        },
+      },
+      h('h5', { className: 'rb-section-title' }, t(`roadmapStore.form.${form.kind}`), form.targetId ? ` · ${form.targetId}` : ''),
+      fields.map(([name, type]) => h('label', { key: name, className: 'rb-label' }, t(`roadmapStore.field.${name}`),
+        h(type === 'area' ? 'textarea' : 'input', {
+          className: `rb-input${name === 'depends' ? ' rb-mono' : ''}`, name, rows: type === 'area' ? 3 : undefined, autoComplete: 'off',
+          value: String(form.values[name] ?? ''), disabled: busy, placeholder: name === 'depends' ? 'M1.1, M1.2' : undefined,
+          onChange: event => onChange({ [name]: String(event.target.value ?? '') }),
+        }))),
+      conflict === null || conflict === undefined ? null : h('div', { className: 'rb-notice rb-notice-error rb-feedback-error', role: 'alert', 'data-roadmap-conflict': String(conflict.version) },
+        h('span', null, t('roadmapStore.conflict.banner', { version: conflict.version })),
+        h('span', null, conflict.changes.includes('removed') ? t('roadmapStore.conflict.removed')
+          : conflict.changes.length === 0 ? t('roadmapStore.conflict.untouched')
+            : t('roadmapStore.conflict.changed', { fields: conflict.changes.map(key => t(`roadmapStore.field.${key}`)).join(', ') }))),
+      form.error ? h(ErrorLine, { error: form.error, t }) : null,
+      h('div', { className: 'rb-row' },
+        h('span', { className: 'rb-grow' }),
+        h('button', { type: 'button', className: 'rb-btn', disabled: busy, onClick: onCancel }, conflict ? t('roadmapStore.conflict.discard') : t('roadmapStore.cancel')),
+        h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: busy || !ready || (conflict && conflict.changes.includes('removed') && form.kind !== 'milestone-new' && form.kind !== 'meta') },
+          conflict ? t('roadmapStore.conflict.reapply') : t('roadmapStore.save'))))
+    }
+
+    /** A small icon-less action button. */
+    const rsButton = (key, label, onClick, disabled, extra = {}) => h('button', { key, type: 'button', className: 'rb-btn', disabled, onClick, ...extra }, label)
+
+    /** Delete with a second click to confirm. */
+    function confirmable(armed, setArmed, key, label, run, disabled, t) {
+      if (armed !== key) return rsButton(key, label, () => setArmed(key), disabled)
+      return h('span', { key, className: 'rb-row' },
+        rsButton('yes', t('roadmapStore.confirmDelete'), () => { setArmed(null); run() }, disabled, { className: 'rb-btn rb-btn-danger' }),
+        rsButton('no', t('roadmapStore.cancel'), () => setArmed(null), disabled))
+    }
+
+    /**
+     * The roadmap panel: source badge and switch (with the rollback
+     * confirmation), import and export, and — in db mode — the editor.
+     */
+    function RoadmapStorePanel({ store, projectId, view, t }) {
+      const project = view?.project ?? {}
+      const db = project.roadmapSource === 'db'
+      const [doc, setDoc] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const [notice, setNotice] = useState(null)
+      const [form, setForm] = useState(null)
+      const [armed, setArmed] = useState(null)
+      const [rollback, setRollback] = useState(null)
+      const version = db ? (doc?.version ?? project.roadmapVersion ?? 0) : 0
+      // Every published version (this tab's or another's, via SSE) re-reads the document.
+      useEffect(() => {
+        let cancelled = false
+        if (!db || projectId === null) { setDoc(null); return undefined }
+        request(roadmapStorePath(projectId)).then((answer) => { if (!cancelled) setDoc(answer?.roadmap ?? null) }, (failed) => { if (!cancelled) setError(failed) })
+        return () => { cancelled = true }
+      }, [projectId, db, project.roadmapVersion])
+
+      const run = (call, done) => {
+        if (busy) return Promise.resolve()
+        setBusy(true)
+        setError(null)
+        setNotice(null)
+        return Promise.resolve().then(call).then((answer) => {
+          if (answer?.roadmap !== undefined && answer.roadmap !== null) setDoc(answer.roadmap)
+          done?.(answer)
+        }, (failed) => {
+          if (failed?.code === 'roadmap-version-conflict' && failed.details?.roadmap !== undefined) setDoc(failed.details.roadmap)
+          setError(failed)
+        }).finally(() => setBusy(false))
+      }
+      const edit = (kind, target, values, base) => {
+        const { method, path, body } = roadmapEditRequest(kind, target, values, base)
+        return mutate(store, projectId, roadmapStorePath(projectId, path), { method, body })
+      }
+      const quick = (kind, target) => run(() => edit(kind, target, {}, version))
+      const openForm = (kind, target = {}) => {
+        const original = roadmapTarget(doc, kind, target) ?? {}
+        setArmed(null)
+        setForm({ kind, target, targetId: target.taskId ?? target.milestoneId ?? null, values: { ...original }, original, baseVersion: version, conflict: null, error: null })
+      }
+      const submitForm = () => {
+        const current = form
+        if (current === null || busy) return
+        const base = current.conflict?.version ?? current.baseVersion
+        setBusy(true)
+        edit(current.kind, current.target, current.values, base).then(() => {
+          setForm(null)
+          setNotice(t('roadmapStore.saved'))
+        }, (failed) => {
+          if (failed?.code === 'roadmap-version-conflict' && Number.isInteger(failed.details?.version)) {
+            const latest = failed.details.roadmap ?? null
+            setDoc(latest)
+            setForm({ ...current, conflict: { version: failed.details.version, changes: roadmapConflictChanges(current.original, latest, current.kind, current.target) }, error: null })
+          } else setForm({ ...current, error: failed })
+        }).finally(() => setBusy(false))
+      }
+      const formFor = (kind, target = {}) => form !== null && form.kind === kind && (form.target.taskId ?? form.target.milestoneId ?? null) === (target.taskId ?? target.milestoneId ?? null)
+        ? h(RoadmapForm, { key: `form:${kind}`, form, busy, t, onChange: patch => setForm(f => ({ ...f, values: { ...f.values, ...patch } })), onSubmit: submitForm, onCancel: () => setForm(null) })
+        : null
+
+      const copyMarkdown = () => run(async () => {
+        const answer = await request(roadmapStorePath(projectId, '/export'))
+        await globalThis.navigator?.clipboard?.writeText?.(String(answer?.markdown ?? ''))
+        setNotice(t('roadmapStore.copied'))
+      })
+      const writeFile = () => run(async () => {
+        const answer = await request(roadmapStorePath(projectId, '/export-file'), { method: 'POST', body: {} })
+        setNotice(t('roadmapStore.written', { path: String(answer?.path ?? project.roadmapPath ?? '') }))
+      })
+      const switchSource = body => run(() => mutate(store, projectId, roadmapStorePath(projectId, '/source'), { body: { ...body, baseConfigVersion: project.configVersion ?? 1 } }), () => {
+        setRollback(null)
+        setNotice(t(body.source === 'db' ? 'roadmapStore.switchedDb' : 'roadmapStore.switchedGit'))
+      })
+      const importFile = () => run(() => mutate(store, projectId, roadmapStorePath(projectId, '/import'), { body: { baseVersion: version, from: 'git' } }),
+        () => setNotice(t('roadmapStore.imported')))
+
+      const path = String(project.roadmapPath ?? 'ROADMAP.md')
+      const base = String(project.baseBranch ?? 'main')
+      const sourcePart = h('section', { className: 'rb-card rb-rs-source', 'aria-label': t('roadmapStore.sourceTitle') },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('strong', null, t('roadmapStore.sourceTitle')),
+          h('span', { className: 'rb-chip rb-mono', 'data-roadmap-source': db ? 'db' : 'git' },
+            db ? t('roadmapStore.source.db', { version }) : t('roadmapStore.source.git', { branch: base }))),
+        h('p', { className: 'rb-caption' }, db ? t('roadmapStore.hint.db') : t('roadmapStore.hint.git', { path, base })),
+        h('div', { className: 'rb-row rb-wrap' },
+          db ? null : rsButton('to-db', t('roadmapStore.switchToDb'), () => switchSource({ source: 'db' }), busy, { className: 'rb-btn rb-btn-primary' }),
+          db && rollback === null ? rsButton('to-git', t('roadmapStore.switchToGit'), () => setRollback({ exportToFile: true, commitToBase: false }), busy) : null,
+          db ? confirmable(armed, setArmed, 'import', t('roadmapStore.import'), importFile, busy, t) : null,
+          rsButton('copy', t('roadmapStore.export'), copyMarkdown, busy),
+          db ? rsButton('write', t('roadmapStore.exportFile', { path }), writeFile, busy) : null),
+        rollback === null ? null : h('div', { className: 'rb-card rb-rs-rollback', role: 'group', 'aria-label': t('roadmapStore.rollback.title') },
+          h('h5', { className: 'rb-section-title' }, t('roadmapStore.rollback.title')),
+          h('p', { className: 'rb-caption' }, t('roadmapStore.rollback.body', { base, path })),
+          h('label', { className: 'rb-row' }, h('input', { type: 'checkbox', checked: rollback.exportToFile || rollback.commitToBase, disabled: busy || rollback.commitToBase,
+            onChange: event => setRollback(r => ({ ...r, exportToFile: event.target.checked === true })) }), h('span', null, t('roadmapStore.rollback.export', { path }))),
+          h('label', { className: 'rb-row' }, h('input', { type: 'checkbox', checked: rollback.commitToBase, disabled: busy,
+            onChange: event => setRollback(r => ({ ...r, commitToBase: event.target.checked === true })) }), h('span', null, t('roadmapStore.rollback.commit', { base }))),
+          h('div', { className: 'rb-row' }, h('span', { className: 'rb-grow' }),
+            rsButton('cancel', t('roadmapStore.cancel'), () => setRollback(null), busy),
+            rsButton('confirm', t('roadmapStore.rollback.confirm'), () => switchSource({ source: 'git', exportToFile: rollback.exportToFile || rollback.commitToBase, commitToBase: rollback.commitToBase }), busy, { className: 'rb-btn rb-btn-primary' }))))
+
+      const milestones = Array.isArray(doc?.milestones) ? doc.milestones : []
+      const editor = !db ? null : h('section', { className: 'rb-rs-editor', 'aria-label': t('roadmapStore.editorTitle') },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('h4', { className: 'rb-section-title rb-grow' }, String(doc?.title ?? t('header.untitled'))),
+          rsButton('meta', t('roadmapStore.meta.edit'), () => openForm('meta'), busy),
+          rsButton('new-ms', t('roadmapStore.milestone.new'), () => openForm('milestone-new'), busy, { className: 'rb-btn rb-btn-primary' })),
+        formFor('meta'), formFor('milestone-new'),
+        milestones.length === 0 ? h('p', { className: 'rb-notice' }, t('roadmapStore.empty')) : null,
+        h('ol', { className: 'rb-rs-list' }, milestones.map((milestone, mi) => {
+          const target = { milestoneId: milestone.id }
+          const tasks = Array.isArray(milestone.tasks) ? milestone.tasks : []
+          return h('li', { key: milestone.id, className: 'rb-rs-milestone', 'data-roadmap-milestone': milestone.id },
+            h('div', { className: 'rb-row rb-wrap' },
+              h('span', { className: 'rb-mono rb-caption' }, milestone.id),
+              h('strong', { className: 'rb-grow' }, String(milestone.title ?? '')),
+              milestone.dropped ? h('span', { className: 'rb-badge rb-st-dropped' }, t('status.dropped')) : null,
+              rsButton('up', '↑', () => quick('milestone-order', { ids: movedIds(milestones, mi, -1) }), busy || mi === 0, { 'aria-label': t('roadmapStore.order.up', { id: milestone.id }), title: t('roadmapStore.order.up', { id: milestone.id }) }),
+              rsButton('down', '↓', () => quick('milestone-order', { ids: movedIds(milestones, mi, 1) }), busy || mi === milestones.length - 1, { 'aria-label': t('roadmapStore.order.down', { id: milestone.id }), title: t('roadmapStore.order.down', { id: milestone.id }) }),
+              rsButton('edit', t('roadmapStore.milestone.edit'), () => openForm('milestone-edit', target), busy),
+              milestone.dropped
+                ? rsButton('restore', t('roadmapStore.milestone.restore'), () => quick('milestone-restore', target), busy)
+                : rsButton('drop', t('roadmapStore.milestone.drop'), () => openForm('milestone-drop', target), busy),
+              confirmable(armed, setArmed, `del:${milestone.id}`, t('roadmapStore.milestone.delete'), () => quick('milestone-delete', target), busy, t),
+              rsButton('new-task', t('roadmapStore.task.new'), () => openForm('task-new', target), busy)),
+            formFor('milestone-edit', target), formFor('milestone-drop', target), formFor('task-new', target),
+            h('ol', { className: 'rb-rs-tasks' }, tasks.map((task, ti) => {
+              const taskTarget = { milestoneId: milestone.id, taskId: task.id }
+              return h('li', { key: task.id, className: 'rb-rs-task', 'data-roadmap-task': task.id },
+                h('div', { className: 'rb-row rb-wrap' },
+                  h('span', { className: 'rb-mono rb-caption' }, task.id),
+                  h('span', { className: 'rb-grow' }, String(task.title ?? '')),
+                  rsButton('up', '↑', () => quick('task-order', { milestoneId: milestone.id, ids: movedIds(tasks, ti, -1) }), busy || ti === 0, { 'aria-label': t('roadmapStore.order.up', { id: task.id }), title: t('roadmapStore.order.up', { id: task.id }) }),
+                  rsButton('down', '↓', () => quick('task-order', { milestoneId: milestone.id, ids: movedIds(tasks, ti, 1) }), busy || ti === tasks.length - 1, { 'aria-label': t('roadmapStore.order.down', { id: task.id }), title: t('roadmapStore.order.down', { id: task.id }) }),
+                  rsButton('edit', t('roadmapStore.task.edit'), () => openForm('task-edit', taskTarget), busy),
+                  confirmable(armed, setArmed, `del:${task.id}`, t('roadmapStore.task.delete'), () => quick('task-delete', taskTarget), busy, t)),
+                formFor('task-edit', taskTarget))
+            })))
+        })))
+
+      return h('div', { className: 'rb-rs', 'data-roadmap-store': db ? 'db' : 'git' },
+        h(ErrorLine, { error, t }),
+        notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
+        sourcePart, editor)
+    }
+
+    /**
+     * Toolbar button + modal dialog for the roadmap source and editor. Escape
+     * inside a form closes that form; elsewhere it closes the dialog.
+     */
+    function RoadmapStoreTool({ store, projectId, view, t }) {
+      const [openFor, setOpenFor] = useState(null)
+      const buttonRef = useRef(null)
+      const open = projectId !== null && openFor === projectId
+      const bind = useCallback((dialog) => { if (dialog !== null && !dialog.open) dialog.showModal?.() }, [])
+      const label = view?.project?.roadmapSource === 'db' ? t('roadmapStore.openDb', { version: view.project.roadmapVersion ?? 0 }) : t('roadmapStore.open')
+      return [
+        h('button', {
+          key: 'rs-button', type: 'button', ref: buttonRef, className: `rb-btn rb-kb-tool${open ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null || view === null,
+          'aria-label': label, title: label, 'aria-haspopup': 'dialog', 'data-roadmap-store-open': '', onClick: () => setOpenFor(projectId),
+        }, h(Glyph, { name: 'doc', size: 16 })),
+        !open ? null : h('dialog', {
+          key: `rs:${projectId}`, ref: bind, className: 'rb-kb-agents-dialog rb-rs-dialog', 'aria-labelledby': 'rb-rs-title',
+          onKeyDown: event => event.stopPropagation?.(),
+          onClose: () => { setOpenFor(null); buttonRef.current?.focus?.() },
+        },
+        h('div', { className: 'rb-kb-drawerhead' },
+          h('h2', { id: 'rb-rs-title', className: 'rb-section-title' }, t('roadmapStore.title')),
+          h('span', { className: 'rb-grow' }),
+          h('button', { type: 'button', className: 'rb-btn rb-btn-icon', 'aria-label': t('roadmapStore.close'), title: t('roadmapStore.close'), onClick: () => setOpenFor(null) },
+            h(Glyph, { name: 'x', size: 14 }))),
+        h('div', { className: 'rb-kb-drawerbody' }, h(RoadmapStorePanel, { store, projectId, view, t }))),
+      ]
     }
     /* ── registration ─────────────────────────────────────────────────────── */
 
@@ -5809,6 +6204,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
         /** Call the mounted inbox component itself (for a hook harness). */
         feedbackInboxComponent: (props) => FeedbackInbox(props),
         compactRoadmap: CompactRoadmap,
+        /** M12.3 stored roadmap: request builder, conflict diff, reorder, panel, tool. */
+        roadmapStore: { roadmapEditRequest, roadmapConflictChanges, roadmapTarget, movedIds, parseDepends, panel: RoadmapStorePanel, form: RoadmapForm, tool: RoadmapStoreTool, path: roadmapStorePath },
         /** M5.1 QA reports: the controller, the task filter and the views. */
         qaReportStore: createQaReportStore,
         taskQaStore: createTaskQaStore,
