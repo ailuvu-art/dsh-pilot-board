@@ -45,6 +45,9 @@ test('pilot runs all gates without skipping implementation or QA', () => {
   assert.equal(row.qaRuns.at(-1).verdict, 'reject')
   step(m.applyFinishImplementation, { summary: 'Fixed M1.2' }, 'local_review')
   step(m.applyRecordReview, { commit: 'def', verdict: 'clean', summary: 'Clean 2' }, 'qa')
+  // No blind-QA run has started for this commit yet.
+  assert.throws(() => m.applyRecordQa(row, { commit: 'def', verdict: 'approve', summary: 'Passed', reports: [] }), { code: 'pilot-gate-unmet' })
+  step(m.applyStartBlindQa, { commit: 'def', subagentSessionId: 'sub-2' }, 'qa')
   assert.throws(() => m.applyRecordQa(row, { commit: 'def', verdict: 'approve', summary: 'Passed', reports: [] }), { code: 'pilot-gate-unmet' })
   const reports = [
     { id: 'qa-1', taskId: 'M1.1', commit: 'def', verdict: 'pass', latest: true },
@@ -54,6 +57,7 @@ test('pilot runs all gates without skipping implementation or QA', () => {
   step(m.applyReviewDecision, { decision: 'changes', text: 'Polish copy' }, 'implementing')
   step(m.applyFinishImplementation, { summary: 'Polished' }, 'local_review')
   step(m.applyRecordReview, { commit: 'ghi', verdict: 'clean', summary: 'Clean 3' }, 'qa')
+  step(m.applyStartBlindQa, { commit: 'ghi', subagentSessionId: 'sub-3' }, 'qa')
   step(m.applyRecordQa, {
     commit: 'ghi', verdict: 'approve', summary: 'Passed 2',
     reports: [
@@ -67,6 +71,7 @@ test('pilot runs all gates without skipping implementation or QA', () => {
   step(m.applyMergeOutcome, { outcome: 'conflict', text: 'Conflict on file.js', detail: 'CONFLICT' }, 'implementing')
   step(m.applyFinishImplementation, { summary: 'Rebased' }, 'local_review')
   step(m.applyRecordReview, { commit: 'jkl', verdict: 'clean', summary: 'Clean 4' }, 'qa')
+  step(m.applyStartBlindQa, { commit: 'jkl', subagentSessionId: 'sub-4' }, 'qa')
   step(m.applyRecordQa, {
     commit: 'jkl', verdict: 'approve', summary: 'Passed 3',
     reports: [
@@ -100,7 +105,7 @@ test('model guards self-authored QA reports, failing QA reportIds, null spec fal
     phase: 'qa',
     taskIds: ['M1.1'],
     reviews: [{ commit: 'abc1234', verdict: 'clean', summary: 'ok', deferredMinors: [], at: 1 }],
-    qaRuns: [],
+    qaRuns: [{ commit: 'abc1234', subagentSessionId: 'sub-blind', verdict: 'pending', summary: null, reportIds: [], at: 2 }],
     history: [],
   }
   // Self-authored report by sess-pilot is rejected on approve.
@@ -111,6 +116,12 @@ test('model guards self-authored QA reports, failing QA reportIds, null spec fal
       summary: 'Self approved',
       reports: [{ id: 'self-r1', taskId: 'M1.1', commit: 'abc1234', verdict: 'pass', latest: true, author: 'sess-pilot' }],
     }, 15),
+    { code: 'pilot-gate-unmet' },
+  )
+
+  // A verdict without a started blind-QA run is refused outright.
+  assert.throws(
+    () => m.applyRecordQa({ ...qaRow, qaRuns: [] }, { commit: 'abc1234', verdict: 'reject', summary: 'No run', reports: [] }, 15),
     { code: 'pilot-gate-unmet' },
   )
 
@@ -155,4 +166,19 @@ test('illegal transitions from every phase throw pilot-wrong-phase naming curren
       : () => m.applySubmitSpec(row, { spec: 'spec' }, 2)
     assert.throws(wrong, (err) => err.code === 'pilot-wrong-phase' && err.message.includes(phase) && err.message.includes('requires'))
   }
+})
+
+test('merge consent is bound to the review cycle, so a re-review needs a fresh one', () => {
+  const record = { projectId: 'proj-1', commonDir: '/repo/.git', baseBranch: 'main', verifyCommand: 'npm test' }
+  const row = {
+    id: 'p1', phase: 'awaiting_review', branch: 'pilot/m1', worktree: '/wt',
+    reviews: [{ commit: 'a' }], decisions: [], qaRuns: [{ commit: 'a', verdict: 'approve', at: 1 }], lastMerge: null,
+  }
+  const token = m.pilotConfirmationToken(record, row)
+  assert.equal(token, m.pilotConfirmationToken(record, { ...row }))
+  assert.notEqual(token, m.pilotConfirmationToken(record, { ...row, qaRuns: [...row.qaRuns, { commit: 'a', verdict: 'approve', at: 2 }] }))
+  assert.notEqual(token, m.pilotConfirmationToken(record, { ...row, decisions: [{ gate: 'review', decision: 'changes' }] }))
+  assert.notEqual(token, m.pilotConfirmationToken(record, { ...row, reviews: [...row.reviews, { commit: 'a' }] }))
+  assert.notEqual(token, m.pilotConfirmationToken(record, { ...row, lastMerge: { outcome: 'blocked', at: 9 } }))
+  assert.notEqual(token, m.pilotConfirmationToken({ ...record, verifyCommand: '' }, row))
 })

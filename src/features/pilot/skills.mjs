@@ -11,9 +11,9 @@
  * @module features/pilot/skills
  */
 import { execFile } from 'node:child_process'
-import { access, cp, mkdir, mkdtemp, rename, rm, symlink } from 'node:fs/promises'
+import { access, cp, mkdir, mkdtemp, realpath, rename, rm, symlink } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { promisify } from 'node:util'
 
 import { RoadmapError } from '../../core/errors.mjs'
@@ -110,11 +110,29 @@ export async function installSuperpowersToDir({ targetSkillsDir, missingOnly = P
     }
     if (installed.length > 0) {
       const staging = await mkdtemp(join(dirname(targetSkillsDir), '.pilot-skills-'))
+      /** @type {string[]} */ const placed = []
       try {
         for (const name of installed) await cp(join(source, 'skills', name), join(staging, name), { recursive: true })
-        for (const name of installed) await rename(join(staging, name), join(targetSkillsDir, name))
+        for (const name of installed) {
+          const destination = join(targetSkillsDir, name)
+          // A folder that appeared since the check wins: never replace it.
+          if (await exists(destination)) {
+            skipped.push(name)
+            continue
+          }
+          await rename(join(staging, name), destination)
+          placed.push(name)
+        }
+      } catch (error) {
+        // All or nothing: undo the skills this call already moved into place.
+        for (const name of placed) await rm(join(targetSkillsDir, name), { recursive: true, force: true }).catch(() => {})
+        throw error
       } finally {
         await rm(staging, { recursive: true, force: true }).catch(() => {})
+      }
+      for (const name of skipped) {
+        const at = installed.indexOf(name)
+        if (at >= 0) installed.splice(at, 1)
       }
     }
     return { installed, skipped }
@@ -148,17 +166,25 @@ async function defaultExecGit(dir, args) {
  * @returns {Promise<{ commit: string|null, installed: string[] }>}
  */
 export async function commitProjectSuperpowersInWorktree({ worktree, missingOnly = [], cloneRepo = defaultCloneRepo, execGit = defaultExecGit, exists = defaultExists } = {}) {
+  const root = await realpath(worktree)
   const targetSkillsDir = join(worktree, '.agent', 'skills')
   await mkdir(targetSkillsDir, { recursive: true })
-  // The M7 links, created only when absent, so both CLIs discover the skills.
+  // A `.agent` that is already a link could point outside the worktree; the
+  // skills must land inside the branch being reviewed.
+  const resolved = await realpath(targetSkillsDir)
+  if (resolved !== root && !resolved.startsWith(root.endsWith(sep) ? root : `${root}${sep}`)) {
+    throw fail('pilot-skills-install-failed', `${targetSkillsDir} resolves outside ${worktree}; nothing was installed.`)
+  }
+  const { installed } = await installSuperpowersToDir({ targetSkillsDir, missingOnly, cloneRepo, exists })
+  if (installed.length === 0) return { commit: null, installed }
+  // The M7 links are created only once the skills are actually there, so a
+  // failed install leaves the pilot branch untouched.
   for (const [link, target] of [['.agents/skills', '../.agent/skills'], ['.claude/skills', '../.agent/skills']]) {
     const path = join(worktree, link)
     if (await exists(path)) continue
     await mkdir(dirname(path), { recursive: true })
-    await symlink(target, path).catch(() => {})
+    await symlink(target, path)
   }
-  const { installed } = await installSuperpowersToDir({ targetSkillsDir, missingOnly, cloneRepo, exists })
-  if (installed.length === 0) return { commit: null, installed }
   const paths = []
   for (const path of ['.agent/skills', '.agents/skills', '.claude/skills']) if (await exists(join(worktree, path))) paths.push(path)
   await execGit(worktree, ['add', '-f', '--', ...paths])

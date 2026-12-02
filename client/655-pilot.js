@@ -184,17 +184,23 @@
     /** The final review: what was reviewed, what QA found, and the merge consent. */
     function PilotReviewGate({ pilot, project, busy, onAction, t }) {
       const [reason, setReason] = useState('')
-      const [confirming, setConfirming] = useState(false)
+      // What the human opened and therefore saw: the token, branch and worktree
+      // at that moment. A board update between opening and confirming must not
+      // swap in a newer consent, so the snapshot is compared on every render.
+      const [pending, setPending] = useState(null)
       const review = Array.isArray(pilot.reviews) ? pilot.reviews.at(-1) : null
       const run = Array.isArray(pilot.qaRuns) ? pilot.qaRuns.at(-1) : null
       const reports = Array.isArray(run?.reportIds) ? run.reportIds : []
       const decide = (decision, extra = {}) => onAction.run('decide', pilot.id, { gate: PILOT_GATE_REVIEW, decision, ...extra })
+      const stale = pending !== null && pending.token !== pilot.confirmation
+      const openConsent = () => setPending({ token: pilot.confirmation, branch: pilot.branch, worktree: pilot.worktree })
       const merge = () => {
-        if (pilot.confirmation === null || pilot.confirmation === undefined) {
+        if (pending === null || pending.token === null || pending.token === undefined) {
           onAction.fail(new BoardError('pilot-stale-revision', t('pilot.gate.stale')))
           return
         }
-        decide('approve', { confirmation: pilot.confirmation })
+        if (stale) return
+        decide('approve', { confirmation: pending.token })
       }
       return h('section', { className: 'rb-card rb-pilot-gate', 'data-pilot-gate': 'review' },
         h('h3', { className: 'rb-section-title' }, t('pilot.gate.review')),
@@ -205,24 +211,29 @@
           : null,
         run === null ? null : h('p', { className: 'rb-caption' }, t('pilot.gate.reviewQa', { verdict: run.verdict, commit: String(run.commit).slice(0, 7) })),
         reports.length === 0 ? null : h('p', { className: 'rb-caption rb-mono', style: { wordBreak: 'break-all' } }, t('pilot.gate.reviewQaReports', { ids: reports.join(', ') })),
-        confirming
-          ? h('div', { className: 'rb-pilot-confirm' },
-              h('p', { className: 'rb-caption' }, t('pilot.gate.confirmTitle')),
-              h('p', null, t('pilot.gate.confirm', {
-                branch: pilot.branch, base: String(project?.baseBranch ?? 'main'), worktree: pilot.worktree,
-                count: Array.isArray(pilot.taskIds) ? pilot.taskIds.length : 0,
-              })),
-              h('div', { className: 'rb-row rb-wrap' },
-                h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy, 'data-pilot-merge': pilot.id, onClick: merge },
-                  busy ? t('pilot.gate.merging') : t('pilot.gate.merge')),
-                h('button', { type: 'button', className: 'rb-btn', onClick: () => setConfirming(false) }, t('pilot.gate.mergeCancel'))))
-          : h('div', { className: 'rb-row rb-wrap' },
-              h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy, 'data-pilot-confirm': pilot.id, onClick: () => setConfirming(true) },
+        pending === null
+          ? h('div', { className: 'rb-row rb-wrap' },
+              h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy, 'data-pilot-confirm': pilot.id, onClick: openConsent },
                 h(Glyph, { name: 'check', size: 12 }), t('pilot.gate.merge')),
               h('button', {
                 type: 'button', className: 'rb-btn', disabled: busy || reason.trim() === '',
+                'data-pilot-review-changes': pilot.id,
                 onClick: () => decide('changes', { text: reason.trim() }),
-              }, t('pilot.gate.changes'))),
+              }, t('pilot.gate.changes')))
+          : h('div', { className: 'rb-pilot-confirm' },
+              h('p', { className: 'rb-caption' }, t('pilot.gate.confirmTitle')),
+              stale
+                ? h('p', { className: 'rb-notice rb-notice-error', role: 'alert', 'data-pilot-stale': pilot.id }, t('pilot.gate.stale'))
+                : h('p', null, t('pilot.gate.confirm', {
+                    branch: pending.branch, base: String(project?.baseBranch ?? 'main'), worktree: pending.worktree,
+                    count: Array.isArray(pilot.taskIds) ? pilot.taskIds.length : 0,
+                  })),
+              h('div', { className: 'rb-row rb-wrap' },
+                h('button', {
+                  type: 'button', className: 'rb-btn rb-btn-primary', 'data-pilot-merge': pilot.id,
+                  disabled: busy || stale, onClick: merge,
+                }, busy ? t('pilot.gate.merging') : t('pilot.gate.merge')),
+                h('button', { type: 'button', className: 'rb-btn', onClick: () => setPending(null) }, t('pilot.gate.mergeCancel')))),
         h('label', { className: 'rb-pilot-field' },
           h('span', { className: 'rb-caption' }, t('pilot.gate.changesPlaceholder')),
           h('textarea', { className: 'rb-pilot-textarea', rows: 2, value: reason, onChange: event => setReason(String(event?.target?.value ?? '')) })))

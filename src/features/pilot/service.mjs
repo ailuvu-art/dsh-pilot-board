@@ -1,8 +1,7 @@
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { promisify } from 'node:util'
 
 import { RoadmapError, fail as coreFail } from '../../core/errors.mjs'
+import { branchHead, resolveGitCommit } from './git-commit.mjs'
 import { memoryPilotsTable } from '../../core/store.mjs'
 import { fail } from './errors.mjs'
 import {
@@ -24,6 +23,7 @@ import {
   applySubmitPlan,
   applySubmitSpec,
   applyTaskDone,
+  checkMilestoneStartable,
   isPilotActive,
   pilotConfirmationToken,
 } from './model.mjs'
@@ -31,41 +31,7 @@ import { blindQaPrompt, gateResumeMessage, pilotPhaseInstructions } from './prom
 import { pilotRowParser } from './schema.mjs'
 import { createPilotSkills } from './skills-service.mjs'
 
-const execFileAsync = promisify(execFile)
 const messageOf = error => String(error?.message ?? error)
-
-async function resolveGitCommit(gitDir, commit, timeoutMs = 5000) {
-  if (typeof commit !== 'string' || !/^[0-9a-fA-F]{7,64}$/.test(commit.trim())) {
-    throw fail('pilot-gate-unmet', 'commit must be a 7–64 character hex SHA.')
-  }
-  const normalized = commit.trim().toLowerCase()
-  try {
-    const { stdout } = await execFileAsync('git', ['--git-dir', gitDir, 'rev-parse', `--disambiguate=${normalized}`], {
-      timeout: timeoutMs,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
-    })
-    const names = stdout.split('\n').map(line => line.trim()).filter(line => /^[0-9a-f]{40,64}$/.test(line))
-    if (names.length === 0 || names.length > 16) throw fail('pilot-gate-unmet', `Commit ${commit} is not in this repository.`)
-    const checks = await Promise.all(names.map(async (sha) => {
-      try {
-        const res = await execFileAsync('git', ['--git-dir', gitDir, 'cat-file', '-t', sha], {
-          timeout: timeoutMs,
-          env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
-        })
-        return res.stdout.trim() === 'commit' ? sha : null
-      } catch {
-        return null
-      }
-    }))
-    const commits = checks.filter(Boolean)
-    if (commits.length !== 1) throw fail('pilot-gate-unmet', `Commit ${commit} does not unambiguously name one commit.`)
-    return commits[0]
-  } catch (error) {
-    if (error instanceof RoadmapError) throw error
-    if (error?.code === 1 || error?.code === 128) throw fail('pilot-gate-unmet', `Commit ${commit} is not in this repository.`)
-    throw error
-  }
-}
 
 /**
  * @param {import('../../core/service.mjs').Kernel} kernel
@@ -257,8 +223,16 @@ export function extendService(kernel, deps = {}) {
     kernel.requireRecord(projectId)
     return kernel.serialize(projectId, async () => {
       const rows = await readProjectRows(projectId)
-      if (rows.some(row => row.milestoneId === milestoneId && isPilotActive(row))) {
-        throw coreFail('milestone-piloted', `${milestoneId} already has an active pilot.`)
+      // Starting reserves the milestone against the ledger as it is *now*: the
+      // starter checked before async provisioning, and a claim landing meanwhile
+      // would otherwise survive the guard and reach a merge its tasks cannot
+      // satisfy (M14 review fix).
+      const record = kernel.requireRecord(projectId)
+      const fresh = kernel.viewOf(record, await kernel.readRoadmap(record))
+      const startable = checkMilestoneStartable(fresh, milestoneId, rows)
+      const freshTaskIds = startable.openTasks.map(task => task.id)
+      for (const id of freshTaskIds) {
+        if (!taskIds.includes(id)) throw fail('pilot-not-startable', `${id} became startable after the pilot was provisioned; start it again.`)
       }
       const at = kernel.now()
       const row = {
@@ -266,7 +240,7 @@ export function extendService(kernel, deps = {}) {
         projectId,
         milestoneId,
         milestoneTitle,
-        taskIds: [...taskIds],
+        taskIds: freshTaskIds,
         sessionId,
         goalId,
         branch,
@@ -453,8 +427,13 @@ export function extendService(kernel, deps = {}) {
 
   async function pilotRecordQa({ sessionId, cwd, commit, verdict, summary }) {
     const projectId = await kernel.projectForCwd(cwd)
-    await resolveOwnedPilot(projectId, sessionId)
+    const owned = await resolveOwnedPilot(projectId, sessionId)
     const fullCommit = await resolveCommitInProject(projectId, commit)
+    // The blind QA tests what the pilot will merge: the branch tip. A verdict on
+    // any other commit would authorise a merge nobody tested (M14 review fix).
+    const head = await branchHead(kernel.requireRecord(projectId).commonDir, owned.branch, gitTimeoutMs)
+    if (head === null) throw fail('pilot-gate-unmet', `Pilot branch ${owned.branch} is missing; QA needs the branch under review.`)
+    if (head !== fullCommit) throw fail('pilot-gate-unmet', `QA must test the pilot branch head ${head.slice(0, 7)}, not ${String(commit).slice(0, 7)}.`)
     return agentStep({ sessionId, cwd }, (row, pid) => {
       const listed = pilotPorts.listQaReports?.(pid) ?? pilotPorts.qaReportsOf?.(pid) ?? { reports: [] }
       const reports = Array.isArray(listed) ? listed : (listed.reports ?? [])

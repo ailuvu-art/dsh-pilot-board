@@ -180,6 +180,9 @@ test('pilot_* tools enforce ownership, claim guard, state gates, blind QA prompt
   await writeFile(join(repo.cwd, 'm1.txt'), 'implemented M1.1 and M1.2\n')
   repo.git('add', 'm1.txt')
   const headSha = repo.commit('Implement M1 tasks')
+  // Blind QA is recorded against the pilot branch head, so the branch must
+  // exist and point at the reviewed commit.
+  execFileSync('git', ['-C', repo.cwd, 'branch', '-f', 'pilot/m1-piloted-milestone', headSha], { stdio: 'pipe' })
 
   assert.match(await call('pilot_task_done', { task_id: 'M1.1', note: 'Storage done', commit: headSha.slice(0, 7) }, 'sess-pilot'), /M1\.1/)
   assert.match(await call('pilot_finish_implementation', { summary: 'Still missing M1.2' }, 'sess-pilot'), /^Error pilot-gate-unmet:/)

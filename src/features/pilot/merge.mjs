@@ -1,7 +1,23 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
 import { fail as coreFail } from '../../core/errors.mjs'
 import { runMergePipeline } from '../../core/integrate.mjs'
 import * as gitModule from '../../core/git.mjs'
 import { expectPhase, pilotConfirmationToken } from './model.mjs'
+
+const execFileAsync = promisify(execFile)
+
+/** Whether `ancestor` is contained in `descendant` (both full shas). */
+async function isAncestor(dir, ancestor, descendant) {
+  try {
+    await execFileAsync('git', ['-C', dir, 'merge-base', '--is-ancestor', ancestor, descendant], { timeout: 5000 })
+    return true
+  } catch (error) {
+    if (error?.code === 1) return false
+    throw error
+  }
+}
 
 export function createPilotMerger({ service, config, git = gitModule, check, logger } = {}) {
   const running = new Map()
@@ -88,10 +104,16 @@ export function createPilotMerger({ service, config, git = gitModule, check, log
       const head = await git.branchHead(root, name, options)
       if (name === branch && !readPilotTip) {
         readPilotTip = true
-        // The exact reviewed tip, or a tip the base branch already contains:
-        // the latter is a retry finishing a merge whose rebase moved the tip.
-        if (reviewed && head !== null && head !== reviewed &&
-            !(await git.commitInBranch(root, head, project.baseBranch, options))) return null
+        // Only the exact reviewed tip, or a tip this pilot's own recorded failed
+        // merge already integrated. A generic "already in the base" test would
+        // accept a branch force-reset to any older base commit, and the merge
+        // would then mark every task done for work that was never integrated.
+        const recorded = pilot.lastMerge?.outcome === 'blocked' ? pilot.lastMerge.commit : null
+        const trusted = head !== null && (head === reviewed || (
+          typeof recorded === 'string' &&
+          await isAncestor(root, head, recorded) &&
+          await git.commitInBranch(root, recorded, project.baseBranch, options)))
+        if (reviewed && !trusted) return null
       }
       return head
     } }

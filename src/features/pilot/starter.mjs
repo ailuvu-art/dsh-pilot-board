@@ -71,6 +71,18 @@ export function createPilotStarter({ service, git, sessions, goals, gitOptions =
       const pilotId = row.id
       let action = 'unchanged'
       try {
+        // A crash between the pilot moving to `merging` and its outcome being
+        // recorded would otherwise leave the pilot stuck forever: put it back
+        // into implementation so a fresh review and consent are required.
+        if (row.phase === 'merging') {
+          await service.pilotRecordMergeOutcome({
+            pilotId,
+            outcome: 'blocked',
+            text: 'The board restarted during the merge. The branch and worktree were kept; review it again and the merge can be retried.',
+          })
+          results.push({ pilotId, action: 'recovered-merge' })
+          continue
+        }
         const goal = await goals.get(row.sessionId)
         if (!goal || (row.goalId != null && goal.id !== row.goalId)) action = 'missing'
         else if (HUMAN_WAIT_PHASES.has(row.phase)) {

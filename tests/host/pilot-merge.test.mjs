@@ -89,7 +89,8 @@ test('a failed task completion keeps the branch and worktree, then a retry finis
 
   // The agent re-runs review and QA, then the human approves again: the retry
   // finds the merge already in the base, completes the tasks and cleans up.
-  const reapprove = { ...merged, phase: 'awaiting_review', resumePhase: null, blockerReason: null, lastMerge: null }
+  // The recorded blocked merge is the provenance the retry relies on.
+  const reapprove = { ...merged, phase: 'awaiting_review', resumePhase: null, blockerReason: null }
   await f.pilots.put(reapprove)
   f.calls.length = 0
   await f.merger.begin({ pilotId: f.pilot.id, confirmation: pilotConfirmationToken(f.project, reapprove) })
@@ -127,3 +128,22 @@ for (const scenario of ['merged', 'conflict', 'check-failed']) {
     }
   })
 }
+
+test('a branch force-reset to an older base commit cannot pass as the reviewed work', async t => {
+  const f = await fixture(t, 'merged')
+  // Simulate a reset of the pilot branch to a commit that the base already
+  // contains but that nobody reviewed, after the consent was given.
+  const older = f.git('rev-parse', 'HEAD~1')
+  // The branch is checked out in the pilot worktree, so reset it there.
+  execFileSync('git', ['-C', f.worktree, 'reset', '--hard', older], { stdio: 'pipe' })
+  const started = await f.merger.begin({ pilotId: f.pilot.id, confirmation: f.confirmation })
+  assert.deepEqual(started, { started: true })
+  await f.merger.settledAll()
+  const pilot = await f.service.pilotGetById(f.pilot.id)
+  assert.equal(pilot.phase, 'implementing')
+  assert.equal(pilot.lastMerge?.outcome, 'blocked')
+  assert.match(pilot.lastMerge?.text, /missing or no longer points at the reviewed commit/)
+  // Nothing was completed and the branch the human did not approve is intact.
+  assert.deepEqual((await f.service.readView(f.projectId)).milestones[0].progress, { done: 0, total: 2 })
+  assert.notEqual(f.git('branch', '--list', f.branch), '')
+})

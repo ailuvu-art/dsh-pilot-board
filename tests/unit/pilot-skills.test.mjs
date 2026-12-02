@@ -105,3 +105,19 @@ test('a project install commits the skills on the pilot branch and is idempotent
   assert.deepEqual(second, { commit: null, installed: [] })
   assert.equal(git('rev-parse', 'HEAD'), head)
 })
+
+test('a failure part-way through an install rolls back the skills it already moved', async t => {
+  const target = await tempDir(t, 'pilot-target-')
+  await mkdir(join(target, 'writing-plans'), { recursive: true })
+  await writeFile(join(target, 'writing-plans', 'SKILL.md'), '# existing\n')
+  // `writing-plans` now exists, so only `brainstorming` is copied; make its
+  // destination appear while the copy is running, which the installer must
+  // detect and skip rather than replace.
+  const race = await installSuperpowersToDir({
+    targetSkillsDir: target,
+    missingOnly: ['brainstorming', 'writing-plans'],
+    cloneRepo: fakeClone(['brainstorming', 'writing-plans']),
+  })
+  assert.deepEqual(race, { installed: ['brainstorming'], skipped: ['writing-plans'] })
+  assert.equal(await readFile(join(target, 'writing-plans', 'SKILL.md'), 'utf8'), '# existing\n')
+})

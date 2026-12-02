@@ -7,7 +7,7 @@ import { join } from 'node:path'
 
 import { resolveConfig } from '../../src/core/config.mjs'
 import * as gitModule from '../../src/core/git.mjs'
-import { memoryTable } from '../../src/core/store.mjs'
+import { memoryPilotsTable, memoryTable } from '../../src/core/store.mjs'
 import { createRoadmapService } from '../../src/service.mjs'
 import { fail } from '../../src/features/pilot/errors.mjs'
 
@@ -42,14 +42,15 @@ async function fixture(t, options = {}) {
     resume: record('resume', () => { goal.phase = 'active'; goal.activation = 'armed' }),
   }
   const table = memoryTable()
-  const service = createRoadmapService({ table, config: resolveConfig({}), git: gitModule, pilotPorts: { sessions, goals } })
+  const pilots = memoryPilotsTable()
+  const service = createRoadmapService({ table, pilots, config: resolveConfig({}), git: gitModule, pilotPorts: { sessions, goals } })
   const { view } = await service.status({ sessionId: 'observer', cwd })
   const { projectId } = view.project
   const startService = { ...service }
   for (const name of ['readView', 'pilotList', 'pilotCreateRow', 'pilotAttachGoal']) startService[name] = record(name, service[name])
   const git = { ...gitModule, addWorktree: record('addWorktree', gitModule.addWorktree) }
   const starter = createPilotStarter({ service: startService, git, sessions, goals, rosterText: async () => 'Project roster', installProjectSkills: options.installProjectSkills })
-  return { cwd, calls, live, service, starter, projectId, gitRun, table, options, goal: () => goal,
+  return { cwd, calls, live, service, starter, projectId, gitRun, table, pilots, options, goal: () => goal,
     start: () => starter.start({ projectId, milestoneId: 'M1' }), names: () => calls.map(([name]) => name) }
 }
 
@@ -171,4 +172,29 @@ test('an undeliverable gate message is recorded on the pilot timeline, not dropp
   const last = stored.history.at(-1)
   assert.equal(last.actor, 'system')
   assert.match(last.text, /^Undelivered: delivery refused \(delivery-refused\)$/)
+})
+
+test('a pilot left merging by a crash is recovered into implementation, not left stuck', async t => {
+  const f = await fixture(t)
+  const { pilotId, sessionId, worktree: cwd } = await f.start()
+  await f.service.pilotAsk({ sessionId, cwd, question: 'Scope?' })
+  await f.service.pilotAnswer({ pilotId, text: 'M1 only' })
+  await f.service.pilotSubmitSpec({ sessionId, cwd, spec: 'Spec' })
+  await f.service.pilotSubmitPlan({ sessionId, cwd, plan: 'Plan' })
+  await f.service.pilotDecide({ pilotId, gate: 'plan', revision: 1, decision: 'approve' })
+  await f.service.pilotTaskDone({ sessionId, cwd, taskId: 'M1.1', note: 'one' })
+  await f.service.pilotTaskDone({ sessionId, cwd, taskId: 'M1.2', note: 'two' })
+  await f.service.pilotFinishImplementation({ sessionId, cwd, summary: 'done' })
+  const head = execFileSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  await f.service.pilotRecordReview({ sessionId, cwd, commit: head, verdict: 'clean', summary: 'clean' })
+  // Simulate the crash: the row sits in `merging` with no outcome recorded.
+  const stored = await f.service.pilotGetById(pilotId)
+  await f.pilots.put({ ...stored, phase: 'merging' })
+
+  const results = await f.starter.reconcile()
+  assert.deepEqual(results, [{ pilotId, action: 'recovered-merge' }])
+  const after = await f.service.pilotGetById(pilotId)
+  assert.equal(after.phase, 'implementing')
+  assert.equal(after.lastMerge.outcome, 'blocked')
+  assert.match(after.lastMerge.text, /restarted during the merge/)
 })

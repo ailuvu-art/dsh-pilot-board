@@ -32,8 +32,22 @@ export function pilotBranchName(milestoneId, title) {
   return `pilot/${milestoneId.toLowerCase()}${slug ? `-${slug}` : ''}`
 }
 
+/**
+ * Consent for one exact final review: the project's merge settings, the pilot's
+ * identity and branch, and the review cycle that produced it. The cycle facts
+ * matter — a re-review at the same commit (another blind-QA run, another
+ * decision, a failed merge attempt) must need a fresh confirmation, or an old
+ * token would silently authorise a merge nobody looked at (M14 review fix).
+ */
 export function pilotConfirmationToken(record, pilot) {
-  const facts = [record.projectId, record.commonDir, record.baseBranch, record.verifyCommand ?? '', pilot.id, pilot.phase, pilot.branch, pilot.worktree, pilot.qaRuns.at(-1)?.commit ?? null]
+  const latestQa = pilot.qaRuns.at(-1) ?? null
+  const facts = [
+    record.projectId, record.commonDir, record.baseBranch, record.verifyCommand ?? '',
+    pilot.id, pilot.phase, pilot.branch, pilot.worktree,
+    pilot.reviews.length, pilot.decisions.length, pilot.qaRuns.length,
+    latestQa?.commit ?? null, latestQa?.verdict ?? null, latestQa?.at ?? null,
+    pilot.lastMerge?.at ?? null,
+  ]
   return createHash('sha256').update(JSON.stringify(facts)).digest('hex')
 }
 
@@ -122,16 +136,19 @@ export function applyRecordQa(row, { commit, verdict, summary, reports = [] }, a
   expectPhase(row, ['qa'], 'recording QA')
   if (!['approve', 'reject'].includes(verdict)) throw fail('pilot-gate-unmet', 'Choose approve or reject.')
   if (row.reviews.at(-1)?.commit !== commit) throw fail('pilot-gate-unmet', 'QA must test the reviewed commit.')
+  // An outcome belongs to a blind-QA run this pilot actually started, so a
+  // verdict can never be recorded for a commit nobody was sent to test.
+  const pending = row.qaRuns.at(-1)
+  if (!pending || pending.commit !== commit || pending.verdict !== 'pending') {
+    throw fail('pilot-gate-unmet', `Start blind QA on ${commit} before recording its outcome.`)
+  }
   const onCommit = row.taskIds.map(id => reports.find(report =>
     report.taskId === id && report.latest === true && report.commit === commit
     && (!row.sessionId || !report.author || report.author !== row.sessionId)))
   const missing = row.taskIds.filter((_, index) => onCommit[index]?.verdict !== 'pass')
   if (verdict === 'approve' && missing.length) throw fail('pilot-gate-unmet', `Missing passing QA on ${commit}: ${missing.join(', ')}.`)
-  const pending = row.qaRuns.at(-1)
-  const replacePending = pending?.commit === commit && pending.verdict === 'pending'
-  const run = { commit, verdict, summary: required(summary, 'QA summary'), subagentSessionId: replacePending ? pending.subagentSessionId : null, reportIds: onCommit.filter(Boolean).map(report => report.id), at }
-  const prior = replacePending ? row.qaRuns.slice(0, -1) : row.qaRuns
-  return change(row, verdict === 'approve' ? 'awaiting_review' : 'implementing', 'agent', summary, at, { qaRuns: [...prior, run] })
+  const run = { commit, verdict, summary: required(summary, 'QA summary'), subagentSessionId: pending.subagentSessionId, reportIds: onCommit.filter(Boolean).map(report => report.id), at }
+  return change(row, verdict === 'approve' ? 'awaiting_review' : 'implementing', 'agent', summary, at, { qaRuns: [...row.qaRuns.slice(0, -1), run] })
 }
 
 export function applyReviewDecision(row, input, at) {
