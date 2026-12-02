@@ -1,0 +1,112 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import * as m from '../../src/features/pilot/model.mjs'
+import { PILOT_PHASES } from '../../src/features/pilot/schema.mjs'
+
+test('pilot runs all gates without skipping implementation or QA', () => {
+  let row = {
+    id: 'p1', projectId: 'proj-1', milestoneId: 'M1', branch: 'pilot/m1', worktree: '/wt',
+    phase: 'spec', resumePhase: null, blockerReason: null, draftSpec: null, pendingQuestion: null,
+    history: [], taskIds: ['M1.1', 'M1.2'], taskProgress: {}, revisions: [], reviews: [], qaRuns: [], decisions: [],
+  }
+  const step = (fn, input, phase) => {
+    row = fn(row, input, 123)
+    assert.equal(row.phase, phase)
+    assert.equal(row.history.at(-1).phase, phase)
+  }
+  step(m.applyAsk, { question: 'Which scope?' }, 'asking')
+  step(m.applyAnswer, { text: 'Only M1' }, 'spec')
+  step(m.applySubmitSpec, { spec: 'Spec' }, 'planning')
+  step(m.applySubmitPlan, { plan: 'Plan' }, 'awaiting_approval')
+  assert.throws(() => m.applyPlanDecision(row, { revision: 2, decision: 'approve' }), { code: 'pilot-stale-revision' })
+  assert.throws(() => m.applyPlanDecision(row, { revision: 1, decision: 'changes', text: '  ' }), { code: 'pilot-gate-unmet' })
+  step(m.applyPlanDecision, { revision: 1, decision: 'changes', text: 'Revise' }, 'planning')
+  step(m.applySubmitPlan, { plan: 'Updated' }, 'awaiting_approval')
+  step(m.applyPlanDecision, { revision: 2, decision: 'approve' }, 'implementing')
+  assert.throws(() => m.applyFinishImplementation(row, { summary: 'Ready' }), { code: 'pilot-gate-unmet' })
+  step(m.applyTaskDone, { taskId: 'M1.1', note: 'Done' }, 'implementing')
+  assert.throws(() => m.applyFinishImplementation(row, { summary: 'Ready' }), { code: 'pilot-gate-unmet' })
+  step(m.applyTaskDone, { taskId: 'M1.2', note: 'Done 2' }, 'implementing')
+  step(m.applyFinishImplementation, { summary: 'Ready' }, 'local_review')
+  step(m.applyRecordReview, { commit: 'abc', verdict: 'changes', summary: 'Fix' }, 'implementing')
+  step(m.applyFinishImplementation, { summary: 'Ready' }, 'local_review')
+  step(m.applyRecordReview, { commit: 'abc', verdict: 'clean', summary: 'Clean' }, 'qa')
+  step(m.applyPause, {}, 'paused')
+  step(m.applyResume, {}, 'qa')
+  step(m.applyBlock, { reason: 'Flaky env' }, 'blocked')
+  assert.equal(row.resumePhase, 'qa')
+  assert.equal(row.blockerReason, 'Flaky env')
+  step(m.applyResume, {}, 'qa')
+  assert.equal(row.resumePhase, null)
+  assert.equal(row.blockerReason, null)
+  step(m.applyStartBlindQa, { commit: 'abc', subagentSessionId: 'sub-1' }, 'qa')
+  step(m.applyRecordQa, { commit: 'abc', verdict: 'reject', summary: 'M1.2 failed', reports: [] }, 'implementing')
+  assert.equal(row.qaRuns.at(-1).subagentSessionId, 'sub-1')
+  assert.equal(row.qaRuns.at(-1).verdict, 'reject')
+  step(m.applyFinishImplementation, { summary: 'Fixed M1.2' }, 'local_review')
+  step(m.applyRecordReview, { commit: 'def', verdict: 'clean', summary: 'Clean 2' }, 'qa')
+  assert.throws(() => m.applyRecordQa(row, { commit: 'def', verdict: 'approve', summary: 'Passed', reports: [] }), { code: 'pilot-gate-unmet' })
+  const reports = [
+    { id: 'qa-1', taskId: 'M1.1', commit: 'def', verdict: 'pass', latest: true },
+    { id: 'qa-2', taskId: 'M1.2', commit: 'def', verdict: 'pass', latest: true },
+  ]
+  step(m.applyRecordQa, { commit: 'def', verdict: 'approve', summary: 'Passed', reports }, 'awaiting_review')
+  step(m.applyReviewDecision, { decision: 'changes', text: 'Polish copy' }, 'implementing')
+  step(m.applyFinishImplementation, { summary: 'Polished' }, 'local_review')
+  step(m.applyRecordReview, { commit: 'ghi', verdict: 'clean', summary: 'Clean 3' }, 'qa')
+  step(m.applyRecordQa, {
+    commit: 'ghi', verdict: 'approve', summary: 'Passed 2',
+    reports: [
+      { id: 'qa-3', taskId: 'M1.1', commit: 'ghi', verdict: 'pass', latest: true },
+      { id: 'qa-4', taskId: 'M1.2', commit: 'ghi', verdict: 'pass', latest: true },
+    ],
+  }, 'awaiting_review')
+  const token = m.pilotConfirmationToken({ projectId: 'proj-1', commonDir: '/repo/.git', baseBranch: 'main', verifyCommand: 'npm test' }, row)
+  assert.match(token, /^[0-9a-f]{64}$/)
+  step(m.applyReviewDecision, { decision: 'approve' }, 'merging')
+  step(m.applyMergeOutcome, { outcome: 'conflict', text: 'Conflict on file.js', detail: 'CONFLICT' }, 'implementing')
+  step(m.applyFinishImplementation, { summary: 'Rebased' }, 'local_review')
+  step(m.applyRecordReview, { commit: 'jkl', verdict: 'clean', summary: 'Clean 4' }, 'qa')
+  step(m.applyRecordQa, {
+    commit: 'jkl', verdict: 'approve', summary: 'Passed 3',
+    reports: [
+      { id: 'qa-5', taskId: 'M1.1', commit: 'jkl', verdict: 'pass', latest: true },
+      { id: 'qa-6', taskId: 'M1.2', commit: 'jkl', verdict: 'pass', latest: true },
+    ],
+  }, 'awaiting_review')
+  step(m.applyReviewDecision, { decision: 'approve' }, 'merging')
+  step(m.applyMergeOutcome, { outcome: 'merged', text: 'Merged', commit: 'jkl' }, 'done')
+  assert.throws(() => m.applyAbort(row, {}), { code: 'pilot-wrong-phase' })
+})
+
+test('only unclaimed milestones with completed outside dependencies can start', () => {
+  const task = { id: 'M1.1', status: 'todo', depends: ['M1.2', 'M2.1'] }
+  const milestone = { id: 'M1', tasks: [task, { id: 'M1.2', status: 'todo' }] }
+  const dependency = { id: 'M2.1', status: 'done' }
+  const view = { milestones: [milestone, { id: 'M2', tasks: [dependency] }] }
+  assert.equal(m.checkMilestoneStartable(view, 'M1', []).openTasks.length, 2)
+  assert.throws(() => m.checkMilestoneStartable(view, 'M1', [{ milestoneId: 'M1', phase: 'spec' }]), { code: 'milestone-piloted' })
+  for (const [target, key, value] of [[dependency, 'status', 'todo'], [task, 'claim', {}], [milestone, 'dropped', true], [milestone, 'tasks', [{ status: 'done' }]]]) {
+    const old = target[key]
+    target[key] = value
+    assert.throws(() => m.checkMilestoneStartable(view, 'M1', []), { code: 'pilot-not-startable' })
+    target[key] = old
+  }
+  assert.equal(m.pilotBranchName('M14', 'Milestone pilot!'), 'pilot/m14-milestone-pilot')
+})
+
+test('illegal transitions from every phase throw pilot-wrong-phase naming current phase and expected step', () => {
+  const base = {
+    phase: 'spec', resumePhase: 'spec', history: [], taskIds: ['M1.1'], taskProgress: { 'M1.1': { done: true } },
+    revisions: [{ number: 1, spec: 's', plan: 'p', summary: null, at: 1 }],
+    reviews: [{ commit: 'abc', verdict: 'clean', summary: 'ok', deferredMinors: [], at: 1 }],
+    qaRuns: [], decisions: [],
+  }
+  for (const phase of PILOT_PHASES) {
+    const row = { ...base, phase }
+    const wrong = phase === 'spec'
+      ? () => m.applyAnswer(row, { text: 'ans' }, 2)
+      : () => m.applySubmitSpec(row, { spec: 'spec' }, 2)
+    assert.throws(wrong, (err) => err.code === 'pilot-wrong-phase' && err.message.includes(phase) && err.message.includes('requires'))
+  }
+})

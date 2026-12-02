@@ -13,6 +13,7 @@ import * as delegate from './delegate/index.mjs'
 import * as integration from './integration/index.mjs'
 import * as master from './master/index.mjs'
 import * as milestoneFeedback from './milestone-feedback/index.mjs'
+import * as pilot from './pilot/index.mjs'
 import * as qaReports from './qa-reports/index.mjs'
 import * as roadmapStore from './roadmap-store/index.mjs'
 import * as start from './start/index.mjs'
@@ -25,6 +26,7 @@ export const FEATURES = Object.freeze([
   integration,
   master,
   milestoneFeedback,
+  pilot,
   qaReports,
   roadmapStore,
   start,

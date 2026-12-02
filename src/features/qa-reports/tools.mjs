@@ -48,6 +48,7 @@ export function tools({ service, run, output }) {
         required: ['commit', 'results'],
         properties: {
           commit: { type: 'string', description: 'Hex sha of the tested commit (git rev-parse HEAD); must exist in this repository.' },
+          task_id: { type: 'string', description: 'Optional task ID (such as "M1.1") when filing independent QA for an active milestone pilot.' },
           build: { type: 'string', description: 'Optional one-line build label, such as a package version or build ID.' },
           summary: { type: 'string', description: 'Optional overall summary of the QA run.' },
           results: {
@@ -88,7 +89,7 @@ export function tools({ service, run, output }) {
           const header = exec?.agent?.session?.header
           const parent = header?.origin === 'subagent' && typeof header.parentSession === 'string' ? header.parentSession : undefined
           const report = await service.reportQa({ ...caller, parent }, {
-            commit: args?.commit, build: args?.build, summary: args?.summary, results: args?.results,
+            commit: args?.commit, build: args?.build, summary: args?.summary, results: args?.results, taskId: args?.task_id,
           })
           return renderQaReport(report)
         }, true)

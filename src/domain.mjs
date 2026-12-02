@@ -1,10 +1,11 @@
 /** Storage domain specs (SPEC §9, P2.2), built lazily so tests never need DSH packages. */
 import { createRequire } from 'node:module'
-import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC, QA_BLOB_DOMAIN_SPEC, ROADMAPS_DOMAIN_SPEC } from './core/store.mjs'
+import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC, QA_BLOB_DOMAIN_SPEC, ROADMAPS_DOMAIN_SPEC, PILOTS_DOMAIN_SPEC } from './core/store.mjs'
 import { roadmapDocSchema } from './core/roadmap-doc.mjs'
 import { agentDirectoryDocSchema } from './features/agents/schema.mjs'
 import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './features/milestone-feedback/service.mjs'
 import { masterProposalSchema, masterSessionSchema } from './features/master/schema.mjs'
+import { pilotRowSchema } from './features/pilot/schema.mjs'
 import { qaBlobSchema, qaEvidenceSchema, qaReportSchema } from './features/qa-reports/schema.mjs'
 
 const require = createRequire(import.meta.url)
@@ -86,6 +87,7 @@ export function projectRecordSchema(z) {
     checkpoints: z.array(checkpoint).optional(),
     sequenceFloor: z.number().int().optional(),
     verifyCommand: z.string().optional(),
+    pilotConfig: z.object({ superpowers: z.boolean().optional(), superpowersInstall: z.enum(['project']).nullable().optional(), maxGoalRounds: z.number().int().positive().optional() }).optional(),
     // M12.2: where the roadmap lives and the settings version. Optional: undefined reads 'git' and 1.
     roadmapSource: z.enum(['git', 'db']).optional(),
     configVersion: z.number().int().positive().optional(),
@@ -359,5 +361,14 @@ export function roadmapStoreDomainSpec() {
     version: ROADMAPS_DOMAIN_SPEC.version,
     layout: 'per-record',
     tables: { roadmaps: storageDomain.domainTable(roadmapDocSchema(zodModule())) },
+  })
+}
+
+export function roadmapPilotsDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  return storageDomain.defineDomain({
+    ...PILOTS_DOMAIN_SPEC,
+    layout: 'per-record',
+    tables: { pilots: storageDomain.domainTable(pilotRowSchema(zodModule())) },
   })
 }

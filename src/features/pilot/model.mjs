@@ -1,0 +1,162 @@
+import { createHash } from 'node:crypto'
+import { fail as coreFail } from '../../core/errors.mjs'
+import { fail } from './errors.mjs'
+import { PILOT_PHASES } from './schema.mjs'
+
+export const TERMINAL_PHASES = new Set(['done', 'aborted'])
+export const ACTIVE_PILOT_PHASES = new Set(PILOT_PHASES.filter(phase => !TERMINAL_PHASES.has(phase)))
+export const HUMAN_WAIT_PHASES = new Set(['asking', 'awaiting_approval', 'awaiting_review', 'merging', 'paused', 'blocked'])
+export const isPilotActive = row => ACTIVE_PILOT_PHASES.has(row?.phase)
+
+export function checkMilestoneStartable(view, milestoneId, activePilots) {
+  const projectId = view.project?.projectId
+  if ([...activePilots].some(row => (!projectId || !row.projectId || row.projectId === projectId) && row.milestoneId === milestoneId && isPilotActive(row))) {
+    throw coreFail('milestone-piloted', `${milestoneId} already has an active pilot.`)
+  }
+  const milestone = view.milestones.find(item => item.id === milestoneId)
+  const openTasks = milestone?.tasks.filter(task => task.status !== 'done') ?? []
+  if (!milestone || milestone.dropped || !openTasks.length) throw fail('pilot-not-startable', `${milestoneId} needs an undropped milestone with open tasks.`)
+  const inside = new Set(milestone.tasks.map(task => task.id))
+  const statuses = new Map(view.milestones.flatMap(item => item.tasks.map(task => [task.id, task.status])))
+  for (const task of openTasks) {
+    if (task.claim || task.status !== 'todo') throw fail('pilot-not-startable', `${task.id} is already active.`)
+    for (const id of task.depends ?? []) {
+      if (!inside.has(id) && statuses.get(id) !== 'done') throw fail('pilot-not-startable', `Finish ${id} before piloting ${milestoneId}.`)
+    }
+  }
+  return { milestone, openTasks }
+}
+
+export function pilotBranchName(milestoneId, title) {
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-|-$/g, '')
+  return `pilot/${milestoneId.toLowerCase()}${slug ? `-${slug}` : ''}`
+}
+
+export function pilotConfirmationToken(record, pilot) {
+  const facts = [record.projectId, record.commonDir, record.baseBranch, record.verifyCommand ?? '', pilot.id, pilot.phase, pilot.branch, pilot.worktree, pilot.qaRuns.at(-1)?.commit ?? null]
+  return createHash('sha256').update(JSON.stringify(facts)).digest('hex')
+}
+
+export function expectPhase(row, phases, step) {
+  if (!phases.includes(row.phase)) throw fail('pilot-wrong-phase', `Pilot is in ${row.phase}; ${step} requires ${phases.join(' or ')}.`)
+}
+
+function change(row, phase, actor, text, at, patch = {}) {
+  return { ...row, ...patch, phase, updatedAt: at, history: [...row.history, { phase, actor, text, at }] }
+}
+
+function required(value, label) {
+  if (typeof value !== 'string' || !value.trim()) throw fail('pilot-gate-unmet', `${label} is required.`)
+  return value
+}
+
+export function applyAsk(row, { id, question }, at) {
+  expectPhase(row, ['spec'], 'asking a question')
+  return change(row, 'asking', 'agent', required(question, 'Question'), at, { pendingQuestion: { id: id ?? `question-${row.history.length}`, question, askedAt: at, answer: null, answeredAt: null } })
+}
+
+export function applyAnswer(row, { text }, at) {
+  expectPhase(row, ['asking'], 'answering the question')
+  return change(row, 'spec', 'human', required(text, 'Answer'), at, { pendingQuestion: { ...row.pendingQuestion, answer: text, answeredAt: at } })
+}
+
+export function applySubmitSpec(row, { spec }, at) {
+  expectPhase(row, ['spec'], 'submitting the spec')
+  return change(row, 'planning', 'agent', 'Spec drafted', at, { draftSpec: required(spec, 'Spec') })
+}
+
+export function applySubmitPlan(row, { spec = row.draftSpec, plan, summary = null }, at) {
+  expectPhase(row, ['planning'], 'submitting the plan')
+  const number = (row.revisions.at(-1)?.number ?? 0) + 1
+  const revision = { number, spec: required(spec, 'Spec'), plan: required(plan, 'Plan'), summary, at }
+  return change(row, 'awaiting_approval', 'agent', `Submitted revision ${number}`, at, { draftSpec: spec, revisions: [...row.revisions, revision] })
+}
+
+function decide(row, gate, { revision = null, decision, text = null }, at, approved, changes) {
+  if (!['approve', 'changes'].includes(decision)) throw fail('pilot-gate-unmet', 'Choose approve or changes.')
+  if (decision === 'changes') required(text, 'Requested changes')
+  return change(row, decision === 'approve' ? approved : changes, 'human', text ?? `Approved ${gate}`, at, {
+    decisions: [...row.decisions, { gate, revision, decision, text, at }],
+  })
+}
+
+export function applyPlanDecision(row, input, at) {
+  expectPhase(row, ['awaiting_approval'], 'deciding on the plan')
+  if (input.revision !== row.revisions.at(-1)?.number) throw fail('pilot-stale-revision', 'Decide on the latest revision.')
+  return decide(row, 'plan', input, at, 'implementing', 'planning')
+}
+
+export function applyTaskDone(row, { taskId, note, commit = null }, at) {
+  expectPhase(row, ['implementing'], 'marking a task done')
+  if (!row.taskIds.includes(taskId)) throw fail('pilot-gate-unmet', `${taskId} is not in this pilot.`)
+  return change(row, 'implementing', 'agent', `${taskId}: ${required(note, 'Task note')}`, at, {
+    taskProgress: { ...row.taskProgress, [taskId]: { done: true, note, commit, at } },
+  })
+}
+
+export function applyFinishImplementation(row, { summary }, at) {
+  expectPhase(row, ['implementing'], 'finishing implementation')
+  const missing = row.taskIds.filter(id => row.taskProgress[id]?.done !== true)
+  if (missing.length) throw fail('pilot-gate-unmet', `Mark these tasks done first: ${missing.join(', ')}.`)
+  return change(row, 'local_review', 'agent', required(summary, 'Implementation summary'), at)
+}
+
+export function applyRecordReview(row, { commit, verdict, summary, deferredMinors = [] }, at) {
+  expectPhase(row, ['local_review'], 'recording code review')
+  if (!['clean', 'changes'].includes(verdict)) throw fail('pilot-gate-unmet', 'Choose clean or changes.')
+  return change(row, verdict === 'clean' ? 'qa' : 'implementing', 'agent', required(summary, 'Review summary'), at, {
+    reviews: [...row.reviews, { commit: required(commit, 'Reviewed commit'), verdict, summary, deferredMinors, at }],
+  })
+}
+
+export function applyStartBlindQa(row, { commit, subagentSessionId = null }, at) {
+  expectPhase(row, ['qa'], 'starting blind QA')
+  if (row.reviews.at(-1)?.commit !== commit) throw fail('pilot-gate-unmet', 'Blind QA must test the reviewed commit.')
+  return change(row, 'qa', 'agent', 'Started blind QA', at, { qaRuns: [...row.qaRuns, { commit, subagentSessionId, verdict: 'pending', summary: null, reportIds: [], at }] })
+}
+
+export function applyRecordQa(row, { commit, verdict, summary, reports = [] }, at) {
+  expectPhase(row, ['qa'], 'recording QA')
+  if (!['approve', 'reject'].includes(verdict)) throw fail('pilot-gate-unmet', 'Choose approve or reject.')
+  if (row.reviews.at(-1)?.commit !== commit) throw fail('pilot-gate-unmet', 'QA must test the reviewed commit.')
+  const passed = row.taskIds.map(id => reports.find(report => report.taskId === id && report.latest === true && report.commit === commit && report.verdict === 'pass'))
+  const missing = row.taskIds.filter((_, index) => !passed[index])
+  if (verdict === 'approve' && missing.length) throw fail('pilot-gate-unmet', `Missing passing QA on ${commit}: ${missing.join(', ')}.`)
+  const pending = row.qaRuns.at(-1)
+  const replacePending = pending?.commit === commit && pending.verdict === 'pending'
+  const run = { commit, verdict, summary: required(summary, 'QA summary'), subagentSessionId: replacePending ? pending.subagentSessionId : null, reportIds: passed.filter(Boolean).map(report => report.id), at }
+  const prior = replacePending ? row.qaRuns.slice(0, -1) : row.qaRuns
+  return change(row, verdict === 'approve' ? 'awaiting_review' : 'implementing', 'agent', summary, at, { qaRuns: [...prior, run] })
+}
+
+export function applyReviewDecision(row, input, at) {
+  expectPhase(row, ['awaiting_review'], 'deciding on final review')
+  return decide(row, 'review', input, at, 'merging', 'implementing')
+}
+
+export function applyMergeOutcome(row, { outcome, text, commit = null, detail = null, verificationPending }, at) {
+  expectPhase(row, ['merging'], 'recording the merge outcome')
+  if (!['merged', 'conflict', 'check-failed', 'blocked'].includes(outcome)) throw fail('pilot-gate-unmet', 'Invalid merge outcome.')
+  const lastMerge = { outcome, text: required(text, 'Merge outcome'), commit, detail, at }
+  if (verificationPending !== undefined) lastMerge.verificationPending = verificationPending
+  return change(row, outcome === 'merged' ? 'done' : 'implementing', 'system', text, at, { lastMerge })
+}
+
+function suspend(row, phase, actor, text, at) {
+  expectPhase(row, [...ACTIVE_PILOT_PHASES].filter(value => value !== 'paused' && value !== 'blocked'), phase === 'paused' ? 'pausing' : 'blocking')
+  return change(row, phase, actor, text, at, { resumePhase: row.phase, blockerReason: phase === 'blocked' ? text : null })
+}
+
+export const applyPause = (row, _input, at) => suspend(row, 'paused', 'human', 'Pilot paused', at)
+export const applyBlock = (row, { reason }, at) => suspend(row, 'blocked', 'agent', required(reason, 'Block reason'), at)
+
+export function applyResume(row, _input, at) {
+  expectPhase(row, ['paused', 'blocked'], 'resuming')
+  if (!isPilotActive({ phase: row.resumePhase }) || ['blocked', 'paused'].includes(row.resumePhase)) throw fail('pilot-gate-unmet', 'Pilot has no valid phase to resume.')
+  return change(row, row.resumePhase, 'human', 'Pilot resumed', at, { resumePhase: null, blockerReason: null })
+}
+
+export function applyAbort(row, _input, at) {
+  expectPhase(row, [...ACTIVE_PILOT_PHASES], 'aborting')
+  return change(row, 'aborted', 'human', 'Pilot aborted', at, { resumePhase: null, blockerReason: null })
+}
