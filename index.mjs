@@ -2,6 +2,9 @@
 import { createRequire } from 'node:module'
 import { resolveConfig, DEFAULT_CONFIG } from './src/core/config.mjs'
 import { ROUTE_AUTH, createRequestGuard } from './src/core/admission.mjs'
+import { createGoalPort } from './src/features/pilot/goal-port.mjs'
+import { createPilotStarter } from './src/features/pilot/starter.mjs'
+import { createPilotMerger } from './src/features/pilot/merge.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -41,7 +44,7 @@ export async function apply(ctx, rawConfig = {}) {
 
 export function installHost(ctx, config, domainSpecs) {
   const log = (m) => ctx.logger?.warn?.(m)
-  const host = { config, service: null, feedback: null, integrator: null, agents: null, registry: null, api: null, ready: null, disposed: false }
+  const host = { config, service: null, feedback: null, integrator: null, pilotMerger: null, agents: null, registry: null, api: null, ready: null, disposed: false }
   /** @type {null | { close?: () => Promise<void> }} */
   let store = null
   let service = null
@@ -51,11 +54,12 @@ export function installHost(ctx, config, domainSpecs) {
     host.disposed = true
     await host.ready?.catch(() => {})
     // Stop merges that have not merged yet; let one past its merge record (M8.1).
-    if (host.integrator) {
-      host.integrator.stop()
+    const mergers = [host.integrator, host.pilotMerger].filter(Boolean)
+    if (mergers.length) {
+      for (const merger of mergers) merger.stop()
       let timer
       await Promise.race([
-        host.integrator.settledAll(),
+        Promise.allSettled(mergers.map(merger => merger.settledAll())),
         new Promise((resolve) => { timer = setTimeout(resolve, 30_000) }),
       ]).finally(() => clearTimeout(timer))
     }
@@ -76,6 +80,7 @@ export function installHost(ctx, config, domainSpecs) {
     const masterPorts = {}
     // Delegation ports (M7.3), filled in once the agent service and storage exist.
     const delegatePorts = {}
+    const pilotPorts = { goals: createGoalPort(ctx) }
     service = createRoadmapService({
       table: store.table,
       archives: store.archives,
@@ -91,6 +96,8 @@ export function installHost(ctx, config, domainSpecs) {
       reservationsOf: store.feedback === undefined ? undefined : projectId => store.feedback.list(projectId),
       parseRoadmapDoc: (await import('./src/domain.mjs')).roadmapDocParser(),
       delegate: delegatePorts,
+      pilots: store.pilots,
+      pilotPorts,
       sessionParent: (id) => {
         const header = ctx.get('sessions')?.get?.(id)?.header
         return header?.origin === 'subagent' && typeof header.parentSession === 'string' ? header.parentSession : undefined
@@ -102,6 +109,9 @@ export function installHost(ctx, config, domainSpecs) {
       logger: { info: m => ctx.logger?.info?.(m), warn: log },
     })
     host.service = service
+    await service.pilotHydrate().catch(error => log(`roadmap-board: could not load pilots: ${String(error?.message ?? error)}`))
+    const pilotMerger = createPilotMerger({ service, config, logger: { warn: log } })
+    host.pilotMerger = pilotMerger
     // Approve merges the task branch and cleans up (M8.1).
     const integrator = createIntegrator({ service, config, logger: { warn: log } })
     host.integrator = integrator
@@ -132,6 +142,8 @@ export function installHost(ctx, config, domainSpecs) {
     masterPorts.modelsPort = models
     delegatePorts.agents = agents
     delegatePorts.spawner = createSpawner(ctx)
+    pilotPorts.spawner = delegatePorts.spawner
+    pilotPorts.agents = agents
     const tracker = lifecycle.createTurnTracker()
     // In memory only: rebuilt from sessionQuery on the first view after a restart.
     const activity = createActivityTracker({
@@ -173,6 +185,7 @@ export function installHost(ctx, config, domainSpecs) {
       }
     })
 
+    let reconciledPilots = false
     whenAvailable(ctx, ['webServer', 'connection'], (scope) => {
       const webServer = scope.get('webServer')
       const connection = scope.get('connection')
@@ -182,6 +195,18 @@ export function installHost(ctx, config, domainSpecs) {
       const deliver = lifecycle.createFeedbackDelivery(ctx, log)
       const sessionsPort = lifecycle.createSessionsPort(ctx, { tracker, deliver, cwdOf: (id) => cwdOfSession(ctx, id) })
       masterPorts.sessions = sessionsPort
+      pilotPorts.sessions = sessionsPort
+      const pilotStarter = createPilotStarter({
+        service, git: gitModule, sessions: sessionsPort, goals: pilotPorts.goals,
+        gitOptions: { timeoutMs: config.gitTimeoutMs }, rosterText: async projectId => renderRoster(await agents.roster(projectId)),
+      })
+      if (!reconciledPilots && pilotPorts.goals.available()) {
+        reconciledPilots = true
+        const warnPilot = error => log(`roadmap-board: pilot reconciliation failed: ${String(error?.message ?? error)}`)
+        void pilotStarter.reconcile().then(entries => {
+          for (const entry of entries) if (entry.error) warnPilot(entry.error)
+        }, warnPilot)
+      }
       const starter = createStarter({
         service, git: gitModule, sessions: sessionsPort, gitOptions: { timeoutMs: config.gitTimeoutMs },
         rosterText: async projectId => renderRoster(await agents.roster(projectId)),
@@ -199,6 +224,8 @@ export function installHost(ctx, config, domainSpecs) {
         feedback,
         feedbackSessions,
         integrator,
+        pilotStarter,
+        pilotMerger,
         agents,
       })
       host.api = handler
@@ -254,7 +281,7 @@ export async function cwdOfSession(ctx, sessionId) {
  * and agents domains open on first use.
  */
 async function openTable(ctx, domainSpecs) {
-  const { memoryTable, memoryBlobTable, memoryRoadmapTable, fromDomain, feedbackTable, agentTables } = await import('./src/core/store.mjs')
+  const { memoryTable, memoryBlobTable, memoryRoadmapTable, memoryPilotsTable, fromDomain, feedbackTable, agentTables } = await import('./src/core/store.mjs')
   const facility = ctx.get('storageDomain')
   if (facility === undefined) {
     const table = memoryTable()
@@ -269,6 +296,7 @@ async function openTable(ctx, domainSpecs) {
       qaBlobs: memoryBlobTable(),
       agents: agentTables({ mappings: memoryTable(), delegations: memoryTable(), definitions: memoryTable() }),
       roadmaps: memoryRoadmapTable(memoryTable()),
+      pilots: memoryPilotsTable(),
     }
   }
   const specs = { ...await import('./src/domain.mjs'), ...domainSpecs }
@@ -287,6 +315,9 @@ async function openTable(ctx, domainSpecs) {
     open,
   }, {
     spec: specs.roadmapStoreDomainSpec,
+    open,
+  }, {
+    spec: specs.roadmapPilotsDomainSpec,
     open,
   })
 }

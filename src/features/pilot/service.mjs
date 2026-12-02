@@ -7,6 +7,7 @@ import { memoryPilotsTable } from '../../core/store.mjs'
 import { fail } from './errors.mjs'
 import {
   HUMAN_WAIT_PHASES,
+  TERMINAL_PHASES,
   applyAbort,
   applyAnswer,
   applyAsk,
@@ -24,6 +25,7 @@ import {
   applySubmitSpec,
   applyTaskDone,
   isPilotActive,
+  pilotConfirmationToken,
 } from './model.mjs'
 import { blindQaPrompt, gateResumeMessage, pilotPhaseInstructions } from './prompts.mjs'
 import { pilotRowParser } from './schema.mjs'
@@ -201,8 +203,8 @@ export function extendService(kernel, deps = {}) {
   }
 
   function pilotProject(projectId) {
-    const { commonDir, repoName, baseBranch, pilotConfig } = kernel.requireRecord(projectId)
-    return { commonDir, repoName, baseBranch, pilotConfig: { ...pilotConfig } }
+    const { commonDir, repoName, baseBranch, verifyCommand, pilotConfig } = kernel.requireRecord(projectId)
+    return { projectId, commonDir, repoName, baseBranch, verifyCommand, pilotConfig: { ...pilotConfig } }
   }
 
   async function pilotCreateRow({
@@ -266,22 +268,33 @@ export function extendService(kernel, deps = {}) {
     kernel.requireRecord(projectId)
     const rows = (await readProjectRows(projectId)).filter(row => row.milestoneId === milestoneId)
     const active = rows.find(isPilotActive)
-    if (active) return structuredClone(active)
+    if (active) return publicPilot(active)
     const latest = rows.sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null
     return latest ? structuredClone(latest) : null
+  }
+
+  async function publicPilot(row, includeGoal = true) {
+    const copy = structuredClone(row)
+    if (copy.phase === 'awaiting_review') copy.confirmation = pilotConfirmationToken(pilotProject(copy.projectId), copy)
+    if (includeGoal && isPilotActive(row)) {
+      copy.goalDisarmed = false
+      try {
+        const goal = await pilotPorts.goals?.get?.(row.sessionId)
+        copy.goalDisarmed = Boolean(goal && goal.id === row.goalId && goal.phase === 'active' && goal.activation === 'disarmed')
+      } catch { /* Goal availability must not prevent reading the pilot. */ }
+    }
+    return copy
   }
 
   async function pilotGetById(pilotId) {
     return structuredClone(await requirePilot(pilotId))
   }
 
-  async function pilotList({ projectId }) {
+  async function pilotList({ projectId, includeGoal = true }) {
     kernel.requireRecord(projectId)
     const rows = (await readProjectRows(projectId)).sort((a, b) => b.updatedAt - a.updatedAt)
-    return {
-      active: rows.filter(isPilotActive).map(row => structuredClone(row)),
-      pilots: rows.map(row => structuredClone(row)),
-    }
+    const listed = await Promise.all(rows.map(row => publicPilot(row, includeGoal)))
+    return { active: listed.filter(isPilotActive), pilots: listed }
   }
 
   async function pilotStatus({ sessionId, cwd }) {
@@ -427,11 +440,15 @@ export function extendService(kernel, deps = {}) {
     return saved
   }
 
-  async function pilotDecide({ pilotId, gate, revision = null, decision, text = null }) {
+  async function pilotDecide({ pilotId, gate, revision = null, decision, text = null, confirmation }) {
     if (!['plan', 'review'].includes(gate)) throw fail('pilot-gate-unmet', 'Gate must be plan or review.')
     const initial = await requirePilot(pilotId)
     const saved = await kernel.serialize(initial.projectId, async () => {
       const current = await requirePilot(pilotId)
+      if (gate === 'review' && decision === 'approve' && confirmation !== undefined &&
+          confirmation !== pilotConfirmationToken(pilotProject(current.projectId), current)) {
+        throw coreFail('integration-confirmation-required', 'The confirmation is missing or outdated. Open the final review again.')
+      }
       const next = gate === 'plan'
         ? applyPlanDecision(current, { revision, decision, text }, kernel.now())
         : applyReviewDecision(current, { revision, decision, text }, kernel.now())
@@ -463,10 +480,20 @@ export function extendService(kernel, deps = {}) {
     const initial = await requirePilot(pilotId)
     const saved = await kernel.serialize(initial.projectId, async () => {
       const current = await requirePilot(pilotId)
+      if (current.phase === 'merging') kernel.assertNotIntegrating(current.projectId)
       return saveRow(applyPause(current, {}, kernel.now()))
     })
     await pauseIfHumanWait(saved)
     return saved
+  }
+
+  async function pilotRearm({ pilotId }) {
+    const row = await requirePilot(pilotId)
+    if (TERMINAL_PHASES.has(row.phase) || HUMAN_WAIT_PHASES.has(row.phase)) {
+      throw fail('pilot-wrong-phase', `Pilot in ${row.phase} cannot re-arm its goal directly.`)
+    }
+    await resumeAndDeliver(row, gateResumeMessage('resume', {}))
+    return structuredClone(row)
   }
 
   async function pilotResume({ pilotId }) {
@@ -487,6 +514,7 @@ export function extendService(kernel, deps = {}) {
     const initial = await requirePilot(pilotId)
     const saved = await kernel.serialize(initial.projectId, async () => {
       const current = await requirePilot(pilotId)
+      if (current.phase === 'merging') kernel.assertNotIntegrating(current.projectId)
       return saveRow(applyAbort(current, {}, kernel.now()))
     })
     await pilotPorts.goals?.clear?.(saved.sessionId, saved.goalId)
@@ -515,6 +543,7 @@ export function extendService(kernel, deps = {}) {
     pilotRecordQa,
     pilotPause,
     pilotResume,
+    pilotRearm,
     pilotBlock,
     pilotAbort,
   }

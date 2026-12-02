@@ -31,6 +31,8 @@ export { BASE_PATH, BOARD_ACTOR, MAX_BODY_BYTES, PING_MS }
  *   feedbackSessions?: ReturnType<typeof import('./features/milestone-feedback/sessions.mjs').createFeedbackSessions> | null,
  *   agents?: ReturnType<typeof import('./features/agents/service.mjs').createAgentService> | null,
  *   integrator?: ReturnType<typeof import('./features/integration/service.mjs').createIntegrator> | null,
+ *   pilotStarter?: ReturnType<typeof import('./features/pilot/starter.mjs').createPilotStarter> | null,
+ *   pilotMerger?: ReturnType<typeof import('./features/pilot/merge.mjs').createPilotMerger> | null,
  * }} ApiDeps
  */
 

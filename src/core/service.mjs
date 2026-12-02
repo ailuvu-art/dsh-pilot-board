@@ -1094,7 +1094,7 @@ export function createRoadmapService({
     addClaimGuard, completeTasks, setIntegrating: (projectId, value) => api.setIntegrating(projectId, value),
   })
   // Shared with the feature services the composition root builds after this one (one write slot per project).
-  Object.assign(api, { serialize, readRoadmapDoc, writeRoadmapDoc, republishShown, bumpAgentsRevision })
+  Object.assign(api, { serialize, readRoadmapDoc, writeRoadmapDoc, republishShown, bumpAgentsRevision, completeTasks })
   /** @type {Array<() => Promise<void>>} */
   const closers = []
   for (const extend of extensions) {

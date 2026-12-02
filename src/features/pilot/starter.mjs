@@ -21,7 +21,7 @@ export function createPilotStarter({ service, git, sessions, goals, gitOptions =
       throw fail('pilot-goal-unavailable', 'Starting a pilot needs the DSH session controller and the goal service.')
     }
     const view = await service.readView(projectId)
-    const listed = await service.pilotList?.({ projectId })
+    const listed = await service.pilotList?.({ projectId, includeGoal: false })
     const { milestone, openTasks } = checkMilestoneStartable(view, milestoneId, listed?.active ?? listed ?? [])
     const { commonDir, repoName, baseBranch, pilotConfig = {} } = service.pilotProject(projectId)
     const target = git.worktreeTarget({ commonDir, repoName, taskId: milestoneId, title: milestone.title })
