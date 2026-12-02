@@ -49,19 +49,28 @@
       const [editorRequest, setEditorRequest] = useState(null)
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState(null)
-      const live = useRef({ mounted: true, chatId })
+      const live = useRef({ chatId })
       live.current.chatId = chatId
-      useEffect(() => {
-        live.current.mounted = true
-        return () => { live.current.mounted = false }
-      }, [])
+      // The in-flight read of this board: `{ projectId, cancelled }`.
+      const pending = useRef(null)
       const isBlank = blank !== null
       useEffect(() => {
-        if (!isBlank || ONBOARDING_CLAIMED.has(projectId) || onboardedBefore(projectId)) return
+        if (!isBlank) return undefined
+        // An effect re-run (React's development double run) resumes this board's own read.
+        const own = pending.current !== null && pending.current.projectId === projectId ? pending.current : null
+        if (own === null && (ONBOARDING_CLAIMED.has(projectId) || onboardedBefore(projectId))) return undefined
+        const attempt = own ?? { projectId, cancelled: false }
+        attempt.cancelled = false
+        // The board switched project, stopped being blank, or unmounted before the answer: this project was not shown.
+        const cancel = () => { attempt.cancelled = true }
+        if (own !== null) return cancel
+        pending.current = attempt
         // Claimed before the request: frames that land meanwhile see it.
         ONBOARDING_CLAIMED.add(projectId)
+        const settle = () => { if (pending.current === attempt) pending.current = null }
         masterRequests.info(projectId).then((info) => {
-          if (!live.current.mounted) {
+          settle()
+          if (attempt.cancelled) {
             ONBOARDING_CLAIMED.delete(projectId)
             return
           }
@@ -70,7 +79,11 @@
           rememberOnboarded(projectId)
           // Never take the seat from a chat the human opened meanwhile.
           if (live.current.chatId === null) openChat(MASTER_CHAT)
-        }, () => { ONBOARDING_CLAIMED.delete(projectId) })
+        }, () => {
+          settle()
+          ONBOARDING_CLAIMED.delete(projectId)
+        })
+        return cancel
       }, [isBlank, projectId])
       const missing = blank?.missing === true
       const errors = missing ? view.errors.filter(item => item?.code !== 'roadmap-missing') : view?.errors

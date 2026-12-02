@@ -154,6 +154,7 @@
         return () => { cancelled = true }
       }, [projectId, db, project.roadmapVersion])
       // Opened by a quick action (the blank board's Add a milestone): start in that form.
+      // Mount-only on purpose: the dialog remounts this panel on every open.
       useEffect(() => {
         if (db && initialForm !== null) openForm(initialForm)
       }, [])

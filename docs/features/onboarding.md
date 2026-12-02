@@ -105,7 +105,9 @@ per browser and project (`localStorage` key
 `dsh-roadmap-board.onboarding.master.<projectId>`) and once per page (a
 claim taken before the request), so closing the pane, later SSE frames, a
 second board of the same project and a reload never open it again. A failed
-read or a board unmounted before the answer releases the page claim.
+read, a project switch or a board unmounted before the answer releases the page
+claim and opens nothing. The compact session tab counts too: whichever board
+shows the blank project first opens the Master there.
 
 ## HTTP routes
 

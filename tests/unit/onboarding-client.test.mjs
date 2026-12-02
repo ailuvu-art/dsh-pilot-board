@@ -303,6 +303,37 @@ test('a failed Master read or an unmount before the answer releases the claim', 
   assert.equal(storage.size, 0)
 })
 
+test('switching project before the answer opens nothing, remembers nothing and releases the claim', async () => {
+  reset()
+  reply('GET /projects/p/master', NO_MASTER)
+  reply('GET /projects/q/master', { ...NO_MASTER, sessionId: 'mq', state: 'ready' })
+  const { opened, props, render } = onboardingHarness()
+  render()
+  props.projectId = 'q'
+  props.view = blankDb({ project: project({ projectId: 'q' }) })
+  render()
+  await settle()
+  assert.deepEqual(opened, [], 'no Master pane on q for p\'s answer')
+  assert.equal(storage.has(`${onb.key}.p`), false, 'p was never shown, so it is not remembered')
+  assert.equal(onb.claimed.has('p'), false)
+})
+
+test('an effect re-run (development double run) resumes the read instead of losing the open', async () => {
+  reset()
+  reply('GET /projects/p/master', NO_MASTER)
+  const { harness, opened, props, render } = onboardingHarness()
+  render()
+  // Force the same effect to clean up and run again with unchanged inputs.
+  props.view = blankDb({ milestones: [{ id: 'M1', title: 'x', tasks: [] }] })
+  render()
+  props.view = blankDb()
+  render()
+  await settle()
+  assert.deepEqual(opened, ['@master'])
+  assert.equal(calls.length, 1, 'one read only')
+  harness.unmount()
+})
+
 /* ── quick actions ────────────────────────────────────────────────────────── */
 
 test('quick actions: Master guide always; New milestone on a full db board; database switch on a legacy git board', async () => {
