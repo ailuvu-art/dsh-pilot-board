@@ -159,3 +159,16 @@ test('a skills install or kickoff failure is a typed error that keeps what was c
   const row = await delivery.service.pilotGet({ projectId: delivery.projectId, milestoneId: 'M1' })
   assert.equal(row.goalId, 'goal')
 })
+
+test('an undeliverable gate message is recorded on the pilot timeline, not dropped', async t => {
+  let kickoff = true
+  const f = await fixture(t, { deliver() { if (kickoff) { kickoff = false; return { ok: true } } return { ok: false, code: 'delivery-refused' } } })
+  const { pilotId, sessionId, worktree: cwd } = await f.start()
+  await f.service.pilotAsk({ sessionId, cwd, question: 'What is required?' })
+  const answered = await f.service.pilotAnswer({ pilotId, text: 'Ship safely.' })
+  assert.equal(answered.phase, 'spec')
+  const stored = await f.service.pilotGetById(pilotId)
+  const last = stored.history.at(-1)
+  assert.equal(last.actor, 'system')
+  assert.match(last.text, /^Undelivered: delivery refused \(delivery-refused\)$/)
+})

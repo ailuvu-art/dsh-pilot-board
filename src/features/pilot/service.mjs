@@ -31,6 +31,7 @@ import { blindQaPrompt, gateResumeMessage, pilotPhaseInstructions } from './prom
 import { pilotRowParser } from './schema.mjs'
 
 const execFileAsync = promisify(execFile)
+const messageOf = error => String(error?.message ?? error)
 
 async function resolveGitCommit(gitDir, commit, timeoutMs = 5000) {
   if (typeof commit !== 'string' || !/^[0-9a-fA-F]{7,64}$/.test(commit.trim())) {
@@ -176,14 +177,46 @@ export function extendService(kernel, deps = {}) {
   }
 
   async function pauseIfHumanWait(row) {
-    if (HUMAN_WAIT_PHASES.has(row.phase)) {
+    if (!HUMAN_WAIT_PHASES.has(row.phase)) return
+    try {
       await pilotPorts.goals?.pause?.(row.sessionId, row.goalId)
+    } catch (error) {
+      await noteUndelivered(row, `goal pause failed (${messageOf(error)})`)
+    }
+  }
+
+  /**
+   * A gate message or a goal transition that did not reach DSH is never
+   * dropped silently: the failure lands on the pilot timeline as a system
+   * entry the board shows, while the stored step stays authoritative (M14.3).
+   */
+  async function noteUndelivered(row, why) {
+    kernel.logger?.warn?.(`roadmap-board: pilot ${row.id} ${why}`)
+    try {
+      await kernel.serialize(row.projectId, async () => {
+        const current = await requirePilot(row.id)
+        const at = kernel.now()
+        return saveRow({ ...current, history: [...current.history, { phase: current.phase, actor: 'system', text: `Undelivered: ${why}`, at }], updatedAt: at })
+      })
+    } catch (error) {
+      kernel.logger?.warn?.(`roadmap-board: pilot ${row.id} could not record an undelivered message: ${messageOf(error)}`)
     }
   }
 
   async function resumeAndDeliver(row, message) {
-    await pilotPorts.goals?.resume?.(row.sessionId, row.goalId)
-    if (message) await pilotPorts.sessions?.deliver?.(row.sessionId, message)
+    try {
+      await pilotPorts.goals?.resume?.(row.sessionId, row.goalId)
+    } catch (error) {
+      await noteUndelivered(row, `goal resume failed (${messageOf(error)})`)
+      return
+    }
+    if (!message) return
+    try {
+      const result = await pilotPorts.sessions?.deliver?.(row.sessionId, message)
+      if (result !== undefined && result !== null && result.ok === false) await noteUndelivered(row, `delivery refused (${String(result.code ?? 'unknown')})`)
+    } catch (error) {
+      await noteUndelivered(row, `delivery failed (${messageOf(error)})`)
+    }
   }
 
   pilotPorts.pilotTarget = async (projectId, lineage, taskId) => {
