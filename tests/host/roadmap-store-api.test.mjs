@@ -280,7 +280,14 @@ test('ROADMAP.md import/export round-trip: canonical export, byte-identical re-e
     assert.deepEqual(taskIds(rolledBack.body), [['M1', ['M1.1', 'M1.2']]])
     assert.equal((await call('GET', base)).body.version, 3)
 
-    // A no-op switch writes nothing and needs no config version.
+    // baseConfigVersion is required on every switch request.
+    for (const body of [{ source: 'db' }, { source: 'db', baseConfigVersion: null }, { source: 'db', baseConfigVersion: '3' }]) {
+      const unversioned = await call('POST', `${base}/source`, body)
+      assert.deepEqual([unversioned.status, unversioned.body.code], [400, 'bad-request'], JSON.stringify(body))
+    }
+    assert.equal((await call('GET', `/view?projectId=${projectId}`)).body.project.roadmapSource, 'git')
+
+    // A no-op switch writes nothing and does not compare the config version.
     const noop = await call('POST', `${base}/source`, { source: 'git', baseConfigVersion: 99 })
     assert.deepEqual([noop.status, noop.body.project.configVersion], [200, 3])
 

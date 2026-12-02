@@ -62,7 +62,8 @@ export function routes(router, { service }) {
     const mode = optionalString(input, 'mode')
     send(200, await service.roadmapSetSource(projectId, defined({
       source: input.source,
-      baseConfigVersion: optionalVersion(input, 'baseConfigVersion'),
+      // Required (§8.1): a switch without a known config version would skip the conflict check.
+      baseConfigVersion: version(input, 'baseConfigVersion'),
       mode,
       baseVersion: optionalVersion(input, 'baseVersion'),
       allowOverwrite: flag(input, 'allowOverwrite'),
