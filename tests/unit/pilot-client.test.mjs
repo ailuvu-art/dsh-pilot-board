@@ -9,12 +9,12 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildClient } from '../../scripts/build.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-const source = readFileSync(resolve(root, 'client.js'), 'utf8')
+const source = buildClient(root)
 
 function createElement(type, props, ...children) {
   const flat = children.flat(Infinity).filter(child => child !== null && child !== undefined && typeof child !== 'boolean')
@@ -114,8 +114,8 @@ test('the strip shows the step, task progress, rounds, and its controls', () => 
   const text = textOf(hooks.pilotStrip({ pilot: PILOT, busy: false, onAction: {}, t }))
   assert.match(text, /M1/)
   assert.match(text, /Implementing/)
-  assert.match(text, /Tasks 1\/2/)
-  assert.match(text, /Round 3\/200/)
+  assert.match(text, /1 of 2 tasks done/)
+  assert.match(text, /3 of 200 rounds/)
   const step = nodes.find(node => node.props && node.props['data-pilot-step'] !== undefined)
   assert.equal(step.props['data-pilot-step'], 'implementing')
 
@@ -145,9 +145,9 @@ test('the plan gate shows the revision, the change diff and both decisions', () 
   // Documents are collapsed now: the gate offers a disclosure per document.
   assert.match(textOf(expanded), /Show spec \(1 lines\)/)
   assert.match(textOf(expanded), /Show plan \(1 lines\)/)
-  const diff = hooks.pilotRevisionDiff('a\nb', 'a\nc')
-  assert.deepEqual(diff.lines, [{ kind: 'context', text: 'a' }, { kind: 'del', text: 'b' }, { kind: 'add', text: 'c' }])
-  assert.match(diff.hunk, /^@@ /)
+  const [hunk] = hooks.pilotRevisionDiff('a\nb', 'a\nc')
+  assert.deepEqual(hunk.lines, [{ kind: 'context', text: 'a' }, { kind: 'del', text: 'b' }, { kind: 'add', text: 'c' }])
+  assert.equal(hunk.header, '@@ -1,2 +1,2 @@')
 })
 
 test('the review gate shows the review, the blind QA and names the merge it asks to consent to', () => {
@@ -163,20 +163,74 @@ test('the review gate shows the review, the blind QA and names the merge it asks
   assert.ok(expand(plain).some(node => node.props && node.props['data-pilot-confirm'] === 'run-1'))
 })
 
-test('the skills panel enables an install, or offers the two install scopes', () => {
+test('the drawer skills summary links to Roadmap settings without mutation controls', () => {
   const installed = { status: 'installed', missing: [], enabled: false, installQueued: false, source: { repo: 'https://github.com/obra/superpowers.git', tag: 'v4.3.1' } }
-  const nodes = expand(hooks.pilotSkillsPanel({ projectId: 'p', skills: installed, busy: false, onAction: { configVersion: 3 }, t }))
-  assert.ok(nodes.some(node => node.props && node.props['data-pilot-skills-toggle'] === 'p'))
-  assert.equal(textOf(hooks.pilotSkillsPanel({ projectId: 'p', skills: installed, busy: false, onAction: {}, t })).includes('Missing:'), false)
+  let opened = false
+  const summary = hooks.pilotSkillsPanel({ projectId: 'p', skills: installed, onAction: {}, onOpenSettings: () => { opened = true }, t })
+  const nodes = expand(summary)
+  assert.ok(!nodes.some(node => node.type === 'input'))
+  assert.match(textOf(summary), /Disabled/)
+  nodes.find(node => node.type === 'button').props.onClick()
+  assert.equal(opened, true)
+})
 
-  const partial = { ...installed, status: 'partial', missing: ['writing-plans', 'verification-before-completion'] }
-  const partialNodes = expand(hooks.pilotSkillsPanel({ projectId: 'p', skills: partial, busy: false, onAction: { configVersion: 3 }, t }))
-  assert.deepEqual(partialNodes.filter(node => node.props && node.props['data-pilot-skills-install'] !== undefined).map(node => node.props['data-pilot-skills-install']), ['user', 'project'])
-  const partialText = textOf(hooks.pilotSkillsPanel({ projectId: 'p', skills: partial, busy: false, onAction: {}, t }))
-  assert.match(partialText, /writing-plans/)
-  assert.match(partialText, /~\/\.agents\/skills/)
+test('the toolbar badge and attention rows name every gate and open that pilot', () => {
+  let picked = null
+  const toolbar = hooks.pilotToolbar({
+    compact: false, pilotOpen: false, pilotAttention: 2, pilotButtonRef: { current: null },
+    showPilot: id => { picked = id }, closePilot: () => {}, onOpenFull: () => {}, projectId: 'p', t,
+  })
+  assert.match(textOf(toolbar), /Pilot/)
+  assert.match(textOf(toolbar), /2/)
+  assert.match(expand(toolbar).find(node => node.props?.['data-pilot-tool'] !== undefined).props['aria-label'], /2 need your decision/)
 
-  assert.match(textOf(hooks.pilotSkillsPanel({ projectId: 'p', skills: { ...partial, installQueued: true }, busy: false, onAction: {}, t })), /Queued: the skills are committed on the next pilot branch/)
+  const asking = { id: 'run-1', milestoneId: 'M1', milestoneTitle: 'Ship it!', phase: 'asking' }
+  const review = { id: 'run-2', milestoneId: 'M2', milestoneTitle: 'Later', phase: 'awaiting_review' }
+  const strip = hooks.pilotAttention({ pilots: [asking, review], onOpen: id => { picked = id }, t })
+  assert.match(textOf(strip), /2 need your decision/)
+  assert.match(textOf(strip), /Waiting for your answer/)
+  assert.match(textOf(strip), /Ready for your review/)
+  const actions = expand(strip).filter(node => node.type === 'button')
+  assert.deepEqual(actions.map(node => textOf(node)), ['Answer', 'Open gate'])
+  actions[1].props.onClick()
+  assert.equal(picked, 'run-2')
+})
+
+test('a disarmed pilot offers Resume, never Pause beside it', () => {
+  const controls = pilot => expand(hooks.pilotRunActions({
+    pilot, busyAction: null, onAction: { run: () => {}, openChat: () => {} }, t,
+  })).filter(node => node.type === 'button').map(node => node.props['data-pilot-action']).filter(Boolean)
+  assert.deepEqual(controls({ ...PILOT, phase: 'implementing', goalDisarmed: true }), ['resume'])
+  assert.deepEqual(controls({ ...PILOT, phase: 'implementing', goalDisarmed: false }), ['pause'])
+  assert.deepEqual(controls({ ...PILOT, phase: 'paused', goalDisarmed: true }), ['resume'])
+  assert.deepEqual(controls({ ...PILOT, phase: 'awaiting_approval' }), [])
+})
+
+test('opening and cancelling confirmation never installs; confirming uses the chosen scope and version', async () => {
+  const built = []
+  globalThis.fetch = async (url, init) => {
+    built.push([url, JSON.parse(init.body)])
+    return { ok: true, status: 200, json: async () => ({}) }
+  }
+  const skills = { missing: ['writing-plans'], installQueued: false,
+    source: { repo: 'https://github.com/obra/superpowers.git', tag: 'v4.3.1' } }
+  const nodes = expand(hooks.pilotSkillsSettings?.({ projectId: 'p', skills, configVersion: 3, t }))
+  const open = nodes.find(node => node.props['data-pilot-skills-install-open'] !== undefined)
+  assert.ok(open, 'settings has a non-mutating Install trigger')
+  const dialog = nodes.find(node => node.type === 'dialog')
+  const modal = { open: false, showModal() { this.open = true }, close() { this.open = false } }
+  dialog.props.ref.current = modal
+  open.props.onClick()
+  assert.equal(modal.open, true)
+  assert.match(textOf(dialog), /writing-plans/)
+  assert.match(textOf(dialog), /v4\.3\.1/)
+  nodes.find(node => node.props['data-pilot-skills-install-cancel'] !== undefined).props.onClick()
+  assert.equal(modal.open, false)
+  assert.deepEqual(built, [])
+  open.props.onClick()
+  const form = nodes.find(node => node.type === 'form')
+  await form.props.onSubmit({ preventDefault() {}, currentTarget: { elements: { scope: { value: 'project' } } } })
+  assert.deepEqual(built, [['/api/roadmap-board/pilot/skills/install', { projectId: 'p', scope: 'project', baseConfigVersion: 3 }]])
 })
 
 test('the pilot copy is present for every step and error code', () => {

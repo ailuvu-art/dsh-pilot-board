@@ -2,7 +2,7 @@
 
 
     function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t,
-      compact = false, onOpenFull, sessionStore, sessionId, focusOnMount = false, chat }) {
+      compact = false, onOpenFull, requestedPilot = null, sessionStore, sessionId, focusOnMount = false, chat }) {
       const state = useBoard(store)
       const projectId = state.projectId
       const view = state.view
@@ -13,12 +13,23 @@
       const [now, setNow] = useState(() => Date.now())
       const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
       const [startingId, setStartingId] = useState(null)
-      // The pilot panel reads its own state, so it mounts only once opened,
-      // like the Master pane; a plain board render stays request-free.
-      const [pilotOpen, setPilotOpen] = useState(false)
-      // Reported by the pilot panel once it has read the pilots, so a plain
-      // board render stays request-free.
-      const [pilotAttention, setPilotAttention] = useState(0)
+      const pilotData = usePilots(viewProject)
+      const [pilotPanel, setPilotPanel] = useState(() => requestedPilot === null ? null : { projectId, selectedPilotId: requestedPilot.id ?? null, openStart: false })
+      const handledPilotRequest = useRef(requestedPilot?.nonce ?? null)
+      const pilotOpen = pilotPanel !== null && pilotPanel.projectId === projectId
+      const waitingPilots = pilotData.pilots.filter(pilot => PILOT_GATE_STEPS.includes(pilot.phase))
+      const pilotAttention = waitingPilots.length
+      const pilotButtonRef = useRef(null)
+      const showPilot = (selectedPilotId = null, openStart = false) => setPilotPanel({ projectId, selectedPilotId, openStart })
+      const closePilot = () => { setPilotPanel(null); pilotButtonRef.current?.focus?.() }
+      // The full board resolves its project a beat after mounting; honour the
+      // attention jump once the project is known, and once per request.
+      useEffect(() => {
+        if (requestedPilot === null || projectId === null) return
+        if (handledPilotRequest.current === requestedPilot.nonce) return
+        handledPilotRequest.current = requestedPilot.nonce
+        setPilotPanel({ projectId, selectedPilotId: requestedPilot.id ?? null, openStart: false })
+      }, [requestedPilot, projectId])
       const [query, setQuery] = useState('')
       const [hidden, setHidden] = useState([])
       const [doneOpen, setDoneOpen] = useState(false)
@@ -385,15 +396,11 @@
       }
       const onSettingsBlur = popoverBlurHandler(settingsPopRef, settingsButtonRef, () => setSettingsProjectId(null))
       const feedbackCounts = projectId === null ? undefined : FEEDBACK_COUNTS.get(projectId)
+      const pilotTrigger = projectId === null ? null : PilotToolbar({
+        compact, pilotOpen, pilotAttention, pilotButtonRef, showPilot, closePilot, onOpenFull, projectId, t,
+      })
       const tools = h('div', { className: 'rb-kb-tools' },
-        projectId === null ? null : h('button', {
-          type: 'button',
-          className: `rb-btn rb-kb-pilotbtn${pilotOpen ? ' rb-kb-tool-active' : ''}`,
-          'aria-label': t('pilot.open'), title: t('pilot.open'), 'aria-pressed': pilotOpen, 'data-pilot-tool': '',
-          onClick: () => setPilotOpen(value => !value),
-        }, h(Glyph, { name: 'run', size: 14 }),
-        h('span', { className: 'rb-kb-pilotlabel' }, t('pilot.button')),
-        pilotAttention > 0 ? h('span', { className: 'rb-kb-badge', 'aria-hidden': 'true' }, String(pilotAttention)) : null),
+         compact ? null : h(RoadmapCreateTools, { store, projectId, view, t, fallbackRequest: onboarding.editorRequest }),
         view === null ? null : h('button', {
           type: 'button', ref: searchButtonRef, className: `rb-btn rb-kb-tool${searchVisible ? ' rb-kb-tool-active' : ''}`,
           'aria-label': t('kanban.search'), title: t('kanban.search'), 'aria-expanded': searchVisible,
@@ -436,11 +443,11 @@
         !settingsOpen ? null : kanbanSettingsPopover({
           id: toolIds.settings, popoverRef: settingsPopRef, view, busy,
           onClose: () => closeSettings(true),
-          onSave: patch => perform(() => saveSettings(store, projectId, patch)),
-          onAgents: () => setAgentsProjectId(projectId),
+           onSave: patch => perform(() => saveSettings(store, projectId, patch)),
+           onAgents: () => setAgentsProjectId(projectId),
+           skillsContent: h(PilotSkillsSettings, { projectId, skills: pilotData.skills, refresh: pilotData.refresh, store, busy, configVersion: view?.project?.configVersion ?? 1, t }),
           onKeyDown: onSettingsKey, onBlur: onSettingsBlur, t,
         }),
-        compact ? null : h(RoadmapCreateTools, { store, projectId, view, t, fallbackRequest: onboarding.editorRequest }),
         h('button', { type: 'button', className: `rb-btn rb-kb-tool${masterOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
           'aria-label': t('master.open'), title: t('master.open'), 'aria-pressed': masterOpen, onClick: () => openChat(MASTER_CHAT) }, h(Glyph, { name: 'chat', size: 16 })),
         compact ? h('button', {
@@ -452,7 +459,7 @@
           },
         }, h(Glyph, { name: 'expand', size: 16 })) : null)
       const header = h('header', { className: 'rb-kb-head' },
-        h(KanbanHeader, { state, projects, model, onSelectProject, t }, tools),
+        h(KanbanHeader, { state, projects, model, onSelectProject, t, lead: pilotTrigger }, tools),
         view === null || (!searchVisible && !filtered) ? null : h('div', { className: 'rb-kb-filters' },
           !searchVisible ? null : h('label', { className: 'rb-kb-search', id: toolIds.search },
             h(Glyph, { name: 'search', size: 14 }),
@@ -476,7 +483,8 @@
           !filtered ? null : h('span', { className: 'rb-row' },
             h('span', { className: 'rb-caption', role: 'status' }, t('kanban.filtered', { shown: model.shown, total: model.total })),
             clearButton())),
-        view === null ? null : h(KanbanAttention, { model, onOpen: open, onChat: openChat, t }))
+        view === null ? null : h(KanbanAttention, { model, onOpen: open, onChat: openChat, t }),
+        PilotAttention({ pilots: waitingPilots, onOpen: compact ? id => onOpenFull?.(projectId, id) : showPilot, t }))
 
       const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
         'data-roadmap-kanban': '', onKeyDown: compact ? onBoardKey : undefined }
@@ -536,9 +544,12 @@
         pilotOpen && projectId !== null ? h('div', { className: 'rb-kb-pilotwrap' },
           mainContent,
           h(PilotBoardSection, {
-            view, projectId, store, compact, t, openChat,
-            onAttention: setPilotAttention,
-            onClose: () => { setPilotOpen(false); settingsButtonRef.current?.focus?.() },
+             key: projectId, view, projectId, store, compact, t, openChat, pilotData,
+             selectedPilotId: pilotPanel.selectedPilotId, onSelectPilot: showPilot,
+             onOpenStart: () => showPilot(pilotPanel.selectedPilotId, true),
+             openStart: pilotPanel.openStart, onCloseStart: () => showPilot(pilotPanel.selectedPilotId),
+             onOpenSettings: () => { setSettingsProjectId(projectId); settingsButtonRef.current?.focus?.() },
+             onClose: closePilot,
           })) : mainContent,
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {

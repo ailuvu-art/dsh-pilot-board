@@ -4305,12 +4305,14 @@ const searchInput = tree => walk(tree).find(node => node.type === 'input' && nod
 const glyphOf = node => walk(node).find(child => child.type?.name === 'Glyph')
 const isGone = (tree, className) => !walk(tree).some(node => node.props?.className === className)
 
-test('toolbar: seven labelled icon buttons in compact and on the full board', () => {
-  // The full board trades Open full board for Subagent configuration (M7.2), which the compact sidebar does not offer; both offer Roadmap settings, the pilot panel (M14.5) and Master (M10.5).
-  for (const [compact, names] of [[true, ['Pilot a milestone', 'Search tasks', 'Filters', 'Reload', 'Roadmap settings', 'Master agent', 'Open full board']], [false, ['Pilot a milestone', 'Search tasks', 'Filters', 'Reload', 'Roadmap settings', 'Master agent']]]) {
+test('toolbar: Pilot is the one labelled action and every other tool is icon-only', () => {
+  // Pilot sits at the left with its count badge; the icon tools stay right.
+  // The full board adds the split options; both keep Settings and Master tools.
+  for (const [compact, names] of [[true, ['Search tasks', 'Filters', 'Reload', 'Roadmap settings', 'Master agent', 'Open full board']], [false, ['Search tasks', 'Filters', 'Reload', 'Roadmap settings', 'Master agent']]]) {
     const { render, harness } = toolbarBoard(compact ? { compact, onOpenFull() {} } : {})
     try {
-      const buttons = toolsOf(render())
+      const tree = render()
+      const buttons = toolsOf(tree)
       assert.deepEqual(buttons.map(node => node.props['aria-label']), names)
       for (const button of buttons) {
         assert.equal(button.props.title, button.props['aria-label'], 'a tooltip matching the name, not the only label')
@@ -4319,12 +4321,23 @@ test('toolbar: seven labelled icon buttons in compact and on the full board', ()
         const glyph = glyphOf(button)
         assert.ok(glyph, `${button.props['aria-label']} is an icon button`)
         assert.ok(walk(glyph.type(glyph.props)).filter(node => node.type === 'path').length > 0, `${glyph.props.name} glyph exists`)
-        // The pilot trigger is the one labelled action; every other tool is an icon.
-        if (button.props['aria-label'] === 'Pilot a milestone') assert.match(textOf(button), /Pilot/)
-        else assert.equal(textOf(button).trim(), '', 'no visible text label')
+        assert.equal(textOf(button).trim(), '', 'no visible text label')
       }
       const names2glyph = Object.fromEntries(buttons.map(node => [node.props['aria-label'], glyphOf(node).props.name]))
       assert.equal(new Set(Object.values(names2glyph)).size, buttons.length, 'every action has its own glyph')
+
+      const header = walk(tree).find(node => node.type?.name === 'KanbanHeader')
+      const expandedLead = expand(header.props.lead)
+      const trigger = walk(expandedLead).find(node => node.props?.['data-pilot-tool'] !== undefined)
+      assert.equal(trigger.props['aria-label'], 'Pilot')
+      assert.equal(trigger.props.title, 'Pilot')
+      assert.match(textOf(trigger), /Pilot/)
+      const flagGlyph = walk(trigger).find(node => node.type === 'svg')
+      assert.ok(flagGlyph, 'the trigger has a flag glyph')
+      assert.notEqual(flagGlyph.props.children[0].props.d, 'M20.5 9A8.5 8.5 0 0 0 5.6 6.1L3 8.5', 'not the Reload arrows')
+      const options = walk(expandedLead).find(node => node.props?.['aria-label'] === 'Pilot options')
+      if (compact) assert.equal(options, undefined, 'the compact board jumps to the full one')
+      else assert.ok(walk(options).find(node => node.type === 'svg'), 'the split options have a chevron')
     } finally {
       harness.unmount()
       hooks.clear()

@@ -110,20 +110,25 @@
         return () => panelListeners.delete(listener)
       }
       const getPanelRequest = () => panelRequest
-      const openFullBoard = (projectId) => {
+      let pilotRequestSerial = 0
+      const openFullBoard = (projectId, pilotId = null) => {
         ctx.layout.selectPanel(PANEL_ID)
         rememberProject(projectId)
-        panelRequest = { projectId, serial: panelRequest.serial + 1 }
+        panelRequest = {
+          projectId,
+          requestedPilot: pilotId === undefined ? null : { id: pilotId === '' ? null : pilotId, nonce: ++pilotRequestSerial },
+          serial: panelRequest.serial + 1,
+        }
         for (const notify of panelListeners) notify()
       }
       const recordManualProject = (projectId) => {
         if (panelRequest.projectId === null) return
-        panelRequest = { ...panelRequest, projectId }
+        panelRequest = { ...panelRequest, projectId, requestedPilot: null }
         for (const notify of panelListeners) notify()
       }
       function MainBoard({ chat }) {
-        const { projectId, serial } = useSyncExternalStore(subscribePanel, getPanelRequest, getPanelRequest)
-        return h(KanbanPanel, { key: serial, requestedProject: projectId, onManualProject: recordManualProject, openSession, chat, t })
+        const { projectId, requestedPilot, serial } = useSyncExternalStore(subscribePanel, getPanelRequest, getPanelRequest)
+        return h(KanbanPanel, { key: serial, requestedProject: projectId, requestedPilot, onManualProject: recordManualProject, openSession, chat, t })
       }
 
       // Embedded task chat. `sessions` is NOT in `face.inject`: this Cordis has
@@ -172,4 +177,3 @@
       const title = typeof state.view?.title === 'string' && state.view.title !== '' ? state.view.title : t('tab.title')
       return h('span', { title }, '▦ ', title)
     }
-

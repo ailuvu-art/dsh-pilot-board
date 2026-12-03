@@ -164,6 +164,7 @@
       lock: ['M7 11V7a5 5 0 0 1 10 0v4', 'M5 11h14v10H5z'],
       play: ['M7 4l13 8-13 8z'],
       run: ['M21 12a9 9 0 1 1-3-6.7L21 8', 'M21 3v5h-5'],
+      flag: ['M5 3v18', 'M5 4h13l-2.5 4 2.5 4H5'], chevronDown: ['M6 9l6 6 6-6'],
       eye: ['M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
       check: ['M20 6L9 17l-5-5'],
       msg: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
@@ -426,7 +427,7 @@
     }
 
     /** Header: project picker, title, base, live status, progress by column, then the toolbar (children). */
-    function KanbanHeader({ state, projects, model, onSelectProject, t, children }) {
+    function KanbanHeader({ state, projects, model, onSelectProject, t, lead = null, children }) {
       const view = state.view
       const projectId = state.projectId
       const known = projectId === null || projects.some(project => project.projectId === projectId) ? projects
@@ -444,6 +445,7 @@
           onChange: (event) => onSelectProject(String(event.target.value ?? '')),
         }, known.map(project => h('option', { key: project.projectId, value: project.projectId },
           t('header.projectOption', { repo: String(project.repoName ?? ''), id: project.projectId })))),
+        lead,
         h('h2', { className: 'rb-kb-title', title: String(view?.title ?? '') }, String(view?.title ?? t('header.untitled'))),
         view === null ? null : view.project?.roadmapSource === 'db'
           ? h('span', { className: 'rb-mono rb-caption', 'data-roadmap-source': 'db' }, t('roadmapStore.source.db', { version: view.project.roadmapVersion ?? 0 }))
@@ -532,20 +534,19 @@
     }
 
     /** Settings popover markup (called, not mounted: SettingsForm owns the state). */
-    function kanbanSettingsPopover({ id, popoverRef, view, busy, onClose, onSave, onAgents = null, onKeyDown, onBlur, t }) {
+    function kanbanSettingsPopover({ id, popoverRef, view, busy, onClose, onSave, onAgents = null, skillsContent = null, onKeyDown, onBlur, t }) {
       const formKey = `${view?.project?.projectId ?? ''}:${view?.project?.baseBranch ?? ''}:${view?.project?.roadmapPath ?? ''}:${view?.project?.verifyCommand ?? ''}`
       return h('div', {
         id, ref: popoverRef, className: 'rb-kb-pop rb-kb-settings-pop', role: 'dialog', 'aria-label': t('kanban.settings'),
         onKeyDown, onBlur,
       }, h(SettingsForm, {
         key: formKey, view, busy, onClose, onSave, onError: () => {}, t,
-        // Project agents live with the other project settings, not in the toolbar.
-        extra: typeof onAgents !== 'function' ? null : h('div', { className: 'rb-row' },
+        extra: h(React.Fragment, null, typeof onAgents !== 'function' ? null : h('div', { className: 'rb-row' },
           h('div', null,
             h('div', { className: 'rb-label' }, t('kanban.subagents')),
             h('p', { className: 'rb-caption', style: { margin: '0' } }, t('settings.agentsHint'))),
           h('span', { className: 'rb-grow' }),
-          h('button', { type: 'button', className: 'rb-btn', 'data-settings-agents': '', onClick: () => { onClose?.(); onAgents() } }, t('settings.agentsManage'))),
+          h('button', { type: 'button', className: 'rb-btn', 'data-settings-agents': '', onClick: () => { onClose?.(); onAgents() } }, t('settings.agentsManage'))), skillsContent),
       }))
     }
 
@@ -554,7 +555,7 @@
      * GET /projects, the last pick is remembered per browser, and each project
      * renders on its own project-keyed store.
      */
-    function KanbanPanel({ openSession, t, requestedProject = null, onManualProject, chat }) {
+    function KanbanPanel({ openSession, t, requestedProject = null, requestedPilot = null, onManualProject, chat }) {
       const [projects, setProjects] = useState(null)
       const [loadError, setLoadError] = useState(null)
       const [projectId, setProjectId] = useState(() => requestedProject ?? rememberedProject())
@@ -595,6 +596,5 @@
       }
       const store = storeForProject(active)
       return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t,
-        focusOnMount: requestedProject !== null, chat })
+        focusOnMount: requestedProject !== null && requestedPilot === null, requestedPilot, chat })
     }
-
