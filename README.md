@@ -1,6 +1,32 @@
-# dsh-roadmap-board
+# dsh-pilot-board
 
 One board for the milestones and tasks of a project. Agents in any git worktree claim, note, and submit tasks; you watch progress live in the right sidebar and approve or send feedback.
+
+## Screenshots
+
+### Full Kanban board
+
+Five live columns (`Locked`, `Ready`, `Running`, `Review`, and the collapsible `Done` rail) track tasks across worktrees with live agent activity, milestone filters, Master agent chat, and one-click milestone pilots.
+
+![Full Kanban board](docs/screenshots/kanban-board.png)
+
+### Right-sidebar compact board alongside an active task session
+
+Starting a task creates its dedicated worktree and branch, opens a new session with the kickoff message, and keeps the compact Kanban board synchronized in the right sidebar.
+
+![Compact Kanban board in the right sidebar](docs/screenshots/sidebar-board.png)
+
+### Task details drawer & Start controls
+
+Click any card to inspect its description, `Done when` criteria, dependencies, QA reports, and timeline, or launch work in a new worktree with **Start**.
+
+![Task details drawer](docs/screenshots/task-drawer.png)
+
+### Master agent pane
+
+Open the project-level **Master** chat directly on the board to review status, onboard new repositories, and confirm milestone or agent proposals.
+
+![Master agent pane](docs/screenshots/master-pane.png)
 
 ```mermaid
 flowchart LR
@@ -180,11 +206,21 @@ Limits: the check runs with the Host's environment; the board never pushes; a Ho
 
 ## Install (web profile)
 
+Install from npm:
+
+```bash
+dsh plugin --profile web add dsh-pilot-board@0.1.0
+```
+
+or with the `plugin_manager` tool (`action: install_bundle`, `target: dsh-pilot-board@0.1.0`).
+
+From a local checkout during development:
+
 ```bash
 dsh plugin --profile web add /absolute/path/to/dsh-roadmap-board
 ```
 
-or the `plugin_manager` tool with `action: install_bundle`, `target: /absolute/path/to/dsh-roadmap-board`. Then refresh the page and open **Roadmap** in the right sidebar.
+Then refresh the page and open **Roadmap board** in the left sidebar (full Kanban panel) or **Roadmap** in the right sidebar.
 
 ## Configuration (`cordis.patch.yml`)
 

@@ -1,6 +1,6 @@
 - insert:
     - id: roadmap-board
-      name: dsh-roadmap-board
+      name: dsh-pilot-board
       config:
         baseBranch: main
         roadmapPath: ROADMAP.md

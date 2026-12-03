@@ -173,7 +173,7 @@ let registered
 globalThis.window = { __ModuleLoader__: { load: (entry) => { registered = entry } } }
 new Function(clientSource)()
 assert.equal(typeof registered, 'object', 'the bundle registers with the module loader')
-assert.equal(registered.id, 'dsh-roadmap-board')
+assert.equal(registered.id, 'dsh-pilot-board')
 
 const face = registered.factory((specifier) => {
   if (specifier === 'react') return stubReact
