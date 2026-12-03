@@ -621,6 +621,7 @@ window.__ModuleLoader__.load({
       'pilot.dialog.title': 'Pilot {id}: {title}',
       'pilot.dialog.branch': 'Branch: {branch}',
       'pilot.dialog.openTasks': '{count} open tasks run in dependency order',
+      'pilot.dialog.openTaskOne': '1 open task runs in dependency order',
       'pilot.dialog.start': 'Start pilot',
       'pilot.dialog.starting': 'Starting pilot…',
       'pilot.dialog.none': 'No milestone can be piloted right now.',
@@ -671,7 +672,7 @@ window.__ModuleLoader__.load({
       'pilot.gate.changesPlaceholder': 'What should change?',
       'pilot.gate.review': 'Final review',
       'pilot.close': 'Close the pilot panel',
-      'settings.agentsHint': 'Manage the agents the pilot may delegate to, with their models',
+      'settings.agentsHint': 'The project’s agents and their mapped models; the pilot delegates to them',
       'settings.agentsManage': 'Manage',
       'pilot.branch': 'Branch',
       'pilot.worktree': 'Worktree',
@@ -681,7 +682,9 @@ window.__ModuleLoader__.load({
       'pilot.aborting': 'Aborting…',
       'pilot.disarmedShort': 'Restarted — Resume re-arms the goal',
       'pilot.gate.showSpec': 'Show spec ({count} lines)',
+      'pilot.gate.showSpecOne': 'Show spec (1 line)',
       'pilot.gate.showPlan': 'Show plan ({count} lines)',
+      'pilot.gate.showPlanOne': 'Show plan (1 line)',
       'pilot.gate.specTitle': 'Pilot spec',
       'pilot.gate.planTitle': 'Pilot plan',
       'pilot.gate.noDiff': 'No spec or plan changes since the previous revision.',
@@ -695,6 +698,7 @@ window.__ModuleLoader__.load({
       'pilot.gate.confirmTitle': 'Approve and merge',
       'pilot.gate.noToken': 'The merge token has not arrived yet. Reload the board before merging.',
       'pilot.gate.confirm': 'Rebase and merge {branch} into {base}, remove worktree {worktree}, and mark {count} tasks done.',
+      'pilot.gate.confirmOne': 'Rebase and merge {branch} into {base}, remove worktree {worktree}, and mark 1 task done.',
       'pilot.gate.merge': 'Approve and merge',
       'pilot.gate.merging': 'Merging…',
       'pilot.gate.mergeCancel': 'Cancel',
@@ -2230,17 +2234,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
 @keyframes rb-kb-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:no-preference){.rb-kb-spin{animation:rb-kb-spin 1s linear infinite}}
 @media (prefers-reduced-motion:reduce){.rb-kb *{transition:none!important;animation:none!important}}
-@media (max-width:900px){.rb-kb-chatopen:not(.rb-kb-compact)>:not(.rb-kb-chat):not(dialog){margin-right:0;visibility:hidden}.rb-kb-chatopen:not(.rb-kb-compact) .rb-kb-chat{width:100%;border-left:0}}
-@keyframes rb-kb-spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:no-preference){.rb-kb-spin{animation:rb-kb-spin 1s linear infinite}}
-@media (prefers-reduced-motion:reduce){.rb-kb *{transition:none!important;animation:none!important}}
-.rb-pilot-root{display:flex;flex-direction:column;gap:8px;margin:8px 0}
-.rb-pilot-actions{align-items:center}
-.rb-pilot{display:flex;flex-direction:column;gap:6px;border-left:3px solid var(--dsw-alias-brand-primary)}
-.rb-pilot-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.rb-pilot-title{font-weight:600}
-.rb-pilot-step{border:1px solid var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
-.rb-pilot-branch{margin:0;font-size:12px;color:var(--dsw-alias-label-secondary);word-break:break-all}
 .rb-pilot-disarmed{border-color:var(--dsw-alias-state-warn-primary)}
 .rb-pilot-gate{display:flex;flex-direction:column;gap:8px}
 .rb-pilot-question{margin:0;font-weight:500}
@@ -2250,7 +2243,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-pilot-diff{max-height:200px;overflow:auto;margin:0}
 .rb-pilot-confirm{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-state-warn-primary);background:var(--dsw-alias-bg-layer-1)}
 .rb-pilot-skills-summary{justify-content:space-between}
-.rb-pilot-start{display:flex;flex-direction:column;gap:8px}
+.rb-pilot-start{box-sizing:border-box;width:min(460px,calc(100% - 32px));max-height:calc(100% - 32px);padding:16px;display:flex;flex-direction:column;gap:8px;overflow:auto;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}
+.rb-pilot-start::backdrop{background:var(--dsw-alias-bg-mask-1)}
 
 .rb-kb-pilotbtn{display:inline-flex;align-items:center;gap:6px;padding:0 10px;height:30px}
 .rb-kb-pilotlabel{font-size:12px;font-weight:600}
@@ -2318,8 +2312,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-settings-skills-source{padding:8px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);overflow-wrap:anywhere;font-size:12px}
 .rb-settings-skills-actions{justify-content:flex-end}
 @media (max-width:900px){.rb-kb-pilotwrap{overflow:auto}.rb-pilot-panel{flex:1 1 100%;border-top:1px solid var(--dsw-alias-border-l2)}.rb-kb-pilotwrap .rb-kb-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:1100px){.rb-pilot-panel{flex:1 1 100%;border-left:0;border-top:1px solid var(--dsw-alias-border-l2)}}
-@media (pointer:coarse){.rb-pilot-panel .rb-btn,.rb-pilot-disclosure,.rb-pilot-attention-row .rb-btn{min-height:40px}.rb-pilot-copy{min-height:40px;min-width:40px}}
+@media (max-width:1100px){
+  .rb-kb-pilotwrap{flex-direction:column;overflow:auto}
+  .rb-kb-mainboard{flex:0 0 auto;min-height:360px}
+  .rb-pilot-panel{flex:0 0 auto;width:100%;max-height:65vh;border-left:0;border-top:1px solid var(--dsw-alias-border-l2)}
+}
+@media (pointer:coarse){.rb-pilot-panel .rb-btn,.rb-pilot-disclosure,.rb-pilot-attention-row .rb-btn{min-height:40px}}
 
 `
     let ownsStyle = false
@@ -4978,7 +4976,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
            onAgents: () => setAgentsProjectId(projectId),
            skillsContent: h(PilotSkillsSettings, {
              projectId, skills: pilotData.skills, refresh: pilotData.refresh, store, busy,
-             configVersion: view?.project?.configVersion ?? 1, loadError: pilotData.error, onRetry: pilotData.refresh, t,
+             configVersion: view?.project?.configVersion ?? 1, loadError: pilotData.skillsError, onRetry: pilotData.refresh, t,
            }),
           onKeyDown: onSettingsKey, onBlur: onSettingsBlur, t,
         }),
@@ -6077,12 +6075,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
             projectId,
             pilots,
             skills: skills?.skills ?? null,
-            error: listed?.error ?? skills?.error ?? null,
+            error: listed?.error ?? null,
+            skillsError: skills?.error ?? null,
             loading: false,
           })
           // Gates need a prompt refresh; a pilot that is merely paused or
           // blocked can wait longer, and a hidden tab waits longer still.
-          const waiting = pilots.some(pilot => PILOT_GATE_STEPS.includes(pilot.phase))
+          const waiting = pilots.some(pilot => PILOT_GATE_STEPS.includes(pilot.phase) || pilot.phase === 'merging')
           const hidden = globalThis.document?.visibilityState === 'hidden'
           timer = globalThis.setTimeout(load, hidden ? 30000 : waiting ? 8000 : 30000)
         }
@@ -6090,7 +6089,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         return () => { cancelled = true; if (timer !== null) globalThis.clearTimeout(timer) }
       }, [projectId, attempt])
       const refresh = useCallback(() => setAttempt(value => value + 1), [])
-      return { ...(state?.projectId === projectId ? state : { pilots: [], skills: null, error: null, loading: true }), refresh }
+      return { ...(state?.projectId === projectId ? state : { pilots: [], skills: null, error: null, skillsError: null, loading: true }), refresh }
     }
 
     /** The label of one pilot step, by copy key (an unknown step shows its id). */
@@ -6266,9 +6265,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h('section', { className: 'rb-card rb-pilot-gate', 'data-pilot-gate': 'plan' },
         h('h3', { className: 'rb-section-title' }, t('pilot.gate.plan')),
         h('p', { className: 'rb-caption' }, t('pilot.gate.revision', { number: latest.number })),
-        h(PilotDisclosure, { label: t('pilot.gate.showSpec', { count: specLines }), open: showSpec, onToggle: () => setShowSpec(value => !value) }),
+        h(PilotDisclosure, { label: t(specLines === 1 ? 'pilot.gate.showSpecOne' : 'pilot.gate.showSpec', { count: specLines }), open: showSpec, onToggle: () => setShowSpec(value => !value) }),
         showSpec ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest.spec ?? '')) : null,
-        h(PilotDisclosure, { label: t('pilot.gate.showPlan', { count: outlineLines }), open: showOutline, onToggle: () => setShowOutline(value => !value) }),
+        h(PilotDisclosure, { label: t(outlineLines === 1 ? 'pilot.gate.showPlanOne' : 'pilot.gate.showPlan', { count: outlineLines }), open: showOutline, onToggle: () => setShowOutline(value => !value) }),
         showOutline ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest[PILOT_GATE_PLAN] ?? '')) : null,
          previous === null ? null : h('div', { className: 'rb-pilot-diffs' },
            specChanges.length + changes.length === 0 ? h('p', { className: 'rb-caption' }, t('pilot.gate.noDiff')) : null,
@@ -6298,6 +6297,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // swap in a newer consent, so the snapshot is compared on every render.
       const [pending, setPending] = useState(null)
       const mergeButton = useRef(null)
+      const confirmButton = useRef(null)
+      const hadPending = useRef(false)
       const review = Array.isArray(pilot.reviews) ? pilot.reviews.at(-1) : null
       const run = Array.isArray(pilot.qaRuns) ? pilot.qaRuns.at(-1) : null
       const reports = Array.isArray(run?.reportIds) ? run.reportIds : []
@@ -6311,7 +6312,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const stale = pending !== null && Object.keys(visible).some(key => pending[key] !== visible[key])
       const hasToken = typeof visible.token === 'string' && visible.token.length > 0
       const openConsent = () => { if (!busy && hasToken) setPending(visible) }
-      useEffect(() => { if (pending !== null) mergeButton.current?.focus?.() }, [pending])
+      useEffect(() => {
+        if (pending !== null) {
+          hadPending.current = true
+          mergeButton.current?.focus?.()
+        } else if (hadPending.current) {
+          hadPending.current = false
+          confirmButton.current?.focus?.()
+        }
+      }, [pending])
       const merge = () => {
         if (busy || stale || pending === null || !hasToken) return
         decide('approve', { confirmation: pending.token })
@@ -6333,7 +6342,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         pending === null ? null : h('div', { className: 'rb-pilot-confirm', role: 'group', 'aria-live': 'polite' },
               h('p', { className: 'rb-caption' }, t('pilot.gate.confirmTitle')),
                stale ? h('p', { className: 'rb-notice rb-notice-error', role: 'alert', 'data-pilot-stale': pilot.id }, t('pilot.gate.stale')) : null,
-               h('p', null, t('pilot.gate.confirm', pending)),
+               h('p', null, t(pending.count === 1 ? 'pilot.gate.confirmOne' : 'pilot.gate.confirm', pending)),
                pending.commit === '' ? null : h('p', { className: 'rb-caption rb-mono' }, t('pilot.gate.testedCommit', { commit: pending.commit })),
                pending.command === '' ? null : h('p', { className: 'rb-caption rb-mono' }, t('pilot.gate.verifyCommand', { command: pending.command }))),
         h('label', { className: 'rb-pilot-field' },
@@ -6342,7 +6351,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         pilotFooter(h('div', { className: 'rb-row rb-wrap' },
           pending === null && !hasToken ? h('p', { className: 'rb-caption', role: 'status' }, t('pilot.gate.noToken')) : null,
           pending === null
-            ? h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy || !hasToken, 'data-pilot-confirm': pilot.id, onClick: openConsent },
+            ? h('button', { type: 'button', ref: confirmButton, className: 'rb-btn rb-btn-primary', disabled: busy || !hasToken, 'data-pilot-confirm': pilot.id, onClick: openConsent },
                 h(Glyph, { name: 'check', size: 12 }), t('pilot.gate.merge'))
             : h('button', {
                 type: 'button', ref: mergeButton, className: 'rb-btn rb-btn-primary', 'data-pilot-merge': pilot.id,
@@ -6406,7 +6415,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
                 }, milestones.map(milestone => h('option', { key: milestone.id, value: milestone.id },
                   t('pilot.dialog.title', { id: milestone.id, title: String(milestone.title ?? '') }))))),
               h('p', { className: 'rb-caption' }, t('pilot.dialog.branch', { branch: pilotBranchName(chosen.id, chosen.title) })),
-              h('p', { className: 'rb-caption' }, t('pilot.dialog.openTasks', {
+              h('p', { className: 'rb-caption' }, t(chosen.tasks.filter(task => task.status !== 'done').length === 1
+                ? 'pilot.dialog.openTaskOne' : 'pilot.dialog.openTasks', {
                 count: chosen.tasks.filter(task => task.status !== 'done').length,
               })),
                h('div', { className: 'rb-row rb-wrap' },
@@ -6479,9 +6489,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
       // the first stop when there is no pilot to act on.
       useEffect(() => {
         if (startsOpen.current) return
-        const target = panelRef.current?.querySelector?.(
-          '[data-pilot-gate] textarea, [data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]',
-        )
+        const root = panelRef.current
+        const target = root?.querySelector?.('[data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]')
+          ?? root?.querySelector?.('[data-pilot-gate] textarea')
         ;(target ?? closeButton.current)?.focus?.()
       }, [selected?.id])
       return h('aside', {

@@ -46,7 +46,7 @@ test('merge consent is invalidated when shown data changes even if the token sta
   state = []
   find(draw(pilot, original), 'data-pilot-confirm').props.onClick()
   const fresh = draw({ ...pilot, confirmation: 'newer-token' }, original)
-  find(fresh, 'data-pilot-merge') // stale dialog from the old token stays disabled
+  assert.equal(find(fresh, 'data-pilot-merge').props.disabled, true, 'the dialog still carries the old token')
   state = []
   find(draw({ ...pilot, confirmation: 'newer-token' }, original), 'data-pilot-confirm').props.onClick()
   find(draw({ ...pilot, confirmation: 'newer-token' }, original), 'data-pilot-merge').props.onClick()

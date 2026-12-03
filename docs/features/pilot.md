@@ -1,6 +1,6 @@
 # Milestone pilot
 
-A **Pilot ▶** control starts one goal-driven session for a whole milestone. It carries every open task of that milestone on a single `pilot/<milestone-id>-<slug>` branch through a fixed set of gates, and the human acts only where a decision is genuinely theirs.
+A **Pilot** split control (flag glyph plus a count badge) starts one goal-driven session for a whole milestone. It carries every open task of that milestone on a single `pilot/<milestone-id>-<slug>` branch through a fixed set of gates, and the human acts only where a decision is genuinely theirs.
 
 Design: `docs/superpowers/specs/2026-12-02-milestone-pilot-design.md`. Plan: `docs/superpowers/plans/2026-12-02-milestone-pilot.md`.
 
@@ -13,6 +13,9 @@ Opening it shows the pilot panel as a **right-hand drawer** beside the Kanban co
 the decision card it is waiting on, and a read-only Superpowers status. The compact board links to that one drawer
 instead of mounting a second panel. **Project agents** and the Superpowers setup are project settings, not toolbar
 actions: *Roadmap settings → Project agents → Manage* and *Roadmap settings → Superpowers skills*.
+
+The board reads pilots on load and on a slow poll, so the count badge and a **Needs your decision** strip appear without opening
+the drawer. Each row opens the pilot at its current gate; a blocked or disarmed pilot is listed with its reason.
 
 ## Steps
 
@@ -93,4 +96,4 @@ The pilot session gets a DSH goal (`ctx.goals`) whose objective tells it to work
 
 ## Tests
 
-`tests/unit/pilot-{model,prompts,schema,skills,kernel,goal-port,client}.test.mjs`, `tests/host/pilot-{tools,start,routes,merge,skills-branch}.test.mjs`.
+`tests/unit/pilot-{model,prompts,schema,skills,kernel,goal-port,client,revision-diff,consent-client,css}.test.mjs`, `tests/host/pilot-{tools,start,routes,merge,skills-branch}.test.mjs`.

@@ -64,12 +64,13 @@
             projectId,
             pilots,
             skills: skills?.skills ?? null,
-            error: listed?.error ?? skills?.error ?? null,
+            error: listed?.error ?? null,
+            skillsError: skills?.error ?? null,
             loading: false,
           })
           // Gates need a prompt refresh; a pilot that is merely paused or
           // blocked can wait longer, and a hidden tab waits longer still.
-          const waiting = pilots.some(pilot => PILOT_GATE_STEPS.includes(pilot.phase))
+          const waiting = pilots.some(pilot => PILOT_GATE_STEPS.includes(pilot.phase) || pilot.phase === 'merging')
           const hidden = globalThis.document?.visibilityState === 'hidden'
           timer = globalThis.setTimeout(load, hidden ? 30000 : waiting ? 8000 : 30000)
         }
@@ -77,7 +78,7 @@
         return () => { cancelled = true; if (timer !== null) globalThis.clearTimeout(timer) }
       }, [projectId, attempt])
       const refresh = useCallback(() => setAttempt(value => value + 1), [])
-      return { ...(state?.projectId === projectId ? state : { pilots: [], skills: null, error: null, loading: true }), refresh }
+      return { ...(state?.projectId === projectId ? state : { pilots: [], skills: null, error: null, skillsError: null, loading: true }), refresh }
     }
 
     /** The label of one pilot step, by copy key (an unknown step shows its id). */
@@ -253,9 +254,9 @@
       return h('section', { className: 'rb-card rb-pilot-gate', 'data-pilot-gate': 'plan' },
         h('h3', { className: 'rb-section-title' }, t('pilot.gate.plan')),
         h('p', { className: 'rb-caption' }, t('pilot.gate.revision', { number: latest.number })),
-        h(PilotDisclosure, { label: t('pilot.gate.showSpec', { count: specLines }), open: showSpec, onToggle: () => setShowSpec(value => !value) }),
+        h(PilotDisclosure, { label: t(specLines === 1 ? 'pilot.gate.showSpecOne' : 'pilot.gate.showSpec', { count: specLines }), open: showSpec, onToggle: () => setShowSpec(value => !value) }),
         showSpec ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest.spec ?? '')) : null,
-        h(PilotDisclosure, { label: t('pilot.gate.showPlan', { count: outlineLines }), open: showOutline, onToggle: () => setShowOutline(value => !value) }),
+        h(PilotDisclosure, { label: t(outlineLines === 1 ? 'pilot.gate.showPlanOne' : 'pilot.gate.showPlan', { count: outlineLines }), open: showOutline, onToggle: () => setShowOutline(value => !value) }),
         showOutline ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest[PILOT_GATE_PLAN] ?? '')) : null,
          previous === null ? null : h('div', { className: 'rb-pilot-diffs' },
            specChanges.length + changes.length === 0 ? h('p', { className: 'rb-caption' }, t('pilot.gate.noDiff')) : null,
@@ -285,6 +286,8 @@
       // swap in a newer consent, so the snapshot is compared on every render.
       const [pending, setPending] = useState(null)
       const mergeButton = useRef(null)
+      const confirmButton = useRef(null)
+      const hadPending = useRef(false)
       const review = Array.isArray(pilot.reviews) ? pilot.reviews.at(-1) : null
       const run = Array.isArray(pilot.qaRuns) ? pilot.qaRuns.at(-1) : null
       const reports = Array.isArray(run?.reportIds) ? run.reportIds : []
@@ -298,7 +301,15 @@
       const stale = pending !== null && Object.keys(visible).some(key => pending[key] !== visible[key])
       const hasToken = typeof visible.token === 'string' && visible.token.length > 0
       const openConsent = () => { if (!busy && hasToken) setPending(visible) }
-      useEffect(() => { if (pending !== null) mergeButton.current?.focus?.() }, [pending])
+      useEffect(() => {
+        if (pending !== null) {
+          hadPending.current = true
+          mergeButton.current?.focus?.()
+        } else if (hadPending.current) {
+          hadPending.current = false
+          confirmButton.current?.focus?.()
+        }
+      }, [pending])
       const merge = () => {
         if (busy || stale || pending === null || !hasToken) return
         decide('approve', { confirmation: pending.token })
@@ -320,7 +331,7 @@
         pending === null ? null : h('div', { className: 'rb-pilot-confirm', role: 'group', 'aria-live': 'polite' },
               h('p', { className: 'rb-caption' }, t('pilot.gate.confirmTitle')),
                stale ? h('p', { className: 'rb-notice rb-notice-error', role: 'alert', 'data-pilot-stale': pilot.id }, t('pilot.gate.stale')) : null,
-               h('p', null, t('pilot.gate.confirm', pending)),
+               h('p', null, t(pending.count === 1 ? 'pilot.gate.confirmOne' : 'pilot.gate.confirm', pending)),
                pending.commit === '' ? null : h('p', { className: 'rb-caption rb-mono' }, t('pilot.gate.testedCommit', { commit: pending.commit })),
                pending.command === '' ? null : h('p', { className: 'rb-caption rb-mono' }, t('pilot.gate.verifyCommand', { command: pending.command }))),
         h('label', { className: 'rb-pilot-field' },
@@ -329,7 +340,7 @@
         pilotFooter(h('div', { className: 'rb-row rb-wrap' },
           pending === null && !hasToken ? h('p', { className: 'rb-caption', role: 'status' }, t('pilot.gate.noToken')) : null,
           pending === null
-            ? h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy || !hasToken, 'data-pilot-confirm': pilot.id, onClick: openConsent },
+            ? h('button', { type: 'button', ref: confirmButton, className: 'rb-btn rb-btn-primary', disabled: busy || !hasToken, 'data-pilot-confirm': pilot.id, onClick: openConsent },
                 h(Glyph, { name: 'check', size: 12 }), t('pilot.gate.merge'))
             : h('button', {
                 type: 'button', ref: mergeButton, className: 'rb-btn rb-btn-primary', 'data-pilot-merge': pilot.id,
@@ -393,7 +404,8 @@
                 }, milestones.map(milestone => h('option', { key: milestone.id, value: milestone.id },
                   t('pilot.dialog.title', { id: milestone.id, title: String(milestone.title ?? '') }))))),
               h('p', { className: 'rb-caption' }, t('pilot.dialog.branch', { branch: pilotBranchName(chosen.id, chosen.title) })),
-              h('p', { className: 'rb-caption' }, t('pilot.dialog.openTasks', {
+              h('p', { className: 'rb-caption' }, t(chosen.tasks.filter(task => task.status !== 'done').length === 1
+                ? 'pilot.dialog.openTaskOne' : 'pilot.dialog.openTasks', {
                 count: chosen.tasks.filter(task => task.status !== 'done').length,
               })),
                h('div', { className: 'rb-row rb-wrap' },
@@ -466,9 +478,9 @@
       // the first stop when there is no pilot to act on.
       useEffect(() => {
         if (startsOpen.current) return
-        const target = panelRef.current?.querySelector?.(
-          '[data-pilot-gate] textarea, [data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]',
-        )
+        const root = panelRef.current
+        const target = root?.querySelector?.('[data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]')
+          ?? root?.querySelector?.('[data-pilot-gate] textarea')
         ;(target ?? closeButton.current)?.focus?.()
       }, [selected?.id])
       return h('aside', {
