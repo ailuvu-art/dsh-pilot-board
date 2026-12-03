@@ -8,6 +8,9 @@
     /** Steps where the pilot works on its own, so Pause is the meaningful control. */
     const PILOT_AGENT_STEPS = ['spec', 'planning', 'implementing', 'local_review', 'qa', 'merging']
 
+    /** Steps whose drawer has no footer. */
+    const PILOT_FOOTLESS_STEPS = ['done', 'aborted', 'merging']
+
     const PILOT_GATE_PLAN = 'plan'
     const PILOT_GATE_REVIEW = 'review'
 
@@ -78,16 +81,23 @@
           // blocked can wait longer, and a hidden tab waits longer still.
           const waiting = pilots.some(pilot => PILOT_GATE_STEPS.includes(pilot.phase) || pilot.phase === 'merging')
           const hidden = globalThis.document?.visibilityState === 'hidden'
-          timer = globalThis.setTimeout(load, hidden ? 30000 : waiting ? 8000 : 30000)
+          schedule(hidden ? 30000 : waiting ? 8000 : 30000)
         }
-        load().catch(() => {})
+        // A failed read still schedules the next one, so polling never stops silently.
+        const poll = () => load().catch(() => schedule(30000))
+        const schedule = delay => {
+          if (cancelled) return
+          if (timer !== null) globalThis.clearTimeout(timer)
+          timer = globalThis.setTimeout(poll, delay)
+        }
+        poll()
         // A tab that comes back into view reads at once instead of waiting out a hidden-tab delay.
         const doc = globalThis.document
         const onVisible = () => {
           if (cancelled || doc?.visibilityState !== 'visible') return
           if (timer !== null) globalThis.clearTimeout(timer)
           timer = null
-          load().catch(() => {})
+          poll()
         }
         doc?.addEventListener?.('visibilitychange', onVisible)
         return () => {
@@ -498,7 +508,8 @@
       useEffect(() => { if (selected === null) setFooter(null) }, [selected?.id])
       // Opening the panel, or selecting another pilot, lands on the gate (or its
       // answer box); the close button is the first stop when there is nothing to
-      // act on. A poll that only changes the step never moves focus.
+      // act on. A poll that only changes the step never moves focus; a pilot that
+      // first appears (just started) does.
       const focused = useRef(null)
       useEffect(() => {
         if (startsOpen.current) return
@@ -507,7 +518,9 @@
         // node exists: refocus that once, after the move, and never again for
         // this pilot (a footer that unmounts on a poll must not pull focus).
         if (focused.current !== null && focused.current.id === id && (focused.current.withFooter || footer === null)) return
-        focused.current = { id, withFooter: footer !== null }
+        // Wait for a footer only when this step renders one; otherwise a poll that
+        // later mounts it (a failed merge back to implementing) would pull focus.
+        focused.current = { id, withFooter: footer !== null || PILOT_FOOTLESS_STEPS.includes(selected?.phase) }
         const root = panelRef.current
         const ctas = root?.querySelectorAll?.('[data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]') ?? []
         const target = [...ctas].find(node => !node.disabled && node.getAttribute?.('aria-disabled') !== 'true')
@@ -541,7 +554,7 @@
           ref: closeButton, type: 'button', className: 'rb-btn rb-btn-icon', 'aria-label': t('pilot.close'), title: t('pilot.close'), onClick: onClose,
         }, h(Glyph, { name: 'x', size: 14 })) : null),
 
-      openStart ? h(PilotStartDialog, { view, projectId, pilots, busy: working, error: actionError, onStart: start, onClose: onCloseStart, t }) : null,
+      openStart ? h(PilotStartDialog, { view, projectId, pilots, busy: working, error: actionError, onStart: start, onClose: () => { startsOpen.current = false; onCloseStart?.() }, t }) : null,
       h('div', { className: 'rb-pilot-panelbody' },
         active.length > 1 || (active.length > 0 && selected !== null && !active.includes(selected)) ? h('label', { className: 'rb-pilot-field' },
           h('span', { className: 'rb-caption' }, t('pilot.pickRun')),
@@ -555,7 +568,7 @@
         h(PilotAgentsLine, { roster, onOpenSettings, t }),
         selected === null ? null : h(PilotGate, { key: `${selected.id}:${selected.phase}`, pilot: selected, project, busy: working, busyAction, onAction, footer, t }),
         h(ErrorLine, { error: (!openStart && actionError) || error, t })),
-      selected === null || ['done', 'aborted', 'merging'].includes(selected.phase) ? null : h('footer', { className: 'rb-pilot-panelfoot' },
+      selected === null || PILOT_FOOTLESS_STEPS.includes(selected.phase) ? null : h('footer', { className: 'rb-pilot-panelfoot' },
         h('div', { ref: setFooter, className: 'rb-pilot-footactions' }),
         h(PilotRunActions, { key: selected.id, pilot: selected, busyAction, onAction, t })))
     }
