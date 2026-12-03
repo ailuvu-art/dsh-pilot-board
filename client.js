@@ -623,6 +623,7 @@ window.__ModuleLoader__.load({
       'pilot.agentsNone': 'Project agents · none ready · the pilot runs solo',
       'pilot.agentsReady': 'Project agents · {count} ready',
       'pilot.gate.changesSince': 'Changes since revision {number}',
+      'pilot.gate.diffTooLarge': '{label} was largely rewritten, too much to show line by line here; open it above to read the new revision.',
       'pilot.roundCap.title': 'Pilot round cap',
       'pilot.roundCap.hint': 'Automatic continuations before the goal stops',
       'pilot.title': 'Milestone pilot',
@@ -4550,7 +4551,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [startingId, setStartingId] = useState(null)
       const pilotData = usePilots(viewProject)
       const [pilotPanel, setPilotPanel] = useState(() => requestedPilot === null ? null : { projectId, selectedPilotId: requestedPilot.id ?? null, openStart: false })
-      const handledPilotRequest = useRef(requestedPilot?.nonce ?? null)
+      const handledPilotRequest = useRef(null)
       const pilotOpen = pilotPanel !== null && pilotPanel.projectId === projectId
       const waitingPilots = pilotData.pilots.filter(pilotNeedsAttention)
       const pilotAttention = waitingPilots.length
@@ -5972,7 +5973,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * Myers' O(ND) line diff. A set comparison reports a reordered line as a
      * removal, and a two-ended trim reports repeated lines at the wrong place;
      * this keeps the real longest common subsequence, so both are accurate.
+     *
+     * Each step keeps only the diagonals its backtrack reads (2d+3 cells, so
+     * about D² in total, not D·(N+M)), and the whole trace is capped: past
+     * {@link PILOT_DIFF_BUDGET} cells the answer is `null` ("too large to diff
+     * here") rather than a memory spike on the board's main thread.
      */
+    const PILOT_DIFF_BUDGET = 4_000_000 // Int32 cells: at most 16 MB, and an edit distance of about 2,000 lines
     function pilotDiffOps(before, after) {
       const n = before.length
       const m = after.length
@@ -5982,30 +5989,35 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const v = new Int32Array(2 * max + 3).fill(-1)
       v[offset + 1] = 0
       const trace = []
+      let stored = 0
       for (let d = 0; d <= max; d += 1) {
-        trace.push(v.slice())
+        stored += 2 * d + 3
+        if (stored > PILOT_DIFF_BUDGET) return null
+        // Diagonals -(d+1)..d+1: everything the backtrack of step d reads.
+        trace.push(v.slice(offset - d - 1, offset + d + 2))
         for (let k = -d; k <= d; k += 2) {
           const down = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])
           let x = down ? v[offset + k + 1] : v[offset + k - 1] + 1
           let y = x - k
           while (x < n && y < m && before[x] === after[y]) { x += 1; y += 1 }
           v[offset + k] = x
-          if (x >= n && y >= m) return pilotDiffBacktrack(trace, before, after, offset, d)
+          if (x >= n && y >= m) return pilotDiffBacktrack(trace, before, after, d)
         }
       }
       return []
     }
 
-    function pilotDiffBacktrack(trace, before, after, offset, distance) {
+    function pilotDiffBacktrack(trace, before, after, distance) {
       const ops = []
       let x = before.length
       let y = after.length
       for (let d = distance; d >= 0; d -= 1) {
-        const v = trace[d]
+        const row = trace[d]
+        const at = k => row[k + d + 1]
         const k = x - y
-        const down = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])
+        const down = k === -d || (k !== d && at(k - 1) < at(k + 1))
         const previousK = down ? k + 1 : k - 1
-        const previousX = v[offset + previousK]
+        const previousX = at(previousK)
         const previousY = previousX - previousK
         while (x > previousX && y > previousY) {
           ops.push({ kind: 'context', text: before[x - 1] })
@@ -6022,6 +6034,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /** Emit unified hunks with two context lines, merging overlapping context. */
     function pilotDiffHunks(before, after, oldOffset = 0, newOffset = 0) {
       const lines = pilotDiffOps(before, after)
+      if (lines === null) return null
       const spans = []
       for (let i = 0; i < lines.length; i += 1) {
         if (lines[i].kind === 'context') continue
@@ -6106,12 +6119,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
         if (projectId === null || projectId === undefined) return undefined
         let cancelled = false
         let timer = null
+        // Only the newest read schedules the next one: a visibility read that
+        // overlaps a poll must not start a second timer chain.
+        let latest = 0
         const load = async () => {
+          const mine = ++latest
           const [listed, skills] = await Promise.all([
             pilotRequests.list(projectId).catch(error => ({ pilots: [], error })),
             pilotRequests.skills(projectId).catch(error => ({ skills: null, error })),
           ])
-          if (cancelled) return
+          if (cancelled || mine !== latest) return
           const pilots = Array.isArray(listed?.pilots) ? listed.pilots : []
           setState({
             projectId,
@@ -6129,7 +6146,20 @@ textarea.rb-input{min-height:54px;resize:vertical}
           timer = globalThis.setTimeout(load, hidden ? 30000 : waiting ? 8000 : 30000)
         }
         load().catch(() => {})
-        return () => { cancelled = true; if (timer !== null) globalThis.clearTimeout(timer) }
+        // A tab that comes back into view reads at once instead of waiting out a hidden-tab delay.
+        const doc = globalThis.document
+        const onVisible = () => {
+          if (cancelled || doc?.visibilityState !== 'visible') return
+          if (timer !== null) globalThis.clearTimeout(timer)
+          timer = null
+          load().catch(() => {})
+        }
+        doc?.addEventListener?.('visibilitychange', onVisible)
+        return () => {
+          cancelled = true
+          if (timer !== null) globalThis.clearTimeout(timer)
+          doc?.removeEventListener?.('visibilitychange', onVisible)
+        }
       }, [projectId, attempt])
       const refresh = useCallback(() => setAttempt(value => value + 1), [])
       return { ...(state?.projectId === projectId ? state : { pilots: [], roster: null, skills: null, error: null, skillsError: null, loading: true }), refresh }
@@ -6155,7 +6185,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return count === 1 ? t('pilot.toolbarAttentionOne') : t('pilot.toolbarAttention', { count })
     }
 
-    /** What changed between two revisions of one document. */
+    /** What changed between two revisions of one document; `null` when the rewrite is too large to diff here. */
     function pilotRevisionDiff(previous, current) {
       const before = String(previous ?? '')
       const after = String(current ?? '')
@@ -6308,11 +6338,14 @@ textarea.rb-input{min-height:54px;resize:vertical}
         showSpec ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest.spec ?? '')) : null,
         h(PilotDisclosure, { label: t(outlineLines === 1 ? 'pilot.gate.showPlanOne' : 'pilot.gate.showPlan', { count: outlineLines }), open: showOutline, onToggle: () => setShowOutline(value => !value) }),
         showOutline ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest[PILOT_GATE_PLAN] ?? '')) : null,
-         previous === null ? null : h('div', { className: 'rb-pilot-diffs' },
-           h('h4', { className: 'rb-pilot-changes-title' }, t('pilot.gate.changesSince', { number: previous.number })),
-           specChanges.length + changes.length === 0 ? h('p', { className: 'rb-caption' }, t('pilot.gate.noDiff')) : null,
-           specChanges.map(hunk => block(t('pilot.gate.specTitle'), hunk)),
-           changes.map(hunk => block(t('pilot.gate.planTitle'), hunk))),
+        previous === null ? null : h('div', { className: 'rb-pilot-diffs' },
+          h('h4', { className: 'rb-pilot-changes-title' }, t('pilot.gate.changesSince', { number: previous.number })),
+          (specChanges?.length ?? 1) + (changes?.length ?? 1) === 0 ? h('p', { className: 'rb-caption' }, t('pilot.gate.noDiff')) : null,
+          // A rewrite too large to diff is said so plainly; the document stays one click away.
+          specChanges === null ? h('p', { className: 'rb-caption', 'data-pilot-diff-too-large': 'spec' }, t('pilot.gate.diffTooLarge', { label: t('pilot.gate.specTitle') }))
+            : specChanges.map(hunk => block(t('pilot.gate.specTitle'), hunk)),
+          changes === null ? h('p', { className: 'rb-caption', 'data-pilot-diff-too-large': 'plan' }, t('pilot.gate.diffTooLarge', { label: t('pilot.gate.planTitle') }))
+            : changes.map(hunk => block(t('pilot.gate.planTitle'), hunk))),
         h('label', { className: 'rb-pilot-field' },
           h('span', { className: 'rb-caption' }, t('pilot.gate.changesPlaceholder')),
           h('textarea', {
@@ -6515,6 +6548,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }
       const start = milestoneId => perform('start', () => pilotRequests.start(projectId, milestoneId), result => {
         onCloseStart?.()
+        // Opened through ▾: once a pilot starts, its gate may take focus as usual.
+        startsOpen.current = false
         if (result?.pilot?.id) onSelectPilot?.(result.pilot.id)
         const sessionId = result?.pilot?.sessionId
         if (typeof sessionId === 'string') {
@@ -6526,18 +6561,23 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const active = pilots.filter(pilot => !['done', 'aborted'].includes(pilot.phase))
       const selected = pilots.find(pilot => pilot.id === selectedPilotId) ?? active[0] ?? null
       useEffect(() => { if (selected === null) setFooter(null) }, [selected?.id])
-      // Opening the panel lands on the gate (or its answer box); a pilot that
-      // arrives from a live update lands there too. The close button remains
-      // the first stop when there is no pilot to act on.
+      // Opening the panel, or selecting another pilot, lands on the gate (or its
+      // answer box); the close button is the first stop when there is nothing to
+      // act on. A poll that only changes the step never moves focus.
+      const focused = useRef(null)
       useEffect(() => {
         if (startsOpen.current) return
+        const id = selected?.id ?? null
+        // The gate actions start inline and move into the footer portal once its
+        // node exists: refocus that once, after the move, and never again for
+        // this pilot (a footer that unmounts on a poll must not pull focus).
+        if (focused.current !== null && focused.current.id === id && (focused.current.withFooter || footer === null)) return
+        focused.current = { id, withFooter: footer !== null }
         const root = panelRef.current
         const ctas = root?.querySelectorAll?.('[data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]') ?? []
         const target = [...ctas].find(node => !node.disabled && node.getAttribute?.('aria-disabled') !== 'true')
           ?? root?.querySelector?.('[data-pilot-gate] textarea')
         ;(target ?? closeButton.current)?.focus?.()
-        // The gate actions start inline and move into the footer portal once its
-        // node exists; focus after that commit, or the focused node is replaced.
       }, [selected?.id, footer])
       return h('aside', {
         className: `rb-pilot-panel${compact ? ' rb-pilot-panel-compact' : ''}`, 'data-pilot-panel': projectId ?? '',

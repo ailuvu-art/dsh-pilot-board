@@ -15,7 +15,7 @@
       const [startingId, setStartingId] = useState(null)
       const pilotData = usePilots(viewProject)
       const [pilotPanel, setPilotPanel] = useState(() => requestedPilot === null ? null : { projectId, selectedPilotId: requestedPilot.id ?? null, openStart: false })
-      const handledPilotRequest = useRef(requestedPilot?.nonce ?? null)
+      const handledPilotRequest = useRef(null)
       const pilotOpen = pilotPanel !== null && pilotPanel.projectId === projectId
       const waitingPilots = pilotData.pilots.filter(pilotNeedsAttention)
       const pilotAttention = waitingPilots.length

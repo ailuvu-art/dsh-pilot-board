@@ -54,12 +54,16 @@
         if (projectId === null || projectId === undefined) return undefined
         let cancelled = false
         let timer = null
+        // Only the newest read schedules the next one: a visibility read that
+        // overlaps a poll must not start a second timer chain.
+        let latest = 0
         const load = async () => {
+          const mine = ++latest
           const [listed, skills] = await Promise.all([
             pilotRequests.list(projectId).catch(error => ({ pilots: [], error })),
             pilotRequests.skills(projectId).catch(error => ({ skills: null, error })),
           ])
-          if (cancelled) return
+          if (cancelled || mine !== latest) return
           const pilots = Array.isArray(listed?.pilots) ? listed.pilots : []
           setState({
             projectId,
@@ -77,7 +81,20 @@
           timer = globalThis.setTimeout(load, hidden ? 30000 : waiting ? 8000 : 30000)
         }
         load().catch(() => {})
-        return () => { cancelled = true; if (timer !== null) globalThis.clearTimeout(timer) }
+        // A tab that comes back into view reads at once instead of waiting out a hidden-tab delay.
+        const doc = globalThis.document
+        const onVisible = () => {
+          if (cancelled || doc?.visibilityState !== 'visible') return
+          if (timer !== null) globalThis.clearTimeout(timer)
+          timer = null
+          load().catch(() => {})
+        }
+        doc?.addEventListener?.('visibilitychange', onVisible)
+        return () => {
+          cancelled = true
+          if (timer !== null) globalThis.clearTimeout(timer)
+          doc?.removeEventListener?.('visibilitychange', onVisible)
+        }
       }, [projectId, attempt])
       const refresh = useCallback(() => setAttempt(value => value + 1), [])
       return { ...(state?.projectId === projectId ? state : { pilots: [], roster: null, skills: null, error: null, skillsError: null, loading: true }), refresh }
@@ -103,7 +120,7 @@
       return count === 1 ? t('pilot.toolbarAttentionOne') : t('pilot.toolbarAttention', { count })
     }
 
-    /** What changed between two revisions of one document. */
+    /** What changed between two revisions of one document; `null` when the rewrite is too large to diff here. */
     function pilotRevisionDiff(previous, current) {
       const before = String(previous ?? '')
       const after = String(current ?? '')
@@ -256,11 +273,14 @@
         showSpec ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest.spec ?? '')) : null,
         h(PilotDisclosure, { label: t(outlineLines === 1 ? 'pilot.gate.showPlanOne' : 'pilot.gate.showPlan', { count: outlineLines }), open: showOutline, onToggle: () => setShowOutline(value => !value) }),
         showOutline ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest[PILOT_GATE_PLAN] ?? '')) : null,
-         previous === null ? null : h('div', { className: 'rb-pilot-diffs' },
-           h('h4', { className: 'rb-pilot-changes-title' }, t('pilot.gate.changesSince', { number: previous.number })),
-           specChanges.length + changes.length === 0 ? h('p', { className: 'rb-caption' }, t('pilot.gate.noDiff')) : null,
-           specChanges.map(hunk => block(t('pilot.gate.specTitle'), hunk)),
-           changes.map(hunk => block(t('pilot.gate.planTitle'), hunk))),
+        previous === null ? null : h('div', { className: 'rb-pilot-diffs' },
+          h('h4', { className: 'rb-pilot-changes-title' }, t('pilot.gate.changesSince', { number: previous.number })),
+          (specChanges?.length ?? 1) + (changes?.length ?? 1) === 0 ? h('p', { className: 'rb-caption' }, t('pilot.gate.noDiff')) : null,
+          // A rewrite too large to diff is said so plainly; the document stays one click away.
+          specChanges === null ? h('p', { className: 'rb-caption', 'data-pilot-diff-too-large': 'spec' }, t('pilot.gate.diffTooLarge', { label: t('pilot.gate.specTitle') }))
+            : specChanges.map(hunk => block(t('pilot.gate.specTitle'), hunk)),
+          changes === null ? h('p', { className: 'rb-caption', 'data-pilot-diff-too-large': 'plan' }, t('pilot.gate.diffTooLarge', { label: t('pilot.gate.planTitle') }))
+            : changes.map(hunk => block(t('pilot.gate.planTitle'), hunk))),
         h('label', { className: 'rb-pilot-field' },
           h('span', { className: 'rb-caption' }, t('pilot.gate.changesPlaceholder')),
           h('textarea', {
@@ -463,6 +483,8 @@
       }
       const start = milestoneId => perform('start', () => pilotRequests.start(projectId, milestoneId), result => {
         onCloseStart?.()
+        // Opened through ▾: once a pilot starts, its gate may take focus as usual.
+        startsOpen.current = false
         if (result?.pilot?.id) onSelectPilot?.(result.pilot.id)
         const sessionId = result?.pilot?.sessionId
         if (typeof sessionId === 'string') {
@@ -474,18 +496,23 @@
       const active = pilots.filter(pilot => !['done', 'aborted'].includes(pilot.phase))
       const selected = pilots.find(pilot => pilot.id === selectedPilotId) ?? active[0] ?? null
       useEffect(() => { if (selected === null) setFooter(null) }, [selected?.id])
-      // Opening the panel lands on the gate (or its answer box); a pilot that
-      // arrives from a live update lands there too. The close button remains
-      // the first stop when there is no pilot to act on.
+      // Opening the panel, or selecting another pilot, lands on the gate (or its
+      // answer box); the close button is the first stop when there is nothing to
+      // act on. A poll that only changes the step never moves focus.
+      const focused = useRef(null)
       useEffect(() => {
         if (startsOpen.current) return
+        const id = selected?.id ?? null
+        // The gate actions start inline and move into the footer portal once its
+        // node exists: refocus that once, after the move, and never again for
+        // this pilot (a footer that unmounts on a poll must not pull focus).
+        if (focused.current !== null && focused.current.id === id && (focused.current.withFooter || footer === null)) return
+        focused.current = { id, withFooter: footer !== null }
         const root = panelRef.current
         const ctas = root?.querySelectorAll?.('[data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]') ?? []
         const target = [...ctas].find(node => !node.disabled && node.getAttribute?.('aria-disabled') !== 'true')
           ?? root?.querySelector?.('[data-pilot-gate] textarea')
         ;(target ?? closeButton.current)?.focus?.()
-        // The gate actions start inline and move into the footer portal once its
-        // node exists; focus after that commit, or the focused node is replaced.
       }, [selected?.id, footer])
       return h('aside', {
         className: `rb-pilot-panel${compact ? ' rb-pilot-panel-compact' : ''}`, 'data-pilot-panel': projectId ?? '',

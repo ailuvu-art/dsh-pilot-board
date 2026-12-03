@@ -17,6 +17,7 @@
       'pilot.agentsNone': 'Project agents · none ready · the pilot runs solo',
       'pilot.agentsReady': 'Project agents · {count} ready',
       'pilot.gate.changesSince': 'Changes since revision {number}',
+      'pilot.gate.diffTooLarge': '{label} was largely rewritten, too much to show line by line here; open it above to read the new revision.',
       'pilot.roundCap.title': 'Pilot round cap',
       'pilot.roundCap.hint': 'Automatic continuations before the goal stops',
       'pilot.title': 'Milestone pilot',

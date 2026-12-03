@@ -11,6 +11,7 @@ const react = {
 }
 new Function('window', buildClient())({ __ModuleLoader__: { load: module => { entry = module } } })
 const { pilotRevisionDiff, pilotPlanGate, t } = entry.factory(() => react).testHooks()
+const lines = (n, tag) => Array.from({ length: n }, (_, i) => `${tag} line ${i}`).join('\n')
 
 function nodesOf(node) {
   if (node == null || typeof node !== 'object') return []
@@ -60,4 +61,33 @@ test('reordered and repeated lines stay exact instead of being reported as a set
   const [reordered] = pilotRevisionDiff('one\ntwo\nthree', 'three\ntwo\none')
   assert.equal(reordered.lines.filter(line => line.kind === 'context').map(line => line.text).join(','), 'three')
   assert.deepEqual(reordered.lines.filter(line => line.kind !== 'context').map(line => line.text), ['one', 'two', 'two', 'one'])
+})
+
+test('a large rewrite is reported as too large instead of using unbounded memory', () => {
+  const started = performance.now()
+  assert.equal(pilotRevisionDiff(lines(2300, 'old'), lines(2300, 'new')), null)
+  assert.ok(performance.now() - started < 2000, 'gives up quickly')
+})
+
+test('a plan the size of this repo\'s own, with every third line edited, still diffs exactly', () => {
+  const before = lines(2300, 'step').split('\n')
+  const after = before.map((line, i) => (i % 3 === 0 ? `${line} (edited)` : line))
+  const hunks = pilotRevisionDiff(before.join('\n'), after.join('\n'))
+  assert.ok(Array.isArray(hunks))
+  const changed = hunks.flatMap(hunk => hunk.lines).filter(line => line.kind !== 'context')
+  assert.equal(changed.filter(line => line.kind === 'del').length, 767)
+  assert.equal(changed.filter(line => line.kind === 'add').length, 767)
+})
+
+test('the plan gate says a rewrite is too large and keeps the document one click away', () => {
+  const revisions = [
+    { number: 1, spec: 'same', plan: lines(2300, 'old') },
+    { number: 2, spec: 'same', plan: lines(2300, 'new') },
+  ]
+  const nodes = nodesOf(pilotPlanGate({ pilot: { id: 'p', revisions }, busy: false, onAction: {}, t }))
+  const note = nodes.find(node => node.props?.['data-pilot-diff-too-large'] === 'plan')
+  assert.ok(note, 'too-large note for the plan')
+  assert.match(note.children.join(''), /largely rewritten/)
+  assert.equal(nodes.some(node => node.props?.className === 'rb-pilot-hunk'), false)
+  assert.ok(nodes.some(node => /Show plan \(2300 lines\)/.test(JSON.stringify(node.children ?? []))), 'the plan stays openable')
 })
