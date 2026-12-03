@@ -617,6 +617,14 @@ window.__ModuleLoader__.load({
       'pilot.attentionOpenPilot': 'Open pilot',
       'pilot.attentionAction': '{action} for {id}',
       'pilot.attentionUnavailable': 'Pilot status unavailable',
+      'pilot.attentionPlan': 'review the spec and plan (revision {number})',
+      'pilot.attentionQuestion': 'question: {question}',
+      'pilot.attentionReview': 'review the result and merge',
+      'pilot.agentsNone': 'Project agents · none configured · the pilot runs solo',
+      'pilot.agentsReady': 'Project agents · {count} ready',
+      'pilot.gate.changesSince': 'Changes since revision {number}',
+      'pilot.roundCap.title': 'Pilot round cap',
+      'pilot.roundCap.hint': 'Automatic continuations before the goal stops',
       'pilot.title': 'Milestone pilot',
       'pilot.dialog.title': 'Pilot {id}: {title}',
       'pilot.dialog.branch': 'Branch: {branch}',
@@ -2271,6 +2279,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-pilot-fact{display:flex;align-items:center;gap:6px;min-width:0}
 .rb-pilot-agents{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--dsw-alias-label-secondary);border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px}
 .rb-pilot-agents .rb-btn-link{margin-inline-start:auto}
+.rb-pilot-dot{flex:none;width:7px;height:7px;border-radius:50%}
+.rb-pilot-dot-ok{background:var(--dsw-alias-state-success-primary)}
+.rb-pilot-dot-warn{background:var(--dsw-alias-state-warn-primary)}
+.rb-pilot-changes-title{margin:0;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.rb-pilot-attention-why{color:var(--dsw-alias-label-secondary)}
+.rb-settings-roundcap{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2)}
+.rb-settings-roundcap p{margin:2px 0 0}
 .rb-pilot{display:flex;flex-direction:column;gap:7px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l2);border-left:3px solid var(--dsw-alias-brand-primary);border-radius:var(--dsw-radius-sm)}
 .rb-pilot-head{display:flex;align-items:center;gap:8px}
 .rb-pilot-title{font-size:13px;font-weight:600}
@@ -4978,7 +4993,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
            onAgents: () => setAgentsProjectId(projectId),
            skillsContent: h(PilotSkillsSettings, {
              projectId, skills: pilotData.skills, refresh: pilotData.refresh, store, busy,
-             configVersion: view?.project?.configVersion ?? 1, loadError: pilotData.skillsError, onRetry: pilotData.refresh, t,
+             configVersion: view?.project?.configVersion ?? 1, loadError: pilotData.skillsError, onRetry: pilotData.refresh,
+             roundCap: view?.project?.pilotConfig?.maxGoalRounds ?? null, t,
            }),
           onKeyDown: onSettingsKey, onBlur: onSettingsBlur, t,
         }),
@@ -5897,17 +5913,28 @@ textarea.rb-input{min-height:54px;resize:vertical}
         pilots.map(pilot => {
           const gate = PILOT_GATE_STEPS.includes(pilot.phase)
           const action = pilot.phase === 'asking' ? t('pilot.attentionAnswer') : gate ? t('pilot.attentionOpen') : t('pilot.attentionOpenPilot')
-          const why = gate ? pilotStepLabel(pilot.phase, t)
-            : pilot.phase === 'blocked' ? t('pilot.phase.blocked') : t('pilot.disarmedShort')
           return h('div', { key: pilot.id, className: 'rb-pilot-attention-row' },
             h('code', null, pilot.milestoneId), h('strong', null, pilot.milestoneTitle),
-            h('span', null, why),
+            h('span', { className: 'rb-pilot-attention-why' }, `· ${pilotAttentionWhy(pilot, t)}`),
             h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-label': t('pilot.attentionAction', { action, id: pilot.milestoneId }), onClick: () => onOpen(pilot.id) },
               action))
         }),
         pilots.length === 0 && typeof onRetry === 'function'
           ? h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: () => onRetry() }, t('retry'))
           : null))
+    }
+
+    /** What the pilot asks of the human, worded as in the mockup. */
+    function pilotAttentionWhy(pilot, t) {
+      if (pilot.phase === 'asking' && pilot.pendingQuestion?.question) {
+        const question = String(pilot.pendingQuestion.question).replace(/\s+/g, ' ').trim()
+        return t('pilot.attentionQuestion', { question: question.length > 80 ? `${question.slice(0, 79)}…` : question })
+      }
+      const revision = Array.isArray(pilot.revisions) ? pilot.revisions.at(-1)?.number : undefined
+      if (pilot.phase === 'awaiting_approval' && Number.isInteger(revision)) return t('pilot.attentionPlan', { number: revision })
+      if (pilot.phase === 'awaiting_review') return t('pilot.attentionReview')
+      if (PILOT_GATE_STEPS.includes(pilot.phase)) return pilotStepLabel(pilot.phase, t)
+      return pilot.phase === 'blocked' ? t('pilot.phase.blocked') : t('pilot.disarmedShort')
     }
     function PilotCopyFact({ value, label, t }) {
       const [status, setStatus] = useState(null)
@@ -5928,6 +5955,18 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
     function pilotFooter(actions, footer) {
       return footer != null && typeof createPortal === 'function' ? createPortal(actions, footer) : actions
+    }
+
+    /** The roster the pilot may delegate to: "none configured", "N ready", or unknown. */
+    function PilotAgentsLine({ roster, onOpenSettings, t }) {
+      const ready = Number.isInteger(roster?.ready) ? roster.ready : null
+      const text = ready === null ? t('pilot.agents') : ready === 0 ? t('pilot.agentsNone') : t('pilot.agentsReady', { count: ready })
+      return h('div', { className: 'rb-pilot-agents', 'data-pilot-agents': ready === null ? '' : String(ready) },
+        ready === null ? null : h('span', { className: `rb-pilot-dot rb-pilot-dot-${ready === 0 ? 'warn' : 'ok'}`, 'aria-hidden': 'true' }),
+        h('span', null, text),
+        typeof onOpenSettings === 'function' ? h('button', {
+          type: 'button', className: 'rb-btn rb-btn-link', 'aria-label': t('kanban.settings'), onClick: onOpenSettings,
+        }, t('pilot.skills.settings')) : null)
     }
     /**
      * Myers' O(ND) line diff. A set comparison reports a reordered line as a
@@ -6077,6 +6116,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           setState({
             projectId,
             pilots,
+            roster: listed?.roster ?? null,
             skills: skills?.skills ?? null,
             error: listed?.error ?? null,
             skillsError: skills?.error ?? null,
@@ -6092,7 +6132,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         return () => { cancelled = true; if (timer !== null) globalThis.clearTimeout(timer) }
       }, [projectId, attempt])
       const refresh = useCallback(() => setAttempt(value => value + 1), [])
-      return { ...(state?.projectId === projectId ? state : { pilots: [], skills: null, error: null, skillsError: null, loading: true }), refresh }
+      return { ...(state?.projectId === projectId ? state : { pilots: [], roster: null, skills: null, error: null, skillsError: null, loading: true }), refresh }
     }
 
     /** The label of one pilot step, by copy key (an unknown step shows its id). */
@@ -6149,16 +6189,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
       h('span', null, label))
     }
 
-    /** One pilot: step, progress and copyable identity. */
+    /** One pilot: step, progress and copyable identity (its id and title head the drawer). */
     function PilotStrip({ pilot, t }) {
       const total = Array.isArray(pilot.taskIds) ? pilot.taskIds.length : 0
       const done = pilotDoneCount(pilot)
       const terminal = pilot.phase === 'done' || pilot.phase === 'aborted'
       return h('section', { className: 'rb-pilot', 'data-pilot': pilot.id, 'aria-label': t('pilot.stripLabel', { id: pilot.milestoneId }) },
-        h('header', { className: 'rb-pilot-head' },
-          h('span', { className: 'rb-kb-tag' }, pilot.milestoneId),
-          h('strong', { className: 'rb-pilot-title' }, String(pilot.milestoneTitle ?? ''))),
-
         h('div', { className: 'rb-pilot-status' },
           h('span', { className: 'rb-pilot-step', 'data-pilot-step': pilot.phase }, pilotStepLabel(pilot.phase, t)),
           h('span', { className: 'rb-caption' }, t(total === 1 ? 'pilot.tasksOne' : 'pilot.tasks', { done, total })),
@@ -6273,6 +6309,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         h(PilotDisclosure, { label: t(outlineLines === 1 ? 'pilot.gate.showPlanOne' : 'pilot.gate.showPlan', { count: outlineLines }), open: showOutline, onToggle: () => setShowOutline(value => !value) }),
         showOutline ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest[PILOT_GATE_PLAN] ?? '')) : null,
          previous === null ? null : h('div', { className: 'rb-pilot-diffs' },
+           h('h4', { className: 'rb-pilot-changes-title' }, t('pilot.gate.changesSince', { number: previous.number })),
            specChanges.length + changes.length === 0 ? h('p', { className: 'rb-caption' }, t('pilot.gate.noDiff')) : null,
            specChanges.map(hunk => block(t('pilot.gate.specTitle'), hunk)),
            changes.map(hunk => block(t('pilot.gate.planTitle'), hunk))),
@@ -6377,7 +6414,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
     /** The drawer reports status; only Roadmap settings can change it. */
     function PilotSkillsPanel({ projectId, skills, error = null, onOpenSettings, t }) {
+      const tone = skills == null ? null : (skills.missing?.length ?? 0) > 0 ? 'warn' : 'ok'
       return h('div', { className: 'rb-row rb-wrap rb-pilot-skills-summary', 'data-pilot-skills-summary': projectId },
+        tone === null ? null : h('span', { className: `rb-pilot-dot rb-pilot-dot-${tone}`, 'aria-hidden': 'true' }),
         h('span', { className: 'rb-caption' }, skills === null && error !== null ? t('pilot.skills.error') : t('pilot.skills.summary', {
           status: pilotSkillsStatusText(skills, t),
           mode: skills == null ? '' : ` · ${t(skills.enabled ? 'pilot.skills.enabled' : 'pilot.skills.disabled')}`,
@@ -6440,7 +6479,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      */
     function PilotBoardSection({ view, projectId, store, compact = false, t, openChat, openSession, onClose,
       pilotData, selectedPilotId, onSelectPilot, openStart, onOpenStart, onCloseStart, onOpenSettings }) {
-      const { pilots = [], skills, error, skillsError, loading, refresh } = pilotData ?? {}
+      const { pilots = [], roster = null, skills, error, skillsError, loading, refresh } = pilotData ?? {}
       const [busyAction, setBusyAction] = useState(null)
       const [actionError, setActionError] = useState(null)
       const [footer, setFooter] = useState(null)
@@ -6511,7 +6550,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
         },
       },
       h('header', { className: 'rb-pilot-panelhead' },
-        h('h3', { className: 'rb-section-title' }, t('pilot.title')),
+        // The mockup heads the drawer with the pilot itself: "M14 Milestone pilot".
+        ...(selected === null
+          ? [h('h3', { key: 'title', className: 'rb-section-title' }, t('pilot.title'))]
+          : [h('span', { key: 'tag', className: 'rb-kb-tag' }, selected.milestoneId),
+            h('h3', { key: 'title', className: 'rb-pilot-title rb-kb-ellipsis', title: String(selected.milestoneTitle ?? '') }, String(selected.milestoneTitle ?? ''))]),
         h('span', { className: 'rb-grow' }),
         onOpenStart && (selected === null || compact) ? h('button', {
           type: 'button', className: 'rb-btn', disabled: projectId == null || working, 'data-pilot-milestones': '',
@@ -6532,11 +6575,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         selected === null && !loading ? h('p', { className: 'rb-caption' }, t('pilot.empty')) : null,
         selected === null ? null : h(PilotStrip, { key: selected.id, pilot: selected, t }),
         h(PilotSkillsPanel, { projectId, skills, error: skillsError, onOpenSettings, t }),
-        h('div', { className: 'rb-pilot-agents' },
-          h('span', null, t('pilot.agents')),
-          typeof onOpenSettings === 'function' ? h('button', {
-            type: 'button', className: 'rb-btn rb-btn-link', 'aria-label': t('kanban.settings'), onClick: onOpenSettings,
-          }, t('pilot.skills.settings')) : null),
+        h(PilotAgentsLine, { roster, onOpenSettings, t }),
         selected === null ? null : h(PilotGate, { key: `${selected.id}:${selected.phase}`, pilot: selected, project, busy: working, busyAction, onAction, footer, t }),
         h(ErrorLine, { error: (!openStart && actionError) || error, t })),
       selected === null || ['done', 'aborted', 'merging'].includes(selected.phase) ? null : h('footer', { className: 'rb-pilot-panelfoot' },
@@ -6553,7 +6592,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return count ? t('pilot.skills.partial', { count }) : t('pilot.skills.installed')
     }
 
-    function PilotSkillsSettings({ projectId, skills, configVersion, store = null, refresh, busy = false, loadError = null, onRetry = null, t }) {
+    function PilotSkillsSettings({ projectId, skills, configVersion, store = null, refresh, busy = false, loadError = null, onRetry = null, roundCap = null, t }) {
       const dialog = useRef(null)
       const lock = useRef(false)
       const [working, setWorking] = useState(false)
@@ -6614,6 +6653,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
         loadError !== null && typeof onRetry === 'function'
           ? h('button', { type: 'button', className: 'rb-btn', onClick: () => onRetry() }, t('retry'))
           : null,
+        // Read-only, as in the mockup: a pilot's goal stops after this many automatic rounds.
+        Number.isInteger(roundCap) ? h('div', { className: 'rb-row rb-settings-roundcap', 'data-pilot-round-cap': String(roundCap) },
+          h('div', { className: 'rb-grow' },
+            h('div', { className: 'rb-label' }, t('pilot.roundCap.title')),
+            h('p', { className: 'rb-caption' }, t('pilot.roundCap.hint'))),
+          h('code', { className: 'rb-mono' }, String(roundCap))) : null,
         h('dialog', {
           ref: dialog, id: 'pilot-skills-install', className: 'rb-settings-skills-dialog', 'aria-labelledby': 'pilot-skills-install-title',
           onBlur: event => event.stopPropagation(),
@@ -7724,9 +7769,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
         /** M10.5 Master pane: requests, the pane, a proposal card, the built-in master model row. */
         masterRequests, MASTER_CHAT, masterPane: MasterPane, proposalCard: ProposalCard, masterModelRow: MasterModelRow,
         /** M14.5 milestone pilot: requests, the board section, gates, strip and helpers. */
-        pilotRequests, pilotSection: PilotBoardSection, pilotStrip: PilotStrip, pilotGate: PilotGate,
+        pilotRequests, pilotStrip: PilotStrip, pilotGate: PilotGate,
         pilotPlanGate: PilotPlanGate, pilotReviewGate: PilotReviewGate, pilotQuestionGate: PilotQuestionGate,
         pilotToolbar: PilotToolbar, pilotAttention: PilotAttention, pilotRunActions: PilotRunActions,
+        pilotAgentsLine: PilotAgentsLine, pilotAttentionWhy, pilotSection: PilotBoardSection,
         pilotSkillsPanel: PilotSkillsPanel, pilotSkillsSettings: PilotSkillsSettings, pilotStartDialog: PilotStartDialog, pilotBranchName, pilotableMilestone, pilotRevisionDiff,
         chatBoundary: ChatBoundary,
         glyphs: GLYPHS,

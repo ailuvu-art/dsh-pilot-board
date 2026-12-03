@@ -8,7 +8,7 @@
       return count ? t('pilot.skills.partial', { count }) : t('pilot.skills.installed')
     }
 
-    function PilotSkillsSettings({ projectId, skills, configVersion, store = null, refresh, busy = false, loadError = null, onRetry = null, t }) {
+    function PilotSkillsSettings({ projectId, skills, configVersion, store = null, refresh, busy = false, loadError = null, onRetry = null, roundCap = null, t }) {
       const dialog = useRef(null)
       const lock = useRef(false)
       const [working, setWorking] = useState(false)
@@ -69,6 +69,12 @@
         loadError !== null && typeof onRetry === 'function'
           ? h('button', { type: 'button', className: 'rb-btn', onClick: () => onRetry() }, t('retry'))
           : null,
+        // Read-only, as in the mockup: a pilot's goal stops after this many automatic rounds.
+        Number.isInteger(roundCap) ? h('div', { className: 'rb-row rb-settings-roundcap', 'data-pilot-round-cap': String(roundCap) },
+          h('div', { className: 'rb-grow' },
+            h('div', { className: 'rb-label' }, t('pilot.roundCap.title')),
+            h('p', { className: 'rb-caption' }, t('pilot.roundCap.hint'))),
+          h('code', { className: 'rb-mono' }, String(roundCap))) : null,
         h('dialog', {
           ref: dialog, id: 'pilot-skills-install', className: 'rb-settings-skills-dialog', 'aria-labelledby': 'pilot-skills-install-title',
           onBlur: event => event.stopPropagation(),

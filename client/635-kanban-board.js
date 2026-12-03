@@ -458,7 +458,8 @@
            onAgents: () => setAgentsProjectId(projectId),
            skillsContent: h(PilotSkillsSettings, {
              projectId, skills: pilotData.skills, refresh: pilotData.refresh, store, busy,
-             configVersion: view?.project?.configVersion ?? 1, loadError: pilotData.skillsError, onRetry: pilotData.refresh, t,
+             configVersion: view?.project?.configVersion ?? 1, loadError: pilotData.skillsError, onRetry: pilotData.refresh,
+             roundCap: view?.project?.pilotConfig?.maxGoalRounds ?? null, t,
            }),
           onKeyDown: onSettingsKey, onBlur: onSettingsBlur, t,
         }),

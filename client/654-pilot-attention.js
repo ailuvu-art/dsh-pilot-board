@@ -24,15 +24,26 @@
         pilots.map(pilot => {
           const gate = PILOT_GATE_STEPS.includes(pilot.phase)
           const action = pilot.phase === 'asking' ? t('pilot.attentionAnswer') : gate ? t('pilot.attentionOpen') : t('pilot.attentionOpenPilot')
-          const why = gate ? pilotStepLabel(pilot.phase, t)
-            : pilot.phase === 'blocked' ? t('pilot.phase.blocked') : t('pilot.disarmedShort')
           return h('div', { key: pilot.id, className: 'rb-pilot-attention-row' },
             h('code', null, pilot.milestoneId), h('strong', null, pilot.milestoneTitle),
-            h('span', null, why),
+            h('span', { className: 'rb-pilot-attention-why' }, `· ${pilotAttentionWhy(pilot, t)}`),
             h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-label': t('pilot.attentionAction', { action, id: pilot.milestoneId }), onClick: () => onOpen(pilot.id) },
               action))
         }),
         pilots.length === 0 && typeof onRetry === 'function'
           ? h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: () => onRetry() }, t('retry'))
           : null))
+    }
+
+    /** What the pilot asks of the human, worded as in the mockup. */
+    function pilotAttentionWhy(pilot, t) {
+      if (pilot.phase === 'asking' && pilot.pendingQuestion?.question) {
+        const question = String(pilot.pendingQuestion.question).replace(/\s+/g, ' ').trim()
+        return t('pilot.attentionQuestion', { question: question.length > 80 ? `${question.slice(0, 79)}…` : question })
+      }
+      const revision = Array.isArray(pilot.revisions) ? pilot.revisions.at(-1)?.number : undefined
+      if (pilot.phase === 'awaiting_approval' && Number.isInteger(revision)) return t('pilot.attentionPlan', { number: revision })
+      if (pilot.phase === 'awaiting_review') return t('pilot.attentionReview')
+      if (PILOT_GATE_STEPS.includes(pilot.phase)) return pilotStepLabel(pilot.phase, t)
+      return pilot.phase === 'blocked' ? t('pilot.phase.blocked') : t('pilot.disarmedShort')
     }

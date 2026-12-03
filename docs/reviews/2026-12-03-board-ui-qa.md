@@ -85,3 +85,20 @@ Settings: [Superpowers](board-ui-qa/07-settings-superpowers.png) ·
 - Abort stays in the drawer footer (the mockup leaves its final placement open).
 - Project agents copy is roster-neutral ("managed in Roadmap settings") because the drawer does not
   read the agent directory; no numeric roster is invented.
+
+## Follow-up: mockup gaps 3, 5 and 6
+
+A structural comparison against the After mockup (same Chromium, DOM text and geometry) found six gaps.
+Fixed here:
+
+| # | Gap | Fix | Browser check |
+|---|---|---|---|
+| 3 | No "N of M rounds" in the drawer | `GET /pilot/projects/:id` passes the pilot goal's `roundsStarted`/`maxGoalRounds` (only from its own goal) | Drawer: "200 of 200 rounds" from the real sandbox goal |
+| 5 | No "Pilot round cap" in Roadmap settings | Read-only row from `pilotConfig.maxGoalRounds` | "Pilot round cap · Automatic continuations before the goal stops · 200" |
+| 6 | Drawer header, diff heading, attention wording, agents roster | Header "M1 <title>"; "Changes since revision N"; rows "· review the spec and plan (revision 2)" / "question: …"; `roster: { ready }` drives "none configured · the pilot runs solo" or "N ready", with status dots | All four rendered as listed |
+
+Screenshots: [drawer](board-ui-qa/13-drawer-rounds-roster.png) · [settings](board-ui-qa/14-settings-round-cap.png).
+
+Still open, pending a decision: Pause at human gates (mockup shows it; review finding 14 hides it), the extra
+"Roadmap source (Git)" toolbar tool (seven icons vs six), and worktree truncation from the left.
+The diff heading says "Changes" rather than the mockup's "Plan changes" because it covers spec and plan.

@@ -112,7 +112,8 @@ test('the start dialog promises the branch the Host derives and only offers pilo
 test('the strip shows the step, task progress, rounds, and its controls', () => {
   const nodes = expand(hooks.pilotStrip({ pilot: PILOT, busy: false, onAction: {}, t }))
   const text = textOf(hooks.pilotStrip({ pilot: PILOT, busy: false, onAction: {}, t }))
-  assert.match(text, /M1/)
+  // The milestone id and title head the drawer now, not the strip.
+  assert.doesNotMatch(text, /Ship it!/)
   assert.match(text, /Implementing/)
   assert.match(text, /1 of 2 tasks done/)
   assert.match(text, /3 of 200 rounds/)
@@ -189,7 +190,7 @@ test('the toolbar badge and attention rows name every gate and open that pilot',
   const strip = hooks.pilotAttention({ pilots: [asking, review], onOpen: id => { picked = id }, t })
   assert.match(textOf(strip), /2 need your decision/)
   assert.match(textOf(strip), /Waiting for your answer/)
-  assert.match(textOf(strip), /Ready for your review/)
+  assert.match(textOf(strip), /review the result and merge/)
   const actions = expand(strip).filter(node => node.type === 'button')
   assert.deepEqual(actions.map(node => textOf(node)), ['Answer', 'Open gate'])
   actions[1].props.onClick()
@@ -264,4 +265,52 @@ test('the pilot requests build the documented HTTP calls', async () => {
   assert.deepEqual(built[0].body, { projectId: 'p', milestoneId: 'M1' })
   assert.deepEqual(built[1].body, { gate: 'review', decision: 'approve', confirmation: 'tok' })
   assert.deepEqual(built[3].body, { projectId: 'p', scope: 'project', baseConfigVersion: 3 })
+})
+
+test('attention rows say what is asked, as in the mockup', () => {
+  const why = pilot => hooks.pilotAttentionWhy(pilot, t)
+  assert.equal(why({ phase: 'awaiting_approval', revisions: [{ number: 1 }, { number: 2 }] }), 'review the spec and plan (revision 2)')
+  assert.equal(why({ phase: 'asking', pendingQuestion: { question: 'Which repo  should\nM13 target?' } }), 'question: Which repo should M13 target?')
+  assert.match(why({ phase: 'asking', pendingQuestion: { question: 'x'.repeat(120) } }), /^question: x{79}…$/)
+  assert.equal(why({ phase: 'awaiting_review' }), 'review the result and merge')
+  assert.equal(why({ phase: 'blocked' }), 'Blocked')
+  const row = hooks.pilotAttention({ pilots: [{ id: 'r', milestoneId: 'M14', milestoneTitle: 'Milestone pilot', phase: 'awaiting_approval', revisions: [{ number: 2 }] }], onOpen: () => {}, t })
+  assert.match(textOf(row), /M14Milestone pilot· review the spec and plan \(revision 2\)Open gate/)
+})
+
+test('the drawer roster line says none, how many are ready, or defers to settings', () => {
+  let opened = false
+  const line = roster => hooks.pilotAgentsLine({ roster, onOpenSettings: () => { opened = true }, t })
+  assert.match(textOf(line({ ready: 0 })), /Project agents · none configured · the pilot runs solo/)
+  assert.ok(expand(line({ ready: 0 })).some(node => /rb-pilot-dot-warn/.test(node.props?.className ?? '')))
+  assert.match(textOf(line({ ready: 3 })), /Project agents · 3 ready/)
+  assert.ok(expand(line({ ready: 3 })).some(node => /rb-pilot-dot-ok/.test(node.props?.className ?? '')))
+  assert.match(textOf(line(null)), /managed in Roadmap settings/)
+  assert.ok(!expand(line(null)).some(node => /rb-pilot-dot/.test(node.props?.className ?? '')), 'no status dot when the roster is unknown')
+  expand(line(null)).find(node => node.type === 'button').props.onClick()
+  assert.equal(opened, true)
+})
+
+test('the drawer is headed by the pilot id and title, and the diff by its revision', () => {
+  const pilot = { ...PILOT, phase: 'awaiting_approval', revisions: [
+    { number: 1, spec: 'S', plan: 'a\nold' }, { number: 2, spec: 'S', plan: 'a\nnew' },
+  ] }
+  const section = hooks.pilotSection({
+    view: VIEW, projectId: 'p', t, pilotData: { pilots: [pilot], roster: { ready: 0 }, skills: null, error: null, skillsError: null, loading: false, refresh() {} },
+    selectedPilotId: pilot.id, onClose() {}, onSelectPilot() {}, openStart: false,
+  })
+  const nodes = expand(section)
+  const head = nodes.find(node => node.type === 'header' && /rb-pilot-panelhead/.test(node.props.className))
+  assert.equal(textOf(head).startsWith('M1Ship it!'), true)
+  assert.match(textOf(section), /Changes since revision 1/)
+  assert.match(textOf(section), /none configured/)
+})
+
+test('Roadmap settings shows the pilot round cap read-only', () => {
+  const settings = hooks.pilotSkillsSettings({ projectId: 'p', skills: { missing: [], enabled: true }, configVersion: 3, roundCap: 200, t })
+  const row = expand(settings).find(node => node.props?.['data-pilot-round-cap'] === '200')
+  assert.ok(row, 'round cap row')
+  assert.match(textOf(row), /Pilot round cap.*Automatic continuations before the goal stops.*200/)
+  assert.ok(!expand(row).some(node => ['input', 'button', 'select'].includes(node.type)), 'not editable')
+  assert.equal(expand(hooks.pilotSkillsSettings({ projectId: 'p', skills: null, configVersion: 3, t })).some(node => node.props?.['data-pilot-round-cap'] !== undefined), false)
 })

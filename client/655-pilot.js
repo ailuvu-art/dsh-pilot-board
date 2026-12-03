@@ -64,6 +64,7 @@
           setState({
             projectId,
             pilots,
+            roster: listed?.roster ?? null,
             skills: skills?.skills ?? null,
             error: listed?.error ?? null,
             skillsError: skills?.error ?? null,
@@ -79,7 +80,7 @@
         return () => { cancelled = true; if (timer !== null) globalThis.clearTimeout(timer) }
       }, [projectId, attempt])
       const refresh = useCallback(() => setAttempt(value => value + 1), [])
-      return { ...(state?.projectId === projectId ? state : { pilots: [], skills: null, error: null, skillsError: null, loading: true }), refresh }
+      return { ...(state?.projectId === projectId ? state : { pilots: [], roster: null, skills: null, error: null, skillsError: null, loading: true }), refresh }
     }
 
     /** The label of one pilot step, by copy key (an unknown step shows its id). */
@@ -136,16 +137,12 @@
       h('span', null, label))
     }
 
-    /** One pilot: step, progress and copyable identity. */
+    /** One pilot: step, progress and copyable identity (its id and title head the drawer). */
     function PilotStrip({ pilot, t }) {
       const total = Array.isArray(pilot.taskIds) ? pilot.taskIds.length : 0
       const done = pilotDoneCount(pilot)
       const terminal = pilot.phase === 'done' || pilot.phase === 'aborted'
       return h('section', { className: 'rb-pilot', 'data-pilot': pilot.id, 'aria-label': t('pilot.stripLabel', { id: pilot.milestoneId }) },
-        h('header', { className: 'rb-pilot-head' },
-          h('span', { className: 'rb-kb-tag' }, pilot.milestoneId),
-          h('strong', { className: 'rb-pilot-title' }, String(pilot.milestoneTitle ?? ''))),
-
         h('div', { className: 'rb-pilot-status' },
           h('span', { className: 'rb-pilot-step', 'data-pilot-step': pilot.phase }, pilotStepLabel(pilot.phase, t)),
           h('span', { className: 'rb-caption' }, t(total === 1 ? 'pilot.tasksOne' : 'pilot.tasks', { done, total })),
@@ -260,6 +257,7 @@
         h(PilotDisclosure, { label: t(outlineLines === 1 ? 'pilot.gate.showPlanOne' : 'pilot.gate.showPlan', { count: outlineLines }), open: showOutline, onToggle: () => setShowOutline(value => !value) }),
         showOutline ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest[PILOT_GATE_PLAN] ?? '')) : null,
          previous === null ? null : h('div', { className: 'rb-pilot-diffs' },
+           h('h4', { className: 'rb-pilot-changes-title' }, t('pilot.gate.changesSince', { number: previous.number })),
            specChanges.length + changes.length === 0 ? h('p', { className: 'rb-caption' }, t('pilot.gate.noDiff')) : null,
            specChanges.map(hunk => block(t('pilot.gate.specTitle'), hunk)),
            changes.map(hunk => block(t('pilot.gate.planTitle'), hunk))),
@@ -364,7 +362,9 @@
 
     /** The drawer reports status; only Roadmap settings can change it. */
     function PilotSkillsPanel({ projectId, skills, error = null, onOpenSettings, t }) {
+      const tone = skills == null ? null : (skills.missing?.length ?? 0) > 0 ? 'warn' : 'ok'
       return h('div', { className: 'rb-row rb-wrap rb-pilot-skills-summary', 'data-pilot-skills-summary': projectId },
+        tone === null ? null : h('span', { className: `rb-pilot-dot rb-pilot-dot-${tone}`, 'aria-hidden': 'true' }),
         h('span', { className: 'rb-caption' }, skills === null && error !== null ? t('pilot.skills.error') : t('pilot.skills.summary', {
           status: pilotSkillsStatusText(skills, t),
           mode: skills == null ? '' : ` · ${t(skills.enabled ? 'pilot.skills.enabled' : 'pilot.skills.disabled')}`,
@@ -427,7 +427,7 @@
      */
     function PilotBoardSection({ view, projectId, store, compact = false, t, openChat, openSession, onClose,
       pilotData, selectedPilotId, onSelectPilot, openStart, onOpenStart, onCloseStart, onOpenSettings }) {
-      const { pilots = [], skills, error, skillsError, loading, refresh } = pilotData ?? {}
+      const { pilots = [], roster = null, skills, error, skillsError, loading, refresh } = pilotData ?? {}
       const [busyAction, setBusyAction] = useState(null)
       const [actionError, setActionError] = useState(null)
       const [footer, setFooter] = useState(null)
@@ -498,7 +498,11 @@
         },
       },
       h('header', { className: 'rb-pilot-panelhead' },
-        h('h3', { className: 'rb-section-title' }, t('pilot.title')),
+        // The mockup heads the drawer with the pilot itself: "M14 Milestone pilot".
+        ...(selected === null
+          ? [h('h3', { key: 'title', className: 'rb-section-title' }, t('pilot.title'))]
+          : [h('span', { key: 'tag', className: 'rb-kb-tag' }, selected.milestoneId),
+            h('h3', { key: 'title', className: 'rb-pilot-title rb-kb-ellipsis', title: String(selected.milestoneTitle ?? '') }, String(selected.milestoneTitle ?? ''))]),
         h('span', { className: 'rb-grow' }),
         onOpenStart && (selected === null || compact) ? h('button', {
           type: 'button', className: 'rb-btn', disabled: projectId == null || working, 'data-pilot-milestones': '',
@@ -519,11 +523,7 @@
         selected === null && !loading ? h('p', { className: 'rb-caption' }, t('pilot.empty')) : null,
         selected === null ? null : h(PilotStrip, { key: selected.id, pilot: selected, t }),
         h(PilotSkillsPanel, { projectId, skills, error: skillsError, onOpenSettings, t }),
-        h('div', { className: 'rb-pilot-agents' },
-          h('span', null, t('pilot.agents')),
-          typeof onOpenSettings === 'function' ? h('button', {
-            type: 'button', className: 'rb-btn rb-btn-link', 'aria-label': t('kanban.settings'), onClick: onOpenSettings,
-          }, t('pilot.skills.settings')) : null),
+        h(PilotAgentsLine, { roster, onOpenSettings, t }),
         selected === null ? null : h(PilotGate, { key: `${selected.id}:${selected.phase}`, pilot: selected, project, busy: working, busyAction, onAction, footer, t }),
         h(ErrorLine, { error: (!openStart && actionError) || error, t })),
       selected === null || ['done', 'aborted', 'merging'].includes(selected.phase) ? null : h('footer', { className: 'rb-pilot-panelfoot' },

@@ -305,6 +305,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-pilot-fact{display:flex;align-items:center;gap:6px;min-width:0}
 .rb-pilot-agents{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--dsw-alias-label-secondary);border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px}
 .rb-pilot-agents .rb-btn-link{margin-inline-start:auto}
+.rb-pilot-dot{flex:none;width:7px;height:7px;border-radius:50%}
+.rb-pilot-dot-ok{background:var(--dsw-alias-state-success-primary)}
+.rb-pilot-dot-warn{background:var(--dsw-alias-state-warn-primary)}
+.rb-pilot-changes-title{margin:0;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.rb-pilot-attention-why{color:var(--dsw-alias-label-secondary)}
+.rb-settings-roundcap{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2)}
+.rb-settings-roundcap p{margin:2px 0 0}
 .rb-pilot{display:flex;flex-direction:column;gap:7px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l2);border-left:3px solid var(--dsw-alias-brand-primary);border-radius:var(--dsw-radius-sm)}
 .rb-pilot-head{display:flex;align-items:center;gap:8px}
 .rb-pilot-title{font-size:13px;font-weight:600}

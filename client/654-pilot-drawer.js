@@ -18,3 +18,15 @@
     function pilotFooter(actions, footer) {
       return footer != null && typeof createPortal === 'function' ? createPortal(actions, footer) : actions
     }
+
+    /** The roster the pilot may delegate to: "none configured", "N ready", or unknown. */
+    function PilotAgentsLine({ roster, onOpenSettings, t }) {
+      const ready = Number.isInteger(roster?.ready) ? roster.ready : null
+      const text = ready === null ? t('pilot.agents') : ready === 0 ? t('pilot.agentsNone') : t('pilot.agentsReady', { count: ready })
+      return h('div', { className: 'rb-pilot-agents', 'data-pilot-agents': ready === null ? '' : String(ready) },
+        ready === null ? null : h('span', { className: `rb-pilot-dot rb-pilot-dot-${ready === 0 ? 'warn' : 'ok'}`, 'aria-hidden': 'true' }),
+        h('span', null, text),
+        typeof onOpenSettings === 'function' ? h('button', {
+          type: 'button', className: 'rb-btn rb-btn-link', 'aria-label': t('kanban.settings'), onClick: onOpenSettings,
+        }, t('pilot.skills.settings')) : null)
+    }

@@ -70,7 +70,7 @@ The pilot session gets a DSH goal (`ctx.goals`) whose objective tells it to work
 | Method and path | Purpose |
 |---|---|
 | `POST /pilot/start` | `{ projectId, milestoneId }` |
-| `GET /pilot/projects/:projectId` | The project's pilots, newest last |
+| `GET /pilot/projects/:projectId` | The project's pilots, newest last; an active pilot carries its goal's `roundsStarted` / `maxGoalRounds`, and `roster: { ready }` counts delegation-ready project agents (`null` when unknown) |
 | `GET /pilot/projects/:projectId/milestones/:milestoneId` | One pilot |
 | `POST /pilot/runs/:pilotId/answer` | `{ text }` for a question step |
 | `POST /pilot/runs/:pilotId/decide` | `{ gate, revision?, confirmation?, decision, text? }` |
