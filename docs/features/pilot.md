@@ -6,9 +6,12 @@ Design: `docs/superpowers/specs/2026-12-02-milestone-pilot-design.md`. Plan: `do
 
 ## Where it lives
 
-The full and compact boards each have a **Pilot a milestone** toolbar button. Opening it reads the project's pilots
-and the Superpowers status (a plain board render stays request-free) and shows: **Pilot ▶** to start a milestone, one
-strip per active pilot, the decision card that pilot is waiting on, and the Superpowers setup.
+One labelled **Pilot** button sits first in the board toolbar — the only labelled control there, with an attention
+count when a pilot is waiting for you. Every other tool stays icon-only with a tooltip and an accessible name.
+
+Opening it shows the pilot panel as a **right-hand drawer** (in flow on the compact board), so the Kanban columns keep
+their width: one strip per active pilot, the decision card that pilot is waiting on, and the Superpowers setup.
+**Project agents** are a project setting, not a toolbar action: *Roadmap settings → Project agents → Manage*.
 
 ## Steps
 

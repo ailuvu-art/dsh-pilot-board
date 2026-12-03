@@ -532,12 +532,21 @@
     }
 
     /** Settings popover markup (called, not mounted: SettingsForm owns the state). */
-    function kanbanSettingsPopover({ id, popoverRef, view, busy, onClose, onSave, onKeyDown, onBlur, t }) {
+    function kanbanSettingsPopover({ id, popoverRef, view, busy, onClose, onSave, onAgents = null, onKeyDown, onBlur, t }) {
       const formKey = `${view?.project?.projectId ?? ''}:${view?.project?.baseBranch ?? ''}:${view?.project?.roadmapPath ?? ''}:${view?.project?.verifyCommand ?? ''}`
       return h('div', {
         id, ref: popoverRef, className: 'rb-kb-pop rb-kb-settings-pop', role: 'dialog', 'aria-label': t('kanban.settings'),
         onKeyDown, onBlur,
-      }, h(SettingsForm, { key: formKey, view, busy, onClose, onSave, onError: () => {}, t }))
+      }, h(SettingsForm, {
+        key: formKey, view, busy, onClose, onSave, onError: () => {}, t,
+        // Project agents live with the other project settings, not in the toolbar.
+        extra: typeof onAgents !== 'function' ? null : h('div', { className: 'rb-row' },
+          h('div', null,
+            h('div', { className: 'rb-label' }, t('kanban.subagents')),
+            h('p', { className: 'rb-caption', style: { margin: '0' } }, t('settings.agentsHint'))),
+          h('span', { className: 'rb-grow' }),
+          h('button', { type: 'button', className: 'rb-btn', 'data-settings-agents': '', onClick: () => { onClose?.(); onAgents() } }, t('settings.agentsManage'))),
+      }))
     }
 
     /**

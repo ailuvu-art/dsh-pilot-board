@@ -142,8 +142,12 @@ test('the plan gate shows the revision, the change diff and both decisions', () 
   assert.ok(nodes.some(node => node.props && node.props['data-pilot-approve'] === 'run-1'), 'Approve names this pilot')
   assert.ok(nodes.some(node => node.props && node.props['data-pilot-changes'] === 'run-1'), 'Request changes is present')
   assert.match(textOf(expanded), /Revision 2/)
-  assert.match(textOf(expanded), /Spec one/)
-  assert.deepEqual(hooks.pilotRevisionDiff('a\nb', 'a\nc'), ['- b', '+ c'])
+  // Documents are collapsed now: the gate offers a disclosure per document.
+  assert.match(textOf(expanded), /Show spec \(1 lines\)/)
+  assert.match(textOf(expanded), /Show plan \(1 lines\)/)
+  const diff = hooks.pilotRevisionDiff('a\nb', 'a\nc')
+  assert.deepEqual(diff.lines, [{ kind: 'context', text: 'a' }, { kind: 'del', text: 'b' }, { kind: 'add', text: 'c' }])
+  assert.match(diff.hunk, /^@@ /)
 })
 
 test('the review gate shows the review, the blind QA and names the merge it asks to consent to', () => {
@@ -152,9 +156,9 @@ test('the review gate shows the review, the blind QA and names the merge it asks
   const plain = hooks.pilotReviewGate({ pilot, project: PROJECT, busy: false, onAction: {}, t })
   const text = textOf(plain)
   assert.match(text, /Code review: clean at abcdef1/)
-  assert.match(text, /Deferred minors: nits/)
   assert.match(text, /Blind QA: approve at abcdef1/)
-  assert.match(text, /QA reports: r1, r2/)
+  // The details sit behind a disclosure now.
+  assert.match(text, /Review details \(2 QA reports\)/)
   assert.ok(!text.includes('Rebase and merge'), 'the merge sentence waits for the confirmation')
   assert.ok(expand(plain).some(node => node.props && node.props['data-pilot-confirm'] === 'run-1'))
 })

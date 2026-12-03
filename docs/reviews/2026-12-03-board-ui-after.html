@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Roadmap board — pilot UI, before / after</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg:#fff; --layer:#f6f7f9; --card:#fff; --line:#e3e5ea; --line-soft:#eef0f4;
+    --text:#14161a; --muted:#555b66; --faint:#7b828f;
+    --brand:#2563eb; --brand-soft:#e8efff; --brand-ink:#1d4ed8;
+    --warn:#a1580a; --warn-soft:#fff4e0; --warn-line:#f0c07a;
+    --ok:#0f7a3d; --ok-soft:#e3f6ea;
+    --danger:#b3261e; --danger-soft:#fdeceb;
+    --add:#0f7a3d; --add-soft:#eaf7ef; --del:#b3261e; --del-soft:#fdeeee;
+    --r:10px; --r-sm:7px;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace;
+    --shadow:0 1px 2px rgba(16,20,28,.06),0 8px 24px rgba(16,20,28,.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#0e1014; --layer:#151821; --card:#1a1e27; --line:#2a3040; --line-soft:#232936;
+      --text:#f2f4f8; --muted:#aab1bf; --faint:#8b93a3;
+      --brand:#8ab0ff; --brand-soft:#1b2740; --brand-ink:#a9c3ff;
+      --warn:#f2b866; --warn-soft:#322618; --warn-line:#5c4526;
+      --ok:#5ddc8f; --ok-soft:#16301f;
+      --danger:#ff8a80; --danger-soft:#3a1d1b;
+      --add:#5ddc8f; --add-soft:#16301f; --del:#ff8a80; --del-soft:#3a1d1b;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.45);
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 var(--sans)}
+  .wrap{max-width:1200px;margin:0 auto;padding:28px 22px 90px}
+  .top{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:14px}
+  h1{font-size:22px;margin:0 0 3px;letter-spacing:-.01em}
+  .meta{color:var(--muted);font-size:13px}
+  .switch{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;background:var(--layer)}
+  .switch button{font:inherit;font-size:13px;border:0;background:transparent;color:var(--muted);padding:6px 14px;border-radius:999px;cursor:pointer}
+  .switch button[aria-pressed="true"]{background:var(--card);color:var(--text);box-shadow:var(--shadow)}
+  h2{font-size:16px;margin:30px 0 10px}
+  p.lead{color:var(--muted);margin:8px 0 0;max-width:74ch}
+  .canvas{border:1px solid var(--line);border-radius:14px;background:var(--layer);overflow:hidden;box-shadow:var(--shadow)}
+  .chrome{display:flex;gap:6px;align-items:center;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line);font-size:12px;color:var(--faint)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--line)}
+
+  /* ── toolbar ─────────────────────────────── */
+  .bar{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--card)}
+  .proj{display:inline-flex;align-items:center;gap:7px;font-size:13px;border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 9px;background:var(--card)}
+  .btn{font:inherit;font-size:13px;display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:var(--r-sm);padding:6px 10px;cursor:pointer}
+  .btn:hover{border-color:var(--brand)}
+  .btn-primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+  .btn-primary:hover{filter:brightness(1.05)}
+  .btn-ghost{border-color:transparent;background:transparent;color:var(--muted)}
+  .icon-btn{width:30px;height:30px;justify-content:center;padding:0}
+  .ico{width:15px;height:15px;flex:none}
+  .badge{min-width:17px;height:17px;border-radius:999px;background:#fff;color:var(--brand-ink);font:600 11px/17px var(--sans);text-align:center;padding:0 4px}
+  .grow{flex:1}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden}
+  .seg .btn{border:0;border-radius:0}
+
+  /* ── attention strip ─────────────────────── */
+  .attention{margin:10px 12px 0;border:1px solid var(--warn-line);background:var(--warn-soft);border-radius:var(--r);padding:9px 11px;display:grid;gap:7px}
+  .attention h3{margin:0;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--warn)}
+  .att-row{display:flex;gap:8px;align-items:center;font-size:13px}
+  .att-row .tag{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:1px 5px;font-family:var(--mono);font-size:11px}
+  .att-row .why{color:var(--muted)}
+  .link{color:var(--brand-ink);text-decoration:none;font-weight:600;font-size:12px}
+  .link:hover{text-decoration:underline}
+
+  /* ── board ───────────────────────────────── */
+  .body{display:grid;grid-template-columns:1fr;gap:0}
+  .body.with-drawer{grid-template-columns:minmax(0,1fr) 372px}
+  .cols{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:12px}
+  .col{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:8px;min-height:170px}
+  .col h4{margin:0 0 7px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);display:flex;justify-content:space-between}
+  .tcard{border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:var(--r-sm);padding:7px 8px;background:var(--layer);font-size:12px;margin-bottom:6px}
+  .tcard.done{border-left-color:var(--ok);opacity:.85}
+  .tcard .id{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+  .flag{margin-top:4px;font-size:11px;color:var(--warn)}
+
+  /* ── drawer (after) ──────────────────────── */
+  .drawer{border-left:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;min-height:520px}
+  .dhead{display:flex;align-items:center;gap:8px;padding:11px 12px;border-bottom:1px solid var(--line)}
+  .dhead .title{font-size:13px;font-weight:650}
+  .dbody{padding:12px;display:grid;gap:12px;align-content:start;overflow:auto}
+  .dfoot{margin-top:auto;border-top:1px solid var(--line);padding:10px 12px;display:flex;gap:8px;align-items:center;background:var(--card)}
+  .stage{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .stage .pill{border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:600;border:1px solid var(--brand);color:var(--brand-ink);background:var(--brand-soft)}
+  .steps{display:grid;gap:0}
+  .step{display:grid;grid-template-columns:16px 1fr auto;gap:8px;align-items:center;font-size:12px;padding:4px 0;color:var(--faint)}
+  .step .mark{width:13px;height:13px;border-radius:50%;border:1.5px solid var(--line);display:inline-block}
+  .step.done .mark{background:var(--ok);border-color:var(--ok)}
+  .step.done{color:var(--muted)}
+  .step.now .mark{border-color:var(--brand);box-shadow:inset 0 0 0 3px var(--brand-soft)}
+  .step.now{color:var(--text);font-weight:600}
+  .step .when{font-size:11px;color:var(--faint)}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;font-size:12px;align-items:center}
+  .kv dt{color:var(--faint)}
+  .kv dd{margin:0;min-width:0}
+  .trunc{display:flex;align-items:center;gap:6px;min-width:0}
+  .trunc .val{font-family:var(--mono);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+  .mini{font-size:11px;border:1px solid var(--line);background:var(--layer);border-radius:5px;padding:1px 6px;color:var(--muted);cursor:pointer}
+  .bar-track{height:6px;border-radius:999px;background:var(--line-soft);overflow:hidden}
+  .bar-fill{height:100%;width:40%;background:var(--brand)}
+  .card{border:1px solid var(--line);border-radius:var(--r);padding:11px;display:grid;gap:9px}
+  .card h4{margin:0;font-size:13px}
+  .cap{font-size:11.5px;color:var(--faint)}
+  .disclosure{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;user-select:none}
+  .disclosure .chev{transition:transform .15s ease}
+  .disclosure[aria-expanded="true"] .chev{transform:rotate(90deg)}
+  .diff{border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden;font:11.5px/1.65 var(--mono)}
+  .diff .hunk{background:var(--layer);color:var(--faint);padding:3px 8px;border-bottom:1px solid var(--line)}
+  .diff .l{display:grid;grid-template-columns:16px 1fr;gap:6px;padding:0 8px;white-space:pre-wrap}
+  .diff .l .s{user-select:none;text-align:center}
+  .diff .add{background:var(--add-soft);color:var(--add)}
+  .diff .del{background:var(--del-soft);color:var(--del)}
+  .diff .ctx{color:var(--muted)}
+  .actions{display:flex;gap:8px;flex-wrap:wrap}
+  .skills-line{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)}
+  .dotok{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+
+  /* ── before (shipped) ────────────────────── */
+  [data-view="before"] .after-only{display:none!important}
+  [data-view="after"] .before-only{display:none!important}
+  .before-panel{margin:0 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);padding:10px;display:grid;gap:8px}
+  .before-strip{border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:6px;padding:8px 10px;display:grid;gap:6px}
+  .before-strip .r1{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px}
+  .chip{border:1px solid var(--brand);color:var(--brand-ink);border-radius:999px;padding:1px 8px;font-size:11px}
+  .mono{font-family:var(--mono);font-size:11px;color:var(--faint);word-break:break-all}
+  .pre{background:var(--layer);border:1px solid var(--line);border-radius:4px;padding:8px;font:11px/1.5 var(--mono);max-height:92px;overflow:auto;white-space:pre-wrap}
+
+  /* ── settings + confirm ──────────────────── */
+  .panels{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;margin-top:12px}
+  @media (max-width:900px){.panels{grid-template-columns:1fr}.body.with-drawer{grid-template-columns:1fr}.cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  .setcard{border:1px solid var(--line);border-radius:var(--r);background:var(--card);padding:14px;display:grid;gap:10px}
+  .setrow{display:flex;align-items:center;gap:10px;justify-content:space-between;border-top:1px solid var(--line-soft);padding-top:10px}
+  .setrow:first-of-type{border-top:0;padding-top:0}
+  .toggle{width:38px;height:22px;border-radius:999px;background:var(--brand);position:relative;flex:none}
+  .toggle::after{content:"";position:absolute;top:3px;right:3px;width:16px;height:16px;border-radius:50%;background:#fff}
+  .modal{border:1px solid var(--line);border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);padding:14px;display:grid;gap:10px}
+  .modal h4{margin:0;font-size:14px}
+  .src{font-family:var(--mono);font-size:11.5px;color:var(--muted);background:var(--layer);border:1px solid var(--line);border-radius:5px;padding:6px 8px;word-break:break-all}
+
+  /* ── legend ──────────────────────────────── */
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:12px;color:var(--faint);font-weight:500}
+  code{font:12px var(--mono);background:var(--layer);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+  .n{display:inline-block;min-width:20px;height:20px;border-radius:50%;background:var(--danger);color:#fff;font:600 11px/20px var(--sans);text-align:center;margin-right:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="top">
+  <div>
+    <h1>Pilot UI — before / after</h1>
+    <div class="meta">Proposal for the findings in <code>2026-12-03-board-ui-review.html</code> · nothing implemented yet · mockup only</div>
+  </div>
+  <div class="switch" role="group" aria-label="Compare before and after">
+    <button id="before" aria-pressed="false">Before</button>
+    <button id="after" aria-pressed="true">After</button>
+  </div>
+</div>
+
+<p class="lead">Same board, same data. “After” applies findings 1, 2, 3, 5, 6, 8, 9, 12, 13, 14, 17, 18: one labelled trigger, an attention strip, a right-side drawer instead of an in-flow panel, collapsed spec/plan, a real diff, step-appropriate actions, and skills moved to settings.</p>
+
+<h2>Board</h2>
+<div class="canvas" id="canvas" data-view="after">
+  <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span style="margin-left:6px">127.0.0.1:3080</span></div>
+
+  <div class="bar">
+    <span class="proj">dsh-roadmap-board ▾</span>
+
+    <!-- AFTER: labelled trigger -->
+    <span class="after-only seg">
+      <button class="btn btn-primary">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3v18"/><path d="M5 4h13l-2.5 4L18 12H5"/></svg>
+        Pilot
+        <span class="badge">2</span>
+      </button>
+      <button class="btn btn-primary" aria-label="Pilot options" style="padding:6px 8px">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+    </span>
+
+    <span class="grow"></span>
+
+    <!-- AFTER: tools grouped -->
+    <span class="after-only" style="display:inline-flex;gap:6px;align-items:center">
+      <button class="btn icon-btn" aria-label="Add a milestone or task" title="Add a milestone or task"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button class="btn icon-btn" aria-label="Search tasks" title="Search tasks"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></button>
+      <button class="btn icon-btn" aria-label="Filters" title="Filters"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/></svg></button>
+      <span class="btn icon-btn" aria-hidden="true" title="Reload" style="cursor:default"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.5 9A8.5 8.5 0 0 0 5.6 6.1L3 8.5"/><path d="M3 3.5v5h5"/><path d="M3.5 15a8.5 8.5 0 0 0 14.9 2.9L21 15.5"/><path d="M21 20.5v-5h-5"/></svg></span>
+      <button class="btn icon-btn" aria-label="Roadmap settings" title="Roadmap settings"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.8 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 7.3 19l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.4 13H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.5 6.3l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 10 3.4V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1.3z"/></svg></button>
+      <button class="btn icon-btn" aria-label="Master agent" title="Master agent"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg></button>
+    </span>
+
+    <!-- BEFORE: eight unlabeled icons -->
+    <span class="before-only" style="display:inline-flex;gap:6px">
+      <button class="btn icon-btn" title="Search tasks"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></button>
+      <button class="btn icon-btn" title="Filters"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/></svg></button>
+      <button class="btn icon-btn" title="Reload"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.5 9A8.5 8.5 0 0 0 5.6 6.1L3 8.5"/><path d="M3 3.5v5h5"/><path d="M3.5 15a8.5 8.5 0 0 0 14.9 2.9L21 15.5"/><path d="M21 20.5v-5h-5"/></svg></button>
+      <button class="btn icon-btn" title="Settings"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/></svg></button>
+      <button class="btn icon-btn" title="Subagents"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></button>
+      <button class="btn icon-btn" title="Add"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button class="btn icon-btn" title="Pilot a milestone"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+      <button class="btn icon-btn" title="Master agent"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg></button>
+    </span>
+  </div>
+
+  <!-- AFTER: attention strip -->
+  <div class="attention after-only">
+    <h3>2 need your decision</h3>
+    <div class="att-row"><span class="tag">M14</span><span>Milestone pilot</span><span class="why">· review the spec and plan (revision 2)</span><span class="grow"></span><a class="link" href="#">Open gate</a></div>
+    <div class="att-row"><span class="tag">M13</span><span>Onboarding</span><span class="why">· question: which repo should M13 target?</span><span class="grow"></span><a class="link" href="#">Answer</a></div>
+  </div>
+
+  <div class="body with-drawer">
+    <div class="cols">
+      <div class="col"><h4><span>Locked</span><span>2</span></h4>
+        <div class="tcard"><div class="id">M14.4</div>Superpowers detection and setup<div class="flag">waiting on M14.2</div></div>
+      </div>
+      <div class="col"><h4><span>Ready</span><span>2</span></h4>
+        <div class="tcard"><div class="id">M14.5</div>Board UI and docs</div>
+      </div>
+      <div class="col"><h4><span>Running</span><span>2</span></h4>
+        <div class="tcard"><div class="id">M14.2</div>Pilot state machine and tools</div>
+        <div class="tcard"><div class="id">M14.3</div>Goal port, routes, merge</div>
+      </div>
+      <div class="col"><h4><span>Review</span><span>0</span></h4></div>
+      <div class="col"><h4><span>Done</span><span>1</span></h4>
+        <div class="tcard done"><div class="id">M14.1</div>Core merge pipeline</div>
+      </div>
+    </div>
+
+    <!-- AFTER: drawer -->
+    <aside class="drawer after-only" aria-label="Milestone pilot M14">
+      <div class="dhead">
+        <span class="tag" style="border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-family:var(--mono);font-size:11px">M14</span>
+        <span class="title">Milestone pilot</span>
+        <span class="grow"></span>
+        <button class="btn ghost icon-btn" aria-label="Close pilot panel"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div class="dbody">
+        <div class="stage">
+          <span class="pill">Awaiting your approval</span>
+          <span class="cap">Started 2h ago · 17 of 200 rounds</span>
+        </div>
+
+        <div>
+          <div class="cap" style="margin-bottom:5px">2 of 5 tasks done</div>
+          <div class="bar-track"><div class="bar-fill"></div></div>
+        </div>
+
+        <div class="steps">
+          <div class="step done"><span class="mark"></span><span>Clear spec</span><span class="when">12m</span></div>
+          <div class="step done"><span class="mark"></span><span>Planning</span><span class="when">4m</span></div>
+          <div class="step now"><span class="mark"></span><span>Spec and plan approval</span><span class="when">waiting</span></div>
+          <div class="step"><span class="mark"></span><span>Implementation</span><span class="when">2/5</span></div>
+          <div class="step"><span class="mark"></span><span>Code review · blind QA · merge</span><span class="when">—</span></div>
+        </div>
+
+        <dl class="kv">
+          <dt>Branch</dt>
+          <dd><span class="trunc"><span class="val" title="pilot/m14-milestone-pilot">pilot/m14-milestone-pilot</span><button class="mini" aria-label="Copy branch">copy</button></span></dd>
+          <dt>Worktree</dt>
+          <dd><span class="trunc"><span class="val" title="…/.agents/worktrees/m14-milestone-pilot">…/.agents/worktrees/m14-milestone-pilot</span><button class="mini" aria-label="Copy worktree path">copy</button></span></dd>
+          <dt>Agents</dt>
+          <dd class="skills-line"><span class="dot" style="width:7px;height:7px;border-radius:50%;background:var(--warn)"></span>none configured · the pilot runs solo <a class="link" href="#agents" style="margin-left:auto">Settings</a></dd>
+          <dt>Superpowers</dt>
+          <dd class="skills-line"><span class="dotok"></span>8 of 8 installed · enabled <a class="link" href="#settings" style="margin-left:auto">Settings</a></dd>
+        </dl>
+
+        <div class="card">
+          <h4>Review revision 2</h4>
+          <div class="cap">Spec and plan · approve or ask for changes</div>
+
+          <div class="disclosure" aria-expanded="false"><svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>Show spec (14 lines)</div>
+          <div class="disclosure" aria-expanded="false"><svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>Show plan (38 lines)</div>
+
+          <div class="disclosure" aria-expanded="true" style="color:var(--text);font-weight:600">
+            <svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>Plan changes since revision 1
+          </div>
+          <div class="diff">
+            <div class="hunk">pilot plan · @@ 12,6 @@</div>
+            <div class="l ctx"><span class="s"> </span><span>3. Goal port and gate decisions</span></div>
+            <div class="l del"><span class="s">−</span><span>4. Detect Superpowers at user level only</span></div>
+            <div class="l add"><span class="s">+</span><span>4. Detect Superpowers at user and project level</span></div>
+            <div class="l add"><span class="s">+</span><span>   Queue a project install as the branch's first commit</span></div>
+            <div class="l ctx"><span class="s"> </span><span>5. Board UI and feature docs</span></div>
+          </div>
+        </div>
+
+        <label style="display:grid;gap:4px">
+          <span class="cap">Request changes</span>
+          <textarea rows="2" placeholder="What should change?" style="font:inherit;font-size:12.5px;padding:7px 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--layer);color:var(--text);resize:vertical"></textarea>
+        </label>
+      </div>
+      <div class="dfoot">
+        <button class="btn btn-primary">Approve and continue</button>
+        <button class="btn">Pause</button>
+        <span class="grow"></span>
+        <button class="btn btn-ghost" style="color:var(--danger)">Abort…</button>
+      </div>
+    </aside>
+
+    <!-- BEFORE: in-flow panel -->
+    <div class="before-only" style="padding:0 0 12px">
+      <div class="before-panel">
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn btn-primary" style="font-size:12px">Pilot</button>
+          <a class="link" href="#">Superpowers skills</a>
+        </div>
+        <div class="before-strip">
+          <div class="r1"><span style="border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-family:var(--mono);font-size:11px">M14</span><strong style="font-size:13px">Milestone pilot</strong><span class="chip">awaiting_approval</span><span class="cap">Tasks 2/5</span><span class="cap">Round 17/200</span></div>
+          <div class="mono">Branch: pilot/m14-milestone-pilot · /Users/namnh/Documents/03.CODE/agentic/dsh-roadmap-board/.agents/worktrees/m14-milestone-pilot</div>
+          <div class="r1"><button class="btn" style="font-size:11px">Chat</button><button class="btn" style="font-size:11px">Pause</button><button class="btn" style="font-size:11px">Resume</button><button class="btn" style="font-size:11px">Abort</button></div>
+        </div>
+        <div style="border:1px solid var(--warn-line);border-radius:6px;padding:10px;display:grid;gap:8px">
+          <strong style="font-size:13px">Review the spec and plan</strong>
+          <div class="r1"><span class="cap">Revision 2</span><a class="link" href="#">Show what changed</a></div>
+          <div class="cap">Spec</div>
+          <div class="pre">Ship the milestone pilot: one goal-driven session per milestone, gates enforced by the server, blind QA filed by a subagent…</div>
+          <div class="cap">Plan</div>
+          <div class="pre">1. Core merge pipeline 2. Pilot state machine 3. Goal port 4. Superpowers 5. Board UI…</div>
+          <div class="r1"><button class="btn btn-primary" style="font-size:11px">Approve</button><button class="btn" style="font-size:11px">Request changes</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>Settings and the install confirm</h2>
+<p class="lead">Skills move out of the pilot panel (finding 12): a project setting with a source, a pinned tag, and an explicit confirm — no download on a bare click.</p>
+
+<div class="panels" id="settings">
+  <div class="setcard">
+    <div style="display:flex;align-items:center;gap:8px">
+      <strong style="font-size:14px">Roadmap settings</strong><span class="grow"></span><span class="cap">project · dsh-roadmap-board</span>
+    </div>
+
+    <div class="setrow"><div><div style="font-size:13px">Base branch</div><div class="cap">Merges land here</div></div><code>main</code></div>
+    <div class="setrow"><div><div style="font-size:13px">Verify command</div><div class="cap">Run after rebase, before merge</div></div><code>npm test</code></div>
+
+    <div class="setrow" id="agents">
+      <div>
+        <div style="font-size:13px">Project agents</div>
+        <div class="cap">None configured — the pilot runs solo. Delegation needs an agent with a mapped model.</div>
+      </div>
+      <button class="btn">Manage</button>
+    </div>
+
+    <div class="setrow">
+      <div>
+        <div style="font-size:13px">Superpowers skills</div>
+        <div class="cap">8 of 8 installed · updates the pilot's step instructions</div>
+      </div>
+      <span class="toggle" role="switch" aria-checked="true" aria-label="Use Superpowers skills"></span>
+    </div>
+
+    <div class="setrow">
+      <div>
+        <div style="font-size:13px">Pilot round cap</div>
+        <div class="cap">Automatic continuations before the goal stops</div>
+      </div>
+      <code>200</code>
+    </div>
+  </div>
+
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="install-title">
+    <h4 id="install-title">Install Superpowers skills?</h4>
+    <p class="cap" style="margin:0">Nothing is downloaded until you confirm. Existing skill folders are never overwritten.</p>
+    <div class="src">source: github.com/obra/superpowers · tag v4.3.1</div>
+    <div class="cap">Missing: brainstorming, writing-plans, requesting-code-review</div>
+    <div style="display:grid;gap:8px">
+      <label style="display:flex;gap:8px;align-items:center;font-size:12.5px"><input type="radio" name="scope" checked /> <span>For my user — <code>~/.agents/skills</code>, available to every project</span></label>
+      <label style="display:flex;gap:8px;align-items:center;font-size:12.5px"><input type="radio" name="scope" /> <span>For this project — committed on the next pilot branch, main stays clean</span></label>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn">Cancel</button>
+      <button class="btn btn-primary">Install 3 skills</button>
+    </div>
+  </div>
+
+</div>
+
+<h2>What changed, and which finding it closes</h2>
+<table>
+  <thead><tr><th style="width:56px">Finding</th><th>Change in the mockup</th></tr></thead>
+  <tbody>
+    <tr><td><span class="n">1</span></td><td>Pilot is a labelled primary split button at the left of the toolbar; the icon alone no longer carries the action.</td></tr>
+    <tr><td><span class="n">2</span></td><td>One verb per level: toolbar <em>Pilot</em>, drawer action <em>Approve and continue</em>; the picker stays the only place that starts a run.</td></tr>
+    <tr><td><span class="n">3</span></td><td>A count badge on the trigger plus a “2 need your decision” strip with a link straight into the gate.</td></tr>
+    <tr><td><span class="n">4</span></td><td>One trigger per project: the compact sidebar links to the main panel instead of opening a second panel.</td></tr>
+    <tr><td><span class="n">5</span></td><td>Pilot uses a flag glyph; Reload keeps its chasing arrows — no two circular arrows side by side.</td></tr>
+    <tr><td><span class="n">6</span></td><td>Branch and worktree are truncated with a tooltip and a copy button; the path no longer wraps.</td></tr>
+    <tr><td><span class="n">8</span></td><td>Spec and plan collapse to disclosures (“Show spec (14 lines)”); the diff stays visible.</td></tr>
+    <tr><td><span class="n">9</span></td><td>Real unified diff with a hunk header, context lines and ± gutters — sign plus colour, never colour alone.</td></tr>
+    <tr><td><span class="n">12</span></td><td>Skills live in Roadmap settings with a source, a pinned tag and a confirm dialog; the drawer only shows a one-line status.</td></tr>
+    <tr><td><span class="n">13</span></td><td>Only the action that was pressed shows a busy label; its siblings stay usable.</td></tr>
+    <tr><td><span class="n">14</span></td><td>Step-appropriate footer: <em>Approve and continue</em> + <em>Pause</em> at a gate; no Resume until the pilot is paused.</td></tr>
+    <tr><td><span class="n">17</span></td><td>The pilot is a right-side drawer; the Kanban keeps all five columns visible beside it.</td></tr>
+    <tr><td><span class="n">18</span></td><td>Vocabulary settles on “Pilot” / “Start pilot” / “pilot panel”.</td></tr>
+    <tr><td><span class="n">20</span></td><td>Agents move into Roadmap settings (“Project agents · none configured · Manage”), so the toolbar keeps one labelled primary and six icon tools; the drawer still states the roster.</td></tr>
+    <tr><td><span class="n">21</span></td><td>Toolbar density: exactly one labelled action (<em>Pilot</em>); Add, Search, Filters, Reload, Settings and Master are icon-only with tooltips and accessible names.</td></tr>
+  </tbody>
+</table>
+
+<p class="lead">Still mocked, not decided: the step-by-step timeline in the drawer (nice-but-optional), the “2h ago” age line, and whether Abort stays in the footer or moves to an overflow menu.</p>
+
+</div>
+<script>
+  const canvas = document.getElementById('canvas')
+  const before = document.getElementById('before')
+  const after = document.getElementById('after')
+  function setView(view) {
+    canvas.dataset.view = view
+    before.setAttribute('aria-pressed', String(view === 'before'))
+    after.setAttribute('aria-pressed', String(view === 'after'))
+  }
+  before.addEventListener('click', () => setView('before'))
+  after.addEventListener('click', () => setView('after'))
+  setView('after')
+</script>
+</body>
+</html>
