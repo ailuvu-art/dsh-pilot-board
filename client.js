@@ -2314,7 +2314,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-settings-skills-actions{justify-content:flex-end}
 @media (max-width:900px){.rb-kb-pilotwrap .rb-kb-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:1100px){
-  .rb-kb-pilotwrap{flex-direction:column;overflow:auto}
+  .rb-kb-pilotwrap{flex-direction:column;flex-wrap:nowrap;overflow:auto}
   .rb-kb-mainboard{flex:0 0 auto;min-height:360px}
   .rb-pilot-panel{flex:0 0 auto;width:100%;max-height:65vh;border-left:0;border-top:1px solid var(--dsw-alias-border-l2)}
 }

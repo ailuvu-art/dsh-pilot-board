@@ -23,7 +23,7 @@ Branch `board-ui-alignment`, tested at `3cdce6c`. Approved After mockup:
 | Each row opens the correct gate | pass | "Open gate for M1" opened the plan gate; review fixture opened the review gate |
 | No request during render | pass | reads happen in effect on mount/poll; idle SSE test remains request-free |
 | Drawer beside board, full-height and usable | pass | 1440: board 787, drawer 373, 5 columns 168 each, no horizontal scroll |
-| Compact/stacked layouts keep the footer reachable | pass | 1100/1000: drawer below board, 65vh, wrapper scrolls; 760: two-column board, drawer below |
+| Compact/stacked layouts keep the footer reachable | pass | 1100/1000: drawer x within viewport, below board, 65vh, footer y=857; 760: two-column board, drawer below, footer visible |
 | Focus restored to Pilot on close | pass | Escape with empty reason → drawer count 0; `activeElement` = Pilot trigger |
 | Draft survives Escape; empty field closes | pass | typed reason → Escape kept drawer; cleared reason → Escape closed |
 | First focus lands on the gate action | pass | plan gate: `BUTTON` "Approve and continue"; review gate: request-changes textarea |

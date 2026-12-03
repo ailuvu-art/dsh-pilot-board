@@ -24,6 +24,6 @@ test('the pilot drawer is a full-height side sheet with a visible edge', () => {
 })
 
 test('a stacked pilot drawer scrolls with a bounded height', () => {
-  assert.match(styles, /@media \(max-width:1100px\)\{[^}]*\.rb-kb-pilotwrap\{flex-direction:column;overflow:auto\}/)
+  assert.match(styles, /@media \(max-width:1100px\)\{[^}]*\.rb-kb-pilotwrap\{flex-direction:column;flex-wrap:nowrap;overflow:auto\}/)
   assert.match(styles, /@media \(max-width:1100px\)\{[\s\S]*?\.rb-pilot-panel\{[^}]*max-height:65vh/)
 })
