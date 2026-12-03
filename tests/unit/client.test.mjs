@@ -2912,7 +2912,22 @@ for (const staleFailure of [false, true]) {
   })
 }
 
-test('the Kanban board opens project subagent configuration beside Reload and returns to the board', () => {
+/**
+ * Project agents moved into Roadmap settings (M14 review): the Settings popover
+ * carries a Manage row that opens the agents dialog. Returns the tree to read next.
+ */
+function openAgentSettings(tree, render = null) {
+  // The form is a function component, so its id is only visible to an expanded
+  // tree; the popover wrapper is a plain element and marks "already open".
+  if (walk(tree).some(node => node.props?.role === 'dialog' && node.props?.['aria-label'] === 'Roadmap settings')) return tree
+  walk(tree).find(node => node.type === 'button' && node.props?.['aria-label'] === 'Roadmap settings').props.onClick()
+  return typeof render === 'function' ? render() : tree
+}
+function manageAgents(tree, render = null) {
+  walk(tree).find(node => node.type === 'button' && node.props?.['data-settings-agents'] !== undefined).props.onClick()
+  return typeof render === 'function' ? render() : tree
+}
+test('the Kanban board opens project subagent configuration from Roadmap settings and returns to the board', () => {
   const harness = hookHarness()
   const tr = hooks.t
   const view = { ...VIEW, project: { ...VIEW.project, projectId: 'p2' } }
@@ -2920,47 +2935,39 @@ test('the Kanban board opens project subagent configuration beside Reload and re
   const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t: tr })))
   const dialogIn = tree => tree.find(node => node.type === 'dialog')
   const first = render()
-  const toolbar = first.find(node => node.props?.className === 'rb-kb-top')
-  const buttons = walk(toolbar).filter(node => node.type === 'button')
-  // An icon button in the full-board toolbar (not the compact sidebar), right after Roadmap settings; its name is its aria-label and tooltip.
-  const trigger = buttons.find(node => node.props['aria-label'] === 'Subagent configuration')
-  assert.equal(trigger.props['aria-label'], 'Subagent configuration')
-  assert.equal(trigger.props.title, 'Subagent configuration')
-  assert.equal(trigger.props['aria-haspopup'], 'dialog')
   assert.equal(dialogIn(first), undefined)
-
+  // Project agents are a project setting now: open Settings, then its Manage row.
+  const settings = walk(first).find(node => node.type === 'button' && node.props?.['aria-label'] === 'Roadmap settings')
   let focusRestored = false
-  trigger.props.ref.current = { focus: () => { focusRestored = true } }
-  trigger.props.onClick()
-  const opened = render()
-  const dialog = dialogIn(opened)
+  settings.props.ref.current = { focus: () => { focusRestored = true } }
+  const opened = openAgentSettings(first, render)
+  const manage = walk(opened).find(node => node.type === 'button' && node.props?.['data-settings-agents'] !== undefined)
+  assert.ok(manage, 'Settings offers a Manage action for project agents')
+  manageAgents(opened, render)
+  const dialog = dialogIn(render())
   assert.equal(dialog.props['aria-labelledby'], 'rb-kb-agents-title')
   assert.equal(walk(dialog).find(node => node.props?.id === 'rb-kb-agents-title') !== undefined, true)
   const panel = walk(dialog).find(node => typeof node.type === 'function' && node.props?.projectId === 'p2')
   assert.equal(panel?.props.projectId, 'p2')
   assert.match(textOf(dialog), /Loading agents/)
   const closeButton = walk(dialog).find(node => node.type === 'button' && node.props['aria-label'] === 'Close')
-  assert.ok(closeButton)
   let closed = false
   let shown = false
   dialog.props.ref({
     open: false, showModal: () => { shown = true },
-    close: () => { closed = true; dialog.props.onClose() },
+    close: () => { closed = true; dialog.props.onClose?.() },
   })
   assert.equal(shown, true)
   closeButton.props.onClick()
   assert.equal(closed, true)
-  assert.equal(focusRestored, true)
+  assert.equal(focusRestored, true, 'focus returns to Roadmap settings, the control that opened it')
   assert.equal(dialogIn(render()), undefined)
 })
-
 test('an open Kanban subagent panel is never rendered for a different project', () => {
   const harness = hookHarness()
   const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
   const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t })))
-  const trigger = render().find(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration')
-  assert.ok(trigger)
-  trigger.props.onClick()
+  manageAgents(openAgentSettings(render(), render), render)
   assert.ok(render().find(node => node.type === 'dialog'))
   store.snapshot = { ...store.snapshot, projectId: 'p2' }
   assert.equal(render().find(node => node.type === 'dialog'), undefined)
@@ -2970,7 +2977,8 @@ test('keys typed in the Kanban subagent dialog do not reach DSH global shortcuts
   const harness = hookHarness()
   const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
   const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t })))
-  render().find(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration').props.onClick()
+  openAgentSettings(render())
+  manageAgents(render())
   const dialog = render().find(node => node.type === 'dialog')
   assert.equal(dialog.props.role, 'dialog')
   assert.equal(dialog.props['aria-modal'], 'true')
@@ -2985,7 +2993,8 @@ test('Escape and close keep the Kanban subagent dialog open while an agent form 
   const harness = hookHarness()
   const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
   const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t })))
-  render().find(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration').props.onClick()
+  openAgentSettings(render())
+  manageAgents(render())
   let dialog = render().find(node => node.type === 'dialog')
   let closed = false
   dialog.props.ref({ open: true, showModal() {}, close: () => { closed = true } })
@@ -3020,7 +3029,8 @@ test('a forced close of the Kanban subagent dialog reopens it while an agent for
   const harness = hookHarness()
   const store = { snapshot: { projectId: 'p1', view: null, connected: true, streamError: null, loadError: null } }
   const render = () => expandTree(harness.render(() => face.testHooks().kanbanBoard({ store, projects: [], t })))
-  render().find(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration').props.onClick()
+  openAgentSettings(render())
+  manageAgents(render())
   let dialog = render().find(node => node.type === 'dialog')
   let reopened = 0
   const element = { open: false, isConnected: true, showModal: () => { reopened += 1; element.open = true }, close() {} }
@@ -4297,7 +4307,7 @@ const isGone = (tree, className) => !walk(tree).some(node => node.props?.classNa
 
 test('toolbar: seven labelled icon buttons in compact and on the full board', () => {
   // The full board trades Open full board for Subagent configuration (M7.2), which the compact sidebar does not offer; both offer Roadmap settings, the pilot panel (M14.5) and Master (M10.5).
-  for (const [compact, names] of [[true, ['Search tasks', 'Filters', 'Reload', 'Roadmap settings', 'Pilot a milestone', 'Master agent', 'Open full board']], [false, ['Search tasks', 'Filters', 'Reload', 'Roadmap settings', 'Subagent configuration', 'Pilot a milestone', 'Master agent']]]) {
+  for (const [compact, names] of [[true, ['Pilot a milestone', 'Search tasks', 'Filters', 'Reload', 'Roadmap settings', 'Master agent', 'Open full board']], [false, ['Pilot a milestone', 'Search tasks', 'Filters', 'Reload', 'Roadmap settings', 'Master agent']]]) {
     const { render, harness } = toolbarBoard(compact ? { compact, onOpenFull() {} } : {})
     try {
       const buttons = toolsOf(render())
@@ -4305,11 +4315,13 @@ test('toolbar: seven labelled icon buttons in compact and on the full board', ()
       for (const button of buttons) {
         assert.equal(button.props.title, button.props['aria-label'], 'a tooltip matching the name, not the only label')
         assert.equal(button.props.type, 'button')
-        assert.match(button.props.className, /rb-kb-tool\b/)
+        assert.match(button.props.className, /rb-kb-(tool|pilotbtn)\b/)
         const glyph = glyphOf(button)
         assert.ok(glyph, `${button.props['aria-label']} is an icon button`)
         assert.ok(walk(glyph.type(glyph.props)).filter(node => node.type === 'path').length > 0, `${glyph.props.name} glyph exists`)
-        assert.equal(textOf(button).trim(), '', 'no visible text label')
+        // The pilot trigger is the one labelled action; every other tool is an icon.
+        if (button.props['aria-label'] === 'Pilot a milestone') assert.match(textOf(button), /Pilot/)
+        else assert.equal(textOf(button).trim(), '', 'no visible text label')
       }
       const names2glyph = Object.fromEntries(buttons.map(node => [node.props['aria-label'], glyphOf(node).props.name]))
       assert.equal(new Set(Object.values(names2glyph)).size, buttons.length, 'every action has its own glyph')
@@ -5592,7 +5604,9 @@ test('chat reserve: with the chat open, the opened agents dialog gets neither th
   try {
     walk(render()).find(node => node.type?.name === 'KanbanColumn').props.onChat('M2.1')
     let tree = render()
-    walk(tree).find(node => node.type === 'button' && node.props?.['aria-label'] === 'Subagent configuration').props.onClick()
+    tree = openAgentSettings(tree, render)
+    // The Manage row lives inside the SettingsForm component: expand to click it.
+    manageAgents(expandTree(render()), () => expandTree(render()))
     tree = render()
     assert.match(tree.props.className, /\brb-kb-chatopen\b/)
     const children = [tree.props.children].flat(Infinity).filter(node => node !== null && typeof node === 'object' && 'type' in node)
