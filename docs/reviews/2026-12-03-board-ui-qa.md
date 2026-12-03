@@ -1,6 +1,6 @@
 # Pilot board UI alignment — QA
 
-Branch `board-ui-alignment`, tested at `3cdce6c`. Approved After mockup:
+Branch `board-ui-alignment`, tested at `c783148`. Approved After mockup:
 `docs/reviews/2026-12-03-board-ui-after.html`; findings:
 `docs/reviews/2026-12-03-board-ui-review.html`.
 
