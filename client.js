@@ -43,6 +43,7 @@ window.__ModuleLoader__.load({
     }
 
     const BASE = '/api/roadmap-board'
+
     /* ── copy ─────────────────────────────────────────────────────────────── */
 
     /** English UI copy for the roadmap board (`{name}` placeholders interpolated by `t`). */

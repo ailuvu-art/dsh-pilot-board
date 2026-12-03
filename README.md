@@ -214,10 +214,21 @@ dsh plugin --profile web add dsh-pilot-board@0.1.0
 
 or with the `plugin_manager` tool (`action: install_bundle`, `target: dsh-pilot-board@0.1.0`).
 
+### Upgrading from `dsh-roadmap-board`
+
+The package was renamed to `dsh-pilot-board` before its first release. Remove the old name first, because two entries would insert the same plugin row and both halves register the same tabs:
+
+```bash
+dsh plugin --profile web remove dsh-roadmap-board
+dsh plugin --profile web add dsh-pilot-board@0.1.0
+```
+
+or **Plugins** in the sidebar: remove the `dsh-roadmap-board` bundle, then add `dsh-pilot-board@0.1.0`. The storage domains (`dsh_roadmap_board_v2`, `dsh_roadmap_board_archive_v2`, `dsh_roadmap_board_feedback_v1`, `dsh_roadmap_board_agents_v1`) keep their names, so board state, feedback, and agent mappings carry over unchanged.
+
 From a local checkout during development:
 
 ```bash
-dsh plugin --profile web add /absolute/path/to/dsh-roadmap-board
+dsh plugin --profile web add /absolute/path/to/dsh-pilot-board
 ```
 
 Then refresh the page and open **Roadmap board** in the left sidebar (full Kanban panel) or **Roadmap** in the right sidebar.

@@ -90,8 +90,8 @@ export function renderError(error) {
  * @returns {ToolKit}
  */
 export function createToolKit({ service, config, cwdOf, rosterText = null }) {
-  if (service === undefined || service === null) throw new TypeError('dsh-roadmap-board: createTools needs a service')
-  if (typeof cwdOf !== 'function') throw new TypeError('dsh-roadmap-board: createTools needs cwdOf(exec)')
+  if (service === undefined || service === null) throw new TypeError('dsh-pilot-board: createTools needs a service')
+  if (typeof cwdOf !== 'function') throw new TypeError('dsh-pilot-board: createTools needs cwdOf(exec)')
 
   const max = config.toolResultMaxChars
 

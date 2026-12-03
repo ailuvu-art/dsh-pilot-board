@@ -173,7 +173,9 @@ let registered
 globalThis.window = { __ModuleLoader__: { load: (entry) => { registered = entry } } }
 new Function(clientSource)()
 assert.equal(typeof registered, 'object', 'the bundle registers with the module loader')
-assert.equal(registered.id, 'dsh-pilot-board')
+// DSH loads a bundle by the package name and fails one that registers another id,
+// so the loader id must equal the manifest name rather than a second literal.
+assert.equal(registered.id, JSON.parse(read('package.json')).name)
 
 const face = registered.factory((specifier) => {
   if (specifier === 'react') return stubReact

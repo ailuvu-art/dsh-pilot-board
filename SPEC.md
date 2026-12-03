@@ -1,4 +1,4 @@
-# SPEC — `dsh-roadmap-board` v1 (MVP)
+# SPEC — `dsh-pilot-board` v1 (MVP)
 
 One board that shows the progress of a project's milestones and tasks while several agents work on them from different git worktrees. A human reviews submitted tasks and approves them or sends feedback.
 
@@ -537,7 +537,7 @@ tests/unit, tests/host       node --test; tests/unit/architecture.test.mjs guard
 | 1 | Release a claim from a dead or idle session | Auto-release only when a turn ends with `error`, the session is archived, or it is unresumable (no delete event in DSH) |
 | 2 | One session, several tasks | No: at most one active claim per session |
 | 3 | Where the roadmap is read | Base branch through git |
-| 4 | Name | `dsh-roadmap-board` |
+| 4 | Name | `dsh-pilot-board` |
 | — | Source of milestones/tasks | `ROADMAP.md` in the repo; format defined here |
 | — | States | todo → in_progress → review → done, plus blocked |
 | — | Feedback | Sent to the claimant session and moves the task back to in_progress |
