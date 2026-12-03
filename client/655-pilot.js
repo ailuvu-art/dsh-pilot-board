@@ -3,7 +3,8 @@
     /** Which milestone steps need a human decision. */
     const PILOT_GATE_STEPS = ['asking', 'awaiting_approval', 'awaiting_review']
     /** Gates plus a pilot that stopped and needs a human to restart or unblock it. */
-    const pilotNeedsAttention = pilot => PILOT_GATE_STEPS.includes(pilot.phase) || pilot.phase === 'blocked' || pilot.goalDisarmed === true
+    const pilotNeedsAttention = pilot => !['done', 'aborted'].includes(pilot.phase)
+      && (PILOT_GATE_STEPS.includes(pilot.phase) || pilot.phase === 'blocked' || pilot.goalDisarmed === true)
     /** Steps where the pilot works on its own, so Pause is the meaningful control. */
     const PILOT_AGENT_STEPS = ['spec', 'planning', 'implementing', 'local_review', 'qa', 'merging']
 
@@ -525,7 +526,7 @@
           }, t('pilot.skills.settings')) : null),
         selected === null ? null : h(PilotGate, { key: `${selected.id}:${selected.phase}`, pilot: selected, project, busy: working, busyAction, onAction, footer, t }),
         h(ErrorLine, { error: (!openStart && actionError) || error, t })),
-      selected === null || ['done', 'aborted'].includes(selected.phase) ? null : h('footer', { className: 'rb-pilot-panelfoot' },
+      selected === null || ['done', 'aborted', 'merging'].includes(selected.phase) ? null : h('footer', { className: 'rb-pilot-panelfoot' },
         h('div', { ref: setFooter, className: 'rb-pilot-footactions' }),
         h(PilotRunActions, { key: selected.id, pilot: selected, busyAction, onAction, t })))
     }
