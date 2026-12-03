@@ -712,6 +712,7 @@ window.__ModuleLoader__.load({
       'pilot.skills.count': '{installed} of {total} installed',
       'pilot.skills.partial': '{count} pilot skills missing',
       'pilot.skills.summary': 'Superpowers · {status}{mode}',
+      'pilot.skills.error': 'Superpowers status unavailable · open Roadmap settings to retry',
       'pilot.skills.enabled': 'Enabled',
       'pilot.skills.disabled': 'Disabled',
       'pilot.skills.settings': 'Settings',
@@ -2248,7 +2249,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
 .rb-kb-pilotbtn{display:inline-flex;align-items:center;gap:6px;padding:0 10px;height:30px}
 .rb-kb-pilotlabel{font-size:12px;font-weight:600}
-.rb-kb-pilotwrap{display:flex;flex:1 1 auto;align-items:stretch;flex-wrap:wrap;gap:0;min-width:0;min-height:0}
+.rb-kb-pilotwrap{display:flex;flex:1 1 auto;align-items:stretch;align-content:flex-start;flex-wrap:wrap;gap:0;min-width:0;min-height:0;overflow:auto}
 .rb-pilot-trigger{display:inline-flex;flex:none}
 .rb-pilot-trigger .rb-kb-badge{position:static;background:var(--dsw-alias-label-primary-foreground);color:var(--dsw-alias-button-primary-fill)}
 .rb-pilot-trigger:has(.rb-pilot-options) .rb-kb-pilotbtn{border-start-end-radius:0;border-end-end-radius:0}
@@ -2311,7 +2312,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-settings-skills-dialog input{flex:none}
 .rb-settings-skills-source{padding:8px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);overflow-wrap:anywhere;font-size:12px}
 .rb-settings-skills-actions{justify-content:flex-end}
-@media (max-width:900px){.rb-kb-pilotwrap{overflow:auto}.rb-pilot-panel{flex:1 1 100%;border-top:1px solid var(--dsw-alias-border-l2)}.rb-kb-pilotwrap .rb-kb-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){.rb-kb-pilotwrap .rb-kb-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:1100px){
   .rb-kb-pilotwrap{flex-direction:column;overflow:auto}
   .rb-kb-mainboard{flex:0 0 auto;min-height:360px}
@@ -6374,9 +6375,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** The drawer reports status; only Roadmap settings can change it. */
-    function PilotSkillsPanel({ projectId, skills, onOpenSettings, t }) {
+    function PilotSkillsPanel({ projectId, skills, error = null, onOpenSettings, t }) {
       return h('div', { className: 'rb-row rb-wrap rb-pilot-skills-summary', 'data-pilot-skills-summary': projectId },
-        h('span', { className: 'rb-caption' }, t('pilot.skills.summary', {
+        h('span', { className: 'rb-caption' }, skills === null && error !== null ? t('pilot.skills.error') : t('pilot.skills.summary', {
           status: pilotSkillsStatusText(skills, t),
           mode: skills == null ? '' : ` · ${t(skills.enabled ? 'pilot.skills.enabled' : 'pilot.skills.disabled')}`,
         })),
@@ -6438,7 +6439,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      */
     function PilotBoardSection({ view, projectId, store, compact = false, t, openChat, openSession, onClose,
       pilotData, selectedPilotId, onSelectPilot, openStart, onOpenStart, onCloseStart, onOpenSettings }) {
-      const { pilots = [], skills, error, loading, refresh } = pilotData ?? {}
+      const { pilots = [], skills, error, skillsError, loading, refresh } = pilotData ?? {}
       const [busyAction, setBusyAction] = useState(null)
       const [actionError, setActionError] = useState(null)
       const [footer, setFooter] = useState(null)
@@ -6491,10 +6492,13 @@ textarea.rb-input{min-height:54px;resize:vertical}
       useEffect(() => {
         if (startsOpen.current) return
         const root = panelRef.current
-        const target = root?.querySelector?.('[data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]')
+        const ctas = root?.querySelectorAll?.('[data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]') ?? []
+        const target = [...ctas].find(node => !node.disabled && node.getAttribute?.('aria-disabled') !== 'true')
           ?? root?.querySelector?.('[data-pilot-gate] textarea')
         ;(target ?? closeButton.current)?.focus?.()
-      }, [selected?.id])
+        // The gate actions start inline and move into the footer portal once its
+        // node exists; focus after that commit, or the focused node is replaced.
+      }, [selected?.id, footer])
       return h('aside', {
         className: `rb-pilot-panel${compact ? ' rb-pilot-panel-compact' : ''}`, 'data-pilot-panel': projectId ?? '',
         id: `pilot-panel-${projectId}`, role: 'dialog', 'aria-modal': 'false', 'aria-label': t('pilot.title'), ref: panelRef,
@@ -6526,7 +6530,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         loading && pilots.length === 0 ? h('p', { className: 'rb-notice' }, t('pilot.loading')) : null,
         selected === null && !loading ? h('p', { className: 'rb-caption' }, t('pilot.empty')) : null,
         selected === null ? null : h(PilotStrip, { key: selected.id, pilot: selected, t }),
-        h(PilotSkillsPanel, { projectId, skills, onOpenSettings, t }),
+        h(PilotSkillsPanel, { projectId, skills, error: skillsError, onOpenSettings, t }),
         h('div', { className: 'rb-pilot-agents' },
           h('span', null, t('pilot.agents')),
           typeof onOpenSettings === 'function' ? h('button', {

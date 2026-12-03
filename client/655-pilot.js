@@ -362,9 +362,9 @@
     }
 
     /** The drawer reports status; only Roadmap settings can change it. */
-    function PilotSkillsPanel({ projectId, skills, onOpenSettings, t }) {
+    function PilotSkillsPanel({ projectId, skills, error = null, onOpenSettings, t }) {
       return h('div', { className: 'rb-row rb-wrap rb-pilot-skills-summary', 'data-pilot-skills-summary': projectId },
-        h('span', { className: 'rb-caption' }, t('pilot.skills.summary', {
+        h('span', { className: 'rb-caption' }, skills === null && error !== null ? t('pilot.skills.error') : t('pilot.skills.summary', {
           status: pilotSkillsStatusText(skills, t),
           mode: skills == null ? '' : ` · ${t(skills.enabled ? 'pilot.skills.enabled' : 'pilot.skills.disabled')}`,
         })),
@@ -426,7 +426,7 @@
      */
     function PilotBoardSection({ view, projectId, store, compact = false, t, openChat, openSession, onClose,
       pilotData, selectedPilotId, onSelectPilot, openStart, onOpenStart, onCloseStart, onOpenSettings }) {
-      const { pilots = [], skills, error, loading, refresh } = pilotData ?? {}
+      const { pilots = [], skills, error, skillsError, loading, refresh } = pilotData ?? {}
       const [busyAction, setBusyAction] = useState(null)
       const [actionError, setActionError] = useState(null)
       const [footer, setFooter] = useState(null)
@@ -479,10 +479,13 @@
       useEffect(() => {
         if (startsOpen.current) return
         const root = panelRef.current
-        const target = root?.querySelector?.('[data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]')
+        const ctas = root?.querySelectorAll?.('[data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]') ?? []
+        const target = [...ctas].find(node => !node.disabled && node.getAttribute?.('aria-disabled') !== 'true')
           ?? root?.querySelector?.('[data-pilot-gate] textarea')
         ;(target ?? closeButton.current)?.focus?.()
-      }, [selected?.id])
+        // The gate actions start inline and move into the footer portal once its
+        // node exists; focus after that commit, or the focused node is replaced.
+      }, [selected?.id, footer])
       return h('aside', {
         className: `rb-pilot-panel${compact ? ' rb-pilot-panel-compact' : ''}`, 'data-pilot-panel': projectId ?? '',
         id: `pilot-panel-${projectId}`, role: 'dialog', 'aria-modal': 'false', 'aria-label': t('pilot.title'), ref: panelRef,
@@ -514,7 +517,7 @@
         loading && pilots.length === 0 ? h('p', { className: 'rb-notice' }, t('pilot.loading')) : null,
         selected === null && !loading ? h('p', { className: 'rb-caption' }, t('pilot.empty')) : null,
         selected === null ? null : h(PilotStrip, { key: selected.id, pilot: selected, t }),
-        h(PilotSkillsPanel, { projectId, skills, onOpenSettings, t }),
+        h(PilotSkillsPanel, { projectId, skills, error: skillsError, onOpenSettings, t }),
         h('div', { className: 'rb-pilot-agents' },
           h('span', null, t('pilot.agents')),
           typeof onOpenSettings === 'function' ? h('button', {

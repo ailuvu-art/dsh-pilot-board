@@ -106,6 +106,7 @@
       'pilot.skills.count': '{installed} of {total} installed',
       'pilot.skills.partial': '{count} pilot skills missing',
       'pilot.skills.summary': 'Superpowers · {status}{mode}',
+      'pilot.skills.error': 'Superpowers status unavailable · open Roadmap settings to retry',
       'pilot.skills.enabled': 'Enabled',
       'pilot.skills.disabled': 'Disabled',
       'pilot.skills.settings': 'Settings',
