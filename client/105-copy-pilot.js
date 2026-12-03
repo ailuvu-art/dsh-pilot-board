@@ -14,7 +14,7 @@
       'pilot.attentionPlan': 'review the spec and plan (revision {number})',
       'pilot.attentionQuestion': 'question: {question}',
       'pilot.attentionReview': 'review the result and merge',
-      'pilot.agentsNone': 'Project agents · none configured · the pilot runs solo',
+      'pilot.agentsNone': 'Project agents · none ready · the pilot runs solo',
       'pilot.agentsReady': 'Project agents · {count} ready',
       'pilot.gate.changesSince': 'Changes since revision {number}',
       'pilot.roundCap.title': 'Pilot round cap',

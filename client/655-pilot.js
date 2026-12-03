@@ -501,8 +501,10 @@
         // The mockup heads the drawer with the pilot itself: "M14 Milestone pilot".
         ...(selected === null
           ? [h('h3', { key: 'title', className: 'rb-section-title' }, t('pilot.title'))]
-          : [h('span', { key: 'tag', className: 'rb-kb-tag' }, selected.milestoneId),
-            h('h3', { key: 'title', className: 'rb-pilot-title rb-kb-ellipsis', title: String(selected.milestoneTitle ?? '') }, String(selected.milestoneTitle ?? ''))]),
+          // The id sits inside the heading, so its accessible name is "M14 Milestone pilot".
+          : [h('h3', { key: 'title', className: 'rb-pilot-title rb-pilot-headtitle', title: String(selected.milestoneTitle ?? '') },
+            h('span', { className: 'rb-kb-tag' }, selected.milestoneId),
+            h('span', { className: 'rb-kb-ellipsis' }, String(selected.milestoneTitle ?? '') || t('pilot.title')))]),
         h('span', { className: 'rb-grow' }),
         onOpenStart && (selected === null || compact) ? h('button', {
           type: 'button', className: 'rb-btn', disabled: projectId == null || working, 'data-pilot-milestones': '',

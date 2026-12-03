@@ -281,7 +281,7 @@ test('attention rows say what is asked, as in the mockup', () => {
 test('the drawer roster line says none, how many are ready, or defers to settings', () => {
   let opened = false
   const line = roster => hooks.pilotAgentsLine({ roster, onOpenSettings: () => { opened = true }, t })
-  assert.match(textOf(line({ ready: 0 })), /Project agents · none configured · the pilot runs solo/)
+  assert.match(textOf(line({ ready: 0 })), /Project agents · none ready · the pilot runs solo/)
   assert.ok(expand(line({ ready: 0 })).some(node => /rb-pilot-dot-warn/.test(node.props?.className ?? '')))
   assert.match(textOf(line({ ready: 3 })), /Project agents · 3 ready/)
   assert.ok(expand(line({ ready: 3 })).some(node => /rb-pilot-dot-ok/.test(node.props?.className ?? '')))
@@ -303,7 +303,7 @@ test('the drawer is headed by the pilot id and title, and the diff by its revisi
   const head = nodes.find(node => node.type === 'header' && /rb-pilot-panelhead/.test(node.props.className))
   assert.equal(textOf(head).startsWith('M1Ship it!'), true)
   assert.match(textOf(section), /Changes since revision 1/)
-  assert.match(textOf(section), /none configured/)
+  assert.match(textOf(section), /none ready/)
 })
 
 test('Roadmap settings shows the pilot round cap read-only', () => {

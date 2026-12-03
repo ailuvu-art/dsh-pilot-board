@@ -73,6 +73,9 @@ test('the list says how many project agents are ready, or null when it cannot te
   const broken = await harness({ roster: async () => { throw new Error('agents domain closed') } })
   assert.equal((await broken.pilotList({ projectId: 'proj-1' })).roster, null)
 
+  const throwsNow = await harness({ roster: () => { throw new Error('not wired') } })
+  assert.equal((await throwsNow.pilotList({ projectId: 'proj-1' })).roster, null)
+
   const absent = await harness()
   assert.equal((await absent.pilotList({ projectId: 'proj-1' })).roster, null)
 })

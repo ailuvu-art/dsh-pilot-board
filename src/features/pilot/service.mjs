@@ -306,12 +306,12 @@ export function extendService(kernel, deps = {}) {
   async function pilotList({ projectId, includeGoal = true }) {
     kernel.requireRecord(projectId)
     const rows = (await readProjectRows(projectId)).sort((a, b) => b.updatedAt - a.updatedAt)
-    const listed = await Promise.all(rows.map(row => publicPilot(row, includeGoal)))
-    // How many project agents a pilot could delegate to, for the drawer's roster line; null when unknown.
-    let roster = null
-    if (includeGoal && typeof pilotPorts.agents?.roster === 'function') {
-      try { roster = { ready: (await pilotPorts.agents.roster(projectId)).length } } catch { roster = null }
-    }
+    // How many project agents are ready to delegate to (mapped model), for the drawer's roster line;
+    // null when unknown. Read beside the goals, not after them: the board polls this list.
+    const readRoster = includeGoal && typeof pilotPorts.agents?.roster === 'function'
+      ? Promise.resolve().then(() => pilotPorts.agents.roster(projectId)).then(ready => ({ ready: ready.length }), () => null)
+      : Promise.resolve(null)
+    const [listed, roster] = await Promise.all([Promise.all(rows.map(row => publicPilot(row, includeGoal))), readRoster])
     return { active: listed.filter(isPilotActive), pilots: listed, roster }
   }
 

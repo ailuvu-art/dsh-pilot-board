@@ -620,7 +620,7 @@ window.__ModuleLoader__.load({
       'pilot.attentionPlan': 'review the spec and plan (revision {number})',
       'pilot.attentionQuestion': 'question: {question}',
       'pilot.attentionReview': 'review the result and merge',
-      'pilot.agentsNone': 'Project agents · none configured · the pilot runs solo',
+      'pilot.agentsNone': 'Project agents · none ready · the pilot runs solo',
       'pilot.agentsReady': 'Project agents · {count} ready',
       'pilot.gate.changesSince': 'Changes since revision {number}',
       'pilot.roundCap.title': 'Pilot round cap',
@@ -2287,7 +2287,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-settings-roundcap{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2)}
 .rb-settings-roundcap p{margin:2px 0 0}
 .rb-pilot{display:flex;flex-direction:column;gap:7px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l2);border-left:3px solid var(--dsw-alias-brand-primary);border-radius:var(--dsw-radius-sm)}
-.rb-pilot-head{display:flex;align-items:center;gap:8px}
+.rb-pilot-headtitle{display:flex;align-items:center;gap:8px;min-width:0;margin:0}
 .rb-pilot-title{font-size:13px;font-weight:600}
 .rb-pilot-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .rb-pilot-step{border:1px solid var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:600}
@@ -6553,8 +6553,10 @@ textarea.rb-input{min-height:54px;resize:vertical}
         // The mockup heads the drawer with the pilot itself: "M14 Milestone pilot".
         ...(selected === null
           ? [h('h3', { key: 'title', className: 'rb-section-title' }, t('pilot.title'))]
-          : [h('span', { key: 'tag', className: 'rb-kb-tag' }, selected.milestoneId),
-            h('h3', { key: 'title', className: 'rb-pilot-title rb-kb-ellipsis', title: String(selected.milestoneTitle ?? '') }, String(selected.milestoneTitle ?? ''))]),
+          // The id sits inside the heading, so its accessible name is "M14 Milestone pilot".
+          : [h('h3', { key: 'title', className: 'rb-pilot-title rb-pilot-headtitle', title: String(selected.milestoneTitle ?? '') },
+            h('span', { className: 'rb-kb-tag' }, selected.milestoneId),
+            h('span', { className: 'rb-kb-ellipsis' }, String(selected.milestoneTitle ?? '') || t('pilot.title')))]),
         h('span', { className: 'rb-grow' }),
         onOpenStart && (selected === null || compact) ? h('button', {
           type: 'button', className: 'rb-btn', disabled: projectId == null || working, 'data-pilot-milestones': '',
