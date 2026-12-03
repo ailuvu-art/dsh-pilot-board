@@ -223,7 +223,7 @@ dsh plugin --profile web remove dsh-roadmap-board
 dsh plugin --profile web add dsh-pilot-board@0.1.0
 ```
 
-or **Plugins** in the sidebar: remove the `dsh-roadmap-board` bundle, then add `dsh-pilot-board@0.1.0`. The storage domains (`dsh_roadmap_board_v2`, `dsh_roadmap_board_archive_v2`, `dsh_roadmap_board_feedback_v1`, `dsh_roadmap_board_agents_v1`) keep their names, so board state, feedback, and agent mappings carry over unchanged.
+or **Plugins** in the sidebar: remove the `dsh-roadmap-board` bundle, then add `dsh-pilot-board@0.1.0`. Every storage domain keeps its `dsh_roadmap_board_*` name (`_v2`, `_archive_v2`, `_feedback_v1`, `_agents_v1`, `_roadmaps_v1`, `_qa_blobs_v1`), so board state, feedback, stored roadmaps, agent mappings, and QA evidence carry over unchanged. If a local dev checkout already generated Codex agent files, delete `.agent/targets/codex/agents/*.toml` once so they are regenerated with the new header.
 
 From a local checkout during development:
 
