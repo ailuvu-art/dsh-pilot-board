@@ -2318,6 +2318,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-settings-skills-source{padding:8px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);overflow-wrap:anywhere;font-size:12px}
 .rb-settings-skills-actions{justify-content:flex-end}
 @media (max-width:900px){.rb-kb-pilotwrap{overflow:auto}.rb-pilot-panel{flex:1 1 100%;border-top:1px solid var(--dsw-alias-border-l2)}.rb-kb-pilotwrap .rb-kb-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1100px){.rb-pilot-panel{flex:1 1 100%;border-left:0;border-top:1px solid var(--dsw-alias-border-l2)}}
 @media (pointer:coarse){.rb-pilot-panel .rb-btn,.rb-pilot-disclosure,.rb-pilot-attention-row .rb-btn{min-height:40px}.rb-pilot-copy{min-height:40px;min-width:40px}}
 
 `
