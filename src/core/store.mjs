@@ -45,7 +45,7 @@ export const AGENTS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_agent
 
 /** Stored roadmap documents (M12.2): opened on the first db-mode read, roadmap-store call, or cutover. */
 export const ROADMAPS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_roadmaps_v1', version: 1 })
-export const PILOTS_DOMAIN_SPEC = Object.freeze({ name: 'roadmap-board-pilots', version: 1 })
+export const PILOTS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_pilots_v1', version: 1 })
 
 /** QA evidence content domain identity (M5.1): large, so opened only when evidence is written or read. */
 export const QA_BLOB_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_qa_blobs_v1', version: 1 })
