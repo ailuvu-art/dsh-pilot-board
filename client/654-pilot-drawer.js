@@ -11,7 +11,7 @@
       }
       return h('div', { className: 'rb-pilot-fact' },
         h('span', { className: 'rb-pilot-trunc', title: text }, text),
-        text === '' ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-ghost', 'aria-label': t('pilot.copyFact', { label }), onClick: copy }, t('pilot.copy')),
+        text === '' ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-ghost', 'aria-label': t('pilot.copyFact', { label: String(label).toLowerCase() }), onClick: copy }, t('pilot.copy')),
         h('span', { className: 'rb-caption', role: 'status' }, status?.text === text ? t(status.key) : ''))
     }
 

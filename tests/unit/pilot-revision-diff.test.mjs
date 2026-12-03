@@ -6,6 +6,7 @@ let entry
 const react = {
   createElement: (type, props, ...children) => ({ type, props, children: children.flat(Infinity) }),
   useState: value => [value, () => {}],
+  useMemo: fn => fn(),
   Component: class {},
 }
 new Function('window', buildClient())({ __ModuleLoader__: { load: module => { entry = module } } })

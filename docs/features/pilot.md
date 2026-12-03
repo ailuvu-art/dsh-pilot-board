@@ -9,9 +9,10 @@ Design: `docs/superpowers/specs/2026-12-02-milestone-pilot-design.md`. Plan: `do
 One labelled **Pilot** button sits first in the board toolbar — the only labelled control there, with an attention
 count when a pilot is waiting for you. Every other tool stays icon-only with a tooltip and an accessible name.
 
-Opening it shows the pilot panel as a **right-hand drawer** (in flow on the compact board), so the Kanban columns keep
-their width: one strip per active pilot, the decision card that pilot is waiting on, and the Superpowers setup.
-**Project agents** are a project setting, not a toolbar action: *Roadmap settings → Project agents → Manage*.
+Opening it shows the pilot panel as a **right-hand drawer** beside the Kanban columns: the selected pilot's strip,
+the decision card it is waiting on, and a read-only Superpowers status. The compact board links to that one drawer
+instead of mounting a second panel. **Project agents** and the Superpowers setup are project settings, not toolbar
+actions: *Roadmap settings → Project agents → Manage* and *Roadmap settings → Superpowers skills*.
 
 ## Steps
 
@@ -57,7 +58,7 @@ The pilot session gets a DSH goal (`ctx.goals`) whose objective tells it to work
 
 `src/features/pilot/skills.mjs` detects the eight skills a pilot names in its step instructions at user level (`~/.agents/skills`, `~/.claude/skills`) and project level (`.agent/skills`).
 
-- **All installed**: a toggle in the pilot settings switches the step instructions from built-in text to the named skills.
+- **All installed**: a toggle in Roadmap settings switches the step instructions from built-in text to the named skills.
 - **Some missing**: the dialog offers an install for your user (runs now) or for the project (queued, then committed on the next pilot branch as `pilot: add superpowers skills`, so the main checkout stays clean for the merge).
 - The source is pinned (`github.com/obra/superpowers` at `SUPERPOWERS_TAG`), an existing skill folder is never overwritten, and a failure leaves nothing partial and answers `pilot-skills-install-failed`.
 

@@ -8,7 +8,7 @@
       return count ? t('pilot.skills.partial', { count }) : t('pilot.skills.installed')
     }
 
-    function PilotSkillsSettings({ projectId, skills, configVersion, store = null, refresh, busy = false, t }) {
+    function PilotSkillsSettings({ projectId, skills, configVersion, store = null, refresh, busy = false, loadError = null, onRetry = null, t }) {
       const dialog = useRef(null)
       const lock = useRef(false)
       const [working, setWorking] = useState(false)
@@ -39,7 +39,7 @@
         dialog.current?.querySelector?.('form')?.reset()
         dialog.current?.showModal()
       }
-      const cancel = () => { if (!lock.current) dialog.current?.close() }
+      const cancel = () => dialog.current?.close()
       const install = event => {
         event.preventDefault()
         if (!dialog.current?.open || missing.length === 0) return
@@ -65,14 +65,17 @@
                 'data-pilot-skills-install-open': '', onClick: open }, t('pilot.skills.setup'))),
         source === null ? null : h('p', { className: 'rb-caption rb-mono rb-settings-skills-pin' }, source),
         skills?.installQueued ? h('p', { className: 'rb-notice', role: 'status' }, t('pilot.skills.projectQueued')) : null,
-        h(ErrorLine, { error, t }),
+        h(ErrorLine, { error: error ?? loadError, t }),
+        loadError !== null && typeof onRetry === 'function'
+          ? h('button', { type: 'button', className: 'rb-btn', onClick: () => onRetry() }, t('retry'))
+          : null,
         h('dialog', {
-          ref: dialog, className: 'rb-settings-skills-dialog', 'aria-label': t('pilot.skills.confirmTitle'),
+          ref: dialog, id: 'pilot-skills-install', className: 'rb-settings-skills-dialog', 'aria-labelledby': 'pilot-skills-install-title',
           onBlur: event => event.stopPropagation(),
           onCancel: event => { event.preventDefault(); cancel() },
-          onKeyDown: event => { if (event.key === 'Escape') event.stopPropagation() },
+          onKeyDown: event => { event.stopPropagation() },
         }, h('form', { onSubmit: install },
-          h('h4', { className: 'rb-section-title' }, t('pilot.skills.confirmTitle')),
+          h('h4', { id: 'pilot-skills-install-title', className: 'rb-section-title' }, t('pilot.skills.confirmTitle')),
           h('p', { className: 'rb-caption' }, t('pilot.skills.confirmHint')),
           source === null ? null : h('p', { className: 'rb-settings-skills-source rb-mono' }, source),
           h('p', { className: 'rb-caption' }, t('pilot.skills.missing', { names: missing.join(', ') })),
@@ -81,7 +84,7 @@
             t(`pilot.skills.${scope}`)))),
           h(ErrorLine, { error, t }),
           h('div', { className: 'rb-row rb-settings-skills-actions' },
-            h('button', { type: 'button', className: 'rb-btn', disabled: working, onClick: cancel,
+            h('button', { type: 'button', className: 'rb-btn', onClick: cancel,
               'data-pilot-skills-install-cancel': '' }, t('pilot.skills.cancel')),
             h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: disabled || !missing.length,
               'data-pilot-skills-install-confirm': '' },

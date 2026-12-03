@@ -17,10 +17,21 @@
       const [pilotPanel, setPilotPanel] = useState(() => requestedPilot === null ? null : { projectId, selectedPilotId: requestedPilot.id ?? null, openStart: false })
       const handledPilotRequest = useRef(requestedPilot?.nonce ?? null)
       const pilotOpen = pilotPanel !== null && pilotPanel.projectId === projectId
-      const waitingPilots = pilotData.pilots.filter(pilot => PILOT_GATE_STEPS.includes(pilot.phase))
+      const waitingPilots = pilotData.pilots.filter(pilotNeedsAttention)
       const pilotAttention = waitingPilots.length
       const pilotButtonRef = useRef(null)
-      const showPilot = (selectedPilotId = null, openStart = false) => setPilotPanel({ projectId, selectedPilotId, openStart })
+      const showPilot = (selectedPilotId = null, openStart = false) => {
+        // One side pane at a time: the task drawer, inbox and chat are absolute
+        // panes and would otherwise sit over the pilot drawer.
+        setSelectedId(null)
+        setFeedback(null)
+        setMilestoneInbox(null)
+        if (chatReturn.current !== null) {
+          chatReturn.current.focus = false
+          setChatId(null)
+        }
+        setPilotPanel({ projectId, selectedPilotId, openStart })
+      }
       const closePilot = () => { setPilotPanel(null); pilotButtonRef.current?.focus?.() }
       // The full board resolves its project a beat after mounting; honour the
       // attention jump once the project is known, and once per request.
@@ -397,7 +408,7 @@
       const onSettingsBlur = popoverBlurHandler(settingsPopRef, settingsButtonRef, () => setSettingsProjectId(null))
       const feedbackCounts = projectId === null ? undefined : FEEDBACK_COUNTS.get(projectId)
       const pilotTrigger = projectId === null ? null : PilotToolbar({
-        compact, pilotOpen, pilotAttention, pilotButtonRef, showPilot, closePilot, onOpenFull, projectId, t,
+        compact, pilotOpen, pilotStartOpen: pilotPanel?.openStart === true, pilotAttention, pilotButtonRef, showPilot, closePilot, onOpenFull, projectId, t,
       })
       const tools = h('div', { className: 'rb-kb-tools' },
          compact ? null : h(RoadmapCreateTools, { store, projectId, view, t, fallbackRequest: onboarding.editorRequest }),
@@ -445,7 +456,10 @@
           onClose: () => closeSettings(true),
            onSave: patch => perform(() => saveSettings(store, projectId, patch)),
            onAgents: () => setAgentsProjectId(projectId),
-           skillsContent: h(PilotSkillsSettings, { projectId, skills: pilotData.skills, refresh: pilotData.refresh, store, busy, configVersion: view?.project?.configVersion ?? 1, t }),
+           skillsContent: h(PilotSkillsSettings, {
+             projectId, skills: pilotData.skills, refresh: pilotData.refresh, store, busy,
+             configVersion: view?.project?.configVersion ?? 1, loadError: pilotData.error, onRetry: pilotData.refresh, t,
+           }),
           onKeyDown: onSettingsKey, onBlur: onSettingsBlur, t,
         }),
         h('button', { type: 'button', className: `rb-btn rb-kb-tool${masterOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
@@ -483,8 +497,9 @@
           !filtered ? null : h('span', { className: 'rb-row' },
             h('span', { className: 'rb-caption', role: 'status' }, t('kanban.filtered', { shown: model.shown, total: model.total })),
             clearButton())),
-        view === null ? null : h(KanbanAttention, { model, onOpen: open, onChat: openChat, t }),
-        PilotAttention({ pilots: waitingPilots, onOpen: compact ? id => onOpenFull?.(projectId, id) : showPilot, t }))
+        PilotAttention({ pilots: waitingPilots, error: pilotData.error, onRetry: pilotData.refresh,
+          onOpen: compact ? id => onOpenFull?.(projectId, id) : showPilot, t }),
+        view === null ? null : h(KanbanAttention, { model, onOpen: open, onChat: openChat, t }))
 
       const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
         'data-roadmap-kanban': '', onKeyDown: compact ? onBoardKey : undefined }
@@ -544,7 +559,7 @@
         pilotOpen && projectId !== null ? h('div', { className: 'rb-kb-pilotwrap' },
           mainContent,
           h(PilotBoardSection, {
-             key: projectId, view, projectId, store, compact, t, openChat, pilotData,
+             key: projectId, view, projectId, store, compact, t, openChat, openSession, pilotData,
              selectedPilotId: pilotPanel.selectedPilotId, onSelectPilot: showPilot,
              onOpenStart: () => showPilot(pilotPanel.selectedPilotId, true),
              openStart: pilotPanel.openStart, onCloseStart: () => showPilot(pilotPanel.selectedPilotId),

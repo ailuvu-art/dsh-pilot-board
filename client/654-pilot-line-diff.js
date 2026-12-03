@@ -50,7 +50,7 @@
     }
 
     /** Emit unified hunks with two context lines, merging overlapping context. */
-    function pilotDiffHunks(before, after) {
+    function pilotDiffHunks(before, after, oldOffset = 0, newOffset = 0) {
       const lines = pilotDiffOps(before, after)
       const spans = []
       for (let i = 0; i < lines.length; i += 1) {
@@ -73,7 +73,7 @@
         const hunk = lines.slice(start, end)
         const oldCount = hunk.reduce((count, line) => count + Number(line.kind !== 'add'), 0)
         const newCount = hunk.reduce((count, line) => count + Number(line.kind !== 'del'), 0)
-        const header = `@@ -${oldPosition + Number(oldCount > 0)},${oldCount} +${newPosition + Number(newCount > 0)},${newCount} @@`
+        const header = `@@ -${oldOffset + oldPosition + Number(oldCount > 0)},${oldCount} +${newOffset + newPosition + Number(newCount > 0)},${newCount} @@`
         oldPosition += oldCount
         newPosition += newCount
         cursor = end

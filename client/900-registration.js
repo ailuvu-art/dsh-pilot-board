@@ -111,7 +111,7 @@
       }
       const getPanelRequest = () => panelRequest
       let pilotRequestSerial = 0
-      const openFullBoard = (projectId, pilotId = null) => {
+      const openFullBoard = (projectId, pilotId) => {
         ctx.layout.selectPanel(PANEL_ID)
         rememberProject(projectId)
         panelRequest = {
