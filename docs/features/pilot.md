@@ -15,7 +15,18 @@ instead of mounting a second panel. **Project agents** and the Superpowers setup
 actions: *Roadmap settings → Project agents → Manage* and *Roadmap settings → Superpowers skills*.
 
 The board reads pilots on load and on a slow poll, so the count badge and a **Needs your decision** strip appear without opening
-the drawer. Each row opens the pilot at its current gate; a blocked or disarmed pilot is listed with its reason.
+the drawer. Each row opens the pilot at its current gate; a blocked or disarmed pilot is listed with its reason. A failed read
+keeps the last good list (and polls again promptly) so an active pilot's tickets never fall back into the lanes.
+
+### Piloted tickets on the board
+
+While a milestone's pilot is active (any step except `done` or `aborted`), that milestone's tickets leave the Kanban lanes
+and appear once, in a **Pilot milestones** group above them. A group header shows the milestone ID and title, the pilot
+step, and `done / total`; each ticket is one line — ID, title, then status — and opens the usual task drawer. The group
+counts a ticket as done once either the roadmap or the pilot's own progress marks it, and an unmerged mark reads
+**Done (unmerged)** until the merge writes the roadmap. Groups start expanded, collapse independently, and respect the
+board filters; board progress and milestone chips keep counting every task. When the pilot ends, its tickets return to
+their lanes.
 
 ## Steps
 

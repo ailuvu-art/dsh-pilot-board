@@ -622,6 +622,8 @@ window.__ModuleLoader__.load({
       'pilot.attentionReview': 'review the result and merge',
       'pilot.milestonesHeading': 'Pilot milestones',
       'pilot.milestonesProgress': '{done} / {total} done',
+      'pilot.milestoneDoneUnmerged': 'Done (unmerged)',
+      'pilot.milestonesProvisional': 'The pilot marked this done; the roadmap records it when the pilot merges',
       'pilot.agentsNone': 'Project agents · none ready · the pilot runs solo',
       'pilot.agentsReady': 'Project agents · {count} ready',
       'pilot.gate.changesSince': 'Changes since revision {number}',
@@ -2270,6 +2272,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
 .rb-kb-pilotbtn{display:inline-flex;align-items:center;gap:6px;padding:0 10px;height:30px}
 .rb-kb-pilotlabel{font-size:12px;font-weight:600}
+.rb-kb-nowrap{display:contents}
 .rb-kb-pilotwrap{display:flex;flex:1 1 auto;align-items:stretch;align-content:flex-start;flex-wrap:wrap;gap:0;min-width:0;min-height:0;overflow:auto}
 .rb-pilot-trigger{display:inline-flex;flex:none}
 .rb-pilot-trigger .rb-kb-badge{position:static;background:var(--dsw-alias-label-primary-foreground);color:var(--dsw-alias-button-primary-fill)}
@@ -3610,63 +3613,6 @@ ${PILOT_MILESTONES_CSS}
       return `${String(task?.id ?? '')}\n${String(task?.title ?? '')}`.toLowerCase().includes(needle)
     }
 
-    /** Filters affect visible cards, not chips, progress or unfiltered totals. Lane totals exclude pilot tasks; board-wide counts include them.
-     * @param {any} view
-     * @param {{ query?: string, hidden?: Iterable<string>, pilotRuns?: { milestoneId: string, phase: string }[] }} [filters]
-     */
-    function kanbanModel(view, { query = '', hidden = [], pilotRuns = [] } = {}) {
-      const index = taskIndex(view)
-      const hiddenSet = new Set(hidden)
-      const needle = String(query ?? '').trim().toLowerCase()
-      const columns = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, []]))
-      const totals = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, 0]))
-      const chips = []
-      const cards = new Map()
-      let shown = 0
-      let total = 0
-      const progress = { done: 0, total: 0 }
-      const pilotByMilestone = new Map(pilotRuns.filter(p => !['done', 'aborted'].includes(p.phase)).map(p => [p.milestoneId, p.phase]))
-      const pilotGroups = []
-      // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
-      validMilestones(view).forEach((milestone, position) => {
-        const dropped = milestone.dropped !== null && milestone.dropped !== undefined
-        const tasks = (Array.isArray(milestone.tasks) ? milestone.tasks : [])
-          .filter(task => task !== null && typeof task === 'object' && typeof task.id === 'string' && task.id !== '')
-          .filter(task => !dropped || task.status !== 'dropped')
-        const swatch = milestoneSwatch(position)
-        const pilotGroup = !dropped && pilotByMilestone.has(milestone.id) ? { id: milestone.id, title: String(milestone.title ?? ''), phase: pilotByMilestone.get(milestone.id), done: tasks.filter(task => task.status === 'done').length, total: tasks.length, cards: [] } : null
-        if (!dropped) chips.push({
-          id: milestone.id, title: String(milestone.title ?? ''), swatch,
-          done: tasks.filter(task => task.status === 'done').length, total: tasks.length,
-          hidden: hiddenSet.has(milestone.id),
-        })
-        if (!dropped) {
-          progress.total += tasks.length
-          progress.done += tasks.filter(task => task.status === 'done').length
-        }
-        for (const task of tasks) {
-          const column = kanbanColumn(task, index)
-          if (pilotGroup === null) totals[column] += 1
-          total += 1
-          const card = {
-            task, column, swatch, milestoneId: milestone.id, milestoneTitle: String(milestone.title ?? ''),
-            flags: {
-              blocked: task.status === 'blocked',
-              waiting: column === 'locked' ? waitingOn(task, index) : [],
-              droppedDeps: (Array.isArray(task.depends) ? task.depends : []).filter(id => index.get(id)?.status === 'dropped'),
-            },
-          }
-          cards.set(task.id, card)
-          if ((!dropped && hiddenSet.has(milestone.id)) || !matchesQuery(task, needle)) continue
-          shown += 1
-          const destination = pilotGroup?.cards ?? columns[column]
-          destination.push(card)
-        }
-        if (pilotGroup?.cards.length) pilotGroups.push(pilotGroup)
-      })
-      return { index, columns, totals, chips, cards, shown, total, progress, pilotGroups }
-    }
-
     /** The project to show: the remembered one while it is still known, else the first. */
     function pickProject(projects, remembered) {
       const list = Array.isArray(projects) ? projects : []
@@ -4159,6 +4105,85 @@ ${PILOT_MILESTONES_CSS}
       const store = storeForProject(active)
       return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t,
         focusOnMount: requestedProject !== null && requestedPilot === null, requestedPilot, chat })
+    }
+    /* ── Kanban model (M9.1) and its pilot partition ──────────────────────── */
+
+    /**
+     * Everything the Kanban board renders from one BoardView. Removed tasks
+     * (ledger state ROADMAP.md no longer lists) are not on the board. Column
+     * `totals`, milestone `chips` and `total` ignore the filters; `columns` and
+     * `shown` apply them. `progress` counts done/all tasks of milestones that
+     * are not dropped. A milestone with an active pilot keeps its cards in
+     * `cards` and `total`, but moves them out of `columns`/`totals` into
+     * `pilotGroups`, so each ticket shows once, in its milestone group.
+     * @param {any} view
+     * @param {{ query?: string, hidden?: Iterable<string>, pilotRuns?: { milestoneId: string, phase: string, taskProgress?: object }[] }} [filters]
+     */
+    function kanbanModel(view, { query = '', hidden = [], pilotRuns = [] } = {}) {
+      const index = taskIndex(view)
+      const hiddenSet = new Set(hidden)
+      const needle = String(query ?? '').trim().toLowerCase()
+      const columns = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, []]))
+      const totals = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, 0]))
+      const chips = []
+      const cards = new Map()
+      const pilotGroups = []
+      let shown = 0
+      let total = 0
+      const progress = { done: 0, total: 0 }
+      // Only pilots still running move tickets; `done` and `aborted` restore the lanes.
+      const pilotedMilestones = pilotRuns.filter(pilot => pilot !== null && typeof pilot === 'object' && !['done', 'aborted'].includes(pilot.phase))
+      const pilotByMilestone = new Map(pilotedMilestones.map(pilot => [pilot.milestoneId, { phase: pilot.phase, progress: pilot.taskProgress ?? {} }]))
+      // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
+      validMilestones(view).forEach((milestone, position) => {
+        const dropped = milestone.dropped !== null && milestone.dropped !== undefined
+        const tasks = (Array.isArray(milestone.tasks) ? milestone.tasks : [])
+          .filter(task => task !== null && typeof task === 'object' && typeof task.id === 'string' && task.id !== '')
+          .filter(task => !dropped || task.status !== 'dropped')
+        const swatch = milestoneSwatch(position)
+        const pilotRun = pilotByMilestone.get(milestone.id)
+        const pilotGroup = !dropped && pilotRun !== undefined
+          ? { id: milestone.id, title: String(milestone.title ?? ''), phase: pilotRun.phase, done: 0, total: tasks.length, cards: [] }
+          : null
+        const doneCount = tasks.filter(task => task.status === 'done').length
+        if (!dropped) {
+          chips.push({
+            id: milestone.id, title: String(milestone.title ?? ''), swatch, done: doneCount, total: tasks.length,
+            hidden: hiddenSet.has(milestone.id),
+          })
+          progress.total += tasks.length
+          progress.done += doneCount
+        }
+        for (const task of tasks) {
+          const column = kanbanColumn(task, index)
+          if (pilotGroup === null) totals[column] += 1
+          total += 1
+          const card = {
+            task, column, swatch, milestoneId: milestone.id, milestoneTitle: String(milestone.title ?? ''),
+            flags: {
+              blocked: task.status === 'blocked',
+              waiting: column === 'locked' ? waitingOn(task, index) : [],
+              droppedDeps: (Array.isArray(task.depends) ? task.depends : []).filter(id => index.get(id)?.status === 'dropped'),
+            },
+          }
+          cards.set(task.id, card)
+          if ((!dropped && hiddenSet.has(milestone.id)) || !matchesQuery(task, needle)) continue
+          shown += 1
+          const destination = pilotGroup?.cards ?? columns[column]
+          destination.push(card)
+        }
+        if (pilotGroup?.cards.length) {
+          // The pilot marks a task done in its own progress before the merge writes the
+          // roadmap, so the group counts either mark and leaves the task itself unchanged.
+          const live = pilotRun.progress
+          const merged = id => tasks.find(task => task.id === id)?.status === 'done'
+          const unmerged = id => !merged(id) && live?.[id]?.done === true
+          pilotGroup.done = tasks.filter(task => merged(task.id) || unmerged(task.id)).length
+          pilotGroup.provisional = pilotGroup.cards.filter(card => unmerged(card.task.id))
+          pilotGroups.push(pilotGroup)
+        }
+      })
+      return { index, columns, totals, chips, cards, shown, total, progress, pilotGroups }
     }
     /* ── retained chat target (shared by task chat and Master) ── */
 
@@ -4826,7 +4851,9 @@ ${PILOT_MILESTONES_CSS}
           const drawer = root?.querySelector?.('[data-kanban-drawer]')
           if (active !== null && active !== undefined && active !== globalThis.document?.body && active.isConnected !== false
             && !(drawer?.contains?.(active) ?? false)) return
-          const card = [...(root?.querySelectorAll?.('[data-kanban-task]') ?? [])].find(element => element.getAttribute('data-kanban-task') === id)
+          // A card inside a collapsed pilot group is hidden; focus its opener instead.
+          const card = [...(root?.querySelectorAll?.('[data-kanban-task]') ?? [])]
+            .find(element => element.getAttribute('data-kanban-task') === id && element.getClientRects?.().length > 0)
           const target = card ?? (opener?.isConnected === true && opener !== globalThis.document?.body ? opener : root)
           target?.focus?.()
         } catch {
@@ -5107,16 +5134,18 @@ ${PILOT_MILESTONES_CSS}
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
         h(ErrorsBlock, { errors: onboarding.errors, t }),
-        pilotOpen && projectId !== null ? h('div', { className: 'rb-kb-pilotwrap' },
+        // One wrapper for both states: remounting mainContent would reset a collapsed
+        // pilot group and the columns' scroll whenever the pilot drawer opens or closes.
+        h('div', { className: pilotOpen && projectId !== null ? 'rb-kb-pilotwrap' : 'rb-kb-nowrap' },
           mainContent,
-          h(PilotBoardSection, {
+          pilotOpen && projectId !== null ? h(PilotBoardSection, {
              key: projectId, view, projectId, store, compact, t, openChat, openSession, pilotData,
              selectedPilotId: pilotPanel.selectedPilotId, onSelectPilot: showPilot,
              onOpenStart: () => showPilot(pilotPanel.selectedPilotId, true),
              openStart: pilotPanel.openStart, onCloseStart: () => showPilot(pilotPanel.selectedPilotId),
              onOpenSettings: () => { setSettingsProjectId(projectId); settingsButtonRef.current?.focus?.() },
              onClose: closePilot,
-          })) : mainContent,
+          }) : null),
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
           key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t,
@@ -6146,19 +6175,21 @@ ${PILOT_MILESTONES_CSS}
             pilotRequests.skills(projectId).catch(error => ({ skills: null, error })),
           ])
           if (cancelled || mine !== latest) return
-          const pilots = Array.isArray(listed?.pilots) ? listed.pilots : []
-          setState({
+          // A failed read keeps the last good list: it decides where tickets show,
+          // and emptying it would move an active pilot's tickets back into the lanes.
+          const pilots = Array.isArray(listed?.pilots) ? listed.pilots : null
+          setState(previous => ({
             projectId,
-            pilots,
-            roster: listed?.roster ?? null,
-            skills: skills?.skills ?? null,
+            pilots: pilots ?? (previous?.projectId === projectId ? previous.pilots : []),
+            roster: listed?.roster ?? previous?.roster ?? null,
+            skills: skills?.skills ?? previous?.skills ?? null,
             error: listed?.error ?? null,
             skillsError: skills?.error ?? null,
             loading: false,
-          })
+          }))
           // Gates need a prompt refresh; a pilot that is merely paused or
           // blocked can wait longer, and a hidden tab waits longer still.
-          const waiting = pilots.some(pilot => PILOT_GATE_STEPS.includes(pilot.phase) || pilot.phase === 'merging')
+          const waiting = pilots === null || pilots.some(pilot => PILOT_GATE_STEPS.includes(pilot.phase) || pilot.phase === 'merging')
           const hidden = globalThis.document?.visibilityState === 'hidden'
           schedule(hidden ? 30000 : waiting ? 8000 : 30000)
         }
@@ -6761,7 +6792,10 @@ ${PILOT_MILESTONES_CSS}
             h('button', { type: 'button', className: 'rb-btn rb-pilot-group-row', 'data-kanban-task': task.id, onClick: () => onOpen(task.id) },
               h('span', { className: 'rb-mono' }, task.id),
               h('span', { className: 'rb-pilot-group-title', title: task.title }, task.title),
-              h(StatusBadge, { status: task.status, t }))))))))
+              group.provisional.some(entry => entry.id === task.id)
+                ? h('span', { className: 'rb-badge rb-st-done', title: t('pilot.milestonesProvisional') },
+                  h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t('pilot.milestoneDoneUnmerged'))
+                : h(StatusBadge, { status: task.status, t }))))))))
     }
     /* ── Master agent pane (spec 2026-12-01-master-agent §5, docs/features/master.md) ── */
 

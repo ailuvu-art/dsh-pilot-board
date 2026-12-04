@@ -10,5 +10,8 @@
             h('button', { type: 'button', className: 'rb-btn rb-pilot-group-row', 'data-kanban-task': task.id, onClick: () => onOpen(task.id) },
               h('span', { className: 'rb-mono' }, task.id),
               h('span', { className: 'rb-pilot-group-title', title: task.title }, task.title),
-              h(StatusBadge, { status: task.status, t }))))))))
+              group.provisional.some(entry => entry.id === task.id)
+                ? h('span', { className: 'rb-badge rb-st-done', title: t('pilot.milestonesProvisional') },
+                  h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t('pilot.milestoneDoneUnmerged'))
+                : h(StatusBadge, { status: task.status, t }))))))))
     }

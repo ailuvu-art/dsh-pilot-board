@@ -16,6 +16,8 @@
       'pilot.attentionReview': 'review the result and merge',
       'pilot.milestonesHeading': 'Pilot milestones',
       'pilot.milestonesProgress': '{done} / {total} done',
+      'pilot.milestoneDoneUnmerged': 'Done (unmerged)',
+      'pilot.milestonesProvisional': 'The pilot marked this done; the roadmap records it when the pilot merges',
       'pilot.agentsNone': 'Project agents · none ready · the pilot runs solo',
       'pilot.agentsReady': 'Project agents · {count} ready',
       'pilot.gate.changesSince': 'Changes since revision {number}',

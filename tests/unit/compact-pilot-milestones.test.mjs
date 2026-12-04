@@ -63,6 +63,14 @@ test('filters apply to groups without changing milestone progress', () => {
   assert.deepEqual(hooks.kanbanModel(view, { pilotRuns, hidden: ['M1'] }).pilotGroups, [])
 })
 
+test('group progress counts the pilot marks that the roadmap has not merged yet', () => {
+  const model = hooks.kanbanModel(view, { pilotRuns: [{ milestoneId: 'M1', phase: 'qa', taskProgress: { 'M1.2': { done: true } } }] })
+  const [group] = model.pilotGroups
+  assert.equal(group.done, 2)
+  assert.deepEqual(group.provisional.map(card => card.task.id), ['M1.2'])
+  assert.equal(group.cards.find(card => card.task.id === 'M1.2').task.status, 'todo')
+})
+
 test('terminal pilots restore lane placement', () => {
   for (const phase of ['done', 'aborted']) {
     const model = hooks.kanbanModel(view, { pilotRuns: [{ milestoneId: 'M1', phase }] })
