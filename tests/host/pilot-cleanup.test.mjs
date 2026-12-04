@@ -96,3 +96,82 @@ test('recording cleanup is refused outside done and changes nothing', async t =>
   await assert.rejects(f.service.pilotRecordCleanup({ pilotId: f.pilot.id, cleanup: {} }), { code: 'pilot-wrong-phase' })
   assert.deepEqual(f.archived, [])
 })
+
+function api(service) {
+  const handle = createApiHandler({ service })
+  return async path => {
+    const req = Object.assign(Readable.from([Buffer.from('{}')]), { method: 'POST', url: `/pilot/${path}`, headers: { 'content-type': 'application/json' } })
+    const res = { setHeader() {}, end(data) { this.body = JSON.parse(data) } }
+    await handle(req, res)
+    return [res.statusCode, res.body]
+  }
+}
+
+test('retry removes a worktree once it is clean, then the branch, and refuses a second retry', async t => {
+  const f = await fixture(t, { untracked: true })
+  const kept = await f.merge()
+  const post = api(f.service)
+  // Still untracked: git refuses again and the reason is kept.
+  const [status1, body1] = await post(`runs/${f.pilot.id}/cleanup`)
+  assert.equal(status1, 200)
+  assert.equal(body1.pilot.cleanup.worktree.state, 'kept')
+  assert.equal(body1.pilot.history.at(-1).actor, 'human')
+  await rm(join(f.worktree, 'scratch.txt'))
+  const [, body2] = await post(`runs/${f.pilot.id}/cleanup`)
+  assert.equal(body2.pilot.cleanup.worktree.state, 'removed')
+  assert.equal(body2.pilot.cleanup.branch.state, 'removed')
+  assert.equal(await exists(f.worktree), false)
+  assert.equal(f.git('branch', '--list', f.branch), '')
+  assert.equal(kept.cleanup.session.state, 'removed')
+  const [status3, body3] = await post(`runs/${f.pilot.id}/cleanup`)
+  assert.equal(status3, 409)
+  assert.equal(body3.code, 'pilot-cleanup-not-needed')
+})
+
+test('retry never deletes a branch with commits that are not in the base', async t => {
+  const f = await fixture(t, { untracked: true })
+  await f.merge()
+  await rm(join(f.worktree, 'scratch.txt'))
+  await writeFile(join(f.worktree, 'late'), 'late\n')
+  f.run(f.worktree, 'add', 'late')
+  f.run(f.worktree, 'commit', '-qm', 'Late work')
+  // Detach the worktree so only the branch rule decides.
+  f.run(f.worktree, 'checkout', '-q', '--detach')
+  const retried = await f.service.pilotRetryCleanup({ pilotId: f.pilot.id })
+  assert.equal(retried.cleanup.branch.state, 'kept')
+  assert.match(retried.cleanup.branch.message, /not in main/)
+  assert.notEqual(f.git('branch', '--list', f.branch), '')
+})
+
+test('retry archives a session that was busy before', async t => {
+  let busy = true
+  const f = await fixture(t, { archive: async () => (busy ? { ok: false, message: 'busy' } : { ok: true, message: '' }) })
+  await f.merge()
+  busy = false
+  const retried = await f.service.pilotRetryCleanup({ pilotId: f.pilot.id })
+  assert.equal(retried.cleanup.session.state, 'removed')
+  assert.deepEqual(f.archived, ['pilot-session', 'pilot-session'])
+})
+
+test('dismiss deletes nothing and ends the cleanup', async t => {
+  const f = await fixture(t, { untracked: true })
+  await f.merge()
+  const post = api(f.service)
+  const [status, body] = await post(`runs/${f.pilot.id}/cleanup/dismiss`)
+  assert.equal(status, 200)
+  assert.equal(typeof body.pilot.cleanup.dismissedAt, 'number')
+  assert.equal(await exists(f.worktree), true)
+  assert.notEqual(f.git('branch', '--list', f.branch), '')
+  assert.equal((await post(`runs/${f.pilot.id}/cleanup/dismiss`))[1].code, 'pilot-cleanup-not-needed')
+  assert.equal((await post(`runs/${f.pilot.id}/cleanup`))[1].code, 'pilot-cleanup-not-needed')
+})
+
+test('retry and dismiss refuse a pilot that is not done', async t => {
+  const f = await fixture(t)
+  const post = api(f.service)
+  for (const path of ['cleanup', 'cleanup/dismiss']) {
+    const [status, body] = await post(`runs/${f.pilot.id}/${path}`)
+    assert.equal(status, 409)
+    assert.equal(body.code, 'pilot-wrong-phase')
+  }
+})

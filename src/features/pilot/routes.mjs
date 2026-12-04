@@ -58,4 +58,10 @@ export function routes(router, deps) {
   router.post('/pilot/runs/:pilotId/abort', async ({ params, send }) => {
     send(200, { pilot: await deps.service.pilotAbort({ pilotId: params.pilotId }) })
   })
+  router.post('/pilot/runs/:pilotId/cleanup', async ({ params, send }) => {
+    send(200, { pilot: await deps.service.pilotRetryCleanup({ pilotId: params.pilotId }) })
+  })
+  router.post('/pilot/runs/:pilotId/cleanup/dismiss', async ({ params, send }) => {
+    send(200, { pilot: await deps.service.pilotDismissCleanup({ pilotId: params.pilotId }) })
+  })
 }
