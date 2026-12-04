@@ -277,7 +277,9 @@
           const drawer = root?.querySelector?.('[data-kanban-drawer]')
           if (active !== null && active !== undefined && active !== globalThis.document?.body && active.isConnected !== false
             && !(drawer?.contains?.(active) ?? false)) return
-          const card = [...(root?.querySelectorAll?.('[data-kanban-task]') ?? [])].find(element => element.getAttribute('data-kanban-task') === id)
+          // A card inside a collapsed pilot group is hidden; focus its opener instead.
+          const card = [...(root?.querySelectorAll?.('[data-kanban-task]') ?? [])]
+            .find(element => element.getAttribute('data-kanban-task') === id && element.getClientRects?.().length > 0)
           const target = card ?? (opener?.isConnected === true && opener !== globalThis.document?.body ? opener : root)
           target?.focus?.()
         } catch {
@@ -285,7 +287,7 @@
         }
       }, [selectedId])
 
-      const model = kanbanModel(view, { query, hidden })
+      const model = kanbanModel(view, { query, hidden, pilotRuns: pilotData.pilots })
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
       // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
       const selectionGone = selectedId !== null && view !== null && selected === undefined
@@ -523,6 +525,7 @@
 
       // Columns and the milestone jumps, so the pilot drawer can sit beside them.
       const mainContent = h('div', { className: 'rb-kb-mainboard' },
+          h(PilotMilestoneGroups, { key: viewProject, groups: model.pilotGroups, t, onOpen: open }),
           !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
             KANBAN_COLUMNS.map(id => {
               const name = t(`kanban.column.${id}`)
@@ -557,16 +560,18 @@
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
         h(ErrorsBlock, { errors: onboarding.errors, t }),
-        pilotOpen && projectId !== null ? h('div', { className: 'rb-kb-pilotwrap' },
+        // One wrapper for both states: remounting mainContent would reset a collapsed
+        // pilot group and the columns' scroll whenever the pilot drawer opens or closes.
+        h('div', { className: pilotOpen && projectId !== null ? 'rb-kb-pilotwrap' : 'rb-kb-nowrap' },
           mainContent,
-          h(PilotBoardSection, {
+          pilotOpen && projectId !== null ? h(PilotBoardSection, {
              key: projectId, view, projectId, store, compact, t, openChat, openSession, pilotData,
              selectedPilotId: pilotPanel.selectedPilotId, onSelectPilot: showPilot,
              onOpenStart: () => showPilot(pilotPanel.selectedPilotId, true),
              openStart: pilotPanel.openStart, onCloseStart: () => showPilot(pilotPanel.selectedPilotId),
              onOpenSettings: () => { setSettingsProjectId(projectId); settingsButtonRef.current?.focus?.() },
              onClose: closePilot,
-          })) : mainContent,
+          }) : null),
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
           key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t,
