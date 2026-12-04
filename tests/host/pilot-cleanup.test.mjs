@@ -143,6 +143,48 @@ test('retry never deletes a branch with commits that are not in the base', async
   assert.notEqual(f.git('branch', '--list', f.branch), '')
 })
 
+test('retry leaves a worktree that is no longer the registered checkout of the pilot branch', async t => {
+  const f = await fixture(t, { untracked: true })
+  await f.merge()
+  await rm(join(f.worktree, 'scratch.txt'))
+  // The tree is clean, but it no longer checks out the pilot branch.
+  f.run(f.worktree, 'checkout', '-q', '--detach')
+  const retried = await f.service.pilotRetryCleanup({ pilotId: f.pilot.id })
+  assert.equal(retried.cleanup.worktree.state, 'kept')
+  assert.match(retried.cleanup.worktree.message, /not the registered worktree/)
+  assert.equal(await exists(f.worktree), true)
+})
+
+test('retry keeps a registered worktree with uncommitted tracked changes', async t => {
+  const f = await fixture(t, { untracked: true })
+  await f.merge()
+  await rm(join(f.worktree, 'scratch.txt'))
+  // A modified tracked file: the board's own check refuses before Git is asked.
+  await writeFile(join(f.worktree, 'one'), 'changed after the merge\n')
+  const retried = await f.service.pilotRetryCleanup({ pilotId: f.pilot.id })
+  assert.equal(retried.cleanup.worktree.state, 'kept')
+  assert.match(retried.cleanup.worktree.message, /uncommitted changes: one/)
+  assert.equal(await exists(join(f.worktree, 'one')), true)
+})
+
+test('retry refuses when a merge starts before it takes the project lock', async t => {
+  let onArchive = null
+  let busy = true
+  const f = await fixture(t, {
+    untracked: true,
+    archive: async () => { onArchive?.(); return busy ? { ok: false, message: 'busy' } : { ok: true, message: '' } },
+  })
+  await f.merge()
+  await rm(join(f.worktree, 'scratch.txt'))
+  busy = false
+  // The archive runs after the early check and before the lock: a merge starting there must still stop the retry.
+  onArchive = () => f.service.setIntegrating(f.pilot.projectId, { taskId: 'M9.9', step: 'merge' })
+  t.after(() => f.service.setIntegrating(f.pilot.projectId, null))
+  await assert.rejects(f.service.pilotRetryCleanup({ pilotId: f.pilot.id }), { code: 'integration-running' })
+  assert.equal(await exists(f.worktree), true)
+  assert.equal((await f.service.pilotGetById(f.pilot.id)).cleanup.worktree.state, 'kept')
+})
+
 test('retry archives a session that was busy before', async t => {
   let busy = true
   const f = await fixture(t, { archive: async () => (busy ? { ok: false, message: 'busy' } : { ok: true, message: '' }) })

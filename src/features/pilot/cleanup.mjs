@@ -75,6 +75,8 @@ export function createPilotCleanup({ kernel, requirePilot, saveRow, pilotPorts, 
     return kernel.serialize(row.projectId, async () => {
       const current = await requirePilot(pilotId)
       expectCleanupNeeded(current)
+      // Again under the lock: a merge reserves inside serialize, so one may have started since the early check.
+      kernel.assertNotIntegrating(current.projectId)
       const project = pilotProject(current.projectId)
       const root = git.mainWorktreeRoot(project.commonDir)
       const next = { ...current.cleanup, session }
