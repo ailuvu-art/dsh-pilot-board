@@ -34,7 +34,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React
+    const { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } = React
     let createPortal
     try {
       createPortal = require('react-dom').createPortal
@@ -43,7 +43,6 @@ window.__ModuleLoader__.load({
     }
 
     const BASE = '/api/roadmap-board'
-
     /* ── copy ─────────────────────────────────────────────────────────────── */
 
     /** English UI copy for the roadmap board (`{name}` placeholders interpolated by `t`). */
@@ -337,7 +336,7 @@ window.__ModuleLoader__.load({
       'integrate.qaMatchesHead': 'Commit {commit} matches branch HEAD.',
       'integrate.qaStaleHead': 'Tested commit {commit}; branch HEAD is now {head}.',
       'integrate.qaRetry': 'Retry QA check',
-      'kanban.subagents': 'Subagent configuration',
+      'kanban.subagents': 'Project agents',
       'kanban.subagentsClose': 'Close',
       'kanban.subagentsUnsaved': 'Save or cancel the open agent form before closing.',
       'kanban.panel': 'Roadmap board',
@@ -607,11 +606,31 @@ window.__ModuleLoader__.load({
       'timeline.empty': 'Nothing has happened yet.',
       /* ── milestone pilot (M14.5) ─────────────────────────────────────────── */
       'pilot.button': 'Pilot',
-      'pilot.open': 'Pilot a milestone',
+      'pilot.start': 'Start pilot…',
+      'pilot.options': 'Pilot options',
+      'pilot.toolbarAttention': 'Pilot — {count} need your decision',
+      'pilot.toolbarAttentionOne': 'Pilot — 1 needs your decision',
+      'pilot.attentionTitle': '{count} need your decision',
+      'pilot.attentionTitleOne': '1 needs your decision',
+      'pilot.attentionOpen': 'Open gate',
+      'pilot.attentionAnswer': 'Answer',
+      'pilot.attentionOpenPilot': 'Open pilot',
+      'pilot.attentionAction': '{action} for {id}',
+      'pilot.attentionUnavailable': 'Pilot status unavailable',
+      'pilot.attentionPlan': 'review the spec and plan (revision {number})',
+      'pilot.attentionQuestion': 'question: {question}',
+      'pilot.attentionReview': 'review the result and merge',
+      'pilot.agentsNone': 'Project agents · none ready · the pilot runs solo',
+      'pilot.agentsReady': 'Project agents · {count} ready',
+      'pilot.gate.changesSince': 'Changes since revision {number}',
+      'pilot.gate.diffTooLarge': '{label} was largely rewritten, too much to show line by line here; open it above to read the new revision.',
+      'pilot.roundCap.title': 'Pilot round cap',
+      'pilot.roundCap.hint': 'Automatic continuations before the goal stops',
       'pilot.title': 'Milestone pilot',
       'pilot.dialog.title': 'Pilot {id}: {title}',
       'pilot.dialog.branch': 'Branch: {branch}',
       'pilot.dialog.openTasks': '{count} open tasks run in dependency order',
+      'pilot.dialog.openTaskOne': '1 open task runs in dependency order',
       'pilot.dialog.start': 'Start pilot',
       'pilot.dialog.starting': 'Starting pilot…',
       'pilot.dialog.none': 'No milestone can be piloted right now.',
@@ -630,13 +649,21 @@ window.__ModuleLoader__.load({
       'pilot.phase.blocked': 'Blocked',
       'pilot.phase.done': 'Merged',
       'pilot.phase.aborted': 'Aborted',
-      'pilot.tasks': 'Tasks {done}/{total}',
-      'pilot.rounds': 'Round {used}/{max}',
+      'pilot.tasks': '{done} of {total} tasks done',
+      'pilot.tasksOne': '{done} of 1 task done',
+      'pilot.rounds': '{used} of {max} rounds',
       'pilot.disarmed': 'This session restarted: the goal is not continuing on its own. Resume to re-arm it.',
       'pilot.chat': 'Pilot chat',
       'pilot.pause': 'Pause',
       'pilot.resume': 'Resume',
       'pilot.abort': 'Abort',
+      'pilot.abortOpen': 'Abort…',
+      'pilot.copy': 'Copy',
+      'pilot.copied': 'Copied',
+      'pilot.copyFailed': 'Copy failed',
+      'pilot.copyFact': 'Copy {label}',
+      'pilot.pickRun': 'Choose pilot run',
+      'pilot.empty': 'No active milestone pilots.',
       'pilot.abortConfirm': 'Abort this pilot (branch and session are kept)',
       'pilot.abortCancel': 'Keep piloting',
       'pilot.stripLabel': 'Milestone pilot {id}',
@@ -649,33 +676,69 @@ window.__ModuleLoader__.load({
       'pilot.gate.diffHide': 'Hide the changes',
       'pilot.gate.spec': 'Spec',
       'pilot.gate.planText': 'Plan',
-      'pilot.gate.approve': 'Approve',
+      'pilot.gate.approve': 'Approve and continue',
       'pilot.gate.changes': 'Request changes',
       'pilot.gate.changesPlaceholder': 'What should change?',
       'pilot.gate.review': 'Final review',
+      'pilot.close': 'Close the pilot panel',
+      'settings.agentsHint': 'The project’s agents and their mapped models; the pilot delegates to them',
+      'settings.agentsManage': 'Manage',
+      'pilot.branch': 'Branch',
+      'pilot.worktree': 'Worktree',
+      'pilot.loading': 'Loading pilots…',
+      'pilot.pausing': 'Pausing…',
+      'pilot.resuming': 'Resuming…',
+      'pilot.aborting': 'Aborting…',
+      'pilot.disarmedShort': 'Restarted — Resume re-arms the goal',
+      'pilot.gate.showSpec': 'Show spec ({count} lines)',
+      'pilot.gate.showSpecOne': 'Show spec (1 line)',
+      'pilot.gate.showPlan': 'Show plan ({count} lines)',
+      'pilot.gate.showPlanOne': 'Show plan (1 line)',
+      'pilot.gate.specTitle': 'Pilot spec',
+      'pilot.gate.planTitle': 'Pilot plan',
+      'pilot.gate.noDiff': 'No spec or plan changes since the previous revision.',
+      'pilot.gate.showDetail': 'Review details ({count} QA reports)',
+      'pilot.gate.showDetailOne': 'Review details (1 QA report)',
+      'pilot.gate.noReports': 'No QA report recorded for this run.',
       'pilot.gate.reviewCode': 'Code review: {verdict} at {commit}',
       'pilot.gate.reviewMinor': 'Deferred minors: {text}',
       'pilot.gate.reviewQa': 'Blind QA: {verdict} at {commit}',
       'pilot.gate.reviewQaReports': 'QA reports: {ids}',
       'pilot.gate.confirmTitle': 'Approve and merge',
+      'pilot.gate.noToken': 'The merge token has not arrived yet. Reload the board before merging.',
       'pilot.gate.confirm': 'Rebase and merge {branch} into {base}, remove worktree {worktree}, and mark {count} tasks done.',
+      'pilot.gate.confirmOne': 'Rebase and merge {branch} into {base}, remove worktree {worktree}, and mark 1 task done.',
       'pilot.gate.merge': 'Approve and merge',
       'pilot.gate.merging': 'Merging…',
       'pilot.gate.mergeCancel': 'Cancel',
-      'pilot.gate.stale': 'This review changed since the page loaded. Reload the board and review it again.',
+      'pilot.gate.stale': 'This review changed. Cancel and reopen to review the current merge details.',
+      'pilot.gate.testedCommit': 'Tested commit: {commit}',
+      'pilot.gate.verifyCommand': 'Verification command: {command}',
       'pilot.mergeFailed': 'The merge returned the pilot to implementation',
       'pilot.skills.title': 'Superpowers skills',
       'pilot.skills.loading': 'Checking your skills…',
-      'pilot.skills.installed': 'All pilot skills are installed.',
-      'pilot.skills.partial': '{count} pilot skills are missing.',
+      'pilot.skills.installed': 'All pilot skills installed',
+      'pilot.skills.count': '{installed} of {total} installed',
+      'pilot.skills.partial': '{count} pilot skills missing',
+      'pilot.skills.summary': 'Superpowers · {status}{mode}',
+      'pilot.skills.error': 'Superpowers status unavailable · open Roadmap settings to retry',
+      'pilot.skills.enabled': 'Enabled',
+      'pilot.skills.disabled': 'Disabled',
+      'pilot.skills.settings': 'Settings',
       'pilot.skills.enable': 'Use Superpowers skills in pilot runs',
-      'pilot.skills.setup': 'Set up Superpowers',
-      'pilot.skills.user': 'Install for your user (~/.agents/skills)',
-      'pilot.skills.project': 'Add to the next pilot branch',
+      'pilot.skills.setup': 'Install…',
+      'pilot.skills.user': 'For my user — ~/.agents/skills, available to every project',
+      'pilot.skills.project': 'For this project — committed on the next pilot branch; main stays clean',
+      'pilot.skills.confirmTitle': 'Install Superpowers skills?',
+      'pilot.skills.confirmHint': 'Nothing is downloaded until you confirm. Existing skill folders are never overwritten.',
+      'pilot.skills.confirmOne': 'Install 1 skill',
+      'pilot.skills.confirmMany': 'Install {count} skills',
+      'pilot.skills.cancel': 'Cancel',
       'pilot.skills.projectQueued': 'Queued: the skills are committed on the next pilot branch, so main stays clean.',
       'pilot.skills.missing': 'Missing: {names}',
-      'pilot.skills.source': 'Source: {repo} @ {tag}. Existing skills are never overwritten.',
+      'pilot.skills.source': 'Source: {repo} · tag {tag}',
       'pilot.skills.failed': 'Could not set up Superpowers: {code}',
+      'pilot.agents': 'Project agents · managed in Roadmap settings',
       'error.pilot-goal-unavailable': 'Piloting needs the DSH goal service and session controller.',
       'error.pilot-not-startable': 'This milestone cannot be piloted',
       'error.milestone-piloted': 'A pilot already manages this milestone',
@@ -1944,7 +2007,7 @@ window.__ModuleLoader__.load({
 textarea.rb-input{min-height:54px;resize:vertical}
 .rb-select{box-sizing:border-box;max-width:100%;height:24px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:0 4px}
 .rb-label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--dsw-alias-label-secondary);min-width:0}
-.rb-bar{position:relative;display:inline-block;height:4px;border-radius:999px;background:var(--dsw-alias-fill-l1);overflow:hidden;flex:1 1 48px;min-width:40px;vertical-align:middle}
+.rb-bar{position:relative;display:inline-block;height:4px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);overflow:hidden;flex:1 1 48px;min-width:40px;vertical-align:middle}
 .rb-bar-sm{height:3px}
 .rb-bar-fill{position:absolute;inset:0 auto 0 0;border-radius:999px;background:var(--dsw-alias-state-success-primary)}
 .rb-bar-in_progress .rb-bar-fill{background:var(--dsw-alias-state-business-primary)}
@@ -2046,8 +2109,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-qa-banner{display:flex;flex-direction:column;gap:4px;margin:6px 0;padding:6px 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}
 .rb-qa-superseded{color:var(--dsw-alias-state-warn-primary)}
 .rb-qa-old{opacity:.92}
-.rb-diff-add{color:var(--dsw-alias-state-success-primary);background:var(--dsw-alias-fill-l1)}
-.rb-diff-del{color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-fill-l1)}
+.rb-diff-add{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-code-diff-added)}
+.rb-diff-del{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-code-diff-deleted)}
 .rb-kb{position:relative;box-sizing:border-box;display:flex;flex-direction:column;flex:1 1 auto;height:100%;min-height:0;min-width:0;overflow:hidden;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);overflow-wrap:anywhere}
 .rb-kb-head{display:flex;flex-direction:column;gap:8px;padding:12px 16px;padding-top:calc(12px + var(--dsh-frame-top-clearance, 0px));border-bottom:1px solid var(--dsw-alias-border-l1)}
 .rb-kb-top{position:relative;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
@@ -2181,23 +2244,98 @@ textarea.rb-input{min-height:54px;resize:vertical}
 @keyframes rb-kb-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:no-preference){.rb-kb-spin{animation:rb-kb-spin 1s linear infinite}}
 @media (prefers-reduced-motion:reduce){.rb-kb *{transition:none!important;animation:none!important}}
-.rb-pilot-root{display:flex;flex-direction:column;gap:8px;margin:8px 0}
-.rb-pilot-actions{align-items:center}
-.rb-pilot{display:flex;flex-direction:column;gap:6px;border-left:3px solid var(--dsw-alias-brand-primary)}
-.rb-pilot-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.rb-pilot-title{font-weight:600}
-.rb-pilot-step{border:1px solid var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
-.rb-pilot-branch{margin:0;font-size:12px;color:var(--dsw-alias-text-secondary);word-break:break-all}
 .rb-pilot-disarmed{border-color:var(--dsw-alias-state-warn-primary)}
 .rb-pilot-gate{display:flex;flex-direction:column;gap:8px}
 .rb-pilot-question{margin:0;font-weight:500}
 .rb-pilot-field{display:flex;flex-direction:column;gap:4px}
-.rb-pilot-textarea{width:100%;font:inherit;padding:6px 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-secondary);background:var(--dsw-alias-bg-layer-1);color:inherit;resize:vertical}
+.rb-pilot-textarea{width:100%;font:inherit;padding:6px 8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:inherit;resize:vertical}
 .rb-pilot-doc{max-height:220px;overflow:auto;margin:0}
 .rb-pilot-diff{max-height:200px;overflow:auto;margin:0}
 .rb-pilot-confirm{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-state-warn-primary);background:var(--dsw-alias-bg-layer-1)}
-.rb-pilot-skills{display:flex;flex-direction:column;gap:6px}
-.rb-pilot-start{display:flex;flex-direction:column;gap:8px}
+.rb-pilot-skills-summary{justify-content:space-between}
+.rb-pilot-start{box-sizing:border-box;width:min(460px,calc(100% - 32px));max-height:calc(100% - 32px);padding:16px;display:flex;flex-direction:column;gap:8px;overflow:auto;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}
+.rb-pilot-start::backdrop{background:var(--dsw-alias-bg-mask-1)}
+
+.rb-kb-pilotbtn{display:inline-flex;align-items:center;gap:6px;padding:0 10px;height:30px}
+.rb-kb-pilotlabel{font-size:12px;font-weight:600}
+.rb-kb-pilotwrap{display:flex;flex:1 1 auto;align-items:stretch;align-content:flex-start;flex-wrap:wrap;gap:0;min-width:0;min-height:0;overflow:auto}
+.rb-pilot-trigger{display:inline-flex;flex:none}
+.rb-pilot-trigger .rb-kb-badge{position:static;background:var(--dsw-alias-label-primary-foreground);color:var(--dsw-alias-button-primary-fill)}
+.rb-pilot-trigger:has(.rb-pilot-options) .rb-kb-pilotbtn{border-start-end-radius:0;border-end-end-radius:0}
+.rb-pilot-options{height:30px;padding:0 7px;border-start-start-radius:0;border-end-start-radius:0}
+.rb-btn-ghost{border-color:transparent;background:transparent;color:var(--dsw-alias-label-secondary)}
+.rb-pilot-attention{display:grid;gap:6px;margin:0 12px 8px;padding:8px 10px;border:1px solid var(--dsw-alias-state-warn-primary);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-state-warn-tertiary)}
+.rb-pilot-attention h3{margin:0;color:var(--dsw-alias-label-primary);font-size:12px;letter-spacing:.05em;text-transform:uppercase}
+.rb-pilot-attention-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:13px}
+.rb-pilot-attention-row code{border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-xs);padding:0 4px}
+.rb-pilot-attention-row button{margin-inline-start:auto;color:var(--dsw-alias-label-primary);text-decoration:underline}
+.rb-kb-mainboard{display:flex;flex:1 1 640px;flex-direction:column;min-width:0;min-height:0}
+.rb-pilot-panel{display:flex;flex:0 0 372px;flex-direction:column;min-height:0;max-width:100%;border-left:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
+.rb-pilot-panel-compact{flex:1 1 auto;width:auto;border-left:0;border-top:1px solid var(--dsw-alias-border-l2)}
+.rb-pilot-panelhead{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--dsw-alias-border-l2)}
+.rb-pilot-panelbody{display:flex;flex:1 1 auto;flex-direction:column;gap:10px;padding:10px;overflow:auto;min-height:0}
+.rb-pilot-panelfoot{position:sticky;bottom:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 10px;border-top:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
+.rb-pilot-footactions:empty{display:none}
+.rb-pilot-footactions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rb-pilot-fact{display:flex;align-items:center;gap:6px;min-width:0}
+.rb-pilot-agents{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--dsw-alias-label-secondary);border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px}
+.rb-pilot-agents .rb-btn-link{margin-inline-start:auto}
+.rb-pilot-dot{flex:none;width:7px;height:7px;border-radius:50%}
+.rb-pilot-dot-ok{background:var(--dsw-alias-state-success-primary)}
+.rb-pilot-dot-warn{background:var(--dsw-alias-state-warn-primary)}
+.rb-pilot-changes-title{margin:0;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.rb-pilot-attention-why{color:var(--dsw-alias-label-secondary)}
+.rb-settings-roundcap{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2)}
+.rb-settings-roundcap p{margin:2px 0 0}
+.rb-pilot{display:flex;flex-direction:column;gap:7px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l2);border-left:3px solid var(--dsw-alias-brand-primary);border-radius:var(--dsw-radius-sm)}
+.rb-pilot-headtitle{display:flex;align-items:center;gap:8px;min-width:0;margin:0}
+.rb-pilot-title{font-size:13px;font-weight:600}
+.rb-pilot-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rb-pilot-step{border:1px solid var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:600}
+.rb-pilot-progress{height:6px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);overflow:hidden}
+.rb-pilot-progress>span{display:block;height:100%;background:var(--dsw-alias-brand-primary)}
+.rb-pilot-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;margin:0;font-size:12px}
+.rb-pilot-facts dt{color:var(--dsw-alias-label-secondary)}
+.rb-pilot-facts dd{margin:0;min-width:0}
+.rb-pilot-trunc{display:block;font-family:monospace;font-size:11.5px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-pilot-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rb-pilot-danger{color:var(--dsw-alias-state-error-primary)}
+.rb-pilot-disclosure{display:inline-flex;align-items:center;gap:6px;border:0;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer;padding:2px 0;text-align:left}
+.rb-pilot-disclosure-strong{color:var(--dsw-alias-label-primary);font-weight:600}
+.rb-pilot-chev{flex:none}
+.rb-pilot-diffs{display:flex;flex-direction:column;gap:8px}
+.rb-pilot-diff{border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-xs);overflow:auto;max-height:200px;font-family:monospace;font-size:11.5px;line-height:1.6}
+.rb-pilot-hunk{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);padding:2px 8px;border-bottom:1px solid var(--dsw-alias-border-l2)}
+.rb-pilot-line{display:grid;grid-template-columns:14px minmax(0,1fr);gap:6px;padding:0 8px;white-space:pre-wrap}
+.rb-pilot-sign{user-select:none;text-align:center;opacity:.75}
+.rb-pilot-add{background:var(--dsw-alias-code-diff-added);color:var(--dsw-alias-label-primary)}
+.rb-pilot-del{background:var(--dsw-alias-code-diff-deleted);color:var(--dsw-alias-label-primary)}
+.rb-pilot-context{color:var(--dsw-alias-label-secondary)}
+.rb-pilot-detail{display:flex;flex-direction:column;gap:4px}
+.rb-settings-extra{border-top:1px solid var(--dsw-alias-border-l2);margin-top:8px;padding-top:8px}
+.rb-settings-skills{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2)}
+.rb-settings-skills p{margin:4px 0 0}
+.rb-settings-skills-pin{overflow-wrap:anywhere}
+.rb-settings-skills-switch{appearance:none;position:relative;width:32px;height:18px;margin:0;border:1px solid currentColor;border-radius:999px;color:inherit;background:transparent;cursor:pointer}
+.rb-settings-skills-switch::before{content:"";position:absolute;inset:3px auto 3px 3px;width:10px;border-radius:50%;background:currentColor}
+.rb-settings-skills-switch:checked::before{left:auto;right:3px}
+.rb-settings-skills-switch:disabled{opacity:.55;cursor:default}
+.rb-settings-skills-dialog{box-sizing:border-box;width:min(420px,calc(100% - 32px));max-height:calc(100% - 32px);padding:16px;overflow:auto;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}
+.rb-settings-skills-dialog::backdrop{background:var(--dsw-alias-bg-mask-1)}
+.rb-settings-skills-dialog form,.rb-settings-skills-dialog fieldset{display:grid;gap:8px}
+.rb-settings-skills-dialog fieldset{border:0;margin:0;padding:0;min-width:0}
+.rb-settings-skills-dialog label{align-items:baseline;font-size:12px}
+.rb-settings-skills-dialog input{flex:none}
+.rb-settings-skills-source{padding:8px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);overflow-wrap:anywhere;font-size:12px}
+.rb-settings-skills-actions{justify-content:flex-end}
+@media (max-width:900px){.rb-kb-pilotwrap .rb-kb-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1100px){
+  .rb-kb-pilotwrap{flex-direction:column;flex-wrap:nowrap;overflow:auto}
+  .rb-kb-mainboard{flex:0 0 auto;min-height:360px}
+  .rb-pilot-panel{flex:0 0 auto;width:100%;max-height:65vh;border-left:0;border-top:1px solid var(--dsw-alias-border-l2)}
+}
+@media (min-width:1101px){.rb-kb-pilotwrap .rb-kb-mainboard .rb-kb-col:not(.rb-kb-collapsed){min-width:0}}
+@media (pointer:coarse){.rb-pilot-panel .rb-btn,.rb-pilot-disclosure,.rb-pilot-attention-row .rb-btn{min-height:40px}}
 
 `
     let ownsStyle = false
@@ -2225,7 +2363,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
       existing?.remove?.()
       ownsStyle = false
     }
-
     /* ── components ───────────────────────────────────────────────────────── */
 
     /** `t`, with a guard for a stubbed locale that echoes keys. */
@@ -2266,7 +2403,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return h('p', { className: 'rb-notice rb-notice-error', role: 'alert', title: message }, text)
     }
 
-    function SettingsForm({ view, busy, onClose, onSave, onError, t }) {
+    function SettingsForm({ view, busy, onClose, onSave, onError, extra = null, t }) {
       const [baseBranch, setBaseBranch] = useState(() => String(view?.project?.baseBranch ?? ''))
       const [roadmapPath, setRoadmapPath] = useState(() => String(view?.project?.roadmapPath ?? ''))
       const [verifyCommand, setVerifyCommand] = useState(() => String(view?.project?.verifyCommand ?? ''))
@@ -2333,7 +2470,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
           })),
         h('div', { className: 'rb-row', style: { marginTop: '2px' } },
           h('span', { className: 'rb-grow' }),
-          h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: busy === true }, t('header.settingsSave')))))
+          h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: busy === true }, t('header.settingsSave')))),
+      // A slot for settings that belong to a feature (M14.5: project agents).
+      extra === null || extra === undefined ? null : h('div', { className: 'rb-settings-extra' }, extra))
     }
 
     /** One event line of a timeline (newest first). */
@@ -3574,6 +3713,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       lock: ['M7 11V7a5 5 0 0 1 10 0v4', 'M5 11h14v10H5z'],
       play: ['M7 4l13 8-13 8z'],
       run: ['M21 12a9 9 0 1 1-3-6.7L21 8', 'M21 3v5h-5'],
+      flag: ['M5 3v18', 'M5 4h13l-2.5 4 2.5 4H5'], chevronDown: ['M6 9l6 6 6-6'],
       eye: ['M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
       check: ['M20 6L9 17l-5-5'],
       msg: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
@@ -3836,7 +3976,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** Header: project picker, title, base, live status, progress by column, then the toolbar (children). */
-    function KanbanHeader({ state, projects, model, onSelectProject, t, children }) {
+    function KanbanHeader({ state, projects, model, onSelectProject, t, lead = null, children }) {
       const view = state.view
       const projectId = state.projectId
       const known = projectId === null || projects.some(project => project.projectId === projectId) ? projects
@@ -3854,6 +3994,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           onChange: (event) => onSelectProject(String(event.target.value ?? '')),
         }, known.map(project => h('option', { key: project.projectId, value: project.projectId },
           t('header.projectOption', { repo: String(project.repoName ?? ''), id: project.projectId })))),
+        lead,
         h('h2', { className: 'rb-kb-title', title: String(view?.title ?? '') }, String(view?.title ?? t('header.untitled'))),
         view === null ? null : view.project?.roadmapSource === 'db'
           ? h('span', { className: 'rb-mono rb-caption', 'data-roadmap-source': 'db' }, t('roadmapStore.source.db', { version: view.project.roadmapVersion ?? 0 }))
@@ -3942,12 +4083,20 @@ textarea.rb-input{min-height:54px;resize:vertical}
     }
 
     /** Settings popover markup (called, not mounted: SettingsForm owns the state). */
-    function kanbanSettingsPopover({ id, popoverRef, view, busy, onClose, onSave, onKeyDown, onBlur, t }) {
+    function kanbanSettingsPopover({ id, popoverRef, view, busy, onClose, onSave, onAgents = null, skillsContent = null, onKeyDown, onBlur, t }) {
       const formKey = `${view?.project?.projectId ?? ''}:${view?.project?.baseBranch ?? ''}:${view?.project?.roadmapPath ?? ''}:${view?.project?.verifyCommand ?? ''}`
       return h('div', {
         id, ref: popoverRef, className: 'rb-kb-pop rb-kb-settings-pop', role: 'dialog', 'aria-label': t('kanban.settings'),
         onKeyDown, onBlur,
-      }, h(SettingsForm, { key: formKey, view, busy, onClose, onSave, onError: () => {}, t }))
+      }, h(SettingsForm, {
+        key: formKey, view, busy, onClose, onSave, onError: () => {}, t,
+        extra: h(React.Fragment, null, typeof onAgents !== 'function' ? null : h('div', { className: 'rb-row' },
+          h('div', null,
+            h('div', { className: 'rb-label' }, t('kanban.subagents')),
+            h('p', { className: 'rb-caption', style: { margin: '0' } }, t('settings.agentsHint'))),
+          h('span', { className: 'rb-grow' }),
+          h('button', { type: 'button', className: 'rb-btn', 'data-settings-agents': '', onClick: () => { onClose?.(); onAgents() } }, t('settings.agentsManage'))), skillsContent),
+      }))
     }
 
     /**
@@ -3955,7 +4104,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
      * GET /projects, the last pick is remembered per browser, and each project
      * renders on its own project-keyed store.
      */
-    function KanbanPanel({ openSession, t, requestedProject = null, onManualProject, chat }) {
+    function KanbanPanel({ openSession, t, requestedProject = null, requestedPilot = null, onManualProject, chat }) {
       const [projects, setProjects] = useState(null)
       const [loadError, setLoadError] = useState(null)
       const [projectId, setProjectId] = useState(() => requestedProject ?? rememberedProject())
@@ -3996,9 +4145,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }
       const store = storeForProject(active)
       return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t,
-        focusOnMount: requestedProject !== null, chat })
+        focusOnMount: requestedProject !== null && requestedPilot === null, requestedPilot, chat })
     }
-
     /* ── retained chat target (shared by task chat and Master) ── */
 
     /** Reference-source label for `ctx.sessions.retain` (a free-form consumer id). */
@@ -4390,7 +4538,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
 
     function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t,
-      compact = false, onOpenFull, sessionStore, sessionId, focusOnMount = false, chat }) {
+      compact = false, onOpenFull, requestedPilot = null, sessionStore, sessionId, focusOnMount = false, chat }) {
       const state = useBoard(store)
       const projectId = state.projectId
       const view = state.view
@@ -4401,9 +4549,34 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const [now, setNow] = useState(() => Date.now())
       const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
       const [startingId, setStartingId] = useState(null)
-      // The pilot panel reads its own state, so it mounts only once opened,
-      // like the Master pane; a plain board render stays request-free.
-      const [pilotOpen, setPilotOpen] = useState(false)
+      const pilotData = usePilots(viewProject)
+      const [pilotPanel, setPilotPanel] = useState(() => requestedPilot === null ? null : { projectId, selectedPilotId: requestedPilot.id ?? null, openStart: false })
+      const handledPilotRequest = useRef(null)
+      const pilotOpen = pilotPanel !== null && pilotPanel.projectId === projectId
+      const waitingPilots = pilotData.pilots.filter(pilotNeedsAttention)
+      const pilotAttention = waitingPilots.length
+      const pilotButtonRef = useRef(null)
+      const showPilot = (selectedPilotId = null, openStart = false) => {
+        // One side pane at a time: the task drawer, inbox and chat are absolute
+        // panes and would otherwise sit over the pilot drawer.
+        setSelectedId(null)
+        setFeedback(null)
+        setMilestoneInbox(null)
+        if (chatReturn.current !== null) {
+          chatReturn.current.focus = false
+          setChatId(null)
+        }
+        setPilotPanel({ projectId, selectedPilotId, openStart })
+      }
+      const closePilot = () => { setPilotPanel(null); pilotButtonRef.current?.focus?.() }
+      // The full board resolves its project a beat after mounting; honour the
+      // attention jump once the project is known, and once per request.
+      useEffect(() => {
+        if (requestedPilot === null || projectId === null) return
+        if (handledPilotRequest.current === requestedPilot.nonce) return
+        handledPilotRequest.current = requestedPilot.nonce
+        setPilotPanel({ projectId, selectedPilotId: requestedPilot.id ?? null, openStart: false })
+      }, [requestedPilot, projectId])
       const [query, setQuery] = useState('')
       const [hidden, setHidden] = useState([])
       const [doneOpen, setDoneOpen] = useState(false)
@@ -4484,7 +4657,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         setAgentsProjectId(null)
         agentsDirty.current = false
         setAgentsBlocked(false)
-        agentsButtonRef.current?.focus?.()
+        settingsButtonRef.current?.focus?.()
       }, [projectId, agentsOpen, agentsProjectId])
       /** Close unless an agent form is open; then say why and keep it. */
       const closeAgents = () => {
@@ -4711,7 +4884,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           setAgentsProjectId(null)
           agentsDirty.current = false
           setAgentsBlocked(false)
-          agentsButtonRef.current?.focus?.()
+          settingsButtonRef.current?.focus?.()
         },
       },
       h('div', { className: 'rb-kb-drawerhead' },
@@ -4770,7 +4943,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
       }
       const onSettingsBlur = popoverBlurHandler(settingsPopRef, settingsButtonRef, () => setSettingsProjectId(null))
       const feedbackCounts = projectId === null ? undefined : FEEDBACK_COUNTS.get(projectId)
+      const pilotTrigger = projectId === null ? null : PilotToolbar({
+        compact, pilotOpen, pilotStartOpen: pilotPanel?.openStart === true, pilotAttention, pilotButtonRef, showPilot, closePilot, onOpenFull, projectId, t,
+      })
       const tools = h('div', { className: 'rb-kb-tools' },
+         compact ? null : h(RoadmapCreateTools, { store, projectId, view, t, fallbackRequest: onboarding.editorRequest }),
         view === null ? null : h('button', {
           type: 'button', ref: searchButtonRef, className: `rb-btn rb-kb-tool${searchVisible ? ' rb-kb-tool-active' : ''}`,
           'aria-label': t('kanban.search'), title: t('kanban.search'), 'aria-expanded': searchVisible,
@@ -4813,20 +4990,15 @@ textarea.rb-input{min-height:54px;resize:vertical}
         !settingsOpen ? null : kanbanSettingsPopover({
           id: toolIds.settings, popoverRef: settingsPopRef, view, busy,
           onClose: () => closeSettings(true),
-          onSave: patch => perform(() => saveSettings(store, projectId, patch)),
+           onSave: patch => perform(() => saveSettings(store, projectId, patch)),
+           onAgents: () => setAgentsProjectId(projectId),
+           skillsContent: h(PilotSkillsSettings, {
+             projectId, skills: pilotData.skills, refresh: pilotData.refresh, store, busy,
+             configVersion: view?.project?.configVersion ?? 1, loadError: pilotData.skillsError, onRetry: pilotData.refresh,
+             roundCap: view?.project?.pilotConfig?.maxGoalRounds ?? null, t,
+           }),
           onKeyDown: onSettingsKey, onBlur: onSettingsBlur, t,
         }),
-        compact ? null : h('button', {
-          type: 'button', ref: agentsButtonRef, className: 'rb-btn rb-kb-tool', disabled: projectId === null,
-          'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
-          onClick: () => setAgentsProjectId(projectId),
-        }, h(Glyph, { name: 'agents', size: 16 })),
-        compact ? null : h(RoadmapCreateTools, { store, projectId, view, t, fallbackRequest: onboarding.editorRequest }),
-        h('button', {
-          type: 'button', className: `rb-btn rb-kb-tool${pilotOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
-          'aria-label': t('pilot.open'), title: t('pilot.open'), 'aria-pressed': pilotOpen, 'data-pilot-tool': '',
-          onClick: () => setPilotOpen(value => !value),
-        }, h(Glyph, { name: 'run', size: 16 })),
         h('button', { type: 'button', className: `rb-btn rb-kb-tool${masterOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
           'aria-label': t('master.open'), title: t('master.open'), 'aria-pressed': masterOpen, onClick: () => openChat(MASTER_CHAT) }, h(Glyph, { name: 'chat', size: 16 })),
         compact ? h('button', {
@@ -4838,7 +5010,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           },
         }, h(Glyph, { name: 'expand', size: 16 })) : null)
       const header = h('header', { className: 'rb-kb-head' },
-        h(KanbanHeader, { state, projects, model, onSelectProject, t }, tools),
+        h(KanbanHeader, { state, projects, model, onSelectProject, t, lead: pilotTrigger }, tools),
         view === null || (!searchVisible && !filtered) ? null : h('div', { className: 'rb-kb-filters' },
           !searchVisible ? null : h('label', { className: 'rb-kb-search', id: toolIds.search },
             h(Glyph, { name: 'search', size: 14 }),
@@ -4862,6 +5034,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
           !filtered ? null : h('span', { className: 'rb-row' },
             h('span', { className: 'rb-caption', role: 'status' }, t('kanban.filtered', { shown: model.shown, total: model.total })),
             clearButton())),
+        PilotAttention({ pilots: waitingPilots, error: pilotData.error, onRetry: pilotData.refresh,
+          onOpen: compact ? id => onOpenFull?.(projectId, id) : showPilot, t }),
         view === null ? null : h(KanbanAttention, { model, onOpen: open, onChat: openChat, t }))
 
       const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
@@ -4883,6 +5057,30 @@ textarea.rb-input{min-height:54px;resize:vertical}
               : h('p', { className: 'rb-notice', role: 'status' }, t('loading'))))
       }
 
+      // Columns and the milestone jumps, so the pilot drawer can sit beside them.
+      const mainContent = h('div', { className: 'rb-kb-mainboard' },
+          !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
+            KANBAN_COLUMNS.map(id => {
+              const name = t(`kanban.column.${id}`)
+              const count = model.columns[id].length
+              return h('button', {
+                key: id, type: 'button', className: `rb-btn rb-kb-jump rb-kb-c-${id}`, 'data-kanban-jump': id,
+                'aria-label': t('kanban.columnLabel', { name, count }), onClick: () => jumpToColumn(scrollerRef.current, id),
+              }, h(Glyph, { name: COLUMN_GLYPH[id], size: 12 }), h('span', null, name), h('span', { className: 'rb-kb-count' }, count))
+            })),
+          model.chips.length + model.total === 0
+            ? h(BlankBoard, { ...onboarding, t })
+            : noResults
+              ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
+              : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
+                key: id, id, cards: model.columns[id], t, busy, startingId, selectedId, compact,
+                collapsed: id === 'done' && !doneOpen,
+                onToggle: id === 'done' ? () => setDoneOpen(value => !value) : undefined,
+                onOpen: open,
+                onStart: typeof handlers.start === 'function' ? handlers.start : undefined,
+                onChat: openChat,
+              }))),
+      )
       const inboxMilestone = activeInboxId === null ? undefined : validMilestones(view).find(item => item.id === activeInboxId)
       const inboxChip = activeInboxId === null ? undefined : model.chips.find(chip => chip.id === activeInboxId)
       // The full board reserves its header beside an open drawer (see .rb-kb-draweropen).
@@ -4895,28 +5093,16 @@ textarea.rb-input{min-height:54px;resize:vertical}
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
         h(ErrorsBlock, { errors: onboarding.errors, t }),
-        pilotOpen && projectId !== null ? h(PilotBoardSection, { view, projectId, store, compact, t }) : null,
-        !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
-          KANBAN_COLUMNS.map(id => {
-            const name = t(`kanban.column.${id}`)
-            const count = model.columns[id].length
-            return h('button', {
-              key: id, type: 'button', className: `rb-btn rb-kb-jump rb-kb-c-${id}`, 'data-kanban-jump': id,
-              'aria-label': t('kanban.columnLabel', { name, count }), onClick: () => jumpToColumn(scrollerRef.current, id),
-            }, h(Glyph, { name: COLUMN_GLYPH[id], size: 12 }), h('span', null, name), h('span', { className: 'rb-kb-count' }, count))
-          })),
-        model.chips.length + model.total === 0
-          ? h(BlankBoard, { ...onboarding, t })
-          : noResults
-            ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
-            : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
-              key: id, id, cards: model.columns[id], t, busy, startingId, selectedId, compact,
-              collapsed: id === 'done' && !doneOpen,
-              onToggle: id === 'done' ? () => setDoneOpen(value => !value) : undefined,
-              onOpen: open,
-              onStart: typeof handlers.start === 'function' ? handlers.start : undefined,
-              onChat: openChat,
-            }))),
+        pilotOpen && projectId !== null ? h('div', { className: 'rb-kb-pilotwrap' },
+          mainContent,
+          h(PilotBoardSection, {
+             key: projectId, view, projectId, store, compact, t, openChat, openSession, pilotData,
+             selectedPilotId: pilotPanel.selectedPilotId, onSelectPilot: showPilot,
+             onOpenStart: () => showPilot(pilotPanel.selectedPilotId, true),
+             openStart: pilotPanel.openStart, onCloseStart: () => showPilot(pilotPanel.selectedPilotId),
+             onOpenSettings: () => { setSettingsProjectId(projectId); settingsButtonRef.current?.focus?.() },
+             onClose: closePilot,
+          })) : mainContent,
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
           key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t,
@@ -5702,10 +5888,196 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const reports = qa === undefined ? [] : qaReportsOf(qa.state.list, task.id)
       return reports.length === 0 ? [] : [h(QaSection, { key: 'qa', reports, state: qa.state, controls: qa.controls, t })]
     }
+    function PilotToolbar({ compact, pilotOpen, pilotStartOpen, pilotAttention, pilotButtonRef, showPilot, closePilot, onOpenFull, projectId, t }) {
+      const name = pilotAttention ? pilotTriggerName(pilotAttention, t) : t('pilot.button')
+      return h('div', { className: 'rb-pilot-trigger' },
+        h('button', {
+          type: 'button', ref: pilotButtonRef, className: 'rb-btn rb-btn-primary rb-kb-pilotbtn',
+          'aria-label': name, title: name,
+          'aria-expanded': compact ? undefined : pilotOpen, 'data-pilot-tool': '',
+          'aria-controls': compact || !pilotOpen ? undefined : `pilot-panel-${projectId}`,
+          onClick: () => compact ? onOpenFull(projectId, '') : pilotOpen ? closePilot() : showPilot(),
+        }, h(Glyph, { name: 'flag', size: 14 }), t('pilot.button'),
+          pilotAttention ? h('span', { className: 'rb-kb-badge', 'aria-hidden': 'true' }, String(pilotAttention)) : null),
+        !compact ? h('button', {
+          type: 'button', className: 'rb-btn rb-btn-primary rb-kb-pilotbtn rb-pilot-options', 'aria-label': t('pilot.options'),
+          title: t('pilot.options'), 'aria-haspopup': 'dialog', 'aria-expanded': Boolean(pilotStartOpen),
+          'aria-controls': pilotStartOpen ? 'pilot-start-dialog' : undefined,
+          onClick: () => showPilot(null, true),
+        }, h(Glyph, { name: 'chevronDown', size: 14 })) : null)
+    }
+
+    function PilotAttention({ pilots, onOpen, error = null, onRetry = null, t }) {
+      if (pilots.length === 0 && error === null) return null
+      return h('div', { 'aria-live': 'polite' }, h('section', { className: 'rb-pilot-attention' },
+        h('h3', null, pilots.length === 0 ? t('pilot.attentionUnavailable') : pilotAttentionTitle(pilots.length, t)),
+        pilots.map(pilot => {
+          const gate = PILOT_GATE_STEPS.includes(pilot.phase)
+          const action = pilot.phase === 'asking' ? t('pilot.attentionAnswer') : gate ? t('pilot.attentionOpen') : t('pilot.attentionOpenPilot')
+          return h('div', { key: pilot.id, className: 'rb-pilot-attention-row' },
+            h('code', null, pilot.milestoneId), h('strong', null, pilot.milestoneTitle),
+            h('span', { className: 'rb-pilot-attention-why' }, `· ${pilotAttentionWhy(pilot, t)}`),
+            h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-label': t('pilot.attentionAction', { action, id: pilot.milestoneId }), onClick: () => onOpen(pilot.id) },
+              action))
+        }),
+        pilots.length === 0 && typeof onRetry === 'function'
+          ? h('button', { type: 'button', className: 'rb-btn rb-btn-link', onClick: () => onRetry() }, t('retry'))
+          : null))
+    }
+
+    /** What the pilot asks of the human, worded as in the mockup. */
+    function pilotAttentionWhy(pilot, t) {
+      if (pilot.phase === 'asking' && pilot.pendingQuestion?.question) {
+        const question = String(pilot.pendingQuestion.question).replace(/\s+/g, ' ').trim()
+        return t('pilot.attentionQuestion', { question: question.length > 80 ? `${question.slice(0, 79)}…` : question })
+      }
+      const revision = Array.isArray(pilot.revisions) ? pilot.revisions.at(-1)?.number : undefined
+      if (pilot.phase === 'awaiting_approval' && Number.isInteger(revision)) return t('pilot.attentionPlan', { number: revision })
+      if (pilot.phase === 'awaiting_review') return t('pilot.attentionReview')
+      if (PILOT_GATE_STEPS.includes(pilot.phase)) return pilotStepLabel(pilot.phase, t)
+      return pilot.phase === 'blocked' ? t('pilot.phase.blocked') : t('pilot.disarmedShort')
+    }
+    function PilotCopyFact({ value, label, t }) {
+      const [status, setStatus] = useState(null)
+      const text = String(value ?? '')
+      const copy = async () => {
+        try {
+          await globalThis.navigator.clipboard.writeText(text)
+          setStatus({ text, key: 'pilot.copied' })
+        } catch {
+          setStatus({ text, key: 'pilot.copyFailed' })
+        }
+      }
+      return h('div', { className: 'rb-pilot-fact' },
+        h('span', { className: 'rb-pilot-trunc', title: text }, text),
+        text === '' ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-ghost', 'aria-label': t('pilot.copyFact', { label: String(label).toLowerCase() }), onClick: copy }, t('pilot.copy')),
+        h('span', { className: 'rb-caption', role: 'status' }, status?.text === text ? t(status.key) : ''))
+    }
+
+    function pilotFooter(actions, footer) {
+      return footer != null && typeof createPortal === 'function' ? createPortal(actions, footer) : actions
+    }
+
+    /** The roster the pilot may delegate to: "none configured", "N ready", or unknown. */
+    function PilotAgentsLine({ roster, onOpenSettings, t }) {
+      const ready = Number.isInteger(roster?.ready) ? roster.ready : null
+      const text = ready === null ? t('pilot.agents') : ready === 0 ? t('pilot.agentsNone') : t('pilot.agentsReady', { count: ready })
+      return h('div', { className: 'rb-pilot-agents', 'data-pilot-agents': ready === null ? '' : String(ready) },
+        ready === null ? null : h('span', { className: `rb-pilot-dot rb-pilot-dot-${ready === 0 ? 'warn' : 'ok'}`, 'aria-hidden': 'true' }),
+        h('span', null, text),
+        typeof onOpenSettings === 'function' ? h('button', {
+          type: 'button', className: 'rb-btn rb-btn-link', 'aria-label': t('kanban.settings'), onClick: onOpenSettings,
+        }, t('pilot.skills.settings')) : null)
+    }
+    /**
+     * Myers' O(ND) line diff. A set comparison reports a reordered line as a
+     * removal, and a two-ended trim reports repeated lines at the wrong place;
+     * this keeps the real longest common subsequence, so both are accurate.
+     *
+     * Each step keeps only the diagonals its backtrack reads (2d+3 cells, so
+     * about D² in total, not D·(N+M)), and the whole trace is capped: past
+     * {@link PILOT_DIFF_BUDGET} cells the answer is `null` ("too large to diff
+     * here") rather than a memory spike on the board's main thread.
+     */
+    const PILOT_DIFF_BUDGET = 4_000_000 // Int32 cells: at most 16 MB, and an edit distance of about 2,000 lines
+    function pilotDiffOps(before, after) {
+      const n = before.length
+      const m = after.length
+      const max = n + m
+      if (max === 0) return []
+      const offset = max + 1
+      const v = new Int32Array(2 * max + 3).fill(-1)
+      v[offset + 1] = 0
+      const trace = []
+      let stored = 0
+      for (let d = 0; d <= max; d += 1) {
+        stored += 2 * d + 3
+        if (stored > PILOT_DIFF_BUDGET) return null
+        // Diagonals -(d+1)..d+1: everything the backtrack of step d reads.
+        trace.push(v.slice(offset - d - 1, offset + d + 2))
+        for (let k = -d; k <= d; k += 2) {
+          const down = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])
+          let x = down ? v[offset + k + 1] : v[offset + k - 1] + 1
+          let y = x - k
+          while (x < n && y < m && before[x] === after[y]) { x += 1; y += 1 }
+          v[offset + k] = x
+          if (x >= n && y >= m) return pilotDiffBacktrack(trace, before, after, d)
+        }
+      }
+      return []
+    }
+
+    function pilotDiffBacktrack(trace, before, after, distance) {
+      const ops = []
+      let x = before.length
+      let y = after.length
+      for (let d = distance; d >= 0; d -= 1) {
+        const row = trace[d]
+        const at = k => row[k + d + 1]
+        const k = x - y
+        const down = k === -d || (k !== d && at(k - 1) < at(k + 1))
+        const previousK = down ? k + 1 : k - 1
+        const previousX = at(previousK)
+        const previousY = previousX - previousK
+        while (x > previousX && y > previousY) {
+          ops.push({ kind: 'context', text: before[x - 1] })
+          x -= 1
+          y -= 1
+        }
+        if (d === 0) break
+        if (x === previousX) { ops.push({ kind: 'add', text: after[y - 1] }); y -= 1 }
+        else { ops.push({ kind: 'del', text: before[x - 1] }); x -= 1 }
+      }
+      return ops.reverse()
+    }
+
+    /** Emit unified hunks with two context lines, merging overlapping context. */
+    function pilotDiffHunks(before, after, oldOffset = 0, newOffset = 0) {
+      const lines = pilotDiffOps(before, after)
+      if (lines === null) return null
+      const spans = []
+      for (let i = 0; i < lines.length; i += 1) {
+        if (lines[i].kind === 'context') continue
+        const start = Math.max(0, i - 2)
+        const end = Math.min(lines.length, i + 3)
+        const previous = spans.at(-1)
+        if (previous && start <= previous.end) previous.end = end
+        else spans.push({ start, end })
+      }
+      let oldPosition = 0
+      let newPosition = 0
+      let cursor = 0
+      return spans.map(({ start, end }) => {
+        while (cursor < start) {
+          if (lines[cursor].kind !== 'add') oldPosition += 1
+          if (lines[cursor].kind !== 'del') newPosition += 1
+          cursor += 1
+        }
+        const hunk = lines.slice(start, end)
+        const oldCount = hunk.reduce((count, line) => count + Number(line.kind !== 'add'), 0)
+        const newCount = hunk.reduce((count, line) => count + Number(line.kind !== 'del'), 0)
+        const header = `@@ -${oldOffset + oldPosition + Number(oldCount > 0)},${oldCount} +${newOffset + newPosition + Number(newCount > 0)},${newCount} @@`
+        oldPosition += oldCount
+        newPosition += newCount
+        cursor = end
+        return { header, lines: hunk }
+      })
+    }
     /* ── milestone pilot (M14.5; docs/features/pilot.md) ──────────────────── */
 
-    /** Which milestone step needs the human, and the card it shows. */
+    /** Which milestone steps need a human decision. */
     const PILOT_GATE_STEPS = ['asking', 'awaiting_approval', 'awaiting_review']
+    /** Gates plus a pilot that stopped and needs a human to restart or unblock it. */
+    const pilotNeedsAttention = pilot => !['done', 'aborted'].includes(pilot.phase)
+      && (PILOT_GATE_STEPS.includes(pilot.phase) || pilot.phase === 'blocked' || pilot.goalDisarmed === true)
+    /** Steps where the pilot works on its own, so Pause is the meaningful control. */
+    const PILOT_AGENT_STEPS = ['spec', 'planning', 'implementing', 'local_review', 'qa', 'merging']
+
+    /** Steps whose drawer has no footer. */
+    const PILOT_FOOTLESS_STEPS = ['done', 'aborted', 'merging']
+
+    const PILOT_GATE_PLAN = 'plan'
+    const PILOT_GATE_REVIEW = 'review'
 
     /** `pilot/<milestone-id>-<slug>`, as the Host names the branch (model.mjs). */
     function pilotBranchName(milestoneId, title) {
@@ -5713,7 +6085,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return `pilot/${String(milestoneId ?? '').toLowerCase()}-${slug}`
     }
 
-    /** A milestone a pilot could take: not dropped, with work left. */
+    /** A milestone a pilot could take: not dropped, with work left, not already piloted. */
     function pilotableMilestone(milestone, pilots) {
       if (milestone === null || typeof milestone !== 'object') return false
       if (milestone.dropped !== null && milestone.dropped !== undefined) return false
@@ -5740,35 +6112,68 @@ textarea.rb-input{min-height:54px;resize:vertical}
     /**
      * The project's pilots and Superpowers status. Read after every change and
      * whenever the board view moves, so another tab's pilot appears here too.
+     * Read on mount and on a slow timer: an idle board stays request-free
+     * between polls, while another tab's gate or an agent tool still arrives.
      */
-    function usePilots(projectId, view) {
-      const [state, setState] = useState({ pilots: [], skills: null, error: null, loading: true })
+    function usePilots(projectId) {
+      const [state, setState] = useState(null)
       const [attempt, setAttempt] = useState(0)
-      const refreshKey = `${projectId ?? ''}:${view?.updatedAt ?? ''}:${view?.project?.configVersion ?? ''}:${attempt}`
       useEffect(() => {
         if (projectId === null || projectId === undefined) return undefined
         let cancelled = false
-        Promise.all([
-          pilotRequests.list(projectId).catch(error => ({ pilots: [], error })),
-          pilotRequests.skills(projectId).catch(error => ({ skills: null, error })),
-        ]).then(([listed, skills]) => {
-          if (cancelled) return
+        let timer = null
+        // Only the newest read schedules the next one: a visibility read that
+        // overlaps a poll must not start a second timer chain.
+        let latest = 0
+        const load = async () => {
+          const mine = ++latest
+          const [listed, skills] = await Promise.all([
+            pilotRequests.list(projectId).catch(error => ({ pilots: [], error })),
+            pilotRequests.skills(projectId).catch(error => ({ skills: null, error })),
+          ])
+          if (cancelled || mine !== latest) return
+          const pilots = Array.isArray(listed?.pilots) ? listed.pilots : []
           setState({
-            pilots: Array.isArray(listed?.pilots) ? listed.pilots : [],
+            projectId,
+            pilots,
+            roster: listed?.roster ?? null,
             skills: skills?.skills ?? null,
-            error: listed?.error ?? skills?.error ?? null,
+            error: listed?.error ?? null,
+            skillsError: skills?.error ?? null,
             loading: false,
           })
-        }, (error) => { if (!cancelled) setState(current => ({ ...current, error, loading: false })) })
-        return () => { cancelled = true }
-      }, [refreshKey])
+          // Gates need a prompt refresh; a pilot that is merely paused or
+          // blocked can wait longer, and a hidden tab waits longer still.
+          const waiting = pilots.some(pilot => PILOT_GATE_STEPS.includes(pilot.phase) || pilot.phase === 'merging')
+          const hidden = globalThis.document?.visibilityState === 'hidden'
+          schedule(hidden ? 30000 : waiting ? 8000 : 30000)
+        }
+        // A failed read still schedules the next one, so polling never stops silently.
+        const poll = () => load().catch(() => schedule(30000))
+        const schedule = delay => {
+          if (cancelled) return
+          if (timer !== null) globalThis.clearTimeout(timer)
+          timer = globalThis.setTimeout(poll, delay)
+        }
+        poll()
+        // A tab that comes back into view reads at once instead of waiting out a hidden-tab delay.
+        const doc = globalThis.document
+        const onVisible = () => {
+          if (cancelled || doc?.visibilityState !== 'visible') return
+          if (timer !== null) globalThis.clearTimeout(timer)
+          timer = null
+          poll()
+        }
+        doc?.addEventListener?.('visibilitychange', onVisible)
+        return () => {
+          cancelled = true
+          if (timer !== null) globalThis.clearTimeout(timer)
+          doc?.removeEventListener?.('visibilitychange', onVisible)
+        }
+      }, [projectId, attempt])
       const refresh = useCallback(() => setAttempt(value => value + 1), [])
-      return { ...state, refresh }
+      return { ...(state?.projectId === projectId ? state : { pilots: [], roster: null, skills: null, error: null, skillsError: null, loading: true }), refresh }
     }
-
-    /** The two decision kinds of a pilot, named without the retired task words. */
-    const PILOT_GATE_PLAN = 'plan'
-    const PILOT_GATE_REVIEW = 'review'
 
     /** The label of one pilot step, by copy key (an unknown step shows its id). */
     function pilotStepLabel(step, t) {
@@ -5777,49 +6182,125 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return label === key ? String(step ?? '') : label
     }
 
-    /** One pilot, its step, its progress and the controls a human has. */
-    function PilotStrip({ pilot, busy, onAction, t }) {
-      const [confirming, setConfirming] = useState(false)
+    /** How many of this pilot's tasks are done. */
+    function pilotDoneCount(pilot) {
+      return Object.values(pilot?.taskProgress ?? {}).filter(entry => entry?.done === true).length
+    }
+
+    function pilotAttentionTitle(count, t) {
+      return count === 1 ? t('pilot.attentionTitleOne') : t('pilot.attentionTitle', { count })
+    }
+
+    function pilotTriggerName(count, t) {
+      return count === 1 ? t('pilot.toolbarAttentionOne') : t('pilot.toolbarAttention', { count })
+    }
+
+    /** What changed between two revisions of one document; `null` when the rewrite is too large to diff here. */
+    function pilotRevisionDiff(previous, current) {
+      const before = String(previous ?? '')
+      const after = String(current ?? '')
+      if (before === after) return []
+      const oldLines = before === '' ? [] : before.split('\n')
+      const newLines = after === '' ? [] : after.split('\n')
+      // Trim the unchanged ends first: a pilot plan usually changes in one place,
+      // and Myers only needs the differing span plus two context lines.
+      let prefix = 0
+      while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix += 1
+      let suffix = 0
+      while (suffix < oldLines.length - prefix && suffix < newLines.length - prefix
+        && oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]) suffix += 1
+      const from = Math.max(0, prefix - 2)
+      const oldEnd = Math.min(oldLines.length, oldLines.length - suffix + 2)
+      const newEnd = Math.min(newLines.length, newLines.length - suffix + 2)
+      return pilotDiffHunks(oldLines.slice(from, oldEnd), newLines.slice(from, newEnd), from, from)
+    }
+
+    /** A disclosure row: label plus a chevron, expanded on demand. */
+    function PilotDisclosure({ label, open, onToggle, strong = false }) {
+      return h('button', {
+        type: 'button', className: `rb-pilot-disclosure${strong ? ' rb-pilot-disclosure-strong' : ''}`,
+        'aria-expanded': open, onClick: onToggle,
+      },
+      h('svg', {
+        className: 'rb-pilot-chev', width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 2, 'aria-hidden': 'true', focusable: 'false',
+        style: { transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 150ms ease' },
+      }, h('path', { d: 'M9 6l6 6-6 6' })),
+      h('span', null, label))
+    }
+
+    /** One pilot: step, progress and copyable identity (its id and title head the drawer). */
+    function PilotStrip({ pilot, t }) {
       const total = Array.isArray(pilot.taskIds) ? pilot.taskIds.length : 0
-      const done = Object.values(pilot.taskProgress ?? {}).filter(entry => entry?.done === true).length
+      const done = pilotDoneCount(pilot)
       const terminal = pilot.phase === 'done' || pilot.phase === 'aborted'
-      return h('section', { className: 'rb-card rb-pilot', 'data-pilot': pilot.id, 'aria-label': t('pilot.stripLabel', { id: pilot.milestoneId }) },
-        h('div', { className: 'rb-pilot-head' },
-          h('span', { className: 'rb-kb-tag' }, pilot.milestoneId),
-          h('strong', { className: 'rb-pilot-title' }, String(pilot.milestoneTitle ?? '')),
-          h('span', { className: 'rb-chip rb-pilot-step', 'data-pilot-step': pilot.phase }, pilotStepLabel(pilot.phase, t)),
-          h('span', { className: 'rb-caption' }, t('pilot.tasks', { done, total }))),
-        h('p', { className: 'rb-pilot-branch rb-mono' }, t('pilot.dialog.branch', { branch: pilot.branch })),
+      return h('section', { className: 'rb-pilot', 'data-pilot': pilot.id, 'aria-label': t('pilot.stripLabel', { id: pilot.milestoneId }) },
+        h('div', { className: 'rb-pilot-status' },
+          h('span', { className: 'rb-pilot-step', 'data-pilot-step': pilot.phase }, pilotStepLabel(pilot.phase, t)),
+          h('span', { className: 'rb-caption' }, t(total === 1 ? 'pilot.tasksOne' : 'pilot.tasks', { done, total })),
+          pilot.maxGoalRounds === null || pilot.maxGoalRounds === undefined
+            ? null
+            : h('span', { className: 'rb-caption' }, t('pilot.rounds', { used: pilot.roundsStarted ?? 0, max: pilot.maxGoalRounds }))),
+
+        h('div', { className: 'rb-pilot-progress', 'aria-hidden': 'true' },
+          h('span', { style: { width: `${total === 0 ? 0 : Math.round((done / total) * 100)}%` } })),
+
         pilot.goalDisarmed === true && !terminal
           ? h('p', { className: 'rb-notice rb-pilot-disarmed', role: 'status' }, t('pilot.disarmed'))
           : null,
         pilot.phase === 'implementing' && pilot.lastMerge !== null && pilot.lastMerge !== undefined && pilot.lastMerge.outcome !== 'merged'
           ? h('p', { className: 'rb-notice rb-notice-error', role: 'alert' }, `${t('pilot.mergeFailed')} (${pilot.lastMerge.outcome})`)
           : null,
-        h('div', { className: 'rb-row rb-wrap' },
-          typeof pilot.sessionId === 'string' && typeof onAction.openChat === 'function'
-            ? h('button', { type: 'button', className: 'rb-btn', onClick: () => onAction.openChat(pilot.sessionId) }, h(Glyph, { name: 'chat', size: 12 }), t('pilot.chat'))
+
+        h('dl', { className: 'rb-pilot-facts' },
+          h('dt', null, t('pilot.branch')),
+          h('dd', null, h(PilotCopyFact, { value: pilot.branch, label: t('pilot.branch'), t })),
+          h('dt', null, t('pilot.worktree')),
+          h('dd', null, h(PilotCopyFact, { value: pilot.worktree, label: t('pilot.worktree'), t }))))
+    }
+
+    function PilotRunActions({ pilot, busyAction, onAction, t }) {
+      const [confirming, setConfirming] = useState(false)
+      const terminal = ['done', 'aborted'].includes(pilot.phase)
+      const agentStep = PILOT_AGENT_STEPS.includes(pilot.phase) && pilot.phase !== 'merging'
+      // A disarmed goal is already stopped, so it offers Resume only: Pause
+      // beside it would be a second, conflicting request.
+      const canPause = agentStep && pilot.goalDisarmed !== true
+      const canResume = pilot.phase === 'paused' || pilot.phase === 'blocked' || (agentStep && pilot.goalDisarmed === true)
+      // Only the pressed control shows a busy label; Chat never blocks on a
+      // lifecycle request, and lifecycle siblings stay focusable but inert.
+      const lifecycleBusy = ['pause', 'resume', 'abort'].includes(busyAction)
+      const act = action => onAction.run(action, pilot.id)
+
+      return terminal || pilot.phase === 'merging' ? null : h('div', { className: 'rb-pilot-actions' },
+          typeof pilot.sessionId === 'string' && (typeof onAction.openSession === 'function' || typeof onAction.openChat === 'function')
+            ? h('button', { type: 'button', className: 'rb-btn', onClick: () => (onAction.openSession ?? onAction.openChat)(pilot.sessionId) },
+                h(Glyph, { name: 'chat', size: 12 }), t('pilot.chat'))
             : null,
-          terminal ? null : h('button', {
-            type: 'button', className: 'rb-btn', disabled: busy, 'data-pilot-action': 'pause',
-            onClick: () => onAction.run('pause', pilot.id),
-          }, t('pilot.pause')),
-          terminal ? null : h('button', {
-            type: 'button', className: 'rb-btn', disabled: busy, 'data-pilot-action': 'resume',
-            // A paused pilot resumes its step; a restarted session only re-arms the goal.
-            onClick: () => onAction.run('resume', pilot.id),
-          }, t('pilot.resume')),
-          terminal ? null : (confirming
+          // Only the action that fits this step: Pause while it works, Resume once stopped.
+          canPause ? h('button', {
+            type: 'button', className: 'rb-btn', 'aria-disabled': lifecycleBusy ? 'true' : undefined,
+            'aria-busy': busyAction === 'pause' ? 'true' : undefined, 'data-pilot-action': 'pause',
+            onClick: () => { if (!lifecycleBusy) act('pause') },
+          }, busyAction === 'pause' ? t('pilot.pausing') : t('pilot.pause')) : null,
+           canResume ? h('button', {
+            type: 'button', className: 'rb-btn rb-btn-primary', 'aria-disabled': lifecycleBusy ? 'true' : undefined,
+            'aria-busy': busyAction === 'resume' ? 'true' : undefined, 'data-pilot-action': 'resume',
+            onClick: () => { if (!lifecycleBusy) act('resume') },
+          }, busyAction === 'resume' ? t('pilot.resuming') : t('pilot.resume')) : null,
+          h('span', { className: 'rb-grow' }),
+          confirming
             ? h('span', { className: 'rb-row' },
                 h('span', { className: 'rb-caption' }, t('pilot.abortConfirm')),
-                h('button', { type: 'button', className: 'rb-btn rb-btn-danger', disabled: busy, 'data-pilot-action': 'abort', onClick: () => onAction.run('abort', pilot.id) }, t('pilot.abort')),
+                h('button', { type: 'button', className: 'rb-btn rb-btn-danger', 'aria-disabled': lifecycleBusy ? 'true' : undefined,
+                  'data-pilot-action': 'abort', onClick: () => { if (!lifecycleBusy) act('abort') } },
+                  busyAction === 'abort' ? t('pilot.aborting') : t('pilot.abort')),
                 h('button', { type: 'button', className: 'rb-btn', onClick: () => setConfirming(false) }, t('pilot.abortCancel')))
-            : h('button', { type: 'button', className: 'rb-btn', disabled: busy, onClick: () => setConfirming(true) }, t('pilot.abort'))),
-          h('span', { className: 'rb-caption' }, t('pilot.rounds', { used: pilot.roundsStarted ?? 0, max: pilot.maxGoalRounds ?? '—' }))))
+            : h('button', { type: 'button', className: 'rb-btn rb-btn-ghost rb-pilot-danger', onClick: () => setConfirming(true) }, t('pilot.abortOpen')))
     }
 
     /** The question a pilot is waiting on, with a reply box. */
-    function PilotQuestionGate({ pilot, busy, onAction, t }) {
+    function PilotQuestionGate({ pilot, busy, onAction, footer, t }) {
       const [text, setText] = useState('')
       const question = pilot.pendingQuestion
       if (question === null || question === undefined) return null
@@ -5832,247 +6313,427 @@ textarea.rb-input{min-height:54px;resize:vertical}
             className: 'rb-pilot-textarea', rows: 3, value: text, 'data-pilot-answer': pilot.id,
             onChange: event => setText(String(event?.target?.value ?? '')),
           })),
-        h('button', {
+        pilotFooter(h('button', {
           type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy || text.trim() === '',
           onClick: () => onAction.run('answer', pilot.id, { text: text.trim() }),
-        }, t('pilot.gate.send')))
+        }, t('pilot.gate.send')), footer))
     }
 
-    /** A minimal line diff between the previous revision and this one. */
-    function pilotRevisionDiff(previous, current) {
-      const before = new Set(String(previous ?? '').split('\n'))
-      const after = new Set(String(current ?? '').split('\n'))
-      return [
-        ...String(previous ?? '').split('\n').filter(line => line.trim() !== '' && !after.has(line)).map(line => `- ${line}`),
-        ...String(current ?? '').split('\n').filter(line => line.trim() !== '' && !before.has(line)).map(line => `+ ${line}`),
-      ]
-    }
-
-    /** The spec-and-plan approval of one pilot. */
-    function PilotPlanGate({ pilot, busy, onAction, t }) {
+    /** The spec approval gate: collapsed documents, the change diff, two decisions. */
+    function PilotPlanGate({ pilot, busy, onAction, footer, t }) {
       const [reason, setReason] = useState('')
-      const [showDiff, setShowDiff] = useState(false)
+      const [showSpec, setShowSpec] = useState(false)
+      const [showOutline, setShowOutline] = useState(false)
       const revisions = Array.isArray(pilot.revisions) ? pilot.revisions : []
       const latest = revisions.at(-1)
-      if (latest === undefined) return null
       const previous = revisions.length > 1 ? revisions[revisions.length - 2] : null
-      const changes = previous === null ? [] : pilotRevisionDiff(previous.plan, latest.plan)
+      const changes = useMemo(() => previous === null || latest === undefined ? [] : pilotRevisionDiff(previous[PILOT_GATE_PLAN], latest[PILOT_GATE_PLAN]), [previous?.[PILOT_GATE_PLAN], latest?.[PILOT_GATE_PLAN]])
+      const specChanges = useMemo(() => previous === null || latest === undefined ? [] : pilotRevisionDiff(previous.spec, latest.spec), [previous?.spec, latest?.spec])
+      if (latest === undefined) return null
+      const specLines = String(latest.spec ?? '').split('\n').length
+      const outlineLines = String(latest[PILOT_GATE_PLAN] ?? '').split('\n').length
       const decide = decision => onAction.run('decide', pilot.id, {
         gate: PILOT_GATE_PLAN, revision: latest.number, decision, text: decision === 'changes' ? reason.trim() : null,
       })
+      const block = (label, { lines, header }) => h('div', { key: `${label} ${header}`, className: 'rb-pilot-diff' },
+        h('div', { className: 'rb-pilot-hunk' }, `${label} · ${header}`),
+        lines.map((line, position) => h('div', {
+          key: `l${position}`, className: `rb-pilot-line rb-pilot-${line.kind}`,
+        }, h('span', { className: 'rb-pilot-sign' }, line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '),
+        h('span', null, line.text === '' ? ' ' : line.text))))
       return h('section', { className: 'rb-card rb-pilot-gate', 'data-pilot-gate': 'plan' },
         h('h3', { className: 'rb-section-title' }, t('pilot.gate.plan')),
-        h('div', { className: 'rb-row rb-wrap' },
-          h('span', { className: 'rb-chip' }, t('pilot.gate.revision', { number: latest.number })),
-          h('button', { type: 'button', className: 'rb-btn rb-btn-link', 'aria-expanded': showDiff, onClick: () => setShowDiff(value => !value) },
-            showDiff ? t('pilot.gate.diffHide') : t('pilot.gate.diffShow'))),
-        showDiff && previous !== null
-          ? h('pre', { className: 'rb-pre rb-pilot-diff', 'data-pilot-diff': pilot.id },
-              changes.length === 0 ? '—' : changes.join('\n'))
-          : null,
-        h('h4', { className: 'rb-caption' }, t('pilot.gate.spec')),
-        h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest.spec ?? '')),
-        h('h4', { className: 'rb-caption' }, t('pilot.gate.planText')),
-        h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest.plan ?? '')),
-        h('div', { className: 'rb-row rb-wrap' },
-          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy, 'data-pilot-approve': pilot.id, onClick: () => decide('approve') }, t('pilot.gate.approve')),
+        h('p', { className: 'rb-caption' }, t('pilot.gate.revision', { number: latest.number })),
+        h(PilotDisclosure, { label: t(specLines === 1 ? 'pilot.gate.showSpecOne' : 'pilot.gate.showSpec', { count: specLines }), open: showSpec, onToggle: () => setShowSpec(value => !value) }),
+        showSpec ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest.spec ?? '')) : null,
+        h(PilotDisclosure, { label: t(outlineLines === 1 ? 'pilot.gate.showPlanOne' : 'pilot.gate.showPlan', { count: outlineLines }), open: showOutline, onToggle: () => setShowOutline(value => !value) }),
+        showOutline ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest[PILOT_GATE_PLAN] ?? '')) : null,
+        previous === null ? null : h('div', { className: 'rb-pilot-diffs' },
+          h('h4', { className: 'rb-pilot-changes-title' }, t('pilot.gate.changesSince', { number: previous.number })),
+          (specChanges?.length ?? 1) + (changes?.length ?? 1) === 0 ? h('p', { className: 'rb-caption' }, t('pilot.gate.noDiff')) : null,
+          // A rewrite too large to diff is said so plainly; the document stays one click away.
+          specChanges === null ? h('p', { className: 'rb-caption', 'data-pilot-diff-too-large': 'spec' }, t('pilot.gate.diffTooLarge', { label: t('pilot.gate.specTitle') }))
+            : specChanges.map(hunk => block(t('pilot.gate.specTitle'), hunk)),
+          changes === null ? h('p', { className: 'rb-caption', 'data-pilot-diff-too-large': 'plan' }, t('pilot.gate.diffTooLarge', { label: t('pilot.gate.planTitle') }))
+            : changes.map(hunk => block(t('pilot.gate.planTitle'), hunk))),
+        h('label', { className: 'rb-pilot-field' },
+          h('span', { className: 'rb-caption' }, t('pilot.gate.changesPlaceholder')),
+          h('textarea', {
+            className: 'rb-pilot-textarea', rows: 2, value: reason,
+            onChange: event => setReason(String(event?.target?.value ?? '')),
+          })),
+        pilotFooter(h('div', { className: 'rb-row rb-wrap' },
+          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy, 'data-pilot-approve': pilot.id, onClick: () => decide('approve') },
+            t('pilot.gate.approve')),
           h('button', {
             type: 'button', className: 'rb-btn', disabled: busy || reason.trim() === '', 'data-pilot-changes': pilot.id,
             onClick: () => decide('changes'),
-          }, t('pilot.gate.changes'))),
-        h('label', { className: 'rb-pilot-field' },
-          h('span', { className: 'rb-caption' }, t('pilot.gate.changesPlaceholder')),
-          h('textarea', { className: 'rb-pilot-textarea', rows: 2, value: reason, onChange: event => setReason(String(event?.target?.value ?? '')) })))
+          }, t('pilot.gate.changes'))), footer))
     }
 
     /** The final review: what was reviewed, what QA found, and the merge consent. */
-    function PilotReviewGate({ pilot, project, busy, onAction, t }) {
+    function PilotReviewGate({ pilot, project, busy, busyAction, onAction, footer, t }) {
       const [reason, setReason] = useState('')
+      const [showDetail, setShowDetail] = useState(false)
       // What the human opened and therefore saw: the token, branch and worktree
       // at that moment. A board update between opening and confirming must not
       // swap in a newer consent, so the snapshot is compared on every render.
       const [pending, setPending] = useState(null)
+      const mergeButton = useRef(null)
+      const confirmButton = useRef(null)
+      const hadPending = useRef(false)
       const review = Array.isArray(pilot.reviews) ? pilot.reviews.at(-1) : null
       const run = Array.isArray(pilot.qaRuns) ? pilot.qaRuns.at(-1) : null
       const reports = Array.isArray(run?.reportIds) ? run.reportIds : []
       const decide = (decision, extra = {}) => onAction.run('decide', pilot.id, { gate: PILOT_GATE_REVIEW, decision, ...extra })
-      const stale = pending !== null && pending.token !== pilot.confirmation
-      const openConsent = () => setPending({ token: pilot.confirmation, branch: pilot.branch, worktree: pilot.worktree })
-      const merge = () => {
-        if (pending === null || pending.token === null || pending.token === undefined) {
-          onAction.fail(new BoardError('pilot-stale-revision', t('pilot.gate.stale')))
-          return
+      const visible = {
+        id: pilot.id, phase: pilot.phase, token: pilot.confirmation,
+        branch: String(pilot.branch ?? ''), base: String(project?.baseBranch ?? 'main'),
+        worktree: String(pilot.worktree ?? ''), count: Array.isArray(pilot.taskIds) ? pilot.taskIds.length : 0,
+        commit: String(run?.commit ?? review?.commit ?? ''), command: String(project?.verifyCommand ?? ''),
+      }
+      const stale = pending !== null && Object.keys(visible).some(key => pending[key] !== visible[key])
+      const hasToken = typeof visible.token === 'string' && visible.token.length > 0
+      const openConsent = () => { if (!busy && hasToken) setPending(visible) }
+      useEffect(() => {
+        if (pending !== null) {
+          hadPending.current = true
+          mergeButton.current?.focus?.()
+        } else if (hadPending.current) {
+          hadPending.current = false
+          confirmButton.current?.focus?.()
         }
-        if (stale) return
+      }, [pending])
+      const merge = () => {
+        if (busy || stale || pending === null || !hasToken) return
         decide('approve', { confirmation: pending.token })
       }
       return h('section', { className: 'rb-card rb-pilot-gate', 'data-pilot-gate': 'review' },
         h('h3', { className: 'rb-section-title' }, t('pilot.gate.review')),
-        h('p', { className: 'rb-pilot-branch rb-mono' }, t('pilot.dialog.branch', { branch: pilot.branch })),
         review === null ? null : h('p', { className: 'rb-caption' }, t('pilot.gate.reviewCode', { verdict: review.verdict, commit: String(review.commit).slice(0, 7) })),
-        review !== null && Array.isArray(review.deferredMinors) && review.deferredMinors.length > 0
-          ? h('p', { className: 'rb-caption' }, t('pilot.gate.reviewMinor', { text: review.deferredMinors.join('; ') }))
-          : null,
         run === null ? null : h('p', { className: 'rb-caption' }, t('pilot.gate.reviewQa', { verdict: run.verdict, commit: String(run.commit).slice(0, 7) })),
-        reports.length === 0 ? null : h('p', { className: 'rb-caption rb-mono', style: { wordBreak: 'break-all' } }, t('pilot.gate.reviewQaReports', { ids: reports.join(', ') })),
-        pending === null
-          ? h('div', { className: 'rb-row rb-wrap' },
-              h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy, 'data-pilot-confirm': pilot.id, onClick: openConsent },
-                h(Glyph, { name: 'check', size: 12 }), t('pilot.gate.merge')),
-              h('button', {
-                type: 'button', className: 'rb-btn', disabled: busy || reason.trim() === '',
-                'data-pilot-review-changes': pilot.id,
-                onClick: () => decide('changes', { text: reason.trim() }),
-              }, t('pilot.gate.changes')))
-          : h('div', { className: 'rb-pilot-confirm' },
+        h(PilotDisclosure, {
+          label: t(reports.length === 1 ? 'pilot.gate.showDetailOne' : 'pilot.gate.showDetail', { count: reports.length }), open: showDetail, onToggle: () => setShowDetail(value => !value),
+        }),
+        showDetail ? h('div', { className: 'rb-pilot-detail' },
+          review !== null && Array.isArray(review.deferredMinors) && review.deferredMinors.length > 0
+            ? h('p', { className: 'rb-caption' }, t('pilot.gate.reviewMinor', { text: review.deferredMinors.join('; ') }))
+            : null,
+          reports.length === 0
+            ? h('p', { className: 'rb-caption' }, t('pilot.gate.noReports'))
+            : h('p', { className: 'rb-caption rb-mono' }, t('pilot.gate.reviewQaReports', { ids: reports.join(', ') }))) : null,
+        pending === null ? null : h('div', { className: 'rb-pilot-confirm', role: 'group', 'aria-live': 'polite' },
               h('p', { className: 'rb-caption' }, t('pilot.gate.confirmTitle')),
-              stale
-                ? h('p', { className: 'rb-notice rb-notice-error', role: 'alert', 'data-pilot-stale': pilot.id }, t('pilot.gate.stale'))
-                : h('p', null, t('pilot.gate.confirm', {
-                    branch: pending.branch, base: String(project?.baseBranch ?? 'main'), worktree: pending.worktree,
-                    count: Array.isArray(pilot.taskIds) ? pilot.taskIds.length : 0,
-                  })),
-              h('div', { className: 'rb-row rb-wrap' },
-                h('button', {
-                  type: 'button', className: 'rb-btn rb-btn-primary', 'data-pilot-merge': pilot.id,
-                  disabled: busy || stale, onClick: merge,
-                }, busy ? t('pilot.gate.merging') : t('pilot.gate.merge')),
-                h('button', { type: 'button', className: 'rb-btn', onClick: () => setPending(null) }, t('pilot.gate.mergeCancel')))),
+               stale ? h('p', { className: 'rb-notice rb-notice-error', role: 'alert', 'data-pilot-stale': pilot.id }, t('pilot.gate.stale')) : null,
+               h('p', null, t(pending.count === 1 ? 'pilot.gate.confirmOne' : 'pilot.gate.confirm', pending)),
+               pending.commit === '' ? null : h('p', { className: 'rb-caption rb-mono' }, t('pilot.gate.testedCommit', { commit: pending.commit })),
+               pending.command === '' ? null : h('p', { className: 'rb-caption rb-mono' }, t('pilot.gate.verifyCommand', { command: pending.command }))),
         h('label', { className: 'rb-pilot-field' },
           h('span', { className: 'rb-caption' }, t('pilot.gate.changesPlaceholder')),
-          h('textarea', { className: 'rb-pilot-textarea', rows: 2, value: reason, onChange: event => setReason(String(event?.target?.value ?? '')) })))
+          h('textarea', { className: 'rb-pilot-textarea', rows: 2, value: reason, onChange: event => setReason(String(event?.target?.value ?? '')) })),
+        pilotFooter(h('div', { className: 'rb-row rb-wrap' },
+          pending === null && !hasToken ? h('p', { className: 'rb-caption', role: 'status' }, t('pilot.gate.noToken')) : null,
+          pending === null
+            ? h('button', { type: 'button', ref: confirmButton, className: 'rb-btn rb-btn-primary', disabled: busy || !hasToken, 'data-pilot-confirm': pilot.id, onClick: openConsent },
+                h(Glyph, { name: 'check', size: 12 }), t('pilot.gate.merge'))
+            : h('button', {
+                type: 'button', ref: mergeButton, className: 'rb-btn rb-btn-primary', 'data-pilot-merge': pilot.id,
+                disabled: busy || stale, onClick: merge,
+              }, busyAction === 'decide' ? t('pilot.gate.merging') : t('pilot.gate.merge')),
+          pending === null ? null : h('button', { type: 'button', className: 'rb-btn', onClick: () => setPending(null) }, t('pilot.gate.mergeCancel')),
+          pending === null ? h('button', {
+            type: 'button', className: 'rb-btn', disabled: busy || reason.trim() === '',
+            onClick: () => decide('changes', { text: reason.trim() }),
+          }, t('pilot.gate.changes')) : null), footer))
     }
 
     /** Which gate card a pilot needs, if any. */
-    function PilotGate({ pilot, project, busy, onAction, t }) {
-      if (pilot.phase === 'asking') return h(PilotQuestionGate, { pilot, busy, onAction, t })
-      if (pilot.phase === 'awaiting_approval') return h(PilotPlanGate, { pilot, busy, onAction, t })
-      if (pilot.phase === 'awaiting_review') return h(PilotReviewGate, { pilot, project, busy, onAction, t })
+    function PilotGate({ pilot, project, busy, busyAction, onAction, footer, t }) {
+      if (pilot.phase === 'asking') return h(PilotQuestionGate, { pilot, busy, onAction, footer, t })
+      if (pilot.phase === 'awaiting_approval') return h(PilotPlanGate, { pilot, busy, onAction, footer, t })
+      if (pilot.phase === 'awaiting_review') return h(PilotReviewGate, { pilot, project, busy, busyAction, onAction, footer, t })
       return null
     }
 
-    /** The Superpowers setup: an Enable switch when everything is installed. */
-    function PilotSkillsPanel({ projectId, skills, busy, onAction, t }) {
-      if (skills === null || skills === undefined) return null
-      const missing = Array.isArray(skills.missing) ? skills.missing : []
-      const base = onAction.configVersion
-      return h('section', { className: 'rb-card rb-pilot-skills', 'data-pilot-skills': projectId },
-        h('h3', { className: 'rb-section-title' }, t('pilot.skills.title')),
-        h('p', { className: 'rb-caption' }, missing.length === 0 ? t('pilot.skills.installed') : t('pilot.skills.partial', { count: missing.length })),
-        missing.length === 0 ? null : h('p', { className: 'rb-caption' }, t('pilot.skills.missing', { names: missing.join(', ') })),
-        missing.length === 0
-          ? h('label', { className: 'rb-row' },
-              h('input', {
-                type: 'checkbox', checked: skills.enabled === true, disabled: busy, 'data-pilot-skills-toggle': projectId,
-                onChange: event => onAction.skills('enabled', { enabled: event?.target?.checked === true, baseConfigVersion: base }),
-              }),
-              h('span', null, t('pilot.skills.enable')))
-          : h('div', { className: 'rb-row rb-wrap' },
-              h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy, 'data-pilot-skills-install': 'user', onClick: () => onAction.skills('install', { scope: 'user', baseConfigVersion: base }) }, t('pilot.skills.user')),
-              h('button', { type: 'button', className: 'rb-btn', disabled: busy, 'data-pilot-skills-install': 'project', onClick: () => onAction.skills('install', { scope: 'project', baseConfigVersion: base }) }, t('pilot.skills.project'))),
-        skills.installQueued === true ? h('p', { className: 'rb-notice', role: 'status' }, t('pilot.skills.projectQueued')) : null,
-        h('p', { className: 'rb-caption' }, t('pilot.skills.source', { repo: skills.source?.repo ?? '', tag: skills.source?.tag ?? '' })))
+    /** The drawer reports status; only Roadmap settings can change it. */
+    function PilotSkillsPanel({ projectId, skills, error = null, onOpenSettings, t }) {
+      const tone = skills == null ? null : (skills.missing?.length ?? 0) > 0 ? 'warn' : 'ok'
+      return h('div', { className: 'rb-row rb-wrap rb-pilot-skills-summary', 'data-pilot-skills-summary': projectId },
+        tone === null ? null : h('span', { className: `rb-pilot-dot rb-pilot-dot-${tone}`, 'aria-hidden': 'true' }),
+        h('span', { className: 'rb-caption' }, skills === null && error !== null ? t('pilot.skills.error') : t('pilot.skills.summary', {
+          status: pilotSkillsStatusText(skills, t),
+          mode: skills == null ? '' : ` · ${t(skills.enabled ? 'pilot.skills.enabled' : 'pilot.skills.disabled')}`,
+        })),
+        typeof onOpenSettings !== 'function' ? null : h('button', {
+          type: 'button', className: 'rb-btn rb-btn-link', 'aria-label': t('kanban.settings'), onClick: onOpenSettings,
+        }, t('pilot.skills.settings')))
     }
 
     /** The milestone to pilot, with its branch and open work. */
-    function PilotStartDialog({ view, projectId, pilots, busy, onStart, onClose, t }) {
+    function PilotStartDialog({ view, projectId, pilots, busy, error, onStart, onClose, t }) {
       const milestones = validMilestones(view).filter(milestone => pilotableMilestone(milestone, pilots))
       const [picked, setPicked] = useState(null)
       const chosen = milestones.find(milestone => milestone.id === picked) ?? milestones[0] ?? null
-      return h('section', { className: 'rb-card rb-pilot-start', role: 'dialog', 'aria-label': t('pilot.title'), 'data-pilot-start': projectId },
-        h('h3', { className: 'rb-section-title' }, t('pilot.title')),
+      const dialog = useRef(null)
+      useEffect(() => {
+        const node = dialog.current
+        if (!node) return undefined
+        const previousFocus = node.ownerDocument.activeElement
+        if (!node.open) node.showModal?.()
+        return () => { if (node.open) node.close?.(); if (previousFocus?.isConnected) previousFocus.focus() }
+      }, [])
+      return h('dialog', {
+        ref: dialog, id: 'pilot-start-dialog', className: 'rb-card rb-pilot-start', 'aria-modal': 'true',
+        'aria-labelledby': 'pilot-start-title', 'data-pilot-start': projectId,
+        onCancel: event => { event.preventDefault(); onClose?.() },
+        onKeyDown: event => { event.stopPropagation() },
+      },
+        h('h3', { id: 'pilot-start-title', className: 'rb-section-title' }, t('pilot.title')),
         milestones.length === 0
           ? h('p', { className: 'rb-notice' }, t('pilot.dialog.none'))
           : h('div', null,
               h('label', { className: 'rb-pilot-field' },
                 h('span', { className: 'rb-caption' }, t('pilot.dialog.choose')),
                 h('select', {
-                  className: 'rb-select', value: chosen?.id ?? '', 'aria-label': t('pilot.dialog.choose'),
+                  className: 'rb-select', value: chosen?.id ?? '', disabled: busy, autoFocus: true, 'aria-label': t('pilot.dialog.choose'),
                   onChange: event => setPicked(String(event?.target?.value ?? '')),
                 }, milestones.map(milestone => h('option', { key: milestone.id, value: milestone.id },
                   t('pilot.dialog.title', { id: milestone.id, title: String(milestone.title ?? '') }))))),
               h('p', { className: 'rb-caption' }, t('pilot.dialog.branch', { branch: pilotBranchName(chosen.id, chosen.title) })),
-              h('p', { className: 'rb-caption' }, t('pilot.dialog.openTasks', {
+              h('p', { className: 'rb-caption' }, t(chosen.tasks.filter(task => task.status !== 'done').length === 1
+                ? 'pilot.dialog.openTaskOne' : 'pilot.dialog.openTasks', {
                 count: chosen.tasks.filter(task => task.status !== 'done').length,
               })),
-              h('div', { className: 'rb-row rb-wrap' },
+               h('div', { className: 'rb-row rb-wrap' },
                 h('button', {
                   type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy, 'data-pilot-start-confirm': chosen.id,
                   onClick: () => onStart(chosen.id),
-                }, busy ? t('pilot.dialog.starting') : t('pilot.dialog.start')),
-                h('button', { type: 'button', className: 'rb-btn', onClick: onClose }, t('pilot.dialog.close')))))
+                 }, busy ? t('pilot.dialog.starting') : t('pilot.dialog.start')))),
+        busy ? h('p', { className: 'rb-caption', role: 'status' }, t('pilot.dialog.starting')) : null,
+        h('button', { type: 'button', className: 'rb-btn', onClick: onClose }, t('pilot.dialog.close')),
+        h(ErrorLine, { error, t }))
     }
 
     /**
      * Everything the pilot feature shows on the board: the start control, the
-     * strip of running pilots, the gate the human must answer, and the
-     * Superpowers setup. Reads its own state; refreshes the board after a merge.
+     * panel of running pilots, the gate the human must answer, and the
+     * Superpowers status. Mounted as a right-hand drawer on the full board,
+     * reading the project's pilots and refreshing the board after a merge.
      */
-    function PilotBoardSection({ view, projectId, store, compact = false, t, openChat }) {
-      const { pilots, skills, error, loading, refresh } = usePilots(projectId, view)
-      const [busy, setBusy] = useState(false)
+    function PilotBoardSection({ view, projectId, store, compact = false, t, openChat, openSession, onClose,
+      pilotData, selectedPilotId, onSelectPilot, openStart, onOpenStart, onCloseStart, onOpenSettings }) {
+      const { pilots = [], roster = null, skills, error, skillsError, loading, refresh } = pilotData ?? {}
+      const [busyAction, setBusyAction] = useState(null)
       const [actionError, setActionError] = useState(null)
-      const [showStart, setShowStart] = useState(false)
-      const [showSkills, setShowSkills] = useState(false)
+      const [footer, setFooter] = useState(null)
+      const actionLock = useRef(false)
+      const panelRef = useRef(null)
+      const closeButton = useRef(null)
+      const startsOpen = useRef(openStart)
       const project = view?.project ?? {}
+      const working = busyAction !== null
       const after = useCallback(() => {
-        refresh()
-        if (store !== null && projectId !== null) reloadProject(store, projectId).catch(() => {})
+        if (store != null && projectId != null) reloadProject(store, projectId).catch(() => {})
+        return refresh?.()
       }, [refresh, store, projectId])
+      async function perform(action, requestAction, success = after) {
+        if (actionLock.current) return
+        actionLock.current = true
+        setBusyAction(action)
+        setActionError(null)
+        try { await success(await requestAction()) }
+        catch (failure) { setActionError(failure) }
+        finally { actionLock.current = false; setBusyAction(null) }
+      }
       const onAction = {
-        configVersion: project.configVersion ?? 1,
         openChat,
-        fail: setActionError,
+        openSession,
         run(action, pilotId, body) {
-          setBusy(true)
-          setActionError(null)
-          const call = action === 'pause' ? pilotRequests.pause(pilotId)
+          return perform(action, () => action === 'pause' ? pilotRequests.pause(pilotId)
             : action === 'resume' ? pilotRequests.resume(pilotId)
               : action === 'abort' ? pilotRequests.abort(pilotId)
                 : action === 'answer' ? pilotRequests.answer(pilotId, body?.text ?? '')
-                  : pilotRequests.decide(pilotId, body)
-          call.then(after, setActionError).finally(() => setBusy(false))
-        },
-        skills(kind, body) {
-          setBusy(true)
-          setActionError(null)
-          const call = kind === 'install'
-            ? pilotRequests.installSkills(projectId, body.scope, body.baseConfigVersion)
-            : pilotRequests.setSkills(projectId, body.enabled, body.baseConfigVersion)
-          call.then(() => { refresh(); if (store !== null) reloadProject(store, projectId).catch(() => {}) }, setActionError)
-            .finally(() => setBusy(false))
+                  : pilotRequests.decide(pilotId, body))
         },
       }
-      const start = milestoneId => {
-        setBusy(true)
-        setActionError(null)
-        pilotRequests.start(projectId, milestoneId)
-          .then(async (result) => {
-            setShowStart(false)
-            const sessionId = result?.pilot?.sessionId
-            if (typeof sessionId === 'string' && typeof openChat === 'function') openChat(sessionId)
-            after()
-          }, setActionError)
-          .finally(() => setBusy(false))
-      }
+      const start = milestoneId => perform('start', () => pilotRequests.start(projectId, milestoneId), result => {
+        onCloseStart?.()
+        // Opened through ▾: once a pilot starts, its gate may take focus as usual.
+        startsOpen.current = false
+        if (result?.pilot?.id) onSelectPilot?.(result.pilot.id)
+        const sessionId = result?.pilot?.sessionId
+        if (typeof sessionId === 'string') {
+          if (typeof openSession === 'function') openSession(sessionId)
+          else if (typeof openChat === 'function') openChat(sessionId)
+        }
+        return after()
+      })
       const active = pilots.filter(pilot => !['done', 'aborted'].includes(pilot.phase))
-      const gates = active.filter(pilot => PILOT_GATE_STEPS.includes(pilot.phase))
-      return h('div', { className: 'rb-pilot-root', 'data-pilot-root': projectId ?? '' },
-        h('div', { className: 'rb-row rb-wrap rb-pilot-actions' },
-          h('button', {
-            type: 'button', className: 'rb-btn rb-btn-primary', disabled: projectId === null, 'data-pilot-milestones': '',
-            'aria-expanded': showStart, onClick: () => setShowStart(value => !value),
-          }, h(Glyph, { name: 'play', size: 12 }), t('pilot.button')),
-          h('button', {
-            type: 'button', className: 'rb-btn rb-btn-link', disabled: projectId === null,
-            'data-pilot-skills-open': '', 'aria-expanded': showSkills, onClick: () => setShowSkills(value => !value),
-          }, skills === null ? t('pilot.skills.loading') : t('pilot.skills.title'))),
-        showStart ? h(PilotStartDialog, { view, projectId, pilots, busy, onStart: start, onClose: () => setShowStart(false), t }) : null,
-        loading && pilots.length === 0 ? h('p', { className: 'rb-notice' }, t('pilot.skills.loading')) : null,
-        active.map(pilot => h(PilotStrip, { key: `strip:${pilot.id}`, pilot, busy, onAction, t })),
-        gates.map(pilot => h(PilotGate, { key: `gate:${pilot.id}`, pilot, project, busy, onAction, t })),
-        showSkills ? h(PilotSkillsPanel, { projectId, skills, busy, onAction, t }) : null,
-        h(ErrorLine, { error: error ?? actionError, t }))
+      const selected = pilots.find(pilot => pilot.id === selectedPilotId) ?? active[0] ?? null
+      useEffect(() => { if (selected === null) setFooter(null) }, [selected?.id])
+      // Opening the panel, or selecting another pilot, lands on the gate (or its
+      // answer box); the close button is the first stop when there is nothing to
+      // act on. A poll that only changes the step never moves focus; a pilot that
+      // first appears (just started) does.
+      const focused = useRef(null)
+      useEffect(() => {
+        if (startsOpen.current) return
+        const id = selected?.id ?? null
+        // The gate actions start inline and move into the footer portal once its
+        // node exists: refocus that once, after the move, and never again for
+        // this pilot (a footer that unmounts on a poll must not pull focus).
+        if (focused.current !== null && focused.current.id === id && (focused.current.withFooter || footer === null)) return
+        // Wait for a footer only when this step renders one; otherwise a poll that
+        // later mounts it (a failed merge back to implementing) would pull focus.
+        focused.current = { id, withFooter: footer !== null || PILOT_FOOTLESS_STEPS.includes(selected?.phase) }
+        const root = panelRef.current
+        const ctas = root?.querySelectorAll?.('[data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]') ?? []
+        const target = [...ctas].find(node => !node.disabled && node.getAttribute?.('aria-disabled') !== 'true')
+          ?? root?.querySelector?.('[data-pilot-gate] textarea')
+        ;(target ?? closeButton.current)?.focus?.()
+      }, [selected?.id, footer])
+      return h('aside', {
+        className: `rb-pilot-panel${compact ? ' rb-pilot-panel-compact' : ''}`, 'data-pilot-panel': projectId ?? '',
+        id: `pilot-panel-${projectId}`, role: 'dialog', 'aria-modal': 'false', 'aria-label': t('pilot.title'), ref: panelRef,
+        onKeyDown: event => {
+          // A typed draft survives the first Escape: it closes only when the
+          // field is empty or focus is outside an editor.
+          const editing = event.target?.tagName === 'TEXTAREA' && String(event.target.value ?? '').trim() !== ''
+          if (event.key === 'Escape' && !event.defaultPrevented && !openStart && !editing) { event.stopPropagation(); onClose?.() }
+        },
+      },
+      h('header', { className: 'rb-pilot-panelhead' },
+        // The mockup heads the drawer with the pilot itself: "M14 Milestone pilot".
+        ...(selected === null
+          ? [h('h3', { key: 'title', className: 'rb-section-title' }, t('pilot.title'))]
+          // The id sits inside the heading, so its accessible name is "M14 Milestone pilot".
+          : [h('h3', { key: 'title', className: 'rb-pilot-title rb-pilot-headtitle', title: String(selected.milestoneTitle ?? '') },
+            h('span', { className: 'rb-kb-tag' }, selected.milestoneId),
+            h('span', { className: 'rb-kb-ellipsis' }, String(selected.milestoneTitle ?? '') || t('pilot.title')))]),
+        h('span', { className: 'rb-grow' }),
+        onOpenStart && (selected === null || compact) ? h('button', {
+          type: 'button', className: 'rb-btn', disabled: projectId == null || working, 'data-pilot-milestones': '',
+          'aria-expanded': Boolean(openStart), onClick: () => { setActionError(null); onOpenStart() },
+        }, t('pilot.start')) : null,
+        typeof onClose === 'function' ? h('button', {
+          ref: closeButton, type: 'button', className: 'rb-btn rb-btn-icon', 'aria-label': t('pilot.close'), title: t('pilot.close'), onClick: onClose,
+        }, h(Glyph, { name: 'x', size: 14 })) : null),
+
+      openStart ? h(PilotStartDialog, { view, projectId, pilots, busy: working, error: actionError, onStart: start, onClose: () => { startsOpen.current = false; onCloseStart?.() }, t }) : null,
+      h('div', { className: 'rb-pilot-panelbody' },
+        active.length > 1 || (active.length > 0 && selected !== null && !active.includes(selected)) ? h('label', { className: 'rb-pilot-field' },
+          h('span', { className: 'rb-caption' }, t('pilot.pickRun')),
+          h('select', { className: 'rb-select', value: selected?.id ?? '', disabled: working, onChange: event => { setActionError(null); onSelectPilot?.(event.target.value) } },
+            (active.includes(selected) ? active : [selected, ...active]).map(pilot => h('option', { key: pilot.id, value: pilot.id },
+              `${pilot.milestoneId} · ${pilot.milestoneTitle ?? ''}`)))) : null,
+        loading && pilots.length === 0 ? h('p', { className: 'rb-notice' }, t('pilot.loading')) : null,
+        selected === null && !loading ? h('p', { className: 'rb-caption' }, t('pilot.empty')) : null,
+        selected === null ? null : h(PilotStrip, { key: selected.id, pilot: selected, t }),
+        h(PilotSkillsPanel, { projectId, skills, error: skillsError, onOpenSettings, t }),
+        h(PilotAgentsLine, { roster, onOpenSettings, t }),
+        selected === null ? null : h(PilotGate, { key: `${selected.id}:${selected.phase}`, pilot: selected, project, busy: working, busyAction, onAction, footer, t }),
+        h(ErrorLine, { error: (!openStart && actionError) || error, t })),
+      selected === null || PILOT_FOOTLESS_STEPS.includes(selected.phase) ? null : h('footer', { className: 'rb-pilot-panelfoot' },
+        h('div', { ref: setFooter, className: 'rb-pilot-footactions' }),
+        h(PilotRunActions, { key: selected.id, pilot: selected, busyAction, onAction, t })))
+    }
+    /* ── Superpowers in Roadmap settings ────────────────────────────── */
+
+    function pilotSkillsStatusText(skills, t) {
+      if (skills == null) return t('pilot.skills.loading')
+      const count = skills.missing?.length ?? 0
+      const total = skills.skills?.length ?? 0
+      if (total > 0) return t('pilot.skills.count', { installed: total - count, total })
+      return count ? t('pilot.skills.partial', { count }) : t('pilot.skills.installed')
+    }
+
+    function PilotSkillsSettings({ projectId, skills, configVersion, store = null, refresh, busy = false, loadError = null, onRetry = null, roundCap = null, t }) {
+      const dialog = useRef(null)
+      const lock = useRef(false)
+      const [working, setWorking] = useState(false)
+      const [error, setError] = useState(null)
+      const disabled = busy || working
+      const missing = skills?.missing ?? []
+      const source = skills?.source ? t('pilot.skills.source', skills.source) : null
+      const run = async call => {
+        if (busy || lock.current) return
+        lock.current = true
+        setWorking(true)
+        setError(null)
+        try {
+          await call()
+          dialog.current?.close?.()
+        } catch (failure) {
+          setError(failure)
+        } finally {
+          refresh?.()
+          if (store !== null) await reloadProject(store, projectId).catch(() => {})
+          lock.current = false
+          setWorking(false)
+        }
+      }
+      const open = () => {
+        if (busy || lock.current || dialog.current?.open) return
+        setError(null)
+        dialog.current?.querySelector?.('form')?.reset()
+        dialog.current?.showModal()
+      }
+      const cancel = () => dialog.current?.close()
+      const install = event => {
+        event.preventDefault()
+        if (!dialog.current?.open || missing.length === 0) return
+        const scope = event.currentTarget.elements.scope.value
+        if (scope !== 'user' && scope !== 'project') return
+        return run(() => pilotRequests.installSkills(projectId, scope, configVersion))
+      }
+      return h('section', { className: 'rb-settings-skills', 'data-pilot-skills': projectId },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('div', { className: 'rb-grow' },
+            h('div', { className: 'rb-label' }, t('pilot.skills.title')),
+            h('p', { className: 'rb-caption' }, pilotSkillsStatusText(skills, t))),
+          skills == null ? null : missing.length === 0
+            ? h('input', {
+                type: 'checkbox', role: 'switch', className: 'rb-settings-skills-switch', 'aria-label': t('pilot.skills.enable'),
+                checked: skills.enabled === true, disabled, 'data-pilot-skills-toggle': projectId,
+                onChange: event => {
+                  const enabled = event.target.checked
+                  return run(() => pilotRequests.setSkills(projectId, enabled, configVersion))
+                },
+              })
+            : h('button', { type: 'button', className: 'rb-btn', disabled, 'aria-haspopup': 'dialog',
+                'data-pilot-skills-install-open': '', onClick: open }, t('pilot.skills.setup'))),
+        source === null ? null : h('p', { className: 'rb-caption rb-mono rb-settings-skills-pin' }, source),
+        skills?.installQueued ? h('p', { className: 'rb-notice', role: 'status' }, t('pilot.skills.projectQueued')) : null,
+        h(ErrorLine, { error: error ?? loadError, t }),
+        loadError !== null && typeof onRetry === 'function'
+          ? h('button', { type: 'button', className: 'rb-btn', onClick: () => onRetry() }, t('retry'))
+          : null,
+        // Read-only, as in the mockup: a pilot's goal stops after this many automatic rounds.
+        Number.isInteger(roundCap) ? h('div', { className: 'rb-row rb-settings-roundcap', 'data-pilot-round-cap': String(roundCap) },
+          h('div', { className: 'rb-grow' },
+            h('div', { className: 'rb-label' }, t('pilot.roundCap.title')),
+            h('p', { className: 'rb-caption' }, t('pilot.roundCap.hint'))),
+          h('code', { className: 'rb-mono' }, String(roundCap))) : null,
+        h('dialog', {
+          ref: dialog, id: 'pilot-skills-install', className: 'rb-settings-skills-dialog', 'aria-labelledby': 'pilot-skills-install-title',
+          onBlur: event => event.stopPropagation(),
+          onCancel: event => { event.preventDefault(); cancel() },
+          onKeyDown: event => { event.stopPropagation() },
+        }, h('form', { onSubmit: install },
+          h('h4', { id: 'pilot-skills-install-title', className: 'rb-section-title' }, t('pilot.skills.confirmTitle')),
+          h('p', { className: 'rb-caption' }, t('pilot.skills.confirmHint')),
+          source === null ? null : h('p', { className: 'rb-settings-skills-source rb-mono' }, source),
+          h('p', { className: 'rb-caption' }, t('pilot.skills.missing', { names: missing.join(', ') })),
+          h('fieldset', { disabled }, ['user', 'project'].map(scope => h('label', { key: scope, className: 'rb-row' },
+            h('input', { type: 'radio', name: 'scope', value: scope, defaultChecked: scope === 'user', autoFocus: scope === 'user' }),
+            t(`pilot.skills.${scope}`)))),
+          h(ErrorLine, { error, t }),
+          h('div', { className: 'rb-row rb-settings-skills-actions' },
+            h('button', { type: 'button', className: 'rb-btn', onClick: cancel,
+              'data-pilot-skills-install-cancel': '' }, t('pilot.skills.cancel')),
+            h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: disabled || !missing.length,
+              'data-pilot-skills-install-confirm': '' },
+            t(missing.length === 1 ? 'pilot.skills.confirmOne' : 'pilot.skills.confirmMany', { count: missing.length }))))))
     }
     /* ── Master agent pane (spec 2026-12-01-master-agent §5, docs/features/master.md) ── */
 
@@ -6964,20 +7625,25 @@ textarea.rb-input{min-height:54px;resize:vertical}
         return () => panelListeners.delete(listener)
       }
       const getPanelRequest = () => panelRequest
-      const openFullBoard = (projectId) => {
+      let pilotRequestSerial = 0
+      const openFullBoard = (projectId, pilotId) => {
         ctx.layout.selectPanel(PANEL_ID)
         rememberProject(projectId)
-        panelRequest = { projectId, serial: panelRequest.serial + 1 }
+        panelRequest = {
+          projectId,
+          requestedPilot: pilotId === undefined ? null : { id: pilotId === '' ? null : pilotId, nonce: ++pilotRequestSerial },
+          serial: panelRequest.serial + 1,
+        }
         for (const notify of panelListeners) notify()
       }
       const recordManualProject = (projectId) => {
         if (panelRequest.projectId === null) return
-        panelRequest = { ...panelRequest, projectId }
+        panelRequest = { ...panelRequest, projectId, requestedPilot: null }
         for (const notify of panelListeners) notify()
       }
       function MainBoard({ chat }) {
-        const { projectId, serial } = useSyncExternalStore(subscribePanel, getPanelRequest, getPanelRequest)
-        return h(KanbanPanel, { key: serial, requestedProject: projectId, onManualProject: recordManualProject, openSession, chat, t })
+        const { projectId, requestedPilot, serial } = useSyncExternalStore(subscribePanel, getPanelRequest, getPanelRequest)
+        return h(KanbanPanel, { key: serial, requestedProject: projectId, requestedPilot, onManualProject: recordManualProject, openSession, chat, t })
       }
 
       // Embedded task chat. `sessions` is NOT in `face.inject`: this Cordis has
@@ -7026,7 +7692,6 @@ textarea.rb-input{min-height:54px;resize:vertical}
       const title = typeof state.view?.title === 'string' && state.view.title !== '' ? state.view.title : t('tab.title')
       return h('span', { title }, '▦ ', title)
     }
-
     /* ── one-pass render (the unit test drives it; also usable from a console) ── */
 
     /**
@@ -7159,9 +7824,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
         /** M10.5 Master pane: requests, the pane, a proposal card, the built-in master model row. */
         masterRequests, MASTER_CHAT, masterPane: MasterPane, proposalCard: ProposalCard, masterModelRow: MasterModelRow,
         /** M14.5 milestone pilot: requests, the board section, gates, strip and helpers. */
-        pilotRequests, pilotSection: PilotBoardSection, pilotStrip: PilotStrip, pilotGate: PilotGate,
+        pilotRequests, pilotStrip: PilotStrip, pilotGate: PilotGate,
         pilotPlanGate: PilotPlanGate, pilotReviewGate: PilotReviewGate, pilotQuestionGate: PilotQuestionGate,
-        pilotSkillsPanel: PilotSkillsPanel, pilotStartDialog: PilotStartDialog, pilotBranchName, pilotableMilestone, pilotRevisionDiff,
+        pilotToolbar: PilotToolbar, pilotAttention: PilotAttention, pilotRunActions: PilotRunActions,
+        pilotAgentsLine: PilotAgentsLine, pilotAttentionWhy, pilotSection: PilotBoardSection,
+        pilotSkillsPanel: PilotSkillsPanel, pilotSkillsSettings: PilotSkillsSettings, pilotStartDialog: PilotStartDialog, pilotBranchName, pilotableMilestone, pilotRevisionDiff,
         chatBoundary: ChatBoundary,
         glyphs: GLYPHS,
         taskConversation: TaskConversation,

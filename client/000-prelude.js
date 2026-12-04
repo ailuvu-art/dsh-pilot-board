@@ -34,7 +34,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React
+    const { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } = React
     let createPortal
     try {
       createPortal = require('react-dom').createPortal
@@ -43,4 +43,3 @@ window.__ModuleLoader__.load({
     }
 
     const BASE = '/api/roadmap-board'
-

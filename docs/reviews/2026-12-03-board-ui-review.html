@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Roadmap board — UI review (2026-12-03)</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --layer: #f7f7f8; --card: #ffffff; --line: #e4e4e7;
+    --text: #18181b; --muted: #52525b; --faint: #71717a;
+    --brand: #2563eb; --brand-soft: #dbeafe;
+    --warn: #b45309; --warn-soft: #fef3c7;
+    --danger: #b91c1c; --danger-soft: #fee2e2;
+    --ok: #15803d; --ok-soft: #dcfce7;
+    --radius: 8px;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --layer: #171a21; --card: #1b1f27; --line: #2a3040;
+      --text: #f4f4f5; --muted: #b4b8c2; --faint: #8b90a0;
+      --brand: #7aa2ff; --brand-soft: #1e2a45;
+      --warn: #fbbf24; --warn-soft: #3a2c12;
+      --danger: #f87171; --danger-soft: #3d1d1d;
+      --ok: #4ade80; --ok-soft: #15301f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 var(--sans); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 32px 24px 80px; }
+  header.top { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 16px; }
+  h1 { font-size: 23px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .btn { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--layer); color: var(--text); cursor: pointer; }
+  .btn:hover { border-color: var(--brand); }
+  h2 { font-size: 17px; margin: 36px 0 12px; }
+  h3 { font-size: 14px; margin: 22px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  p.lead { color: var(--muted); margin: 8px 0 0; max-width: 72ch; }
+
+  /* ── mockup ─────────────────────────────────────────────── */
+  .stage { position: relative; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--layer); }
+  .chrome { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--card); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--faint); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+  .board { padding: 12px; display: grid; gap: 10px; }
+  .bhead { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+  .select { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 8px; font-size: 13px; }
+  .grow { flex: 1; }
+  .toolbar { display: flex; gap: 6px; align-items: center; }
+  .tool { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--muted); }
+  .tool.on { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+  .tool.dead { opacity: .45; }
+  .glyph { width: 15px; height: 15px; }
+  .cols { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 4px; }
+  .col { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; min-height: 150px; }
+  .col h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+  .tcard { border: 1px solid var(--line); border-left: 3px solid var(--brand); border-radius: 6px; padding: 7px 8px; background: var(--layer); font-size: 12px; margin-bottom: 6px; }
+  .tcard .id { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+  .tcard .flags { margin-top: 4px; color: var(--warn); font-size: 11px; }
+
+  /* pilot panel, as shipped */
+  .pilot-panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); padding: 10px; display: grid; gap: 8px; }
+  .pilot-actions { display: flex; gap: 8px; align-items: center; }
+  .pill-primary { border: 1px solid var(--brand); background: var(--brand); color: #fff; border-radius: 6px; padding: 6px 12px; font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
+  .link { color: var(--muted); text-decoration: underline; font-size: 12px; }
+  .strip { border: 1px solid var(--line); border-left: 3px solid var(--brand); border-radius: 6px; padding: 8px 10px; display: grid; gap: 6px; }
+  .strip .row1 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+  .tag { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+  .chip { border: 1px solid var(--brand); color: var(--brand); border-radius: 999px; padding: 1px 8px; font-size: 11px; }
+  .mono { font-family: var(--mono); font-size: 11px; color: var(--faint); word-break: break-all; }
+  .cap { font-size: 11px; color: var(--faint); }
+  .gate { border: 1px solid var(--warn); border-radius: 6px; padding: 10px; display: grid; gap: 8px; }
+  .pre { background: var(--layer); border: 1px solid var(--line); border-radius: 4px; padding: 8px; font: 11px/1.5 var(--mono); max-height: 92px; overflow: auto; white-space: pre-wrap; }
+  .confirm { border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 6px; padding: 8px; font-size: 12px; }
+
+  /* annotation pins */
+  .pin { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: var(--danger); color: #fff; font: 600 12px/22px var(--sans); text-align: center; transform: translate(-50%, -50%); box-shadow: 0 0 0 3px var(--bg); z-index: 5; }
+  .pin.warn { background: var(--warn); color: #1a1200; }
+  .pin.low { background: var(--muted); }
+  .stage.clean .pin { display: none; }
+  .stagewrap { position: relative; }
+  .stagewrap .pin { position: absolute; }
+
+  /* findings */
+  .finding { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin: 10px 0; background: var(--card); }
+  .finding h4 { margin: 0 0 6px; font-size: 14px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .sev { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; border-radius: 4px; padding: 2px 6px; border: 1px solid; }
+  .sev.crit { color: var(--danger); border-color: var(--danger); background: var(--danger-soft); }
+  .sev.high { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
+  .sev.med { color: var(--brand); border-color: var(--brand); background: var(--brand-soft); }
+  .sev.low { color: var(--muted); border-color: var(--line); }
+  .finding dl { margin: 0; display: grid; grid-template-columns: 84px 1fr; gap: 4px 12px; font-size: 13px; }
+  .finding dt { color: var(--faint); }
+  .finding dd { margin: 0; }
+  code { font: 12px/1.5 var(--mono); background: var(--layer); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--faint); font-weight: 500; font-size: 12px; }
+  .ok { color: var(--ok); font-weight: 600; }
+  .bad { color: var(--danger); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <div>
+    <h1>Roadmap board — UI review</h1>
+    <div class="meta">2026-12-03 · reviewed at commit <code>afd5692</code> (M14 milestone pilot merged) · scope: board toolbar, pilot panel, gate cards, task cards</div>
+  </div>
+  <button class="btn" id="toggle">Hide annotations</button>
+</header>
+
+<p class="lead">Rendered from the shipped markup and stylesheet (<code>client/635-kanban-board.js</code>,
+<code>client/655-pilot.js</code>, <code>client/500-styles.js</code>). Numbers match the findings below.
+Guidance cross-checked with <code>ui-ux-pro-max</code> (UX, accessibility, product-pattern queries).</p>
+
+<h2>1 · Annotated mockup</h2>
+
+<div class="stagewrap">
+<div class="stage" id="stage">
+  <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span style="margin-left:8px">127.0.0.1:3080</span></div>
+  <div class="board">
+
+    <div class="bhead">
+      <span class="select">dsh-roadmap-board ▾</span>
+      <span class="cap">5 milestones · 21 tasks</span>
+      <span class="grow"></span>
+      <div class="toolbar">
+        <span class="tool" title="Search tasks">
+          <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        </span>
+        <span class="tool" title="Filters">
+          <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/></svg>
+        </span>
+        <span class="tool" title="Reload">
+          <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.5 9A8.5 8.5 0 0 0 5.6 6.1L3 8.5"/><path d="M3 3.5v5h5"/><path d="M3.5 15a8.5 8.5 0 0 0 14.9 2.9L21 15.5"/><path d="M21 20.5v-5h-5"/></svg>
+        </span>
+        <span class="tool" title="Roadmap settings">
+          <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.8 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 7.3 19l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.4 13H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.5 6.3l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 10 3.4V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1.3z"/></svg>
+        </span>
+        <span class="tool" title="Subagent configuration">
+          <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/></svg>
+        </span>
+        <span class="tool" title="Add a milestone or task">
+          <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+        </span>
+        <span class="tool on" title="Pilot a milestone">
+          <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+        </span>
+        <span class="tool" title="Master agent">
+          <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg>
+        </span>
+      </div>
+    </div>
+
+    <!-- pilot panel as shipped -->
+    <div class="pilot-panel">
+      <div class="pilot-actions">
+        <span class="pill-primary">
+          <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4l13 8-13 8z"/></svg>
+          Pilot
+        </span>
+        <span class="link">Superpowers skills</span>
+      </div>
+
+      <div class="strip">
+        <div class="row1">
+          <span class="tag">M14</span>
+          <strong style="font-size:13px">Milestone pilot</strong>
+          <span class="chip">Implementing</span>
+          <span class="cap">Tasks 2/5</span>
+          <span class="cap">Round 17/200</span>
+        </div>
+        <div class="mono">Branch: pilot/m14-milestone-pilot · /Users/namnh/…/.agents/worktrees/m14-milestone-pilot</div>
+        <div class="row1">
+          <span class="tool" title="Pilot chat" style="width:auto;padding:0 8px;font-size:11px">Chat</span>
+          <span class="tool" style="width:auto;padding:0 8px;font-size:11px">Pause</span>
+          <span class="tool" style="width:auto;padding:0 8px;font-size:11px">Resume</span>
+          <span class="tool" style="width:auto;padding:0 8px;font-size:11px">Abort</span>
+        </div>
+      </div>
+
+      <div class="gate">
+        <div style="font-size:13px;font-weight:600">Review the spec and plan</div>
+        <div class="row1"><span class="tag">Revision 2</span><span class="link">Show what changed</span></div>
+        <div class="cap">Spec</div>
+        <div class="pre">Ship the milestone pilot: one goal-driven session per milestone, gates enforced by the server…</div>
+        <div class="cap">Plan</div>
+        <div class="pre">1. Core merge pipeline… 2. Pilot state machine… 3. Goal port… 4. Superpowers… 5. Board UI…</div>
+        <div class="row1">
+          <span class="pill-primary">Approve</span>
+          <span class="tool" style="width:auto;padding:0 8px;font-size:11px">Request changes</span>
+        </div>
+      </div>
+
+      <div class="confirm">
+        <strong>Approve and merge</strong><br />
+        Rebase and merge pilot/m14-milestone-pilot into main, remove worktree …, and mark 5 tasks done.
+      </div>
+    </div>
+
+    <!-- board -->
+    <div class="cols">
+      <div class="col"><h4><span>Locked</span><span>2</span></h4>
+        <div class="tcard"><div class="id">M14.4</div>Superpowers detection and setup<div class="flags">△ waiting on M14.2</div></div>
+      </div>
+      <div class="col"><h4><span>Ready</span><span>2</span></h4>
+        <div class="tcard"><div class="id">M14.5</div>Board UI and docs</div>
+      </div>
+      <div class="col"><h4><span>Running</span><span>2</span></h4>
+        <div class="tcard"><div class="id">M14.2</div>Pilot state machine and tools</div>
+        <div class="tcard"><div class="id">M14.3</div>Goal port, routes, merge</div>
+      </div>
+      <div class="col"><h4><span>Review</span><span>0</span></h4></div>
+      <div class="col"><h4><span>Done</span><span>1</span></h4>
+        <div class="tcard" style="border-left-color: var(--ok)"><div class="id">M14.1</div>Core merge pipeline</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+  <span class="pin" style="left:66.2%;top:74px" title="Pilot is an unlabeled icon among 8">1</span>
+  <span class="pin warn" style="left:75.5%;top:74px" title="Two circular-arrow icons side by side">5</span>
+  <span class="pin low" style="left:53%;top:74px" title="No attention badge">3</span>
+  <span class="pin" style="left:14%;top:126px" title="Two levels of 'Pilot'">2</span>
+  <span class="pin warn" style="left:88%;top:126px" title="Skills = project config inside per-pilot panel">12</span>
+  <span class="pin warn" style="left:50%;top:196px" title="Branch path overflows">6</span>
+  <span class="pin warn" style="left:30%;top:252px" title="Pause and Resume shown together">14</span>
+  <span class="pin low" style="left:78%;top:252px" title="Single busy flag">13</span>
+  <span class="pin low" style="left:63%;top:252px" title="Round counter copy">15</span>
+  <span class="pin" style="left:52%;top:330px" title="Full spec+plan printed inline">8</span>
+  <span class="pin warn" style="left:52%;top:392px" title="Naive diff, plan only">9</span>
+  <span class="pin low" style="left:20%;top:392px" title="No Escape / focus handling">10</span>
+  <span class="pin low" style="left:52%;top:470px" title="Panel pushes the board down">17</span>
+</div>
+
+<h2>2 · Findings</h2>
+
+<div class="finding"><h4><span class="sev crit">critical</span> 1 — The pilot entry is invisible</h4>
+<dl>
+<dt>What</dt><dd>“Pilot a milestone” is an icon-only button (circular arrow) in a toolbar of eight unlabeled icons. Your own first reaction was “I see no pilot button”.</dd>
+<dt>Why</dt><dd>Discoverability, not compliance: the accessible name exists (<code>aria-label</code>), so screen readers are fine, but sighted first-time users must hover eight icons. <em>ui-ux-pro-max</em> flags icon-only actions without a visible label as a discoverability risk.</dd>
+<dt>Fix</dt><dd>Make the pilot an explicit labelled control: a primary split button <code>Pilot ▾</code> at the left of the toolbar, or move it into a “New ▾” menu with <em>Pilot a milestone</em> and <em>Add milestone/task</em>. Keep the icon, add the word.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev high">high</span> 2 — The word “Pilot” appears twice in a row</h4>
+<dl>
+<dt>What</dt><dd>Toolbar button “Pilot a milestone” opens a panel whose primary button is again “Pilot”.</dd>
+<dt>Why</dt><dd>Two intent levels share one verb; the user cannot tell which one starts work.</dd>
+<dt>Fix</dt><dd>Rename the inner action <em>Start pilot…</em> (it opens the milestone picker), and keep the panel heading “Milestone pilot”.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev high">high</span> 3 — A pilot waiting for a human is invisible on the board</h4>
+<dl>
+<dt>What</dt><dd>Questions, plan approvals and final reviews only exist inside the pilot panel. The toolbar button carries no badge, and the board's “Needs your attention” row lists only blocked tasks.</dd>
+<dt>Why</dt><dd>The whole feature's promise is “act only at the gates”; if a gate is not visible, the pilot silently waits. The existing filter button already demonstrates the badge pattern.</dd>
+<dt>Fix</dt><dd>Add an attention count to the pilot trigger (<code>badge = pilots.filter(p =&gt; GATES.has(p.phase)).length</code>) and render gate rows in the attention strip with a jump into the panel.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev high">high</span> 5 — Two near-identical circular-arrow icons</h4>
+<dl>
+<dt>What</dt><dd><em>Reload</em> uses two chasing arrows; <em>Pilot</em> uses one circular arrow. They sit three slots apart.</dd>
+<dt>Why</dt><dd>At 16 px the glyphs read the same; mis-clicks reload the board or open the pilot by accident.</dd>
+<dt>Fix</dt><dd>Give the pilot a distinct metaphor (flag, rocket, or a play-in-circle) — or, with finding 1, a text label, which removes the ambiguity entirely.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev high">high</span> 6 — The branch and worktree overflow the strip</h4>
+<dl>
+<dt>What</dt><dd><code>.rb-pilot-branch</code> prints the full branch <em>and</em> an absolute worktree path at 12 px with <code>word-break: break-all</code>.</dd>
+<dt>Why</dt><dd>On a laptop width the line wraps to 3–4 ragged lines, dominates the card, and the <code>break-all</code> splits words mid-token. Absolute developer paths are noise for the reader.</dd>
+<dt>Fix</dt><dd>Show <code>pilot/m14-…</code> truncated with <code>text-overflow: ellipsis</code> and a <code>title</code>; move the worktree path into a details popover. Use <code>--dsw-alias-text-secondary</code> at 13 px, not 12.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev high">high</span> 8 — Gate cards print the entire spec and plan inline</h4>
+<dl>
+<dt>What</dt><dd><code>PilotPlanGate</code> renders two <code>&lt;pre&gt;</code> blocks of up to 220 px each, always expanded, above the Kanban.</dd>
+<dt>Why</dt><dd>A plan is often hundreds of lines; the board is replaced by a wall of monospace text exactly when the user needs the board for context. It also breaks the pattern the task card already uses (collapsed description).</dd>
+<dt>Fix</dt><dd>Collapse both behind <em>Show spec</em> / <em>Show plan</em> disclosures, keep the diff expanded, and open full text in the existing drawer instead of growing the board.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev med">medium</span> 9 — The “diff” is not a diff, and covers only the plan</h4>
+<dl>
+<dt>What</dt><dd><code>pilotRevisionDiff</code> compares line <em>sets</em> of the plan only; reordering shows as delete+add, and spec edits never appear.</dd>
+<dt>Why</dt><dd>The reviewer is told “Show what changed” and gets an approximation; approvals are consent to a revision, so a misleading diff is the wrong place to be approximate.</dd>
+<dt>Fix</dt><dd>Use a real LCS line diff, diff both spec and plan, and label blocks <code>+</code>/<code>−</code> with the diff colours plus a leading sign (never colour alone).</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev med">medium</span> 10 — Dialog and confirmation ignore Escape and focus</h4>
+<dl>
+<dt>What</dt><dd>The start dialog is a plain <code>&lt;section role="dialog"&gt;</code>: no focus move on open, no focus return on close, no Escape. The merge confirmation has the same gap.</dd>
+<dt>Why</dt><dd>Every other overlay in this board (agents, drawer, inbox, master) implements Escape, focus return and <code>aria-modal</code>; the pilot breaks the pattern.</dd>
+<dt>Fix</dt><dd>Reuse the existing modal/dialog helper: focus the first control on open, restore the trigger on close, handle <code>Escape</code> with <code>stopPropagation</code> so board shortcuts do not fire.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev med">medium</span> 12 — Project-level skills live inside a per-pilot panel</h4>
+<dl>
+<dt>What</dt><dd>“Superpowers skills” (a project setting with global side effects) is a link inside the pilot panel, next to per-pilot controls. Installing at user level writes to <code>~/.agents/skills</code> from a click with no confirmation of source or tag.</dd>
+<dt>Why</dt><dd>Scope confusion (per-run vs per-project vs per-machine), and an irreversible-looking action with no confirm step — while the docs promise “nothing is downloaded before the human confirms”.</dd>
+<dt>Fix</dt><dd>Move it to Roadmap settings → “Superpowers”, show source and pinned tag in the confirm, and keep a one-line status (“installed · 8/8”) in the pilot panel.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev med">medium</span> 13 — One busy flag disables every pilot action</h4>
+<dl>
+<dt>What</dt><dd><code>busy</code> is a single boolean per panel; pausing disables Resume and Abort too, and nothing shows a spinner.</dd>
+<dt>Why</dt><dd>The user cannot tell which action is in flight, and a slow request freezes controls that are unrelated.</dd>
+<dt>Fix</dt><dd>Track <code>busyAction</code> (<code>{ id, action }</code>) and disable only that control; show the in-flight label (“Pausing…”).</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev med">medium</span> 14 — Pause and Resume are offered together</h4>
+<dl>
+<dt>What</dt><dd>Both buttons render in every non-terminal step, including human-wait steps where the goal is already paused.</dd>
+<dt>Why</dt><dd>Clicking the wrong one is answered by the server with <code>pilot-wrong-phase</code> — a self-inflicted error path.</dd>
+<dt>Fix</dt><dd>Render the action that matches the step: Pause only in agent steps, Resume only when paused or disarmed; hide both in <code>awaiting_*</code>.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev med">medium</span> 17 — The pilot panel pushes the board down</h4>
+<dl>
+<dt>What</dt><dd>The panel is an in-flow section between the header and the columns; every gate card adds height above the Kanban.</dd>
+<dt>Why</dt><dd>At 900 px width the columns start below the fold; the board stops being a board while a pilot runs.</dd>
+<dt>Fix</dt><dd>Make the pilot panel a right-side drawer/sheet (as the task drawer already is), or a collapsible bar with a summary line that expands on demand.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev low">low</span> 4 — The trigger appears twice</h4>
+<dl>
+<dt>What</dt><dd>With the main panel and the sidebar both mounted, two independent pilot toggles exist (<code>data-pilot-tool</code> count = 2 in your console).</dd>
+<dt>Fix</dt><dd>Share one open/closed state per project, or hide the trigger in the compact board and link to the main panel.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev low">low</span> 7 — A dead toolbar before a project is picked</h4>
+<dl>
+<dt>What</dt><dd>Every tool is disabled while <code>projectId === null</code>; on first load the toolbar looks broken.</dd>
+<dt>Fix</dt><dd>Show a skeleton or the “Choose a project” hint in place of the tools.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev low">low</span> 15 — “Round 17/200”</h4>
+<dl>
+<dt>What</dt><dd>Singular noun for a count, and <code>—</code> when the cap is unknown.</dd>
+<dt>Fix</dt><dd>“17 of 200 rounds”; omit the counter when there is no cap.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev low">low</span> 16 — Secondary text at 12 px</h4>
+<dl>
+<dt>What</dt><dd>Branch, captions and the round counter use <code>--dsw-alias-text-secondary</code> at 11–12 px.</dd>
+<dt>Fix</dt><dd>13 px minimum and a stronger token; verify 4.5:1 in both themes.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev low">low</span> 18 — Four names for one feature</h4>
+<dl>
+<dt>What</dt><dd>“Pilot a milestone”, “Milestone pilot”, “Pilot”, “Pilot chat”.</dd>
+<dt>Fix</dt><dd>Pick one noun (“Pilot”) and one verb (“Start pilot”); keep ids in the strip title only.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev low">low</span> 19 — Empty picker explains nothing</h4>
+<dl>
+<dt>What</dt><dd>When no milestone is pilotable the dialog says “No milestone can be piloted right now.”</dd>
+<dt>Fix</dt><dd>List each milestone with its reason (“all tasks done”, “M14.2 locked”, “already piloted”) — the server already computes these refusals.</dd>
+</dl></div>
+
+<div class="finding"><h4><span class="sev high">high</span> 20 — The redesign dropped Subagent configuration, and this project has no agents</h4>
+<dl>
+<dt>What</dt><dd>My first “after” mockup removed the <em>Subagent configuration</em> toolbar entry while consolidating tools. Separately, this checkout has neither <code>.agent/agents/</code> nor any stored agent rows (<code>~/.dsh/storages</code> has no agents domain), so the roster the pilot passes in its kickoff is empty.</dd>
+<dt>Why</dt><dd>Project agents (M7.1/M7.2) are how the main agent delegates inside a task or a pilot, and their model mapping is the only way to run a delegation on a chosen model. Dropping the entry hides a whole feature; an empty roster with no empty state leaves the user wondering why nothing is delegated.</dd>
+<dt>Fix</dt><dd>Agents belong in settings, not the toolbar: a <em>Project agents</em> row (“none configured · Manage”) in Roadmap settings keeps the toolbar to one labelled action plus icon-only tools. State the roster in the pilot drawer, and give the agents panel a real empty state — <em>New agent</em> and <em>Import from .agent/agents</em>. With agents defined the drawer line reads “3 ready”.</dd>
+</dl></div>
+
+<h2>3 · Runtime verification (sandbox, merged <code>main</code>)</h2>
+<p class="lead">A throwaway Git repository with a two-task milestone, driven through the real service, the real HTTP router and a fake DSH goal/session/spawner. Script: <code>/tmp/m14-sdd/qa-e2e.mjs</code>.</p>
+
+<table>
+  <tr><th>Step</th><th>Result</th></tr>
+  <tr><td>Skills detection, enable, stale <code>baseConfigVersion</code></td><td><span class="ok">pass</span> — 409 <code>config-version-conflict</code></td></tr>
+  <tr><td><code>POST /pilot/start</code> → worktree, branch, session, goal</td><td><span class="ok">pass</span> — <code>pilot/m1-ship-it</code>, goal active</td></tr>
+  <tr><td>Claim outside the pilot</td><td><span class="ok">pass</span> — 409 <code>milestone-piloted</code></td></tr>
+  <tr><td>Spec → plan → human approval, goal pause/resume</td><td><span class="ok">pass</span> — paused at the gate, resumed on approval</td></tr>
+  <tr><td>Blind QA isolation</td><td><span class="ok">pass</span> — prompt carries criteria only, spec absent</td></tr>
+  <tr><td>Stale merge consent</td><td><span class="ok">pass</span> — 409 <code>integration-confirmation-required</code></td></tr>
+  <tr><td>Merge, cleanup, tasks done, goal complete</td><td><span class="ok">pass</span> — 2/2 done, branch and worktree removed</td></tr>
+</table>
+
+<h3>Console errors you pasted</h3>
+<table>
+  <tr><th>Message</th><th>Origin</th><th>Verdict</th></tr>
+  <tr><td><code>[client-store] subscriber failed: cannot get required service "sessions" in inactive context</code> × hundreds</td><td>DSH client store, triggered by <code>dsh-favicon-status: failed: TypeError: Cannot read properties of undefined (reading 'subscribe')</code> in the same log</td><td class="bad">third-party plugin, not the board</td></tr>
+  <tr><td><code>404 /api/changes.summary?…</code>, <code>404 /api/present.open?…</code></td><td>DSH <code>ui-deliverables</code>; the routes exist in source but the browser is running assets built 2026-12-02 10:11, older than the host started 2026-12-03 09:45</td><td class="bad">stale web build, not the board</td></tr>
+  <tr><td><code>MaxListenersExceededWarning</code>, <code>ObjectMultiplex orphaned data</code></td><td>Browser wallet extension injection (<code>contentscript.js</code>)</td><td class="bad">not this app</td></tr>
+</table>
+<p class="lead">Our plugin logs only under the prefix <code>[roadmap-board]</code> (five <code>console.warn/error</code> call sites); none of them appear in your console. The board contributes no console noise.</p>
+
+<h3>How to clear the remaining noise</h3>
+<ol>
+  <li><strong>Rebuild the web assets</strong> so the client matches the host, then hard-reload:
+    <code>pnpm --filter @deepseek-ai/dsh-web-app build</code></li>
+  <li><strong>Disable the broken favicon plugin</strong> in the web profile (<code>~/.dsh/profiles/web/package.json</code> → remove <code>dsh-favicon-status</code> from <code>dsh.profile.bundles</code> and its dependency), then restart <code>dsh web</code>. It fails to activate on every boot and is what floods the console.</li>
+</ol>
+<p class="lead">Both are outside this repository (the second changes your DSH profile), so I have not run them — say the word and I will.</p>
+
+<h2>4 · Suggested order of work</h2>
+<table>
+  <tr><th>#</th><th>Change</th><th>Why first</th></tr>
+  <tr><td>1</td><td>Labelled pilot trigger + attention badge + single open state</td><td>Without it the feature is unfindable and gates go unnoticed (findings 1, 3, 4)</td></tr>
+  <tr><td>2</td><td>Pilot panel as a right drawer; collapse spec/plan; truncate branch</td><td>Restores the board while a pilot runs (6, 8, 17)</td></tr>
+  <tr><td>3</td><td>Step-appropriate actions, per-action busy, real diff</td><td>Removes self-inflicted 409s and misleading consent (9, 13, 14)</td></tr>
+  <tr><td>4</td><td>Dialog semantics (Escape, focus), skills moved to settings with a confirm</td><td>Consistency and trust (10, 12)</td></tr>
+  <tr><td>5</td><td>Copy and type pass (18, 15, 16, 19, 7)</td><td>Cheap, visible polish</td></tr>
+</table>
+
+</div>
+<script>
+  const stage = document.getElementById('stage')
+  const pins = document.querySelectorAll('.stagewrap > .pin')
+  const btn = document.getElementById('toggle')
+  let shown = true
+  btn.addEventListener('click', () => {
+    shown = !shown
+    stage.classList.toggle('clean', !shown)
+    for (const pin of pins) pin.style.display = shown ? '' : 'none'
+    btn.textContent = shown ? 'Hide annotations' : 'Show annotations'
+  })
+</script>
+</body>
+</html>

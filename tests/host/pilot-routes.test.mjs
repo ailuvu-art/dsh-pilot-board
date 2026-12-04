@@ -79,7 +79,7 @@ test('answer and plan approval update the stored pilot; resume restores or rearm
   const aborted = await post('abort')
   assert.deepEqual([aborted.phase, aborted.branch, aborted.worktree], ['aborted', branch, cwd])
   assert.deepEqual(calls.at(-1), ['clear', sessionId, 'goal'])
-  assert.deepEqual(await request(`projects/${projectId}`, undefined, 'GET'), [200, { active: [], pilots: [aborted] }])
+  assert.deepEqual(await request(`projects/${projectId}`, undefined, 'GET'), [200, { active: [], pilots: [aborted], roster: null }])
   assert.deepEqual(await request(`projects/${projectId}/milestones/M1`, undefined, 'GET'), [200, { pilot: aborted }])
 })
 

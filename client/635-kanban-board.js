@@ -2,7 +2,7 @@
 
 
     function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t,
-      compact = false, onOpenFull, sessionStore, sessionId, focusOnMount = false, chat }) {
+      compact = false, onOpenFull, requestedPilot = null, sessionStore, sessionId, focusOnMount = false, chat }) {
       const state = useBoard(store)
       const projectId = state.projectId
       const view = state.view
@@ -13,9 +13,34 @@
       const [now, setNow] = useState(() => Date.now())
       const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
       const [startingId, setStartingId] = useState(null)
-      // The pilot panel reads its own state, so it mounts only once opened,
-      // like the Master pane; a plain board render stays request-free.
-      const [pilotOpen, setPilotOpen] = useState(false)
+      const pilotData = usePilots(viewProject)
+      const [pilotPanel, setPilotPanel] = useState(() => requestedPilot === null ? null : { projectId, selectedPilotId: requestedPilot.id ?? null, openStart: false })
+      const handledPilotRequest = useRef(null)
+      const pilotOpen = pilotPanel !== null && pilotPanel.projectId === projectId
+      const waitingPilots = pilotData.pilots.filter(pilotNeedsAttention)
+      const pilotAttention = waitingPilots.length
+      const pilotButtonRef = useRef(null)
+      const showPilot = (selectedPilotId = null, openStart = false) => {
+        // One side pane at a time: the task drawer, inbox and chat are absolute
+        // panes and would otherwise sit over the pilot drawer.
+        setSelectedId(null)
+        setFeedback(null)
+        setMilestoneInbox(null)
+        if (chatReturn.current !== null) {
+          chatReturn.current.focus = false
+          setChatId(null)
+        }
+        setPilotPanel({ projectId, selectedPilotId, openStart })
+      }
+      const closePilot = () => { setPilotPanel(null); pilotButtonRef.current?.focus?.() }
+      // The full board resolves its project a beat after mounting; honour the
+      // attention jump once the project is known, and once per request.
+      useEffect(() => {
+        if (requestedPilot === null || projectId === null) return
+        if (handledPilotRequest.current === requestedPilot.nonce) return
+        handledPilotRequest.current = requestedPilot.nonce
+        setPilotPanel({ projectId, selectedPilotId: requestedPilot.id ?? null, openStart: false })
+      }, [requestedPilot, projectId])
       const [query, setQuery] = useState('')
       const [hidden, setHidden] = useState([])
       const [doneOpen, setDoneOpen] = useState(false)
@@ -96,7 +121,7 @@
         setAgentsProjectId(null)
         agentsDirty.current = false
         setAgentsBlocked(false)
-        agentsButtonRef.current?.focus?.()
+        settingsButtonRef.current?.focus?.()
       }, [projectId, agentsOpen, agentsProjectId])
       /** Close unless an agent form is open; then say why and keep it. */
       const closeAgents = () => {
@@ -323,7 +348,7 @@
           setAgentsProjectId(null)
           agentsDirty.current = false
           setAgentsBlocked(false)
-          agentsButtonRef.current?.focus?.()
+          settingsButtonRef.current?.focus?.()
         },
       },
       h('div', { className: 'rb-kb-drawerhead' },
@@ -382,7 +407,11 @@
       }
       const onSettingsBlur = popoverBlurHandler(settingsPopRef, settingsButtonRef, () => setSettingsProjectId(null))
       const feedbackCounts = projectId === null ? undefined : FEEDBACK_COUNTS.get(projectId)
+      const pilotTrigger = projectId === null ? null : PilotToolbar({
+        compact, pilotOpen, pilotStartOpen: pilotPanel?.openStart === true, pilotAttention, pilotButtonRef, showPilot, closePilot, onOpenFull, projectId, t,
+      })
       const tools = h('div', { className: 'rb-kb-tools' },
+         compact ? null : h(RoadmapCreateTools, { store, projectId, view, t, fallbackRequest: onboarding.editorRequest }),
         view === null ? null : h('button', {
           type: 'button', ref: searchButtonRef, className: `rb-btn rb-kb-tool${searchVisible ? ' rb-kb-tool-active' : ''}`,
           'aria-label': t('kanban.search'), title: t('kanban.search'), 'aria-expanded': searchVisible,
@@ -425,20 +454,15 @@
         !settingsOpen ? null : kanbanSettingsPopover({
           id: toolIds.settings, popoverRef: settingsPopRef, view, busy,
           onClose: () => closeSettings(true),
-          onSave: patch => perform(() => saveSettings(store, projectId, patch)),
+           onSave: patch => perform(() => saveSettings(store, projectId, patch)),
+           onAgents: () => setAgentsProjectId(projectId),
+           skillsContent: h(PilotSkillsSettings, {
+             projectId, skills: pilotData.skills, refresh: pilotData.refresh, store, busy,
+             configVersion: view?.project?.configVersion ?? 1, loadError: pilotData.skillsError, onRetry: pilotData.refresh,
+             roundCap: view?.project?.pilotConfig?.maxGoalRounds ?? null, t,
+           }),
           onKeyDown: onSettingsKey, onBlur: onSettingsBlur, t,
         }),
-        compact ? null : h('button', {
-          type: 'button', ref: agentsButtonRef, className: 'rb-btn rb-kb-tool', disabled: projectId === null,
-          'aria-label': t('kanban.subagents'), title: t('kanban.subagents'), 'aria-haspopup': 'dialog',
-          onClick: () => setAgentsProjectId(projectId),
-        }, h(Glyph, { name: 'agents', size: 16 })),
-        compact ? null : h(RoadmapCreateTools, { store, projectId, view, t, fallbackRequest: onboarding.editorRequest }),
-        h('button', {
-          type: 'button', className: `rb-btn rb-kb-tool${pilotOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
-          'aria-label': t('pilot.open'), title: t('pilot.open'), 'aria-pressed': pilotOpen, 'data-pilot-tool': '',
-          onClick: () => setPilotOpen(value => !value),
-        }, h(Glyph, { name: 'run', size: 16 })),
         h('button', { type: 'button', className: `rb-btn rb-kb-tool${masterOpen ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null,
           'aria-label': t('master.open'), title: t('master.open'), 'aria-pressed': masterOpen, onClick: () => openChat(MASTER_CHAT) }, h(Glyph, { name: 'chat', size: 16 })),
         compact ? h('button', {
@@ -450,7 +474,7 @@
           },
         }, h(Glyph, { name: 'expand', size: 16 })) : null)
       const header = h('header', { className: 'rb-kb-head' },
-        h(KanbanHeader, { state, projects, model, onSelectProject, t }, tools),
+        h(KanbanHeader, { state, projects, model, onSelectProject, t, lead: pilotTrigger }, tools),
         view === null || (!searchVisible && !filtered) ? null : h('div', { className: 'rb-kb-filters' },
           !searchVisible ? null : h('label', { className: 'rb-kb-search', id: toolIds.search },
             h(Glyph, { name: 'search', size: 14 }),
@@ -474,6 +498,8 @@
           !filtered ? null : h('span', { className: 'rb-row' },
             h('span', { className: 'rb-caption', role: 'status' }, t('kanban.filtered', { shown: model.shown, total: model.total })),
             clearButton())),
+        PilotAttention({ pilots: waitingPilots, error: pilotData.error, onRetry: pilotData.refresh,
+          onOpen: compact ? id => onOpenFull?.(projectId, id) : showPilot, t }),
         view === null ? null : h(KanbanAttention, { model, onOpen: open, onChat: openChat, t }))
 
       const rootProps = { className: `${compact ? 'rb-kb rb-kb-compact' : 'rb-kb'}${chatOpen ? ' rb-kb-chatopen' : ''}`, ref: rootRef, tabIndex: -1,
@@ -495,6 +521,30 @@
               : h('p', { className: 'rb-notice', role: 'status' }, t('loading'))))
       }
 
+      // Columns and the milestone jumps, so the pilot drawer can sit beside them.
+      const mainContent = h('div', { className: 'rb-kb-mainboard' },
+          !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
+            KANBAN_COLUMNS.map(id => {
+              const name = t(`kanban.column.${id}`)
+              const count = model.columns[id].length
+              return h('button', {
+                key: id, type: 'button', className: `rb-btn rb-kb-jump rb-kb-c-${id}`, 'data-kanban-jump': id,
+                'aria-label': t('kanban.columnLabel', { name, count }), onClick: () => jumpToColumn(scrollerRef.current, id),
+              }, h(Glyph, { name: COLUMN_GLYPH[id], size: 12 }), h('span', null, name), h('span', { className: 'rb-kb-count' }, count))
+            })),
+          model.chips.length + model.total === 0
+            ? h(BlankBoard, { ...onboarding, t })
+            : noResults
+              ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
+              : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
+                key: id, id, cards: model.columns[id], t, busy, startingId, selectedId, compact,
+                collapsed: id === 'done' && !doneOpen,
+                onToggle: id === 'done' ? () => setDoneOpen(value => !value) : undefined,
+                onOpen: open,
+                onStart: typeof handlers.start === 'function' ? handlers.start : undefined,
+                onChat: openChat,
+              }))),
+      )
       const inboxMilestone = activeInboxId === null ? undefined : validMilestones(view).find(item => item.id === activeInboxId)
       const inboxChip = activeInboxId === null ? undefined : model.chips.find(chip => chip.id === activeInboxId)
       // The full board reserves its header beside an open drawer (see .rb-kb-draweropen).
@@ -507,28 +557,16 @@
           state.reconnectDelayMs === null ? t('connection.reconnecting')
             : `${t('connection.reconnecting')} ${Math.round(state.reconnectDelayMs / 1000)}s`),
         h(ErrorsBlock, { errors: onboarding.errors, t }),
-        pilotOpen && projectId !== null ? h(PilotBoardSection, { view, projectId, store, compact, t }) : null,
-        !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
-          KANBAN_COLUMNS.map(id => {
-            const name = t(`kanban.column.${id}`)
-            const count = model.columns[id].length
-            return h('button', {
-              key: id, type: 'button', className: `rb-btn rb-kb-jump rb-kb-c-${id}`, 'data-kanban-jump': id,
-              'aria-label': t('kanban.columnLabel', { name, count }), onClick: () => jumpToColumn(scrollerRef.current, id),
-            }, h(Glyph, { name: COLUMN_GLYPH[id], size: 12 }), h('span', null, name), h('span', { className: 'rb-kb-count' }, count))
-          })),
-        model.chips.length + model.total === 0
-          ? h(BlankBoard, { ...onboarding, t })
-          : noResults
-            ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
-            : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
-              key: id, id, cards: model.columns[id], t, busy, startingId, selectedId, compact,
-              collapsed: id === 'done' && !doneOpen,
-              onToggle: id === 'done' ? () => setDoneOpen(value => !value) : undefined,
-              onOpen: open,
-              onStart: typeof handlers.start === 'function' ? handlers.start : undefined,
-              onChat: openChat,
-            }))),
+        pilotOpen && projectId !== null ? h('div', { className: 'rb-kb-pilotwrap' },
+          mainContent,
+          h(PilotBoardSection, {
+             key: projectId, view, projectId, store, compact, t, openChat, openSession, pilotData,
+             selectedPilotId: pilotPanel.selectedPilotId, onSelectPilot: showPilot,
+             onOpenStart: () => showPilot(pilotPanel.selectedPilotId, true),
+             openStart: pilotPanel.openStart, onCloseStart: () => showPilot(pilotPanel.selectedPilotId),
+             onOpenSettings: () => { setSettingsProjectId(projectId); settingsButtonRef.current?.focus?.() },
+             onClose: closePilot,
+          })) : mainContent,
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
           key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t,

@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pilotRowSchema } from '../../src/features/pilot/schema.mjs'
 import { projectRecordSchema } from '../../src/domain.mjs'
+import { PILOTS_DOMAIN_SPEC } from '../../src/core/store.mjs'
 
 function resolveZod() {
   const tried = []
@@ -83,4 +84,8 @@ test('projectRecordSchema accepts optional pilotConfig', { skip }, () => {
     pilotConfig: { superpowers: true, superpowersInstall: 'project', maxGoalRounds: 150 },
   })
   assert.deepEqual(parsed.pilotConfig, { superpowers: true, superpowersInstall: 'project', maxGoalRounds: 150 })
+})
+
+test('the pilot storage-domain name is accepted by DSH', () => {
+  assert.match(PILOTS_DOMAIN_SPEC.name, /^[a-z][a-z0-9_]*$/)
 })

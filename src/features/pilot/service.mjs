@@ -289,7 +289,11 @@ export function extendService(kernel, deps = {}) {
       copy.goalDisarmed = false
       try {
         const goal = await pilotPorts.goals?.get?.(row.sessionId)
-        copy.goalDisarmed = Boolean(goal && goal.id === row.goalId && goal.phase === 'active' && goal.activation === 'disarmed')
+        const own = Boolean(goal && goal.id === row.goalId)
+        copy.goalDisarmed = own && goal.phase === 'active' && goal.activation === 'disarmed'
+        // The drawer shows "17 of 200 rounds"; only the DSH goal knows them.
+        if (own && Number.isInteger(goal.roundsStarted)) copy.roundsStarted = goal.roundsStarted
+        if (own && Number.isInteger(goal.maxGoalRounds)) copy.maxGoalRounds = goal.maxGoalRounds
       } catch { /* Goal availability must not prevent reading the pilot. */ }
     }
     return copy
@@ -302,8 +306,13 @@ export function extendService(kernel, deps = {}) {
   async function pilotList({ projectId, includeGoal = true }) {
     kernel.requireRecord(projectId)
     const rows = (await readProjectRows(projectId)).sort((a, b) => b.updatedAt - a.updatedAt)
-    const listed = await Promise.all(rows.map(row => publicPilot(row, includeGoal)))
-    return { active: listed.filter(isPilotActive), pilots: listed }
+    // How many project agents are ready to delegate to (mapped model), for the drawer's roster line;
+    // null when unknown. Read beside the goals, not after them: the board polls this list.
+    const readRoster = includeGoal && typeof pilotPorts.agents?.roster === 'function'
+      ? Promise.resolve().then(() => pilotPorts.agents.roster(projectId)).then(ready => ({ ready: ready.length }), () => null)
+      : Promise.resolve(null)
+    const [listed, roster] = await Promise.all([Promise.all(rows.map(row => publicPilot(row, includeGoal))), readRoster])
+    return { active: listed.filter(isPilotActive), pilots: listed, roster }
   }
 
   async function pilotStatus({ sessionId, cwd }) {

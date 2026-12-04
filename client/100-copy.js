@@ -291,7 +291,7 @@
       'integrate.qaMatchesHead': 'Commit {commit} matches branch HEAD.',
       'integrate.qaStaleHead': 'Tested commit {commit}; branch HEAD is now {head}.',
       'integrate.qaRetry': 'Retry QA check',
-      'kanban.subagents': 'Subagent configuration',
+      'kanban.subagents': 'Project agents',
       'kanban.subagentsClose': 'Close',
       'kanban.subagentsUnsaved': 'Save or cancel the open agent form before closing.',
       'kanban.panel': 'Roadmap board',

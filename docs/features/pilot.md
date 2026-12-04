@@ -1,14 +1,21 @@
 # Milestone pilot
 
-A **Pilot ▶** control starts one goal-driven session for a whole milestone. It carries every open task of that milestone on a single `pilot/<milestone-id>-<slug>` branch through a fixed set of gates, and the human acts only where a decision is genuinely theirs.
+A **Pilot** split control (flag glyph plus a count badge) starts one goal-driven session for a whole milestone. It carries every open task of that milestone on a single `pilot/<milestone-id>-<slug>` branch through a fixed set of gates, and the human acts only where a decision is genuinely theirs.
 
 Design: `docs/superpowers/specs/2026-12-02-milestone-pilot-design.md`. Plan: `docs/superpowers/plans/2026-12-02-milestone-pilot.md`.
 
 ## Where it lives
 
-The full and compact boards each have a **Pilot a milestone** toolbar button. Opening it reads the project's pilots
-and the Superpowers status (a plain board render stays request-free) and shows: **Pilot ▶** to start a milestone, one
-strip per active pilot, the decision card that pilot is waiting on, and the Superpowers setup.
+One labelled **Pilot** button sits first in the board toolbar — the only labelled control there, with an attention
+count when a pilot is waiting for you. Every other tool stays icon-only with a tooltip and an accessible name.
+
+Opening it shows the pilot panel as a **right-hand drawer** beside the Kanban columns: the selected pilot's strip,
+the decision card it is waiting on, and a read-only Superpowers status. The compact board links to that one drawer
+instead of mounting a second panel. **Project agents** and the Superpowers setup are project settings, not toolbar
+actions: *Roadmap settings → Project agents → Manage* and *Roadmap settings → Superpowers skills*.
+
+The board reads pilots on load and on a slow poll, so the count badge and a **Needs your decision** strip appear without opening
+the drawer. Each row opens the pilot at its current gate; a blocked or disarmed pilot is listed with its reason.
 
 ## Steps
 
@@ -54,7 +61,7 @@ The pilot session gets a DSH goal (`ctx.goals`) whose objective tells it to work
 
 `src/features/pilot/skills.mjs` detects the eight skills a pilot names in its step instructions at user level (`~/.agents/skills`, `~/.claude/skills`) and project level (`.agent/skills`).
 
-- **All installed**: a toggle in the pilot settings switches the step instructions from built-in text to the named skills.
+- **All installed**: a toggle in Roadmap settings switches the step instructions from built-in text to the named skills.
 - **Some missing**: the dialog offers an install for your user (runs now) or for the project (queued, then committed on the next pilot branch as `pilot: add superpowers skills`, so the main checkout stays clean for the merge).
 - The source is pinned (`github.com/obra/superpowers` at `SUPERPOWERS_TAG`), an existing skill folder is never overwritten, and a failure leaves nothing partial and answers `pilot-skills-install-failed`.
 
@@ -63,7 +70,7 @@ The pilot session gets a DSH goal (`ctx.goals`) whose objective tells it to work
 | Method and path | Purpose |
 |---|---|
 | `POST /pilot/start` | `{ projectId, milestoneId }` |
-| `GET /pilot/projects/:projectId` | The project's pilots, newest last |
+| `GET /pilot/projects/:projectId` | The project's pilots, newest first; an active pilot carries its goal's `roundsStarted` / `maxGoalRounds`, and `roster: { ready }` counts delegation-ready project agents (`null` when unknown) |
 | `GET /pilot/projects/:projectId/milestones/:milestoneId` | One pilot |
 | `POST /pilot/runs/:pilotId/answer` | `{ text }` for a question step |
 | `POST /pilot/runs/:pilotId/decide` | `{ gate, revision?, confirmation?, decision, text? }` |
@@ -89,4 +96,4 @@ The pilot session gets a DSH goal (`ctx.goals`) whose objective tells it to work
 
 ## Tests
 
-`tests/unit/pilot-{model,prompts,schema,skills,kernel,goal-port,client}.test.mjs`, `tests/host/pilot-{tools,start,routes,merge,skills-branch}.test.mjs`.
+`tests/unit/pilot-{model,prompts,schema,skills,kernel,goal-port,client,revision-diff,consent-client,css}.test.mjs`, `tests/host/pilot-{tools,start,routes,merge,skills-branch,list}.test.mjs`.

@@ -38,7 +38,7 @@
       return h('p', { className: 'rb-notice rb-notice-error', role: 'alert', title: message }, text)
     }
 
-    function SettingsForm({ view, busy, onClose, onSave, onError, t }) {
+    function SettingsForm({ view, busy, onClose, onSave, onError, extra = null, t }) {
       const [baseBranch, setBaseBranch] = useState(() => String(view?.project?.baseBranch ?? ''))
       const [roadmapPath, setRoadmapPath] = useState(() => String(view?.project?.roadmapPath ?? ''))
       const [verifyCommand, setVerifyCommand] = useState(() => String(view?.project?.verifyCommand ?? ''))
@@ -105,7 +105,9 @@
           })),
         h('div', { className: 'rb-row', style: { marginTop: '2px' } },
           h('span', { className: 'rb-grow' }),
-          h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: busy === true }, t('header.settingsSave')))))
+          h('button', { type: 'submit', className: 'rb-btn rb-btn-primary', disabled: busy === true }, t('header.settingsSave')))),
+      // A slot for settings that belong to a feature (M14.5: project agents).
+      extra === null || extra === undefined ? null : h('div', { className: 'rb-settings-extra' }, extra))
     }
 
     /** One event line of a timeline (newest first). */
