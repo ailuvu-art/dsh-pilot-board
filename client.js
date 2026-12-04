@@ -380,8 +380,6 @@ window.__ModuleLoader__.load({
       'kanban.inboxCount': 'Inbox ({count})',
       'kanban.inboxOpen': 'Inbox ({count}) — open {id} feedback inbox',
       'kanban.inboxClose': 'Close feedback inbox',
-      'pilotMilestones.heading': 'Pilot milestones',
-      'pilotMilestones.progress': '{done} / {total} done',
       'master.open': 'Master agent',
       'master.title': 'Master · {project}',
       'master.pane': 'Master agent chat · {project}',
@@ -622,6 +620,8 @@ window.__ModuleLoader__.load({
       'pilot.attentionPlan': 'review the spec and plan (revision {number})',
       'pilot.attentionQuestion': 'question: {question}',
       'pilot.attentionReview': 'review the result and merge',
+      'pilot.milestonesHeading': 'Pilot milestones',
+      'pilot.milestonesProgress': '{done} / {total} done',
       'pilot.agentsNone': 'Project agents · none ready · the pilot runs solo',
       'pilot.agentsReady': 'Project agents · {count} ready',
       'pilot.gate.changesSince': 'Changes since revision {number}',
@@ -6751,12 +6751,12 @@ ${PILOT_MILESTONES_CSS}
     }
     function PilotMilestoneGroups({ groups, t, onOpen }) {
       if (groups.length === 0) return null
-      return h('section', { className: 'rb-pilot-groups', 'aria-label': t('pilotMilestones.heading') },
-        h('h2', { className: 'rb-section-title' }, t('pilotMilestones.heading')),
+      return h('section', { className: 'rb-pilot-groups', 'aria-label': t('pilot.milestonesHeading') },
+        h('h2', { className: 'rb-section-title' }, t('pilot.milestonesHeading')),
         groups.map(group => h('details', { className: 'rb-pilot-group', key: group.id, open: true },
           h('summary', null, `${group.id} · ${group.title}`,
             h('span', { className: 'rb-badge' }, pilotStepLabel(group.phase, t)),
-            h('span', { className: 'rb-caption' }, t('pilotMilestones.progress', group))),
+            h('span', { className: 'rb-caption' }, t('pilot.milestonesProgress', group))),
           h('ul', null, group.cards.map(({ task }) => h('li', { key: task.id },
             h('button', { type: 'button', className: 'rb-btn rb-pilot-group-row', 'data-kanban-task': task.id, onClick: () => onOpen(task.id) },
               h('span', { className: 'rb-mono' }, task.id),

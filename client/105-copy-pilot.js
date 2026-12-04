@@ -14,6 +14,8 @@
       'pilot.attentionPlan': 'review the spec and plan (revision {number})',
       'pilot.attentionQuestion': 'question: {question}',
       'pilot.attentionReview': 'review the result and merge',
+      'pilot.milestonesHeading': 'Pilot milestones',
+      'pilot.milestonesProgress': '{done} / {total} done',
       'pilot.agentsNone': 'Project agents · none ready · the pilot runs solo',
       'pilot.agentsReady': 'Project agents · {count} ready',
       'pilot.gate.changesSince': 'Changes since revision {number}',
