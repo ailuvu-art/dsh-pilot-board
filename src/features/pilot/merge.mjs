@@ -130,7 +130,21 @@ export function createPilotMerger({ service, config, git = gitModule, check, log
         return current.phase === 'merging' && latest.baseBranch === project.baseBranch && (latest.verifyCommand ?? '') === verifyCommand
       },
     })
-    if (finalized) return
+    const settle = result => settleOutcome(result, { finalized: () => finalized, finish, completeTasks, project })
+    await settle(result)
+    // Teardown is reported after the outcome; a failure here never undoes the merge.
+    if (result.outcome !== 'merged' && result.outcome !== 'already-merged') return
+    try {
+      if ((await service.pilotGetById(pilotId)).phase !== 'done') return
+      await service.pilotRecordCleanup({ pilotId, cleanup: result.cleanup })
+    } catch (error) {
+      warn(`pilot ${pilotId} cleanup could not be recorded: ${messageOf(error)}`)
+    }
+  }
+
+  /** Record the outcome of one pipeline run exactly once (the verified callback may already have). */
+  async function settleOutcome(result, { finalized, finish, completeTasks, project }) {
+    if (finalized()) return
     if (result.outcome === 'merged' || result.outcome === 'already-merged') {
       // The missing-branch recovery returns before the verified callback: the
       // work is merged, so account for its tasks here.

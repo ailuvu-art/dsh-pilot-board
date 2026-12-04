@@ -1,0 +1,98 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { createApiHandler } from '../../src/api.mjs'
+import { resolveConfig } from '../../src/core/config.mjs'
+import { memoryTable, memoryPilotsTable } from '../../src/core/store.mjs'
+import { createRoadmapService } from '../../src/service.mjs'
+import { pilotConfirmationToken } from '../../src/features/pilot/model.mjs'
+import { createPilotMerger } from '../../src/features/pilot/merge.mjs'
+
+const exists = path => access(path).then(() => true, () => false)
+
+/** A pilot at its final review on a real repository; `archive` fakes the DSH registry. */
+async function fixture(t, { archive = async () => ({ ok: true, message: '' }), untracked = false } = {}) {
+  const cwd = await mkdtemp(join(tmpdir(), 'pilot-cleanup-'))
+  t.after(() => rm(cwd, { recursive: true, force: true }))
+  const run = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'pipe' }).trim()
+  const git = (...args) => run(cwd, ...args)
+  git('init', '-qb', 'main')
+  git('config', 'user.email', 'test@example.test')
+  git('config', 'user.name', 'Test')
+  await writeFile(join(cwd, 'ROADMAP.md'), '# Roadmap: Demo\n\n## M1: Ship\n\n### M1.1: One\n- Done when: One works\n')
+  git('add', '.')
+  git('commit', '-qm', 'Base')
+  const worktree = join(cwd, '.git', 'pilot-tree')
+  const branch = 'pilot/m1-ship'
+  git('worktree', 'add', '-qb', branch, worktree)
+  await writeFile(join(worktree, 'one'), 'pilot\n')
+  run(worktree, 'add', 'one')
+  run(worktree, 'commit', '-qm', 'One')
+  // Untracked files do not block the merge, but `git worktree remove` refuses them.
+  if (untracked) await writeFile(join(worktree, 'scratch.txt'), 'notes\n')
+  const config = resolveConfig({})
+  const pilots = memoryPilotsTable()
+  const archived = []
+  const service = createRoadmapService({ table: memoryTable(), pilots, config, pilotPorts: {
+    goals: { pause() {}, resume() {}, complete() {} },
+    sessions: { deliver: async () => ({ ok: true }), archive: async id => { archived.push(id); return archive(id) } },
+  } })
+  const { view } = await service.status({ sessionId: 'observer', cwd })
+  const { projectId } = view.project
+  const row = await service.pilotCreateRow({ projectId, milestoneId: 'M1', milestoneTitle: 'Ship', taskIds: ['M1.1'], sessionId: 'pilot-session', goalId: 'goal', branch, worktree })
+  const pilot = { ...row, phase: 'awaiting_review', qaRuns: [{ commit: run(worktree, 'rev-parse', 'HEAD'), verdict: 'approve', summary: 'Pass', subagentSessionId: null, reportIds: [], at: row.updatedAt }] }
+  await pilots.put(pilot)
+  const project = service.pilotProject(projectId)
+  const merger = createPilotMerger({ service, config })
+  const merge = async () => {
+    await merger.begin({ pilotId: pilot.id, confirmation: pilotConfirmationToken(project, pilot) })
+    await merger.settledAll()
+    return service.pilotGetById(pilot.id)
+  }
+  return { cwd, git, run, service, pilot, worktree, branch, archived, merge }
+}
+
+test('a clean merge removes the worktree and branch, archives the session and records it', async t => {
+  const f = await fixture(t)
+  const done = await f.merge()
+  assert.equal(done.phase, 'done')
+  assert.deepEqual(done.cleanup, {
+    worktree: { state: 'removed', path: f.worktree },
+    branch: { state: 'removed', name: f.branch },
+    session: { state: 'removed', id: 'pilot-session' },
+    at: done.cleanup.at,
+    dismissedAt: null,
+  })
+  assert.deepEqual(f.archived, ['pilot-session'])
+  assert.equal(done.history.at(-1).text, 'Cleanup: worktree removed, branch deleted, session archived')
+  assert.equal(await exists(f.worktree), false)
+  assert.equal(f.git('branch', '--list', f.branch), '')
+})
+
+test('a worktree with untracked files is kept with git\'s reason, and so is its checked-out branch', async t => {
+  const f = await fixture(t, { untracked: true })
+  const done = await f.merge()
+  assert.equal(done.phase, 'done')
+  assert.equal(done.cleanup.worktree.state, 'kept')
+  assert.match(done.cleanup.worktree.message, /untracked|modified/)
+  assert.equal(done.cleanup.branch.state, 'kept')
+  assert.equal(done.cleanup.session.state, 'removed')
+  assert.equal(await exists(join(f.worktree, 'scratch.txt')), true)
+})
+
+test('a busy session is kept and never stopped', async t => {
+  const f = await fixture(t, { archive: async () => ({ ok: false, message: 'Session pilot-session is active: turn' }) })
+  const done = await f.merge()
+  assert.deepEqual(done.cleanup.session, { state: 'kept', id: 'pilot-session', message: 'Session pilot-session is active: turn' })
+  assert.equal(done.cleanup.worktree.state, 'removed')
+})
+
+test('recording cleanup is refused outside done and changes nothing', async t => {
+  const f = await fixture(t)
+  await assert.rejects(f.service.pilotRecordCleanup({ pilotId: f.pilot.id, cleanup: {} }), { code: 'pilot-wrong-phase' })
+  assert.deepEqual(f.archived, [])
+})

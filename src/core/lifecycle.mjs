@@ -112,6 +112,20 @@ export function createSessionsPort(ctx, { tracker, deliver, cwdOf }) {
     async cancel(sessionId) {
       await controller().cancel({ sessionId })
     },
+    /**
+     * Archive a session the board created (pilot teardown). Never stops running
+     * work: a busy session is refused by the registry and reported, not thrown.
+     */
+    async archive(sessionId) {
+      const registry = ctx.get?.('workspaceRegistry')
+      if (typeof registry?.archiveSession !== 'function') return { ok: false, message: 'The workspace registry cannot archive sessions on this Host.' }
+      try {
+        await registry.archiveSession(sessionId)
+        return { ok: true, message: '' }
+      } catch (error) {
+        return { ok: false, message: String(error?.message ?? error) }
+      }
+    },
   }
 }
 

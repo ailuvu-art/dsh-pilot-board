@@ -188,3 +188,39 @@ export function applyAbort(row, _input, at) {
   expectPhase(row, [...ACTIVE_PILOT_PHASES], 'aborting')
   return change(row, 'aborted', 'human', 'Pilot aborted', at, { resumePhase: null, blockerReason: null })
 }
+
+/** What a pilot's teardown touches, in the order it reports them. */
+export const CLEANUP_ITEMS = ['worktree', 'branch', 'session']
+const CLEANUP_WORDS = {
+  worktree: { removed: 'worktree removed', kept: 'worktree kept', absent: 'no worktree' },
+  branch: { removed: 'branch deleted', kept: 'branch kept', absent: 'no branch' },
+  session: { removed: 'session archived', kept: 'session kept', absent: 'no session' },
+}
+
+export const cleanupKept = cleanup => CLEANUP_ITEMS.filter(name => cleanup?.[name]?.state === 'kept')
+
+export function cleanupSummary(cleanup) {
+  return `Cleanup: ${CLEANUP_ITEMS.map(name => CLEANUP_WORDS[name][cleanup?.[name]?.state] ?? `${name} unknown`).join(', ')}`
+}
+
+/** Record the teardown of a merged pilot. The phase stays `done`. */
+export function applyCleanup(row, { worktree, branch, session }, at, actor = 'system') {
+  expectPhase(row, ['done'], 'recording cleanup')
+  const cleanup = { worktree, branch, session, at, dismissedAt: null }
+  return change(row, 'done', actor, cleanupSummary(cleanup), at, { cleanup })
+}
+
+/** Retry and dismiss apply only to a done pilot that kept something not yet dismissed. */
+export function expectCleanupNeeded(row) {
+  expectPhase(row, ['done'], 'cleaning up')
+  if (!row.cleanup || (row.cleanup.dismissedAt ?? null) !== null || cleanupKept(row.cleanup).length === 0) {
+    throw fail('pilot-cleanup-not-needed', 'This pilot has nothing left to clean up.')
+  }
+}
+
+export function applyCleanupDismiss(row, _input, at) {
+  expectCleanupNeeded(row)
+  return change(row, 'done', 'human', `Dismissed cleanup of: ${cleanupKept(row.cleanup).join(', ')}`, at, {
+    cleanup: { ...row.cleanup, dismissedAt: at },
+  })
+}

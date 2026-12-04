@@ -10,6 +10,7 @@ export const errors = Object.freeze({
   'pilot-goal-unavailable': 503,
   'pilot-start-failed': 500,
   'pilot-skills-install-failed': 502,
+  'pilot-cleanup-not-needed': 409,
 })
 
 export const fail = defineErrors(errors)
