@@ -251,6 +251,8 @@ test('pilot_* tools enforce ownership, claim guard, state gates, blind QA prompt
   const inReview = await service.pilotGetById(created.id)
   assert.equal(inReview.phase, 'awaiting_review')
   assert.equal(inReview.qaRuns.at(-1).reportIds.length, 2)
+  // The third human gate pauses the goal too, as the question and plan gates do.
+  assert.deepEqual(pausedGoals.at(-1), ['sess-pilot', 'goal-m1'])
 })
 
 test('seeded memoryPilotsTable blocks claims immediately and lifecycle pause/resume/block/abort work', async (t) => {
