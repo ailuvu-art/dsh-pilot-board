@@ -79,6 +79,9 @@ export function createPilotStarter({ service, git, sessions, goals, gitOptions =
             pilotId,
             outcome: 'blocked',
             text: 'The board restarted during the merge. The branch and worktree were kept; review it again and the merge can be retried.',
+            // After a restart the goal is disarmed. Recovering the row must not
+            // resume it: the human re-arms it explicitly, as for any other gate.
+            resume: false,
           })
           results.push({ pilotId, action: 'recovered-merge' })
           continue

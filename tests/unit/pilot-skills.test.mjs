@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -54,7 +54,7 @@ test('detection reports missing, partial and installed across user and project r
   assert.equal(installed.skills.at(-1).location, 'project')
 })
 
-test('an install copies only missing skills, never overwrites one, and clears its temporary clone', async t => {
+test('an install copies only missing skills and never overwrites one', async t => {
   const target = await tempDir(t, 'pilot-target-')
   await putSkill(target, 'brainstorming')
   await writeFile(join(target, 'brainstorming', 'SKILL.md'), '# custom copy\n')
@@ -63,6 +63,41 @@ test('an install copies only missing skills, never overwrites one, and clears it
   assert.deepEqual(result, { installed: ['writing-plans'], skipped: ['brainstorming'] })
   assert.equal(await readFile(join(target, 'brainstorming', 'SKILL.md'), 'utf8'), '# custom copy\n')
   assert.equal(await readFile(join(target, 'writing-plans', 'SKILL.md'), 'utf8'), '# writing-plans\n')
+})
+
+test('an install removes its temporary clone', async t => {
+  const target = await tempDir(t, 'pilot-target-')
+  const made = []
+  const makeTemp = async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'pilot-skills-clone-'))
+    made.push(dir)
+    return dir
+  }
+  const result = await installSuperpowersToDir({
+    targetSkillsDir: target, missingOnly: ['brainstorming'], cloneRepo: fakeClone(['brainstorming']), makeTemp,
+  })
+  assert.deepEqual(result, { installed: ['brainstorming'], skipped: [] })
+  assert.equal(made.length, 1)
+  assert.equal(await exists(made[0]), false)
+})
+
+test('a failure while placing skills rolls back the ones already moved', async t => {
+  const target = await tempDir(t, 'pilot-target-')
+  let calls = 0
+  const move = async (from, to) => {
+    calls += 1
+    if (calls === 2) throw new Error('rename refused')
+    return rename(from, to)
+  }
+  await assert.rejects(
+    installSuperpowersToDir({
+      targetSkillsDir: target, missingOnly: ['brainstorming', 'writing-plans'],
+      cloneRepo: fakeClone(['brainstorming', 'writing-plans']), move,
+    }),
+    error => error.code === 'pilot-skills-install-failed' && /rename refused/.test(error.message),
+  )
+  assert.equal(await exists(join(target, 'brainstorming')), false)
+  assert.equal(await exists(join(target, 'writing-plans')), false)
 })
 
 test('a failed clone or an incomplete source leaves the target untouched', async t => {

@@ -87,15 +87,22 @@ async function defaultCloneRepo(dir) {
  * staged beside the target and renamed into place in one step per skill, and
  * the temporary clone is always removed. A skill folder that already exists is
  * reported under `skipped` and never touched.
- * @param {{ targetSkillsDir: string, missingOnly?: string[], cloneRepo?: (dir: string) => Promise<void>, exists?: (file: string) => Promise<boolean> }} options
+ * @param {{ targetSkillsDir: string, missingOnly?: string[], cloneRepo?: (dir: string) => Promise<void>, exists?: (file: string) => Promise<boolean>, makeTemp?: () => Promise<string>, move?: (from: string, to: string) => Promise<void> }} options
  * @returns {Promise<{ installed: string[], skipped: string[] }>}
  */
-export async function installSuperpowersToDir({ targetSkillsDir, missingOnly = PILOT_SKILLS, cloneRepo = defaultCloneRepo, exists = defaultExists } = {}) {
+export async function installSuperpowersToDir({
+  targetSkillsDir,
+  missingOnly = PILOT_SKILLS,
+  cloneRepo = defaultCloneRepo,
+  exists = defaultExists,
+  makeTemp = () => mkdtemp(join(tmpdir(), 'pilot-skills-')),
+  move = rename,
+} = {}) {
   const wanted = [...new Set(missingOnly)].filter(name => PILOT_SKILLS.includes(name))
   if (wanted.length === 0) return { installed: [], skipped: [] }
   let source = null
   try {
-    source = await mkdtemp(join(tmpdir(), 'pilot-skills-'))
+    source = await makeTemp()
     await cloneRepo(source)
     // Validate every requested skill before copying any of them.
     for (const name of wanted) {
@@ -120,7 +127,7 @@ export async function installSuperpowersToDir({ targetSkillsDir, missingOnly = P
             skipped.push(name)
             continue
           }
-          await rename(join(staging, name), destination)
+          await move(join(staging, name), destination)
           placed.push(name)
         }
       } catch (error) {

@@ -25,13 +25,21 @@ export function createSpawner(ctx) {
     async start({ parent, cwd, label, route, prompt, signal }) {
       const runtime = subagents()
       const maxDepth = runtime.resolveMaxDepth?.()
+      // DSH spreads these options after the inherited parent route, so a key
+      // present with an undefined value would erase the parent's provider or
+      // model and fail the child with MODEL_UNAVAILABLE.
+      const routeOptions = {
+        ...(nonBlank(route?.provider) ? { provider: route.provider } : {}),
+        ...(nonBlank(route?.model) ? { model: route.model } : {}),
+        ...(nonBlank(route?.reasoningEffort) ? { reasoningEffort: route.reasoningEffort } : {}),
+      }
       const started = await runtime.startActivation({
         provider: 'spawn',
         label,
         parent,
         cwd,
         prompt: [{ type: 'text', text: prompt }],
-        agentOptions: { provider: route.provider, model: route.model, ...(nonBlank(route.reasoningEffort) ? { reasoningEffort: route.reasoningEffort } : {}) },
+        agentOptions: routeOptions,
         ...(maxDepth === undefined ? {} : { maxDepth }),
         signal,
         delivery: 'parent',

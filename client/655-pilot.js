@@ -16,7 +16,9 @@
 
     /** `pilot/<milestone-id>-<slug>`, as the Host names the branch (model.mjs). */
     function pilotBranchName(milestoneId, title) {
-      const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/g, '')
+      // Same rule as the Host (src/features/pilot/model.mjs): one 80-character
+      // cap, so a long title promises exactly the branch that will be created.
+      const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-|-$/g, '')
       return `pilot/${String(milestoneId ?? '').toLowerCase()}-${slug}`
     }
 
@@ -150,6 +152,22 @@
       const oldEnd = Math.min(oldLines.length, oldLines.length - suffix + 2)
       const newEnd = Math.min(newLines.length, newLines.length - suffix + 2)
       return pilotDiffHunks(oldLines.slice(from, oldEnd), newLines.slice(from, newEnd), from, from)
+    }
+
+    /**
+     * Whether the panel keeps focus where it is. A poll that only changes the
+     * step must not move it, but a focused gate action that unmounted (the
+     * merge succeeded) must hand focus to the new step's control.
+     * Focus outside the panel stays put: the panel is non-modal, so the user
+     * may be typing in the chat composer while a poll changes the step.
+     */
+    function pilotKeepFocus(previous, { id, withFooter, focusLost }) {
+      return !focusLost && previous != null && previous.id === id && (previous.withFooter || !withFooter)
+    }
+
+    /** Whether nothing holds focus: the focused node unmounted and focus fell back to the page. */
+    function pilotFocusLost(holder, doc = globalThis.document) {
+      return holder == null || holder === doc?.body || holder === doc?.documentElement
     }
 
     /** A disclosure row: label plus a chevron, expanded on demand. */
@@ -516,14 +534,15 @@
       useEffect(() => {
         if (startsOpen.current) return
         const id = selected?.id ?? null
+        const root = panelRef.current
+        const focusLost = pilotFocusLost(globalThis.document?.activeElement)
         // The gate actions start inline and move into the footer portal once its
         // node exists: refocus that once, after the move, and never again for
         // this pilot (a footer that unmounts on a poll must not pull focus).
-        if (focused.current !== null && focused.current.id === id && (focused.current.withFooter || footer === null)) return
+        if (pilotKeepFocus(focused.current, { id, withFooter: footer !== null, focusLost })) return
         // Wait for a footer only when this step renders one; otherwise a poll that
         // later mounts it (a failed merge back to implementing) would pull focus.
         focused.current = { id, withFooter: footer !== null || PILOT_FOOTLESS_STEPS.includes(selected?.phase) }
-        const root = panelRef.current
         const ctas = root?.querySelectorAll?.('[data-pilot-confirm], [data-pilot-approve], [data-pilot-action="resume"]') ?? []
         const target = [...ctas].find(node => !node.disabled && node.getAttribute?.('aria-disabled') !== 'true')
           ?? root?.querySelector?.('[data-pilot-gate] textarea')

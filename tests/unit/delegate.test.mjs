@@ -95,6 +95,30 @@ test('the spawner starts a spawn-provider child with the mapped route and parent
   assert.equal(createSpawner({ get: () => undefined }).available(), false)
 })
 
+test('an empty route inherits the parent model instead of overriding it with undefined', async () => {
+  const specs = []
+  const subagents = {
+    getProvider: () => ({}),
+    startActivation: async (spec) => { specs.push(spec); return { childId: 'c1', name: 'agent-1' } },
+  }
+  const spawner = createSpawner({ get: name => (name === 'subagents' ? subagents : undefined) })
+  await spawner.start({ parent: { id: 'parent' }, cwd: '/wt', label: 'blind-qa', route: {}, prompt: 'Verify.', signal: new AbortController().signal })
+  // Keys with undefined values would overwrite the inherited provider/model and
+  // make DSH throw MODEL_UNAVAILABLE before the child starts.
+  assert.deepEqual(specs[0].agentOptions, {})
+})
+
+test('a partial route only overrides the fields it names', async () => {
+  const specs = []
+  const subagents = {
+    getProvider: () => ({}),
+    startActivation: async (spec) => { specs.push(spec); return { childId: 'c1', name: 'agent-1' } },
+  }
+  const spawner = createSpawner({ get: name => (name === 'subagents' ? subagents : undefined) })
+  await spawner.start({ parent: { id: 'parent' }, cwd: '/wt', label: 'blind-qa', route: { reasoningEffort: 'high' }, prompt: 'Verify.', signal: new AbortController().signal })
+  assert.deepEqual(specs[0].agentOptions, { reasoningEffort: 'high' })
+})
+
 /* ── the service ─────────────────────────────────────────────────────────── */
 
 const TASK = { id: 'M1.1', title: 'CI setup', status: 'in_progress', claim: { sessionId: 's1', worktree: '/wt', branch: 'task/m1-1' } }
