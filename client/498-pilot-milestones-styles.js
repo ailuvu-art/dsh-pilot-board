@@ -9,6 +9,8 @@ button.rb-pilot-card-head:hover{background:var(--dsw-alias-interactive-bg-hover)
 .rb-pilot-card-kind{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--dsw-alias-label-tertiary)}
 .rb-pilot-card-chev{margin-inline-start:auto;color:var(--dsw-alias-label-tertiary)}
 .rb-pilot-card-title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-pilot-card-row .rb-pilot-step{display:inline-flex;align-items:center;gap:4px}
+.rb-pilot-card-dot{width:6px;height:6px;border-radius:999px;flex:none;background:currentColor}
 .rb-pilot-card-prov>span{background:repeating-linear-gradient(45deg,var(--dsw-alias-state-success-primary) 0 4px,transparent 4px 8px)}
 .rb-pilot-card-status{display:flex;flex-direction:column;gap:6px;margin:0 10px 8px;padding:7px 9px;border:1px solid;border-radius:var(--dsw-radius-sm,6px)}
 .rb-pilot-card-status strong{display:inline-flex;align-items:center;gap:6px}

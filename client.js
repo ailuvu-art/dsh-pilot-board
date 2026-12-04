@@ -2013,6 +2013,8 @@ button.rb-pilot-card-head:hover{background:var(--dsw-alias-interactive-bg-hover)
 .rb-pilot-card-kind{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--dsw-alias-label-tertiary)}
 .rb-pilot-card-chev{margin-inline-start:auto;color:var(--dsw-alias-label-tertiary)}
 .rb-pilot-card-title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-pilot-card-row .rb-pilot-step{display:inline-flex;align-items:center;gap:4px}
+.rb-pilot-card-dot{width:6px;height:6px;border-radius:999px;flex:none;background:currentColor}
 .rb-pilot-card-prov>span{background:repeating-linear-gradient(45deg,var(--dsw-alias-state-success-primary) 0 4px,transparent 4px 8px)}
 .rb-pilot-card-status{display:flex;flex-direction:column;gap:6px;margin:0 10px 8px;padding:7px 9px;border:1px solid;border-radius:var(--dsw-radius-sm,6px)}
 .rb-pilot-card-status strong{display:inline-flex;align-items:center;gap:6px}
@@ -4921,7 +4923,7 @@ ${PILOT_MILESTONES_CSS}
           const drawer = root?.querySelector?.('[data-kanban-drawer]')
           if (active !== null && active !== undefined && active !== globalThis.document?.body && active.isConnected !== false
             && !(drawer?.contains?.(active) ?? false)) return
-          // A card inside a collapsed pilot group is hidden; focus its opener instead.
+          // A card inside a collapsed column or a closed pilot card is hidden; focus its opener instead.
           const card = [...(root?.querySelectorAll?.('[data-kanban-task]') ?? [])]
             .find(element => element.getAttribute('data-kanban-task') === id && element.getClientRects?.().length > 0)
           const target = card ?? (opener?.isConnected === true && opener !== globalThis.document?.body ? opener : root)
@@ -6983,7 +6985,8 @@ ${PILOT_MILESTONES_CSS}
           card.cleanupOnly ? null : h('span', { className: 'rb-pilot-card-chev' }, h(Glyph, { name: open ? 'chevronDown' : 'chevron', size: 12 }))),
         h('span', { key: 'title', className: 'rb-pilot-card-title', title: card.title }, card.title),
         card.cleanupOnly ? null : h('span', { key: 'step', className: 'rb-pilot-card-row' },
-          h('span', { className: 'rb-pilot-step', 'data-pilot-step': pilot.phase }, pilotStepLabel(pilot.phase, t)),
+          h('span', { className: 'rb-pilot-step', 'data-pilot-step': pilot.phase },
+            h('span', { className: 'rb-pilot-card-dot', 'aria-hidden': 'true' }), pilotStepLabel(pilot.phase, t)),
           h('span', { className: 'rb-caption' }, t('pilot.milestonesProgress', { done: card.done, total: card.total }))),
         card.cleanupOnly ? null : h('span', { key: 'bar', className: `rb-pilot-progress${card.provisional.length > 0 ? ' rb-pilot-card-prov' : ''}`, 'aria-hidden': 'true' },
           h('span', { style: { width: `${percent}%` } })),

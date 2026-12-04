@@ -58,3 +58,21 @@ test('cleanup that stops early reports both items kept with the reason', async (
     branch: { state: 'kept', name: 'pilot/m1', message: 'Cleanup stopped: git timed out' },
   })
 })
+
+test('a skipped cleanup after a checkout repair reports both items kept', async () => {
+  let merged = false
+  const result = await run({
+    ...fakeGit({}),
+    commitInBranch: async (_root, commit) => commit === 'task-tip' ? merged : true,
+    rebaseOnto: async () => ({ ok: true, changed: false, tip: 'task-tip' }),
+    mergeNoFf: async () => {
+      merged = true
+      return { ok: true, commit: 'merged-tip', warnings: [], checkoutRepairRequired: true }
+    },
+  })
+  assert.equal(result.outcome, 'merged')
+  assert.deepEqual(result.cleanup, {
+    worktree: { state: 'kept', path: '/wt', message: 'Skipped: the base checkout needs repair.' },
+    branch: { state: 'kept', name: 'pilot/m1', message: 'Skipped: the base checkout needs repair.' },
+  })
+})

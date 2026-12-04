@@ -277,7 +277,7 @@
           const drawer = root?.querySelector?.('[data-kanban-drawer]')
           if (active !== null && active !== undefined && active !== globalThis.document?.body && active.isConnected !== false
             && !(drawer?.contains?.(active) ?? false)) return
-          // A card inside a collapsed pilot group is hidden; focus its opener instead.
+          // A card inside a collapsed column or a closed pilot card is hidden; focus its opener instead.
           const card = [...(root?.querySelectorAll?.('[data-kanban-task]') ?? [])]
             .find(element => element.getAttribute('data-kanban-task') === id && element.getClientRects?.().length > 0)
           const target = card ?? (opener?.isConnected === true && opener !== globalThis.document?.body ? opener : root)
