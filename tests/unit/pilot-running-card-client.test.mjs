@@ -15,8 +15,26 @@ const stubReact = {
   createElement, Fragment: Symbol('Fragment'),
   Component: class { constructor(props) { this.props = props } },
   useCallback: fn => fn, useEffect: () => undefined, useLayoutEffect: () => undefined, useMemo: fn => fn(),
-  useRef: value => ({ current: value }), useState: value => [typeof value === 'function' ? value() : value, () => {}],
+  useRef: value => ({ current: value }), useState: (...args) => currentUseState(...args),
   useReducer: (_r, value) => [value, () => {}], useSyncExternalStore: (_s, get) => get(), useId: () => ':r0:', useContext: () => ({}),
+}
+/** Stateless by default; `stateful()` keeps useState slots across renders of one component. */
+const statelessUseState = value => [typeof value === 'function' ? value() : value, () => {}]
+let currentUseState = statelessUseState
+function stateful() {
+  const slots = []
+  let cursor = 0
+  const useState = initial => {
+    const at = cursor++
+    if (!(at in slots)) slots[at] = { value: typeof initial === 'function' ? initial() : initial }
+    const slot = slots[at]
+    return [slot.value, next => { slot.value = typeof next === 'function' ? next(slot.value) : next }]
+  }
+  return render => {
+    cursor = 0
+    currentUseState = useState
+    try { return render() } finally { currentUseState = statelessUseState }
+  }
 }
 const storage = new Map()
 globalThis.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) }
@@ -206,4 +224,33 @@ test('a merge notice fires once, after the cleanup is recorded, and never for ke
   const other = new Set(['p1'])
   assert.deepEqual(hooks.pilotMergeNotices(other, [pilot({ phase: 'done', cleanup: { ...cleanup, worktree: { state: 'kept', path: '/wt', message: 'x' } } })], t), [])
   assert.deepEqual(hooks.pilotMergeNotices(new Set(), [done], t), [], 'a pilot never seen active gives no notice')
+})
+
+test('during a search the header still closes and reopens the card, without saving the choice', () => {
+  storage.clear()
+  const [card] = hooks.kanbanModel(view, { pilotRuns: [pilot()], query: 'third' }).pilotCards
+  const render = stateful()
+  const head = () => walk(render(() => hooks.pilotRunningCard({ card, actions, t }))).find(node => 'aria-expanded' in node.props)
+  assert.equal(head().props['aria-expanded'], true, 'a match opens the card')
+  head().props.onClick()
+  assert.equal(head().props['aria-expanded'], false, 'the header closes it while the match stays')
+  head().props.onClick()
+  assert.equal(head().props['aria-expanded'], true)
+  assert.equal(storage.has('dsh-roadmap-board.pilot-card.proj.M1'), false, 'a search toggle is not the remembered choice')
+})
+
+test('busy status buttons stay focusable and inert', () => {
+  const cleanup = { worktree: { state: 'kept', path: '/wt', message: 'dirty' }, branch: { state: 'removed', name: 'b' }, session: { state: 'removed', id: 's1' }, at: 1, dismissedAt: null }
+  const [card] = hooks.kanbanModel(view, { pilotRuns: [pilot({ phase: 'done', cleanup })] }).pilotCards
+  const nodes = walk(hooks.pilotRunningCard({ card, actions: { ...actions, busy: 'retry:p1' }, t }))
+  const buttons = nodes.filter(node => node.props['data-pilot-card-action'])
+  assert.deepEqual(buttons.map(button => [button.props.disabled, button.props['aria-disabled']]), [[undefined, 'true'], [undefined, 'true']])
+  actionsLog.length = 0
+  for (const button of buttons) button.props.onClick()
+  assert.deepEqual(actionsLog, [])
+})
+
+test('a disarmed goal shows no Resume while the board merges', () => {
+  assert.equal(hooks.pilotCardStatus(pilot({ phase: 'merging', goalDisarmed: true }), t), null)
+  assert.equal(hooks.pilotCardStatus(pilot({ phase: 'implementing', goalDisarmed: true }), t).action, 'resume')
 })

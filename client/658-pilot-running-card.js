@@ -42,7 +42,8 @@
       if (pilot.phase === 'paused') {
         return { kind: 'stopped', title: t('pilot.card.stopped'), why: t('pilot.phase.paused'), action: 'resume', secondary: 'open' }
       }
-      if (pilot.goalDisarmed === true && PILOT_AGENT_STEPS.includes(pilot.phase)) {
+      // `merging` is the board's own step: re-arming the goal there would message a session mid-merge.
+      if (pilot.goalDisarmed === true && PILOT_AGENT_STEPS.includes(pilot.phase) && pilot.phase !== 'merging') {
         return { kind: 'stopped', title: t('pilot.card.stopped'), why: t('pilot.disarmed'), action: 'resume', secondary: 'open' }
       }
       return null
@@ -75,9 +76,10 @@
 
     function PilotCardStatus({ status, busy = false, onAction, t }) {
       const urgent = status.kind === 'input' || status.kind === 'blocked'
+      // aria-disabled, not disabled: a pressed button keeps focus while its request runs (as in the drawer).
       const button = (action, primary) => h('button', {
-        type: 'button', className: `rb-btn${primary ? ' rb-btn-primary' : ''}`, disabled: busy, 'data-pilot-card-action': action,
-        onClick: () => onAction(action),
+        type: 'button', className: `rb-btn${primary ? ' rb-btn-primary' : ''}`, 'aria-disabled': busy ? 'true' : undefined, 'data-pilot-card-action': action,
+        onClick: () => { if (!busy) onAction(action) },
       }, t(`pilot.card.action.${action}`))
       return h('div', { className: `rb-pilot-card-status rb-pilot-card-status-${status.kind}`, role: urgent ? 'alert' : 'status' },
         h('strong', null, h(Glyph, { name: PILOT_CARD_ICON[status.kind], size: 12 }), status.title),
@@ -91,7 +93,11 @@
     function PilotRunningCard({ card, selectedId = null, actions, t }) {
       const { pilot } = card
       const [stored, setStored] = useState(() => readPilotCardOpen(pilot.projectId, card.id))
-      const open = !card.cleanupOnly && (stored || card.matches.length > 0)
+      // A search opens the card for its matches; closing it then holds only for that same set of matches.
+      const [closedFor, setClosedFor] = useState(null)
+      const matchKey = card.matches.join(',')
+      const searching = card.matches.length > 0
+      const open = !card.cleanupOnly && (searching ? closedFor !== matchKey : stored)
       const status = pilotCardStatus(pilot, t)
       const percent = card.total === 0 ? 0 : Math.round((card.done / card.total) * 100)
       const listId = `rb-pilot-card-${card.id}`
@@ -100,6 +106,10 @@
         actions?.[name]?.(pilot)
       }
       const toggle = () => {
+        if (searching) {
+          setClosedFor(closedFor === matchKey ? null : matchKey)
+          return
+        }
         const next = !stored
         writePilotCardOpen(pilot.projectId, card.id, next)
         setStored(next)
