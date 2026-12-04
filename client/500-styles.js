@@ -362,6 +362,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 @media (min-width:1101px){.rb-kb-pilotwrap .rb-kb-mainboard .rb-kb-col:not(.rb-kb-collapsed){min-width:0}}
 @media (pointer:coarse){.rb-pilot-panel .rb-btn,.rb-pilot-disclosure,.rb-pilot-attention-row .rb-btn{min-height:40px}}
 
+${PILOT_MILESTONES_CSS}
 `
     let ownsStyle = false
 

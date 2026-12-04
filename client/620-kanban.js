@@ -48,16 +48,11 @@
       return `${String(task?.id ?? '')}\n${String(task?.title ?? '')}`.toLowerCase().includes(needle)
     }
 
-    /**
-     * Everything the Kanban board renders from one BoardView. Removed tasks
-     * (ledger state ROADMAP.md no longer lists) are not on the board. Column
-     * `totals`, milestone `chips` and `total` ignore the filters; `columns` and
-     * `shown` apply them. `progress` counts done/all tasks of milestones that
-     * are not dropped.
+    /** Filters affect visible cards, not chips, progress or unfiltered totals. Lane totals exclude pilot tasks; board-wide counts include them.
      * @param {any} view
-     * @param {{ query?: string, hidden?: Iterable<string> }} [filters]
+     * @param {{ query?: string, hidden?: Iterable<string>, pilotRuns?: { milestoneId: string, phase: string }[] }} [filters]
      */
-    function kanbanModel(view, { query = '', hidden = [] } = {}) {
+    function kanbanModel(view, { query = '', hidden = [], pilotRuns = [] } = {}) {
       const index = taskIndex(view)
       const hiddenSet = new Set(hidden)
       const needle = String(query ?? '').trim().toLowerCase()
@@ -68,6 +63,8 @@
       let shown = 0
       let total = 0
       const progress = { done: 0, total: 0 }
+      const pilotByMilestone = new Map(pilotRuns.filter(p => !['done', 'aborted'].includes(p.phase)).map(p => [p.milestoneId, p.phase]))
+      const pilotGroups = []
       // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
       validMilestones(view).forEach((milestone, position) => {
         const dropped = milestone.dropped !== null && milestone.dropped !== undefined
@@ -75,6 +72,7 @@
           .filter(task => task !== null && typeof task === 'object' && typeof task.id === 'string' && task.id !== '')
           .filter(task => !dropped || task.status !== 'dropped')
         const swatch = milestoneSwatch(position)
+        const pilotGroup = !dropped && pilotByMilestone.has(milestone.id) ? { id: milestone.id, title: String(milestone.title ?? ''), phase: pilotByMilestone.get(milestone.id), done: tasks.filter(task => task.status === 'done').length, total: tasks.length, cards: [] } : null
         if (!dropped) chips.push({
           id: milestone.id, title: String(milestone.title ?? ''), swatch,
           done: tasks.filter(task => task.status === 'done').length, total: tasks.length,
@@ -86,7 +84,7 @@
         }
         for (const task of tasks) {
           const column = kanbanColumn(task, index)
-          totals[column] += 1
+          if (pilotGroup === null) totals[column] += 1
           total += 1
           const card = {
             task, column, swatch, milestoneId: milestone.id, milestoneTitle: String(milestone.title ?? ''),
@@ -99,10 +97,12 @@
           cards.set(task.id, card)
           if ((!dropped && hiddenSet.has(milestone.id)) || !matchesQuery(task, needle)) continue
           shown += 1
-          columns[column].push(card)
+          const destination = pilotGroup?.cards ?? columns[column]
+          destination.push(card)
         }
+        if (pilotGroup?.cards.length) pilotGroups.push(pilotGroup)
       })
-      return { index, columns, totals, chips, cards, shown, total, progress }
+      return { index, columns, totals, chips, cards, shown, total, progress, pilotGroups }
     }
 
     /** The project to show: the remembered one while it is still known, else the first. */

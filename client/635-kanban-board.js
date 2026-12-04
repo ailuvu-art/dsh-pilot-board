@@ -285,7 +285,7 @@
         }
       }, [selectedId])
 
-      const model = kanbanModel(view, { query, hidden })
+      const model = kanbanModel(view, { query, hidden, pilotRuns: pilotData.pilots })
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
       // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
       const selectionGone = selectedId !== null && view !== null && selected === undefined
@@ -523,6 +523,7 @@
 
       // Columns and the milestone jumps, so the pilot drawer can sit beside them.
       const mainContent = h('div', { className: 'rb-kb-mainboard' },
+          h(PilotMilestoneGroups, { key: viewProject, groups: model.pilotGroups, t, onOpen: open }),
           !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
             KANBAN_COLUMNS.map(id => {
               const name = t(`kanban.column.${id}`)

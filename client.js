@@ -380,6 +380,8 @@ window.__ModuleLoader__.load({
       'kanban.inboxCount': 'Inbox ({count})',
       'kanban.inboxOpen': 'Inbox ({count}) — open {id} feedback inbox',
       'kanban.inboxClose': 'Close feedback inbox',
+      'pilotMilestones.heading': 'Pilot milestones',
+      'pilotMilestones.progress': '{done} / {total} done',
       'master.open': 'Master agent',
       'master.title': 'Master · {project}',
       'master.pane': 'Master agent chat · {project}',
@@ -1973,6 +1975,16 @@ window.__ModuleLoader__.load({
       return nonBlank(values?.title) && !/[\r\n]/.test(values.title) && nonBlank(values?.criteria)
     }
 
+    const PILOT_MILESTONES_CSS = `
+.rb-pilot-groups{flex:none;min-width:0;max-height:40vh;overflow:auto;padding:2px;margin-block-end:8px}
+.rb-pilot-group{margin-block:6px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}
+.rb-pilot-group summary{padding:8px;cursor:pointer;overflow-wrap:anywhere}
+.rb-pilot-group summary span{margin-inline-start:8px}
+.rb-pilot-group ul{list-style:none;margin:0;padding:0}
+.rb-pilot-group .rb-pilot-group-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;height:auto;min-height:34px;padding:4px 8px;border-radius:0;white-space:nowrap;text-align:left}
+.rb-pilot-group-title{overflow:hidden;text-overflow:ellipsis}
+.rb-pilot-group summary:focus-visible,.rb-pilot-group-row:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+`
     /* ── styles (theme tokens only, one <style> id) ───────────────────────── */
 
     const STYLE_ID = 'dsh-roadmap-board-style'
@@ -2337,6 +2349,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 @media (min-width:1101px){.rb-kb-pilotwrap .rb-kb-mainboard .rb-kb-col:not(.rb-kb-collapsed){min-width:0}}
 @media (pointer:coarse){.rb-pilot-panel .rb-btn,.rb-pilot-disclosure,.rb-pilot-attention-row .rb-btn{min-height:40px}}
 
+${PILOT_MILESTONES_CSS}
 `
     let ownsStyle = false
 
@@ -3597,16 +3610,11 @@ textarea.rb-input{min-height:54px;resize:vertical}
       return `${String(task?.id ?? '')}\n${String(task?.title ?? '')}`.toLowerCase().includes(needle)
     }
 
-    /**
-     * Everything the Kanban board renders from one BoardView. Removed tasks
-     * (ledger state ROADMAP.md no longer lists) are not on the board. Column
-     * `totals`, milestone `chips` and `total` ignore the filters; `columns` and
-     * `shown` apply them. `progress` counts done/all tasks of milestones that
-     * are not dropped.
+    /** Filters affect visible cards, not chips, progress or unfiltered totals. Lane totals exclude pilot tasks; board-wide counts include them.
      * @param {any} view
-     * @param {{ query?: string, hidden?: Iterable<string> }} [filters]
+     * @param {{ query?: string, hidden?: Iterable<string>, pilotRuns?: { milestoneId: string, phase: string }[] }} [filters]
      */
-    function kanbanModel(view, { query = '', hidden = [] } = {}) {
+    function kanbanModel(view, { query = '', hidden = [], pilotRuns = [] } = {}) {
       const index = taskIndex(view)
       const hiddenSet = new Set(hidden)
       const needle = String(query ?? '').trim().toLowerCase()
@@ -3617,6 +3625,8 @@ textarea.rb-input{min-height:54px;resize:vertical}
       let shown = 0
       let total = 0
       const progress = { done: 0, total: 0 }
+      const pilotByMilestone = new Map(pilotRuns.filter(p => !['done', 'aborted'].includes(p.phase)).map(p => [p.milestoneId, p.phase]))
+      const pilotGroups = []
       // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
       validMilestones(view).forEach((milestone, position) => {
         const dropped = milestone.dropped !== null && milestone.dropped !== undefined
@@ -3624,6 +3634,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
           .filter(task => task !== null && typeof task === 'object' && typeof task.id === 'string' && task.id !== '')
           .filter(task => !dropped || task.status !== 'dropped')
         const swatch = milestoneSwatch(position)
+        const pilotGroup = !dropped && pilotByMilestone.has(milestone.id) ? { id: milestone.id, title: String(milestone.title ?? ''), phase: pilotByMilestone.get(milestone.id), done: tasks.filter(task => task.status === 'done').length, total: tasks.length, cards: [] } : null
         if (!dropped) chips.push({
           id: milestone.id, title: String(milestone.title ?? ''), swatch,
           done: tasks.filter(task => task.status === 'done').length, total: tasks.length,
@@ -3635,7 +3646,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }
         for (const task of tasks) {
           const column = kanbanColumn(task, index)
-          totals[column] += 1
+          if (pilotGroup === null) totals[column] += 1
           total += 1
           const card = {
             task, column, swatch, milestoneId: milestone.id, milestoneTitle: String(milestone.title ?? ''),
@@ -3648,10 +3659,12 @@ textarea.rb-input{min-height:54px;resize:vertical}
           cards.set(task.id, card)
           if ((!dropped && hiddenSet.has(milestone.id)) || !matchesQuery(task, needle)) continue
           shown += 1
-          columns[column].push(card)
+          const destination = pilotGroup?.cards ?? columns[column]
+          destination.push(card)
         }
+        if (pilotGroup?.cards.length) pilotGroups.push(pilotGroup)
       })
-      return { index, columns, totals, chips, cards, shown, total, progress }
+      return { index, columns, totals, chips, cards, shown, total, progress, pilotGroups }
     }
 
     /** The project to show: the remembered one while it is still known, else the first. */
@@ -4821,7 +4834,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         }
       }, [selectedId])
 
-      const model = kanbanModel(view, { query, hidden })
+      const model = kanbanModel(view, { query, hidden, pilotRuns: pilotData.pilots })
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
       // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
       const selectionGone = selectedId !== null && view !== null && selected === undefined
@@ -5059,6 +5072,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
       // Columns and the milestone jumps, so the pilot drawer can sit beside them.
       const mainContent = h('div', { className: 'rb-kb-mainboard' },
+          h(PilotMilestoneGroups, { key: viewProject, groups: model.pilotGroups, t, onOpen: open }),
           !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
             KANBAN_COLUMNS.map(id => {
               const name = t(`kanban.column.${id}`)
@@ -6735,6 +6749,20 @@ textarea.rb-input{min-height:54px;resize:vertical}
               'data-pilot-skills-install-confirm': '' },
             t(missing.length === 1 ? 'pilot.skills.confirmOne' : 'pilot.skills.confirmMany', { count: missing.length }))))))
     }
+    function PilotMilestoneGroups({ groups, t, onOpen }) {
+      if (groups.length === 0) return null
+      return h('section', { className: 'rb-pilot-groups', 'aria-label': t('pilotMilestones.heading') },
+        h('h2', { className: 'rb-section-title' }, t('pilotMilestones.heading')),
+        groups.map(group => h('details', { className: 'rb-pilot-group', key: group.id, open: true },
+          h('summary', null, `${group.id} · ${group.title}`,
+            h('span', { className: 'rb-badge' }, pilotStepLabel(group.phase, t)),
+            h('span', { className: 'rb-caption' }, t('pilotMilestones.progress', group))),
+          h('ul', null, group.cards.map(({ task }) => h('li', { key: task.id },
+            h('button', { type: 'button', className: 'rb-btn rb-pilot-group-row', 'data-kanban-task': task.id, onClick: () => onOpen(task.id) },
+              h('span', { className: 'rb-mono' }, task.id),
+              h('span', { className: 'rb-pilot-group-title', title: task.title }, task.title),
+              h(StatusBadge, { status: task.status, t }))))))))
+    }
     /* ── Master agent pane (spec 2026-12-01-master-agent §5, docs/features/master.md) ── */
 
     /** Pseudo chat id: the board's chat seat shows the Master instead of a task chat. */
@@ -7828,6 +7856,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
         pilotPlanGate: PilotPlanGate, pilotReviewGate: PilotReviewGate, pilotQuestionGate: PilotQuestionGate,
         pilotToolbar: PilotToolbar, pilotAttention: PilotAttention, pilotRunActions: PilotRunActions,
         pilotAgentsLine: PilotAgentsLine, pilotAttentionWhy, pilotSection: PilotBoardSection,
+        pilotMilestoneGroups: PilotMilestoneGroups,
         pilotSkillsPanel: PilotSkillsPanel, pilotSkillsSettings: PilotSkillsSettings, pilotStartDialog: PilotStartDialog, pilotBranchName, pilotableMilestone, pilotRevisionDiff,
         chatBoundary: ChatBoundary,
         glyphs: GLYPHS,

@@ -335,6 +335,8 @@
       'kanban.inboxCount': 'Inbox ({count})',
       'kanban.inboxOpen': 'Inbox ({count}) — open {id} feedback inbox',
       'kanban.inboxClose': 'Close feedback inbox',
+      'pilotMilestones.heading': 'Pilot milestones',
+      'pilotMilestones.progress': '{done} / {total} done',
       'master.open': 'Master agent',
       'master.title': 'Master · {project}',
       'master.pane': 'Master agent chat · {project}',
