@@ -67,19 +67,21 @@
             pilotRequests.skills(projectId).catch(error => ({ skills: null, error })),
           ])
           if (cancelled || mine !== latest) return
-          const pilots = Array.isArray(listed?.pilots) ? listed.pilots : []
-          setState({
+          // A failed read keeps the last good list: it decides where tickets show,
+          // and emptying it would move an active pilot's tickets back into the lanes.
+          const pilots = Array.isArray(listed?.pilots) ? listed.pilots : null
+          setState(previous => ({
             projectId,
-            pilots,
-            roster: listed?.roster ?? null,
-            skills: skills?.skills ?? null,
+            pilots: pilots ?? (previous?.projectId === projectId ? previous.pilots : []),
+            roster: listed?.roster ?? previous?.roster ?? null,
+            skills: skills?.skills ?? previous?.skills ?? null,
             error: listed?.error ?? null,
             skillsError: skills?.error ?? null,
             loading: false,
-          })
+          }))
           // Gates need a prompt refresh; a pilot that is merely paused or
           // blocked can wait longer, and a hidden tab waits longer still.
-          const waiting = pilots.some(pilot => PILOT_GATE_STEPS.includes(pilot.phase) || pilot.phase === 'merging')
+          const waiting = pilots === null || pilots.some(pilot => PILOT_GATE_STEPS.includes(pilot.phase) || pilot.phase === 'merging')
           const hidden = globalThis.document?.visibilityState === 'hidden'
           schedule(hidden ? 30000 : waiting ? 8000 : 30000)
         }
