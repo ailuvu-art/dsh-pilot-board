@@ -154,7 +154,7 @@ test('only unclaimed milestones with completed outside dependencies can start', 
 
 test('every action runs only in its own phases; every other phase answers pilot-wrong-phase', () => {
   const base = {
-    phase: 'spec', resumePhase: 'spec', history: [], draftSpec: 'draft', taskIds: ['M1.1'], taskProgress: { 'M1.1': { done: true } },
+    phase: 'spec', resumePhase: null, history: [], draftSpec: 'draft', taskIds: ['M1.1'], taskProgress: { 'M1.1': { done: true } },
     revisions: [{ number: 1, spec: 's', plan: 'p', summary: null, at: 1 }],
     reviews: [{ commit: 'abc', verdict: 'clean', summary: 'ok', deferredMinors: [], at: 1 }],
     qaRuns: [], decisions: [], pendingQuestion: null,
@@ -179,17 +179,25 @@ test('every action runs only in its own phases; every other phase answers pilot-
     resume: [m.applyResume, {}, ['paused', 'blocked']],
     abort: [m.applyAbort, {}, ACTIVE],
   }
+  /** A row suspended from `phase`, as pause and block leave it. */
+  const suspended = phase => ({ ...base, phase, resumePhase: 'implementing' })
+  /** Phases whose row fixture is not the plain `base` one. */
+  const rows = { paused: suspended('paused'), blocked: suspended('blocked') }
   for (const phase of PILOT_PHASES) {
     for (const [name, [apply, args, phases]] of Object.entries(actions)) {
       const allowed = phases.includes(phase)
       let code = null
-      try { apply({ ...base, phase }, args, 2) } catch (error) { code = error.code }
+      try { apply(rows[phase] ?? { ...base, phase }, args, 2) } catch (error) { code = error.code }
       // A later guard (a stale revision, a missing draft) is still a refusal;
       // only `pilot-wrong-phase` separates "allowed phase" from "wrong phase".
       assert.equal(code !== 'pilot-wrong-phase', allowed,
         `${name} in ${phase} should be ${allowed ? 'allowed' : 'refused with pilot-wrong-phase'} but got ${code ?? 'no error'}`)
     }
   }
+  // Resuming a suspended pilot lands on the step it left; with nothing to
+  // return to, the refusal says so instead of blaming the current step.
+  assert.equal(m.applyResume(suspended('paused'), {}, 2).phase, 'implementing')
+  assert.throws(() => m.applyResume({ ...base, phase: 'paused' }, {}, 2), error => error.code === 'pilot-gate-unmet' && /no valid phase to resume/.test(error.message))
 })
 
 test('merge consent is bound to the review cycle, so a re-review needs a fresh one', () => {

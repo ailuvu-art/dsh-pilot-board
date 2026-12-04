@@ -6081,7 +6081,9 @@ textarea.rb-input{min-height:54px;resize:vertical}
 
     /** `pilot/<milestone-id>-<slug>`, as the Host names the branch (model.mjs). */
     function pilotBranchName(milestoneId, title) {
-      const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/g, '')
+      // Same rule as the Host (src/features/pilot/model.mjs): one 80-character
+      // cap, so a long title promises exactly the branch that will be created.
+      const slug = String(title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-|-$/g, '')
       return `pilot/${String(milestoneId ?? '').toLowerCase()}-${slug}`
     }
 

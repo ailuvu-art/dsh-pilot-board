@@ -329,3 +329,10 @@ test('focus stays on a poll but moves when the focused gate action unmounts', ()
   assert.equal(keep(previous, { id: 'run-2', withFooter: true, focusInside: true }), false)
   assert.equal(keep(null, { id: 'run-1', withFooter: true, focusInside: true }), false)
 })
+
+test('the dialog names the same branch the Host derives for any title length', () => {
+  const title = 'Milestone pilot extra long descriptive title for branch naming parity'
+  // The Host caps the slug at 80 characters (src/features/pilot/model.mjs).
+  const host = `pilot/m1-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-|-$/g, '')}`
+  assert.equal(hooks.pilotBranchName('M1', title), host)
+})
