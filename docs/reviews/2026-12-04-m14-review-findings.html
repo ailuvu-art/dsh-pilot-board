@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M14 — Milestone pilot: review findings</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f7f8; --panel: #ffffff; --ink: #1c1c1f; --muted: #5b5b66; --line: #dcdce2;
+    --critical: #b42318; --critical-bg: #fef3f2; --important: #8a4b00; --important-bg: #fff6e6;
+    --minor: #475467; --minor-bg: #f2f4f7; --ok: #067647; --ok-bg: #ecfdf3; --accent: #3448c5;
+    --code: #f0f1f4; --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111114; --panel: #1a1a1f; --ink: #e8e8ee; --muted: #a3a3b0; --line: #2e2e38;
+      --critical: #ff8b80; --critical-bg: #2c1614; --important: #ffc46b; --important-bg: #2a2012;
+      --minor: #b8b8c4; --minor-bg: #232329; --ok: #7ee2b0; --ok-bg: #122a1e; --accent: #9aa8ff;
+      --code: #232329;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 40px 24px 72px; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.02em; }
+  h2 { font-size: 20px; margin: 36px 0 12px; letter-spacing: -0.01em; }
+  p { margin: 0 0 12px; }
+  .sub { color: var(--muted); margin-bottom: 28px; }
+  .verdict { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 20px; }
+  .stat { flex: 1 1 150px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .stat b { display: block; font-size: 24px; line-height: 1.1; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .stat.critical b { color: var(--critical); }
+  .stat.important b { color: var(--important); }
+  .stat.ok b { color: var(--ok); }
+  .finding { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 20px 22px; margin: 0 0 16px; }
+  .finding h3 { font-size: 17px; margin: 0 0 4px; line-height: 1.35; }
+  .finding .where { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); margin-bottom: 12px; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+    border-radius: 999px; padding: 3px 10px; margin-right: 8px; vertical-align: 2px; }
+  .badge.critical { color: var(--critical); background: var(--critical-bg); }
+  .badge.important { color: var(--important); background: var(--important-bg); }
+  .badge.minor { color: var(--minor); background: var(--minor-bg); }
+  .badge.ok { color: var(--ok); background: var(--ok-bg); }
+  .finding dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px 16px; margin: 0; }
+  .finding dt { color: var(--muted); font-size: 13px; font-weight: 600; padding-top: 1px; }
+  .finding dd { margin: 0; }
+  pre { background: var(--code); border-radius: 8px; padding: 12px 14px; overflow-x: auto;
+    font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; margin: 8px 0 0; }
+  code { font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  ul { margin: 0 0 12px; padding-left: 20px; }
+  li { margin: 4px 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; }
+  .panel ol { margin: 0; padding-left: 20px; }
+  .panel li { margin: 10px 0; }
+  .muted { color: var(--muted); }
+  .oklist li::marker { color: var(--ok); }
+  footer { margin-top: 40px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 16px; }
+  @media (max-width: 620px) {
+    body { padding: 24px 14px 56px; }
+    .finding dl { grid-template-columns: 1fr; gap: 2px 0; }
+    .finding dt { margin-top: 8px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>M14 — Milestone pilot: review findings</h1>
+  <p class="sub">Independent whole-branch review at <code>469fab7</code> (branch <code>pilot/m14-milestone-pilot</code>), cross-checked against the source. Working tree untouched. 2026-12-04.</p>
+
+  <div class="verdict">
+    <div class="stat critical"><b>1</b><span>Critical — blocks the QC path on a real Host</span></div>
+    <div class="stat important"><b>7</b><span>Important — should fix before approval</span></div>
+    <div class="stat"><b>8</b><span>Minor — polish or follow-up</span></div>
+    <div class="stat ok"><b>1,246</b><span>tests pass, 0 fail, 1 skipped</span></div>
+  </div>
+
+  <p><span class="badge important">Verdict</span> <strong>Not ready to approve as-is.</strong> Everything the suite covers is green, but the suite never exercises blind-QA spawning with a real route, and one restart path re-arms a goal the design says must stay disarmed.</p>
+
+  <div class="panel" style="border-color: var(--ok); margin: 0 0 8px;">
+    <p style="margin: 0;"><span class="badge ok">Update</span> <strong>The Critical blind-QA spawn defect is now fixed on this branch</strong> (<code>src/features/delegate/spawner.mjs</code>) with two regression tests in <code>tests/unit/delegate.test.mjs</code>. The seven Important findings below are unchanged and still await a scope decision.</p>
+  </div>
+
+  <h2>What already passes</h2>
+  <div class="panel">
+    <ul class="oklist">
+      <li><code>npm run build</code> regenerates <code>client.js</code>; <code>npm run check</code> clean; tree clean.</li>
+      <li><code>npm test</code>: 1,247 tests, 1,246 pass, 0 fail, 1 skip (needs DSH storage peers).</li>
+      <li>Focused pilot files: 70/70 pass (model, tools, start, routes, merge, skills, goal port, client, CSS, diff).</li>
+      <li>State machine, ownership, claim refusal, per-task M5 reports on HEAD, real-Git merge/conflict/check-failure, skills detection, consent binding: covered by behavior tests.</li>
+    </ul>
+  </div>
+
+  <h2>Findings</h2>
+
+  <article class="finding">
+    <h3><span class="badge critical">Critical</span>Blind QA cannot start on a real Host</h3>
+    <div class="where">src/features/pilot/service.mjs:410-418 · src/features/delegate/spawner.mjs:34 · index.mjs:83-146</div>
+    <dl>
+      <dt>What happens</dt>
+      <dd>With no <code>blindQaRoute</code> wired, the pilot passes <code>route: {}</code>. The spawner builds <code>agentOptions: { provider: undefined, model: undefined }</code>. DSH spreads the request last, so those undefined keys overwrite the parent route, and <code>requireInitialModel</code> throws <code>MODEL_UNAVAILABLE</code>. “Start blind QA” fails for every real Host.</dd>
+      <dt>Why tests missed it</dt>
+      <dd>The host test uses a fake spawner that ignores the route, then hands QA the report flow directly.</dd>
+      <dt>Proof</dt>
+      <dd><code>resolveChildAgentOptions</code> spreads <code>...requested</code> after the inherited provider/model (<code>child-agent.ts:101-108</code>); <code>requireInitialModel</code> rejects a missing provider or model (<code>model-selection.ts:13-21</code>).</dd>
+      <dt>Fix</dt>
+      <dd>Only send route fields that are present, so an empty route inherits the parent:</dd>
+    </dl>
+    <pre>agentOptions: {
+  ...(nonBlank(route.provider) ? { provider: route.provider } : {}),
+  ...(nonBlank(route.model) ? { model: route.model } : {}),
+  ...(nonBlank(route.reasoningEffort) ? { reasoningEffort: route.reasoningEffort } : {}),
+}</pre>
+  </article>
+
+  <article class="finding">
+    <h3><span class="badge important">Important</span>Restart recovery re-arms a disarmed goal</h3>
+    <div class="where">src/features/pilot/starter.mjs:77-84 → src/features/pilot/service.mjs:490-501</div>
+    <dl>
+      <dt>What happens</dt>
+      <dd>A pilot left in <code>merging</code> is reconciled by calling <code>pilotRecordMergeOutcome</code>. That path calls <code>resumeAndDeliver</code>, which resumes the goal. DSH disarms goals on restart, so the board auto-arms a goal the human never resumed.</dd>
+      <dt>Why it matters</dt>
+      <dd>Contradicts the design rule “the board never resumes a goal by itself” and makes restart behavior unpredictable.</dd>
+      <dt>Fix</dt>
+      <dd>Add a no-resume mode to <code>pilotRecordMergeOutcome</code> for reconciliation; record the blocked outcome, deliver nothing, leave the goal disarmed so the strip shows <b>Resume</b>.</dd>
+    </dl>
+  </article>
+
+  <article class="finding">
+    <h3><span class="badge important">Important</span><code>pilot_block</code> can interrupt an integration without the guard</h3>
+    <div class="where">src/features/pilot/service.mjs:453-454 · src/features/pilot/model.mjs:173-179 (compare pause :508, abort :542)</div>
+    <dl>
+      <dt>What happens</dt>
+      <dd>Pause and abort call <code>kernel.assertNotIntegrating</code> in <code>merging</code>; block does not. A block during a merge moves the pilot out of <code>merging</code> while the merger is running, so the merger’s later outcome can no longer be recorded and the merge is left unaccounted.</dd>
+      <dt>Fix</dt>
+      <dd>Mirror the pause/abort guard in <code>pilotBlock</code>.</dd>
+    </dl>
+  </article>
+
+  <article class="finding">
+    <h3><span class="badge important">Important</span>“Every legal and illegal transition” is not covered</h3>
+    <div class="where">tests/unit/pilot-model.test.mjs:155-169</div>
+    <dl>
+      <dt>What happens</dt>
+      <dd>The loop runs one wrong action per phase (answer in <code>spec</code>, submit-spec everywhere else). Most illegal pairs are never exercised, and legal transitions are only covered indirectly by the happy-path test.</dd>
+      <dt>Fix</dt>
+      <dd>Drive a table of actions × phases: each legal pair asserts the resulting phase, each illegal pair asserts <code>pilot-wrong-phase</code> naming the phase and expected step.</dd>
+    </dl>
+  </article>
+
+  <article class="finding">
+    <h3><span class="badge important">Important</span>Install cleanup, rollback and starter success path are unasserted</h3>
+    <div class="where">tests/unit/pilot-skills.test.mjs:57-82 · tests/host/pilot-start.test.mjs:135</div>
+    <dl>
+      <dt>What happens</dt>
+      <dd>The test named “clears its temporary clone” never checks the temp directory. No test forces a partial copy, so the rollback branch never runs. The starter’s successful project-install path (first commit on the pilot branch, then clear the queued request) is only covered on the failure side.</dd>
+      <dt>Fix</dt>
+      <dd>Expose a clone seam that returns a known temp dir and assert it is gone; inject a copy failure after the first skill to exercise rollback; add one starter success test asserting <code>pilot: add superpowers skills</code> and the cleared request.</dd>
+    </dl>
+  </article>
+
+  <article class="finding">
+    <h3><span class="badge important">Important</span>Blind-QA evidence is not viewable from the review gate</h3>
+    <div class="where">client/655-pilot.js:322, 357-359</div>
+    <dl>
+      <dt>What happens</dt>
+      <dd>The final-review card prints QA report IDs as plain text. A reviewer cannot open the evidence, which the M14.5 criterion calls “viewing blind QA evidence”.</dd>
+      <dt>Fix</dt>
+      <dd>Link each report ID to the existing QA report view/route, or render the report’s criteria and evidence inline.</dd>
+    </dl>
+  </article>
+
+  <article class="finding">
+    <h3><span class="badge important">Important</span>Live GUI evidence predates the last UI fixes</h3>
+    <div class="where">docs/reviews/2026-12-03-board-ui-qa.md vs commits 8d8c4e0, c0667ea</div>
+    <dl>
+      <dt>What happens</dt>
+      <dd>The recorded real-Chromium run is at <code>5a759be</code>. Two later client commits changed revision-diff budgeting, focus stability and polling. Those have unit coverage only; the client test stubs <code>useEffect</code>, so focus/polling behavior is not actually executed. The recorded run also lacks a dark Superpowers screenshot and a toggle (0 of 8 skills installed in that sandbox).</dd>
+      <dt>Fix</dt>
+      <dd>One fresh live pass at HEAD, or an explicit human waiver of the GUI criterion.</dd>
+    </dl>
+  </article>
+
+  <article class="finding">
+    <h3><span class="badge important">Important</span>Focus is lost when the merge gate unmounts</h3>
+    <div class="where">client/655-pilot.js:333-341, 497-516</div>
+    <dl>
+      <dt>What happens</dt>
+      <dd>After “Approve &amp; merge”, focus sits on the merge button. The gate unmounts, the focused node disappears, and the focus guard returns early for the same pilot, so keyboard users land on the document.</dd>
+      <dt>Fix</dt>
+      <dd>On merge success, move focus to a stable target (the pilot strip or the drawer close button) before the gate unmounts.</dd>
+    </dl>
+  </article>
+
+  <h2>Minor (deferred, no action yet)</h2>
+  <div class="panel">
+    <ul>
+      <li>Client branch slug truncates at 40 characters; the server truncates at 80 (<code>client/655-pilot.js:19</code> vs <code>model.mjs:31</code>), so long titles promise a different branch.</li>
+      <li>Start result is read as <code>result.pilot.id</code> while other call sites use <code>pilotId</code>.</li>
+      <li>The start dialog can offer milestones the server will reject.</li>
+      <li>Spawn/save race: a QA child can file before its run is stored.</li>
+      <li>Nothing prevents multiple pending QA runs.</li>
+      <li>Cleanup notes are discarded from the pilot’s merge record (worktree/branch removal outcome is not shown).</li>
+      <li>A goal paused during an agent phase has no Resume control in the UI.</li>
+      <li>Unused <code>RoadmapError</code> import in <code>src/features/pilot/service.mjs:3</code>.</li>
+    </ul>
+  </div>
+
+  <h2>Decision</h2>
+  <div class="panel">
+    <p><strong>The Critical fix is in; the Important items are not.</strong> The pilot is back in implementation until you choose:</p>
+    <ol>
+      <li><strong>Fix Critical + Important, then re-review and QA.</strong> Smallest honest path: route fix, reconcile no-resume, block guard, transition table, install seams, QA evidence link, focus on merge, plus one fresh GUI pass or a waiver. Delays approval by one cycle.</li>
+      <li><strong>Fix only the Critical spawn bug and disclose the rest.</strong> One focused change; the Important items appear as known issues on the final review card for your approval.</li>
+      <li><strong>No code changes: record the review as “changes” and stop.</strong> The pilot returns to implementing; nothing merges; you decide later.</li>
+    </ol>
+  </div>
+
+  <footer>
+    Method: fresh-context reviewer on the whole branch and the delivered feature, then the coordinator independently re-checked the Critical against DSH source (<code>child-agent.ts</code>, <code>model-selection.ts</code>), the reconcile path, the block guard, the transition test body, the skills test body, and the review-gate rendering. Some Important items (fresh GUI pass, evidence links) are product/UX gaps rather than logic defects; they are graded Important because they are named in the milestone’s Done-when.
+  </footer>
+</main>
+</body>
+</html>
