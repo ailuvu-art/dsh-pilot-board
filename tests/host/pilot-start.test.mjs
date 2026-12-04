@@ -161,6 +161,22 @@ test('a skills install or kickoff failure is a typed error that keeps what was c
   assert.equal(row.goalId, 'goal')
 })
 
+test('a queued project skills install commits on the branch before the session starts', async t => {
+  const installs = []
+  let f
+  f = await fixture(t, { installProjectSkills: async info => { installs.push({ ...info, sessions: f.live.size }) } })
+  await f.table.put(f.projectId, { ...f.table.get(f.projectId), pilotConfig: { superpowers: true, superpowersInstall: 'project', maxGoalRounds: 50 } })
+
+  const result = await f.start()
+  assert.equal(installs.length, 1)
+  assert.equal(installs[0].projectId, f.projectId)
+  assert.equal(installs[0].worktree, result.worktree)
+  // No session exists yet: the skills commit belongs to the branch, before the pilot runs.
+  assert.equal(installs[0].sessions, 0)
+  const row = await f.service.pilotGetById(result.pilotId)
+  assert.equal(row.superpowers, true)
+})
+
 test('an undeliverable gate message is recorded on the pilot timeline, not dropped', async t => {
   let kickoff = true
   const f = await fixture(t, { deliver() { if (kickoff) { kickoff = false; return { ok: true } } return { ok: false, code: 'delivery-refused' } } })
@@ -191,10 +207,14 @@ test('a pilot left merging by a crash is recovered into implementation, not left
   const stored = await f.service.pilotGetById(pilotId)
   await f.pilots.put({ ...stored, phase: 'merging' })
 
+  f.calls.length = 0
   const results = await f.starter.reconcile()
   assert.deepEqual(results, [{ pilotId, action: 'recovered-merge' }])
   const after = await f.service.pilotGetById(pilotId)
   assert.equal(after.phase, 'implementing')
   assert.equal(after.lastMerge.outcome, 'blocked')
   assert.match(after.lastMerge.text, /restarted during the merge/)
+  // DSH disarms goals on restart. Recovery records the outcome but must not
+  // resume or message the session, so the board shows Resume instead.
+  assert.equal(f.names().filter(name => name === 'resume' || name === 'deliver').length, 0)
 })

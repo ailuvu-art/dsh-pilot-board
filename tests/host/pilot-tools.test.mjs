@@ -76,6 +76,37 @@ function makeHarness(cwd, { pilots = memoryPilotsTable(), pilotPorts = {} } = {}
   return { service, definitions, byName, call, pilots }
 }
 
+/** A stored pilot row with every field the schema requires. */
+function pilotRow(projectId, overrides = {}) {
+  return {
+    id: '00000000-0000-4000-8000-0000000000aa',
+    projectId,
+    milestoneId: 'M1',
+    milestoneTitle: 'Piloted Milestone',
+    taskIds: ['M1.1', 'M1.2'],
+    sessionId: 'sess-pilot',
+    goalId: 'goal-m1',
+    branch: 'pilot/m1-seeded',
+    worktree: '/tmp/seed',
+    phase: 'merging',
+    resumePhase: null,
+    blockerReason: null,
+    draftSpec: 'Spec',
+    pendingQuestion: null,
+    revisions: [{ number: 1, spec: 'Spec', plan: 'Plan', summary: null, at: 1 }],
+    reviews: [],
+    qaRuns: [],
+    decisions: [{ gate: 'plan', revision: 1, decision: 'approve', text: null, at: 2 }],
+    taskProgress: {},
+    lastMerge: null,
+    superpowers: false,
+    history: [{ phase: 'merging', actor: 'human', text: 'Seeded', at: 2 }],
+    createdAt: 1,
+    updatedAt: 2,
+    ...overrides,
+  }
+}
+
 test('pilot_* tools enforce ownership, claim guard, state gates, blind QA prompt isolation, and M5 QA reports on HEAD', async (t) => {
   const repo = await makeRepo(t)
   const spawned = []
@@ -323,4 +354,22 @@ test('seeded memoryPilotsTable blocks claims immediately and lifecycle pause/res
 
   // Once aborted, M1.1 is claimable again.
   assert.match(await call('roadmap_claim', { task_id: 'M1.1' }, 'sess-other'), /^Claimed M1\.1/)
+})
+
+test('a pilot cannot be blocked while its merge is running', async (t) => {
+  const repo = await makeRepo(t)
+  const pilots = memoryPilotsTable()
+  const { service, call } = makeHarness(repo.cwd, { pilots })
+  const { view } = await service.status({ sessionId: 'sess-obs', cwd: repo.cwd })
+  const projectId = view.project.projectId
+  await pilots.put(pilotRow(projectId))
+  service.setIntegrating(projectId, { taskId: 'M1', step: 'merge' })
+
+  assert.match(await call('pilot_block', { reason: 'stop' }, 'sess-pilot'), /^Error integration-running:/)
+  assert.equal((await service.pilotGetById('00000000-0000-4000-8000-0000000000aa')).phase, 'merging')
+
+  // With no merge running, the same call is allowed.
+  service.setIntegrating(projectId, null)
+  assert.match(await call('pilot_block', { reason: 'stop' }, 'sess-pilot'), /blocked/i)
+  assert.equal((await service.pilotGetById('00000000-0000-4000-8000-0000000000aa')).phase, 'blocked')
 })

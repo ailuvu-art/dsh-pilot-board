@@ -331,11 +331,12 @@ export function extendService(kernel, deps = {}) {
     }
   }
 
-  async function agentStep({ sessionId, cwd }, applyFn) {
+  async function agentStep({ sessionId, cwd }, applyFn, beforeApply) {
     const projectId = await kernel.projectForCwd(cwd)
     await resolveOwnedPilot(projectId, sessionId)
     const saved = await kernel.serialize(projectId, async () => {
       const current = await resolveOwnedPilot(projectId, sessionId)
+      beforeApply?.(current)
       const next = await applyFn(current, projectId)
       return saveRow(next)
     })
@@ -451,7 +452,11 @@ export function extendService(kernel, deps = {}) {
   }
 
   const pilotBlock = ({ sessionId, cwd, reason }) =>
-    agentStep({ sessionId, cwd }, row => applyBlock(row, { reason }, kernel.now()))
+    agentStep({ sessionId, cwd }, row => applyBlock(row, { reason }, kernel.now()), row => {
+      // Pause and abort refuse during a merge; a block must not leave the
+      // merger running against a pilot row that is no longer in `merging`.
+      if (row.phase === 'merging') kernel.assertNotIntegrating(row.projectId)
+    })
 
   async function pilotAnswer({ pilotId, text }) {
     const initial = await requirePilot(pilotId)
@@ -487,7 +492,7 @@ export function extendService(kernel, deps = {}) {
     return saved
   }
 
-  async function pilotRecordMergeOutcome({ pilotId, outcome, text, commit = null, detail = null, verificationPending }) {
+  async function pilotRecordMergeOutcome({ pilotId, outcome, text, commit = null, detail = null, verificationPending, resume = true }) {
     const initial = await requirePilot(pilotId)
     const saved = await kernel.serialize(initial.projectId, async () => {
       const current = await requirePilot(pilotId)
@@ -495,7 +500,7 @@ export function extendService(kernel, deps = {}) {
     })
     if (saved.phase === 'done') {
       await pilotPorts.goals?.complete?.(saved.sessionId, saved.goalId)
-    } else {
+    } else if (resume) {
       await resumeAndDeliver(saved, gateResumeMessage('merge', { decision: outcome, text: [text, detail].filter(Boolean).join('\n\n') }))
     }
     return saved
