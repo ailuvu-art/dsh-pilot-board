@@ -620,10 +620,35 @@ window.__ModuleLoader__.load({
       'pilot.attentionPlan': 'review the spec and plan (revision {number})',
       'pilot.attentionQuestion': 'question: {question}',
       'pilot.attentionReview': 'review the result and merge',
-      'pilot.milestonesHeading': 'Pilot milestones',
       'pilot.milestonesProgress': '{done} / {total} done',
       'pilot.milestoneDoneUnmerged': 'Done (unmerged)',
       'pilot.milestonesProvisional': 'The pilot marked this done; the roadmap records it when the pilot merges',
+      'pilot.card.label': 'Pilot milestone {id}: {title}',
+      'pilot.card.kind': 'Pilot milestone',
+      'pilot.card.now': 'Now: {id} {title}',
+      'pilot.card.input': 'Needs your input',
+      'pilot.card.blocked': 'Blocked',
+      'pilot.card.mergeFailed': 'The merge returned the pilot to implementation',
+      'pilot.card.stopped': 'Stopped',
+      'pilot.card.cleanup': 'Merged · cleanup kept items',
+      'pilot.card.toggle': 'Show or hide the tasks of {id}',
+      'pilot.card.action.answer': 'Answer',
+      'pilot.card.action.review-plan': 'Review plan',
+      'pilot.card.action.review-merge': 'Review & merge',
+      'pilot.card.action.open': 'Open pilot',
+      'pilot.card.action.resume': 'Resume',
+      'pilot.card.action.retry': 'Retry cleanup',
+      'pilot.card.action.dismiss': 'Dismiss',
+      'pilot.card.mergedNotice': '{id}: {text} · {cleanup}',
+      'pilot.cleanup.kept.worktree': 'Kept worktree: {reason}',
+      'pilot.cleanup.kept.branch': 'Kept branch: {reason}',
+      'pilot.cleanup.kept.session': 'Kept session: {reason}',
+      'pilot.cleanup.removed.worktree': 'worktree removed',
+      'pilot.cleanup.removed.branch': 'branch deleted',
+      'pilot.cleanup.removed.session': 'session archived',
+      'pilot.cleanup.absent.worktree': 'no worktree',
+      'pilot.cleanup.absent.branch': 'no branch',
+      'pilot.cleanup.absent.session': 'no session',
       'pilot.agentsNone': 'Project agents · none ready · the pilot runs solo',
       'pilot.agentsReady': 'Project agents · {count} ready',
       'pilot.gate.changesSince': 'Changes since revision {number}',
@@ -1978,14 +2003,33 @@ window.__ModuleLoader__.load({
     }
 
     const PILOT_MILESTONES_CSS = `
-.rb-pilot-groups{flex:none;min-width:0;max-height:40vh;overflow:auto;padding:2px;margin-block-end:8px}
-.rb-pilot-group{margin-block:6px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}
-.rb-pilot-group summary{padding:8px;cursor:pointer;overflow-wrap:anywhere}
-.rb-pilot-group summary span{margin-inline-start:8px}
-.rb-pilot-group ul{list-style:none;margin:0;padding:0}
-.rb-pilot-group .rb-pilot-group-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;height:auto;min-height:34px;padding:4px 8px;border-radius:0;white-space:nowrap;text-align:left}
-.rb-pilot-group-title{overflow:hidden;text-overflow:ellipsis}
-.rb-pilot-group summary:focus-visible,.rb-pilot-group-row:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
+.rb-pilot-card{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l2);border-inline-start:4px solid var(--rb-swatch,var(--dsw-alias-state-business-primary));border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.rb-pilot-card-input,.rb-pilot-card-cleanup{border-color:var(--dsw-alias-state-warn-primary)}
+.rb-pilot-card-blocked{border-color:var(--dsw-alias-state-error-primary)}
+.rb-pilot-card-head{display:flex;flex-direction:column;gap:5px;width:100%;padding:8px 10px;border:0;background:none;color:inherit;font:inherit;text-align:left}
+button.rb-pilot-card-head{cursor:pointer}
+button.rb-pilot-card-head:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.rb-pilot-card-row{display:flex;align-items:center;gap:7px;min-width:0}
+.rb-pilot-card-kind{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--dsw-alias-label-tertiary)}
+.rb-pilot-card-chev{margin-inline-start:auto;color:var(--dsw-alias-label-tertiary)}
+.rb-pilot-card-title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-pilot-card-prov>span{background:repeating-linear-gradient(45deg,var(--dsw-alias-state-success-primary) 0 4px,transparent 4px 8px)}
+.rb-pilot-card-status{display:flex;flex-direction:column;gap:6px;margin:0 10px 8px;padding:7px 9px;border:1px solid;border-radius:var(--dsw-radius-sm,6px)}
+.rb-pilot-card-status strong{display:inline-flex;align-items:center;gap:6px}
+.rb-pilot-card-status-input,.rb-pilot-card-status-cleanup{border-color:var(--dsw-alias-state-warn-primary)}
+.rb-pilot-card-status-input strong,.rb-pilot-card-status-cleanup strong{color:var(--dsw-alias-state-warn-primary)}
+.rb-pilot-card-status-blocked{border-color:var(--dsw-alias-state-error-primary)}
+.rb-pilot-card-status-blocked strong{color:var(--dsw-alias-state-error-primary)}
+.rb-pilot-card-status-stopped{border-color:var(--rb-pilot-stopped,var(--dsw-alias-state-done-primary))}
+.rb-pilot-card-status-stopped strong{color:var(--rb-pilot-stopped,var(--dsw-alias-state-done-primary))}
+.rb-pilot-card-why{margin:0;white-space:pre-line;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary)}
+.rb-pilot-card-tasks{list-style:none;margin:0;padding:0 0 4px;border-top:1px solid var(--dsw-alias-border-l1)}
+.rb-pilot-card .rb-pilot-card-taskrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;height:auto;min-height:32px;padding:4px 10px;border:0;border-radius:0;white-space:nowrap;text-align:left}
+.rb-pilot-card-tasktitle{overflow:hidden;text-overflow:ellipsis}
+.rb-pilot-card-match{background:var(--dsw-alias-state-warn-secondary)}
+.rb-pilot-card-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 10px;border-top:1px solid var(--dsw-alias-border-l1)}
+.rb-pilot-card-branch{margin-inline-start:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-pilot-card-head:focus-visible,.rb-pilot-card-taskrow:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
 `
     /* ── styles (theme tokens only, one <style> id) ───────────────────────── */
 
@@ -3834,36 +3878,40 @@ ${PILOT_MILESTONES_CSS}
     }
 
     /** One column: tone + glyph + name + count, a hint, and its cards; Done can collapse to a rail. */
-    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, onChat, compact, t }) {
+    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, onChat, compact, t, pilotCards = [], pilotActions }) {
       const name = t(`kanban.column.${id}`)
-      const label = t('kanban.columnLabel', { name, count: cards.length })
+      const count = cards.length + pilotCards.length
+      const label = t('kanban.columnLabel', { name, count })
       if (collapsed) {
         return h('section', { className: `rb-kb-col rb-kb-c-${id} rb-kb-collapsed`, 'aria-label': label, 'data-kanban-column': id, tabIndex: compact ? -1 : undefined },
           h('button', {
             type: 'button', className: 'rb-kb-expand', 'aria-expanded': false,
-            'aria-label': t('kanban.doneShow', { count: cards.length }), title: t('kanban.doneShow', { count: cards.length }),
+            'aria-label': t('kanban.doneShow', { count }), title: t('kanban.doneShow', { count }),
             onClick: onToggle,
           },
           h('span', { className: 'rb-kb-colicon' }, h(Glyph, { name: COLUMN_GLYPH[id] })),
           h('span', null, name),
-          h('span', { className: 'rb-kb-count' }, String(cards.length))))
+          h('span', { className: 'rb-kb-count' }, String(count))))
       }
       return h('section', { className: `rb-kb-col rb-kb-c-${id}`, 'aria-label': label, 'data-kanban-column': id, tabIndex: compact ? -1 : undefined },
         h('div', { className: 'rb-kb-colhead' },
           h('span', { className: 'rb-kb-tone', 'aria-hidden': 'true' }),
           h('span', { className: 'rb-kb-colicon' }, h(Glyph, { name: COLUMN_GLYPH[id] })),
           h('h3', { className: 'rb-kb-colname' }, name),
-          h('span', { className: 'rb-kb-count' }, String(cards.length)),
+          h('span', { className: 'rb-kb-count' }, String(count)),
           h('span', { className: 'rb-grow' }),
           typeof onToggle === 'function' ? h('button', {
             type: 'button', className: 'rb-btn rb-btn-icon', 'aria-expanded': true,
             'aria-label': t('kanban.doneHide'), title: t('kanban.doneHide'), onClick: onToggle,
           }, h(Glyph, { name: 'x', size: 12 })) : null),
         h('p', { className: 'rb-kb-hint' }, t(`kanban.hint.${id}`)),
-        cards.length === 0
+        count === 0
           ? h('p', { className: 'rb-kb-empty' }, t('kanban.empty'))
-          : h('ul', { className: 'rb-kb-list' }, cards.map(card => h('li', { key: card.task.id },
-              h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t })))))
+          : h('ul', { className: 'rb-kb-list' },
+              pilotCards.map(card => h('li', { key: `pilot:${card.id}` },
+                h(PilotRunningCard, { card, selectedId, actions: pilotActions, t }))),
+              cards.map(card => h('li', { key: card.task.id },
+                h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t })))))
     }
 
     /**
@@ -4106,18 +4154,21 @@ ${PILOT_MILESTONES_CSS}
       return h(KanbanBoard, { key: store.key, store, projects: known, onSelectProject: choose, onRefreshProjects: refresh, openSession, t,
         focusOnMount: requestedProject !== null && requestedPilot === null, requestedPilot, chat })
     }
-    /* ── Kanban model (M9.1) and its pilot partition ──────────────────────── */
+    /* ── Kanban model (M9.1) and its pilot milestone cards ──────────────── */
 
     /**
      * Everything the Kanban board renders from one BoardView. Removed tasks
-     * (ledger state ROADMAP.md no longer lists) are not on the board. Column
-     * `totals`, milestone `chips` and `total` ignore the filters; `columns` and
-     * `shown` apply them. `progress` counts done/all tasks of milestones that
-     * are not dropped. A milestone with an active pilot keeps its cards in
-     * `cards` and `total`, but moves them out of `columns`/`totals` into
-     * `pilotGroups`, so each ticket shows once, in its milestone group.
+     * are not on the board. Column `totals`, milestone `chips` and `total`
+     * ignore the filters; `columns` and `shown` apply them. `progress` counts
+     * done/all tasks of milestones that are not dropped.
+     *
+     * An active pilot (docs/superpowers/specs/2026-12-04-pilot-running-card-design.md)
+     * takes its milestone's tasks out of every lane and becomes one entry of
+     * `pilotCards`, listed first in Running and counted there as one. A done
+     * pilot whose teardown kept something stays as a cleanup-only card while
+     * its tasks show in their lanes.
      * @param {any} view
-     * @param {{ query?: string, hidden?: Iterable<string>, pilotRuns?: { milestoneId: string, phase: string, taskProgress?: object }[] }} [filters]
+     * @param {{ query?: string, hidden?: Iterable<string>, pilotRuns?: any[] }} [filters]
      */
     function kanbanModel(view, { query = '', hidden = [], pilotRuns = [] } = {}) {
       const index = taskIndex(view)
@@ -4127,13 +4178,21 @@ ${PILOT_MILESTONES_CSS}
       const totals = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, 0]))
       const chips = []
       const cards = new Map()
-      const pilotGroups = []
+      const pilotCards = []
       let shown = 0
       let total = 0
       const progress = { done: 0, total: 0 }
-      // Only pilots still running move tickets; `done` and `aborted` restore the lanes.
-      const pilotedMilestones = pilotRuns.filter(pilot => pilot !== null && typeof pilot === 'object' && !['done', 'aborted'].includes(pilot.phase))
-      const pilotByMilestone = new Map(pilotedMilestones.map(pilot => [pilot.milestoneId, { phase: pilot.phase, progress: pilot.taskProgress ?? {} }]))
+      // The Host lists runs newest first: the first active run per milestone wins.
+      const activeBy = new Map()
+      const cleanupBy = new Map()
+      for (const pilot of Array.isArray(pilotRuns) ? pilotRuns : []) {
+        if (pilot === null || typeof pilot !== 'object' || typeof pilot.milestoneId !== 'string') continue
+        if (!['done', 'aborted'].includes(pilot.phase)) {
+          if (!activeBy.has(pilot.milestoneId)) activeBy.set(pilot.milestoneId, pilot)
+        } else if (pilotCleanupPending(pilot) && !cleanupBy.has(pilot.milestoneId)) {
+          cleanupBy.set(pilot.milestoneId, pilot)
+        }
+      }
       // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
       validMilestones(view).forEach((milestone, position) => {
         const dropped = milestone.dropped !== null && milestone.dropped !== undefined
@@ -4141,25 +4200,25 @@ ${PILOT_MILESTONES_CSS}
           .filter(task => task !== null && typeof task === 'object' && typeof task.id === 'string' && task.id !== '')
           .filter(task => !dropped || task.status !== 'dropped')
         const swatch = milestoneSwatch(position)
-        const pilotRun = pilotByMilestone.get(milestone.id)
-        const pilotGroup = !dropped && pilotRun !== undefined
-          ? { id: milestone.id, title: String(milestone.title ?? ''), phase: pilotRun.phase, done: 0, total: tasks.length, cards: [] }
-          : null
+        const title = String(milestone.title ?? '')
+        const active = dropped ? undefined : activeBy.get(milestone.id)
+        const pilot = active ?? (dropped ? undefined : cleanupBy.get(milestone.id))
+        const pilotCard = pilot === undefined ? null : {
+          pilot, id: milestone.id, title, swatch, done: 0, total: tasks.length,
+          rows: [], matches: [], provisional: [], current: null, cleanupOnly: active === undefined,
+        }
         const doneCount = tasks.filter(task => task.status === 'done').length
+        const milestoneHidden = !dropped && hiddenSet.has(milestone.id)
         if (!dropped) {
-          chips.push({
-            id: milestone.id, title: String(milestone.title ?? ''), swatch, done: doneCount, total: tasks.length,
-            hidden: hiddenSet.has(milestone.id),
-          })
+          chips.push({ id: milestone.id, title, swatch, done: doneCount, total: tasks.length, hidden: milestoneHidden })
           progress.total += tasks.length
           progress.done += doneCount
         }
         for (const task of tasks) {
           const column = kanbanColumn(task, index)
-          if (pilotGroup === null) totals[column] += 1
           total += 1
           const card = {
-            task, column, swatch, milestoneId: milestone.id, milestoneTitle: String(milestone.title ?? ''),
+            task, column, swatch, milestoneId: milestone.id, milestoneTitle: title,
             flags: {
               blocked: task.status === 'blocked',
               waiting: column === 'locked' ? waitingOn(task, index) : [],
@@ -4167,23 +4226,34 @@ ${PILOT_MILESTONES_CSS}
             },
           }
           cards.set(task.id, card)
-          if ((!dropped && hiddenSet.has(milestone.id)) || !matchesQuery(task, needle)) continue
+          const matched = matchesQuery(task, needle)
+          if (active !== undefined) {
+            pilotCard.rows.push(card)
+            if (!milestoneHidden && matched) {
+              shown += 1
+              if (needle !== '') pilotCard.matches.push(task.id)
+            }
+            continue
+          }
+          totals[column] += 1
+          if (milestoneHidden || !matched) continue
           shown += 1
-          const destination = pilotGroup?.cards ?? columns[column]
-          destination.push(card)
+          columns[column].push(card)
         }
-        if (pilotGroup?.cards.length) {
-          // The pilot marks a task done in its own progress before the merge writes the
-          // roadmap, so the group counts either mark and leaves the task itself unchanged.
-          const live = pilotRun.progress
-          const merged = id => tasks.find(task => task.id === id)?.status === 'done'
-          const unmerged = id => !merged(id) && live?.[id]?.done === true
-          pilotGroup.done = tasks.filter(task => merged(task.id) || unmerged(task.id)).length
-          pilotGroup.provisional = pilotGroup.cards.filter(card => unmerged(card.task.id))
-          pilotGroups.push(pilotGroup)
-        }
+        if (pilotCard === null) return
+        // The pilot marks a task done before the merge writes the roadmap; count either mark.
+        const live = pilot.taskProgress ?? {}
+        const merged = task => task.status === 'done'
+        const unmerged = task => !merged(task) && live[task.id]?.done === true
+        pilotCard.done = tasks.filter(task => merged(task) || unmerged(task)).length
+        pilotCard.provisional = tasks.filter(unmerged).map(task => task.id)
+        pilotCard.current = pilot.phase === 'implementing'
+          ? pilotCard.rows.find(card => !merged(card.task) && !unmerged(card.task)) ?? null
+          : null
+        totals.running += 1
+        if (!milestoneHidden && (pilotCard.cleanupOnly || needle === '' || pilotCard.matches.length > 0)) pilotCards.push(pilotCard)
       })
-      return { index, columns, totals, chips, cards, shown, total, progress, pilotGroups }
+      return { index, columns, totals, chips, cards, shown, total, progress, pilotCards }
     }
     /* ── retained chat target (shared by task chat and Master) ── */
 
@@ -4862,6 +4932,7 @@ ${PILOT_MILESTONES_CSS}
       }, [selectedId])
 
       const model = kanbanModel(view, { query, hidden, pilotRuns: pilotData.pilots })
+      const pilotActions = usePilotCardActions({ pilots: pilotData.pilots, compact, projectId, onOpenFull, showPilot, openSession, openTask: open, refresh: pilotData.refresh, setNotice, setActionError, t })
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
       // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
       const selectionGone = selectedId !== null && view !== null && selected === undefined
@@ -5099,11 +5170,10 @@ ${PILOT_MILESTONES_CSS}
 
       // Columns and the milestone jumps, so the pilot drawer can sit beside them.
       const mainContent = h('div', { className: 'rb-kb-mainboard' },
-          h(PilotMilestoneGroups, { key: viewProject, groups: model.pilotGroups, t, onOpen: open }),
           !compact || model.chips.length + model.total === 0 || noResults ? null : h('div', { className: 'rb-kb-jumps', role: 'group', 'aria-label': t('kanban.jumpColumns') },
             KANBAN_COLUMNS.map(id => {
               const name = t(`kanban.column.${id}`)
-              const count = model.columns[id].length
+              const count = model.columns[id].length + (id === 'running' ? model.pilotCards.length : 0)
               return h('button', {
                 key: id, type: 'button', className: `rb-btn rb-kb-jump rb-kb-c-${id}`, 'data-kanban-jump': id,
                 'aria-label': t('kanban.columnLabel', { name, count }), onClick: () => jumpToColumn(scrollerRef.current, id),
@@ -5115,6 +5185,7 @@ ${PILOT_MILESTONES_CSS}
               ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
               : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
                 key: id, id, cards: model.columns[id], t, busy, startingId, selectedId, compact,
+                pilotCards: id === 'running' ? model.pilotCards : [], pilotActions,
                 collapsed: id === 'done' && !doneOpen,
                 onToggle: id === 'done' ? () => setDoneOpen(value => !value) : undefined,
                 onOpen: open,
@@ -6799,22 +6870,211 @@ ${PILOT_MILESTONES_CSS}
               'data-pilot-skills-install-confirm': '' },
             t(missing.length === 1 ? 'pilot.skills.confirmOne' : 'pilot.skills.confirmMany', { count: missing.length }))))))
     }
-    function PilotMilestoneGroups({ groups, t, onOpen }) {
-      if (groups.length === 0) return null
-      return h('section', { className: 'rb-pilot-groups', 'aria-label': t('pilot.milestonesHeading') },
-        h('h2', { className: 'rb-section-title' }, t('pilot.milestonesHeading')),
-        groups.map(group => h('details', { className: 'rb-pilot-group', key: group.id, open: true },
-          h('summary', null, `${group.id} · ${group.title}`,
-            h('span', { className: 'rb-badge' }, pilotStepLabel(group.phase, t)),
-            h('span', { className: 'rb-caption' }, t('pilot.milestonesProgress', group))),
-          h('ul', null, group.cards.map(({ task }) => h('li', { key: task.id },
-            h('button', { type: 'button', className: 'rb-btn rb-pilot-group-row', 'data-kanban-task': task.id, onClick: () => onOpen(task.id) },
-              h('span', { className: 'rb-mono' }, task.id),
-              h('span', { className: 'rb-pilot-group-title', title: task.title }, task.title),
-              group.provisional.some(entry => entry.id === task.id)
-                ? h('span', { className: 'rb-badge rb-st-done', title: t('pilot.milestonesProvisional') },
-                  h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t('pilot.milestoneDoneUnmerged'))
-                : h(StatusBadge, { status: task.status, t }))))))))
+    /* ── pilot milestone card in Running (docs/superpowers/specs/2026-12-04-pilot-running-card-design.md) ── */
+
+    /** Merge outcomes that send the pilot back to work. */
+    const PILOT_FAILED_MERGES = ['conflict', 'check-failed', 'blocked']
+    /** What a pilot teardown touches, in report order. */
+    const PILOT_CLEANUP_ITEMS = ['worktree', 'branch', 'session']
+    /** The card action for each gate step. */
+    const PILOT_GATE_ACTION = { asking: 'answer', awaiting_approval: 'review-plan', awaiting_review: 'review-merge' }
+
+    /** Teardown items a done pilot kept. */
+    function pilotCleanupKept(pilot) {
+      return PILOT_CLEANUP_ITEMS.filter(name => pilot?.cleanup?.[name]?.state === 'kept')
+    }
+
+    /** A done pilot whose teardown kept something that the human has not dismissed. */
+    function pilotCleanupPending(pilot) {
+      return pilot?.phase === 'done' && pilot.cleanup !== null && typeof pilot.cleanup === 'object'
+        && (pilot.cleanup.dismissedAt ?? null) === null && pilotCleanupKept(pilot).length > 0
+    }
+
+    /**
+     * The status block of one pilot card, or null while the pilot works on its own.
+     * First match wins: cleanup, input, blocked, failed merge, stopped.
+     */
+    function pilotCardStatus(pilot, t) {
+      if (pilot === null || typeof pilot !== 'object') return null
+      if (pilotCleanupPending(pilot)) {
+        const why = pilotCleanupKept(pilot)
+          .map(name => t(`pilot.cleanup.kept.${name}`, { reason: String(pilot.cleanup[name].message ?? '') }))
+          .join('\n')
+        return { kind: 'cleanup', title: t('pilot.card.cleanup'), why, action: 'retry', secondary: 'dismiss' }
+      }
+      if (PILOT_GATE_STEPS.includes(pilot.phase)) {
+        return { kind: 'input', title: t('pilot.card.input'), why: pilotAttentionWhy(pilot, t), action: PILOT_GATE_ACTION[pilot.phase], secondary: null }
+      }
+      if (pilot.phase === 'blocked') {
+        return { kind: 'blocked', title: t('pilot.card.blocked'), why: String(pilot.blockerReason ?? ''), action: 'open', secondary: 'resume' }
+      }
+      if (pilot.phase === 'implementing' && PILOT_FAILED_MERGES.includes(pilot.lastMerge?.outcome)) {
+        return { kind: 'blocked', title: t('pilot.card.mergeFailed'), why: String(pilot.lastMerge.text ?? ''), action: 'open', secondary: null }
+      }
+      if (pilot.phase === 'paused') {
+        return { kind: 'stopped', title: t('pilot.card.stopped'), why: t('pilot.phase.paused'), action: 'resume', secondary: 'open' }
+      }
+      if (pilot.goalDisarmed === true && PILOT_AGENT_STEPS.includes(pilot.phase)) {
+        return { kind: 'stopped', title: t('pilot.card.stopped'), why: t('pilot.disarmed'), action: 'resume', secondary: 'open' }
+      }
+      return null
+    }
+
+    /** Cleanup and the merge notice speak through these two calls, separate from the drawer's. */
+    const pilotCleanupRequests = {
+      retry: pilotId => request(`/pilot/runs/${encodeURIComponent(pilotId)}/cleanup`, { method: 'POST' }),
+      dismiss: pilotId => request(`/pilot/runs/${encodeURIComponent(pilotId)}/cleanup/dismiss`, { method: 'POST' }),
+    }
+
+    /** Whether a card's task list is open, per project and milestone, in this browser. */
+    const PILOT_CARD_KEY = 'dsh-roadmap-board.pilot-card'
+    function readPilotCardOpen(projectId, milestoneId) {
+      try {
+        return globalThis.localStorage?.getItem(`${PILOT_CARD_KEY}.${projectId}.${milestoneId}`) === '1'
+      } catch {
+        return false
+      }
+    }
+    function writePilotCardOpen(projectId, milestoneId, open) {
+      try {
+        globalThis.localStorage?.setItem(`${PILOT_CARD_KEY}.${projectId}.${milestoneId}`, open ? '1' : '0')
+      } catch {
+        // Private mode or a full quota: the choice holds for this page only.
+      }
+    }
+
+    const PILOT_CARD_ICON = { input: 'alert', blocked: 'ban', stopped: 'flag', cleanup: 'alert' }
+
+    function PilotCardStatus({ status, busy = false, onAction, t }) {
+      const urgent = status.kind === 'input' || status.kind === 'blocked'
+      const button = (action, primary) => h('button', {
+        type: 'button', className: `rb-btn${primary ? ' rb-btn-primary' : ''}`, disabled: busy, 'data-pilot-card-action': action,
+        onClick: () => onAction(action),
+      }, t(`pilot.card.action.${action}`))
+      return h('div', { className: `rb-pilot-card-status rb-pilot-card-status-${status.kind}`, role: urgent ? 'alert' : 'status' },
+        h('strong', null, h(Glyph, { name: PILOT_CARD_ICON[status.kind], size: 12 }), status.title),
+        status.why === '' ? null : h('p', { className: 'rb-pilot-card-why' }, status.why),
+        h('span', { className: 'rb-row rb-wrap' },
+          button(status.action, status.kind === 'input' || status.kind === 'cleanup'),
+          status.secondary === null ? null : button(status.secondary, false)))
+    }
+
+    /** One active pilot in Running: header (the expand toggle), status block, task rows, footer. */
+    function PilotRunningCard({ card, selectedId = null, actions, t }) {
+      const { pilot } = card
+      const [stored, setStored] = useState(() => readPilotCardOpen(pilot.projectId, card.id))
+      const open = !card.cleanupOnly && (stored || card.matches.length > 0)
+      const status = pilotCardStatus(pilot, t)
+      const percent = card.total === 0 ? 0 : Math.round((card.done / card.total) * 100)
+      const listId = `rb-pilot-card-${card.id}`
+      const press = action => {
+        const name = Object.values(PILOT_GATE_ACTION).includes(action) ? 'open' : action
+        actions?.[name]?.(pilot)
+      }
+      const toggle = () => {
+        const next = !stored
+        writePilotCardOpen(pilot.projectId, card.id, next)
+        setStored(next)
+      }
+      const head = [
+        h('span', { key: 'top', className: 'rb-pilot-card-row' },
+          h('span', { className: 'rb-kb-tag' }, card.id),
+          h('span', { className: 'rb-pilot-card-kind' }, t('pilot.card.kind')),
+          card.cleanupOnly ? null : h('span', { className: 'rb-pilot-card-chev' }, h(Glyph, { name: open ? 'chevronDown' : 'chevron', size: 12 }))),
+        h('span', { key: 'title', className: 'rb-pilot-card-title', title: card.title }, card.title),
+        card.cleanupOnly ? null : h('span', { key: 'step', className: 'rb-pilot-card-row' },
+          h('span', { className: 'rb-pilot-step', 'data-pilot-step': pilot.phase }, pilotStepLabel(pilot.phase, t)),
+          h('span', { className: 'rb-caption' }, t('pilot.milestonesProgress', { done: card.done, total: card.total }))),
+        card.cleanupOnly ? null : h('span', { key: 'bar', className: `rb-pilot-progress${card.provisional.length > 0 ? ' rb-pilot-card-prov' : ''}`, 'aria-hidden': 'true' },
+          h('span', { style: { width: `${percent}%` } })),
+        card.current === null ? null : h('span', { key: 'now', className: 'rb-caption rb-pilot-card-now' },
+          t('pilot.card.now', { id: card.current.task.id, title: String(card.current.task.title ?? '') })),
+      ]
+      return h('article', {
+        className: `rb-pilot-card ${card.swatch}${status === null ? '' : ` rb-pilot-card-${status.kind}`}`,
+        'data-pilot-card': card.id, 'aria-label': t('pilot.card.label', { id: card.id, title: card.title }),
+      },
+      card.cleanupOnly
+        ? h('div', { className: 'rb-pilot-card-head' }, head)
+        : h('button', {
+          type: 'button', className: 'rb-pilot-card-head', 'aria-expanded': open, 'aria-controls': open ? listId : undefined,
+          title: t('pilot.card.toggle', { id: card.id }), onClick: toggle,
+        }, head),
+      status === null ? null : h(PilotCardStatus, { status, busy: actions?.busy != null, onAction: press, t }),
+      !open ? null : h('ul', { id: listId, className: 'rb-pilot-card-tasks' }, card.rows.map(row => {
+        const id = row.task.id
+        const title = String(row.task.title ?? '')
+        return h('li', { key: id, className: card.matches.includes(id) ? 'rb-pilot-card-match' : undefined },
+          h('button', {
+            type: 'button', className: 'rb-btn rb-pilot-card-taskrow', 'data-kanban-task': id,
+            'aria-current': selectedId === id ? 'true' : undefined, onClick: () => actions?.openTask?.(id),
+          },
+          h('span', { className: 'rb-mono' }, id),
+          h('span', { className: 'rb-pilot-card-tasktitle', title }, title),
+          card.provisional.includes(id)
+            ? h('span', { className: 'rb-badge rb-st-done', title: t('pilot.milestonesProvisional') },
+              h('span', { className: 'rb-dot', 'aria-hidden': 'true' }), t('pilot.milestoneDoneUnmerged'))
+            : h(StatusBadge, { status: row.task.status, t })))
+      })),
+      card.cleanupOnly ? null : h('div', { className: 'rb-pilot-card-foot' },
+        typeof actions?.chat === 'function'
+          ? h('button', { type: 'button', className: 'rb-btn', 'data-pilot-card-action': 'chat', onClick: () => actions.chat(pilot) },
+            h(Glyph, { name: 'chat', size: 12 }), t('pilot.chat'))
+          : null,
+        h('button', { type: 'button', className: 'rb-btn', 'data-pilot-card-action': 'open', onClick: () => actions?.open?.(pilot) }, t('pilot.card.action.open')),
+        h('span', { className: 'rb-mono rb-caption rb-pilot-card-branch', title: String(pilot.branch ?? '') }, String(pilot.branch ?? ''))))
+    }
+
+    /**
+     * One notice per pilot that this board saw active and now reads as done with
+     * a clean teardown. A kept item shows the cleanup card instead. Mutates `seen`.
+     */
+    function pilotMergeNotices(seen, pilots, t) {
+      const notices = []
+      for (const pilot of Array.isArray(pilots) ? pilots : []) {
+        if (!['done', 'aborted'].includes(pilot?.phase)) {
+          seen.add(pilot.id)
+          continue
+        }
+        if (!seen.has(pilot.id) || pilot.phase !== 'done' || pilot.cleanup === null || typeof pilot.cleanup !== 'object') continue
+        seen.delete(pilot.id)
+        if (pilotCleanupKept(pilot).length > 0) continue
+        const cleanup = PILOT_CLEANUP_ITEMS.map(name => t(`pilot.cleanup.${pilot.cleanup[name]?.state === 'absent' ? 'absent' : 'removed'}.${name}`)).join(', ')
+        notices.push(t('pilot.card.mergedNotice', { id: pilot.milestoneId, text: String(pilot.lastMerge?.text ?? ''), cleanup }))
+      }
+      return notices
+    }
+
+    /** What the Running card's buttons do on this board, plus the one-time merge notice. */
+    function usePilotCardActions({ pilots, compact, projectId, onOpenFull, showPilot, openSession, openTask, refresh, setNotice, setActionError, t }) {
+      const [busy, setBusy] = useState(null)
+      const seen = useRef(new Set())
+      useEffect(() => {
+        const notices = pilotMergeNotices(seen.current, pilots, t)
+        if (notices.length > 0) setNotice(notices.join('\n'))
+      }, [pilots])
+      const call = async (pilot, name, send) => {
+        if (busy !== null) return
+        setBusy(`${name}:${pilot.id}`)
+        setActionError(null)
+        try {
+          await send(pilot.id)
+          refresh()
+        } catch (error) {
+          setActionError(error)
+        } finally {
+          setBusy(null)
+        }
+      }
+      return {
+        busy,
+        open: pilot => (compact ? onOpenFull?.(projectId, pilot.id) : showPilot(pilot.id)),
+        openTask,
+        chat: typeof openSession === 'function' ? pilot => openSession(pilot.sessionId) : undefined,
+        resume: pilot => call(pilot, 'resume', pilotRequests.resume),
+        retry: pilot => call(pilot, 'retry', pilotCleanupRequests.retry),
+        dismiss: pilot => call(pilot, 'dismiss', pilotCleanupRequests.dismiss),
+      }
     }
     /* ── Master agent pane (spec 2026-12-01-master-agent §5, docs/features/master.md) ── */
 
@@ -7909,7 +8169,9 @@ ${PILOT_MILESTONES_CSS}
         pilotPlanGate: PilotPlanGate, pilotReviewGate: PilotReviewGate, pilotQuestionGate: PilotQuestionGate,
         pilotToolbar: PilotToolbar, pilotAttention: PilotAttention, pilotRunActions: PilotRunActions,
         pilotAgentsLine: PilotAgentsLine, pilotAttentionWhy, pilotSection: PilotBoardSection,
-        pilotMilestoneGroups: PilotMilestoneGroups,
+        pilotRunningCard: PilotRunningCard, pilotMergeNotices: (seen, pilots, t) => pilotMergeNotices(seen, pilots, t),
+        pilotCardStatus: (pilot, t) => pilotCardStatus(pilot, t),
+        pilotCleanupPending: pilot => pilotCleanupPending(pilot),
         pilotSkillsPanel: PilotSkillsPanel, pilotSkillsSettings: PilotSkillsSettings, pilotStartDialog: PilotStartDialog, pilotBranchName, pilotableMilestone, pilotRevisionDiff, pilotKeepFocus, pilotFocusLost,
         chatBoundary: ChatBoundary,
         glyphs: GLYPHS,

@@ -1,15 +1,18 @@
-    /* ── Kanban model (M9.1) and its pilot partition ──────────────────────── */
+    /* ── Kanban model (M9.1) and its pilot milestone cards ──────────────── */
 
     /**
      * Everything the Kanban board renders from one BoardView. Removed tasks
-     * (ledger state ROADMAP.md no longer lists) are not on the board. Column
-     * `totals`, milestone `chips` and `total` ignore the filters; `columns` and
-     * `shown` apply them. `progress` counts done/all tasks of milestones that
-     * are not dropped. A milestone with an active pilot keeps its cards in
-     * `cards` and `total`, but moves them out of `columns`/`totals` into
-     * `pilotGroups`, so each ticket shows once, in its milestone group.
+     * are not on the board. Column `totals`, milestone `chips` and `total`
+     * ignore the filters; `columns` and `shown` apply them. `progress` counts
+     * done/all tasks of milestones that are not dropped.
+     *
+     * An active pilot (docs/superpowers/specs/2026-12-04-pilot-running-card-design.md)
+     * takes its milestone's tasks out of every lane and becomes one entry of
+     * `pilotCards`, listed first in Running and counted there as one. A done
+     * pilot whose teardown kept something stays as a cleanup-only card while
+     * its tasks show in their lanes.
      * @param {any} view
-     * @param {{ query?: string, hidden?: Iterable<string>, pilotRuns?: { milestoneId: string, phase: string, taskProgress?: object }[] }} [filters]
+     * @param {{ query?: string, hidden?: Iterable<string>, pilotRuns?: any[] }} [filters]
      */
     function kanbanModel(view, { query = '', hidden = [], pilotRuns = [] } = {}) {
       const index = taskIndex(view)
@@ -19,13 +22,21 @@
       const totals = Object.fromEntries(KANBAN_COLUMNS.map(id => [id, 0]))
       const chips = []
       const cards = new Map()
-      const pilotGroups = []
+      const pilotCards = []
       let shown = 0
       let total = 0
       const progress = { done: 0, total: 0 }
-      // Only pilots still running move tickets; `done` and `aborted` restore the lanes.
-      const pilotedMilestones = pilotRuns.filter(pilot => pilot !== null && typeof pilot === 'object' && !['done', 'aborted'].includes(pilot.phase))
-      const pilotByMilestone = new Map(pilotedMilestones.map(pilot => [pilot.milestoneId, { phase: pilot.phase, progress: pilot.taskProgress ?? {} }]))
+      // The Host lists runs newest first: the first active run per milestone wins.
+      const activeBy = new Map()
+      const cleanupBy = new Map()
+      for (const pilot of Array.isArray(pilotRuns) ? pilotRuns : []) {
+        if (pilot === null || typeof pilot !== 'object' || typeof pilot.milestoneId !== 'string') continue
+        if (!['done', 'aborted'].includes(pilot.phase)) {
+          if (!activeBy.has(pilot.milestoneId)) activeBy.set(pilot.milestoneId, pilot)
+        } else if (pilotCleanupPending(pilot) && !cleanupBy.has(pilot.milestoneId)) {
+          cleanupBy.set(pilot.milestoneId, pilot)
+        }
+      }
       // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
       validMilestones(view).forEach((milestone, position) => {
         const dropped = milestone.dropped !== null && milestone.dropped !== undefined
@@ -33,25 +44,25 @@
           .filter(task => task !== null && typeof task === 'object' && typeof task.id === 'string' && task.id !== '')
           .filter(task => !dropped || task.status !== 'dropped')
         const swatch = milestoneSwatch(position)
-        const pilotRun = pilotByMilestone.get(milestone.id)
-        const pilotGroup = !dropped && pilotRun !== undefined
-          ? { id: milestone.id, title: String(milestone.title ?? ''), phase: pilotRun.phase, done: 0, total: tasks.length, cards: [] }
-          : null
+        const title = String(milestone.title ?? '')
+        const active = dropped ? undefined : activeBy.get(milestone.id)
+        const pilot = active ?? (dropped ? undefined : cleanupBy.get(milestone.id))
+        const pilotCard = pilot === undefined ? null : {
+          pilot, id: milestone.id, title, swatch, done: 0, total: tasks.length,
+          rows: [], matches: [], provisional: [], current: null, cleanupOnly: active === undefined,
+        }
         const doneCount = tasks.filter(task => task.status === 'done').length
+        const milestoneHidden = !dropped && hiddenSet.has(milestone.id)
         if (!dropped) {
-          chips.push({
-            id: milestone.id, title: String(milestone.title ?? ''), swatch, done: doneCount, total: tasks.length,
-            hidden: hiddenSet.has(milestone.id),
-          })
+          chips.push({ id: milestone.id, title, swatch, done: doneCount, total: tasks.length, hidden: milestoneHidden })
           progress.total += tasks.length
           progress.done += doneCount
         }
         for (const task of tasks) {
           const column = kanbanColumn(task, index)
-          if (pilotGroup === null) totals[column] += 1
           total += 1
           const card = {
-            task, column, swatch, milestoneId: milestone.id, milestoneTitle: String(milestone.title ?? ''),
+            task, column, swatch, milestoneId: milestone.id, milestoneTitle: title,
             flags: {
               blocked: task.status === 'blocked',
               waiting: column === 'locked' ? waitingOn(task, index) : [],
@@ -59,21 +70,32 @@
             },
           }
           cards.set(task.id, card)
-          if ((!dropped && hiddenSet.has(milestone.id)) || !matchesQuery(task, needle)) continue
+          const matched = matchesQuery(task, needle)
+          if (active !== undefined) {
+            pilotCard.rows.push(card)
+            if (!milestoneHidden && matched) {
+              shown += 1
+              if (needle !== '') pilotCard.matches.push(task.id)
+            }
+            continue
+          }
+          totals[column] += 1
+          if (milestoneHidden || !matched) continue
           shown += 1
-          const destination = pilotGroup?.cards ?? columns[column]
-          destination.push(card)
+          columns[column].push(card)
         }
-        if (pilotGroup?.cards.length) {
-          // The pilot marks a task done in its own progress before the merge writes the
-          // roadmap, so the group counts either mark and leaves the task itself unchanged.
-          const live = pilotRun.progress
-          const merged = id => tasks.find(task => task.id === id)?.status === 'done'
-          const unmerged = id => !merged(id) && live?.[id]?.done === true
-          pilotGroup.done = tasks.filter(task => merged(task.id) || unmerged(task.id)).length
-          pilotGroup.provisional = pilotGroup.cards.filter(card => unmerged(card.task.id))
-          pilotGroups.push(pilotGroup)
-        }
+        if (pilotCard === null) return
+        // The pilot marks a task done before the merge writes the roadmap; count either mark.
+        const live = pilot.taskProgress ?? {}
+        const merged = task => task.status === 'done'
+        const unmerged = task => !merged(task) && live[task.id]?.done === true
+        pilotCard.done = tasks.filter(task => merged(task) || unmerged(task)).length
+        pilotCard.provisional = tasks.filter(unmerged).map(task => task.id)
+        pilotCard.current = pilot.phase === 'implementing'
+          ? pilotCard.rows.find(card => !merged(card.task) && !unmerged(card.task)) ?? null
+          : null
+        totals.running += 1
+        if (!milestoneHidden && (pilotCard.cleanupOnly || needle === '' || pilotCard.matches.length > 0)) pilotCards.push(pilotCard)
       })
-      return { index, columns, totals, chips, cards, shown, total, progress, pilotGroups }
+      return { index, columns, totals, chips, cards, shown, total, progress, pilotCards }
     }
