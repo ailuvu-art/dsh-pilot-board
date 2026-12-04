@@ -134,7 +134,7 @@
         pilotPlanGate: PilotPlanGate, pilotReviewGate: PilotReviewGate, pilotQuestionGate: PilotQuestionGate,
         pilotToolbar: PilotToolbar, pilotAttention: PilotAttention, pilotRunActions: PilotRunActions,
         pilotAgentsLine: PilotAgentsLine, pilotAttentionWhy, pilotSection: PilotBoardSection,
-        pilotSkillsPanel: PilotSkillsPanel, pilotSkillsSettings: PilotSkillsSettings, pilotStartDialog: PilotStartDialog, pilotBranchName, pilotableMilestone, pilotRevisionDiff,
+        pilotSkillsPanel: PilotSkillsPanel, pilotSkillsSettings: PilotSkillsSettings, pilotStartDialog: PilotStartDialog, pilotBranchName, pilotableMilestone, pilotRevisionDiff, pilotKeepFocus,
         chatBoundary: ChatBoundary,
         glyphs: GLYPHS,
         taskConversation: TaskConversation,

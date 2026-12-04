@@ -314,3 +314,18 @@ test('Roadmap settings shows the pilot round cap read-only', () => {
   assert.ok(!expand(row).some(node => ['input', 'button', 'select'].includes(node.type)), 'not editable')
   assert.equal(expand(hooks.pilotSkillsSettings({ projectId: 'p', skills: null, configVersion: 3, t })).some(node => node.props?.['data-pilot-round-cap'] !== undefined), false)
 })
+
+test('focus stays on a poll but moves when the focused gate action unmounts', () => {
+  const keep = hooks.pilotKeepFocus
+  const previous = { id: 'run-1', withFooter: true }
+  assert.equal(keep(previous, { id: 'run-1', withFooter: true, focusInside: true }), true)
+  // A footer that unmounts on a poll must not pull focus away from the step.
+  assert.equal(keep(previous, { id: 'run-1', withFooter: false, focusInside: true }), true)
+  // A footer that first appears moves focus once, then stays.
+  assert.equal(keep({ id: 'run-1', withFooter: false }, { id: 'run-1', withFooter: true, focusInside: true }), false)
+  // The focused button is gone: hand focus to the new step's control.
+  assert.equal(keep(previous, { id: 'run-1', withFooter: true, focusInside: false }), false)
+  // Another pilot selected, or no pilot at all, always refocuses.
+  assert.equal(keep(previous, { id: 'run-2', withFooter: true, focusInside: true }), false)
+  assert.equal(keep(null, { id: 'run-1', withFooter: true, focusInside: true }), false)
+})
