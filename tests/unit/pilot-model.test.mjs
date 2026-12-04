@@ -184,7 +184,9 @@ test('every action runs only in its own phases; every other phase answers pilot-
       const allowed = phases.includes(phase)
       let code = null
       try { apply({ ...base, phase }, args, 2) } catch (error) { code = error.code }
-      assert.equal(code === 'pilot-wrong-phase', !allowed,
+      // A later guard (a stale revision, a missing draft) is still a refusal;
+      // only `pilot-wrong-phase` separates "allowed phase" from "wrong phase".
+      assert.equal(code !== 'pilot-wrong-phase', allowed,
         `${name} in ${phase} should be ${allowed ? 'allowed' : 'refused with pilot-wrong-phase'} but got ${code ?? 'no error'}`)
     }
   }
