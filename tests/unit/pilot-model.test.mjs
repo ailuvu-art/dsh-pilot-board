@@ -152,19 +152,41 @@ test('only unclaimed milestones with completed outside dependencies can start', 
   assert.equal(m.pilotBranchName('M14', 'Milestone pilot!'), 'pilot/m14-milestone-pilot')
 })
 
-test('illegal transitions from every phase throw pilot-wrong-phase naming current phase and expected step', () => {
+test('every action runs only in its own phases; every other phase answers pilot-wrong-phase', () => {
   const base = {
-    phase: 'spec', resumePhase: 'spec', history: [], taskIds: ['M1.1'], taskProgress: { 'M1.1': { done: true } },
+    phase: 'spec', resumePhase: 'spec', history: [], draftSpec: 'draft', taskIds: ['M1.1'], taskProgress: { 'M1.1': { done: true } },
     revisions: [{ number: 1, spec: 's', plan: 'p', summary: null, at: 1 }],
     reviews: [{ commit: 'abc', verdict: 'clean', summary: 'ok', deferredMinors: [], at: 1 }],
-    qaRuns: [], decisions: [],
+    qaRuns: [], decisions: [], pendingQuestion: null,
+  }
+  const ACTIVE = PILOT_PHASES.filter(phase => !['done', 'aborted'].includes(phase))
+  const nonSuspendable = ACTIVE.filter(phase => !['paused', 'blocked'].includes(phase))
+  const actions = {
+    ask: [m.applyAsk, { id: 'q', question: 'Q' }, ['spec']],
+    answer: [m.applyAnswer, { text: 'A' }, ['asking']],
+    submitSpec: [m.applySubmitSpec, { spec: 'S' }, ['spec']],
+    submitPlan: [m.applySubmitPlan, { plan: 'P' }, ['planning']],
+    planDecision: [m.applyPlanDecision, { revision: 1, decision: 'approve' }, ['awaiting_approval']],
+    taskDone: [m.applyTaskDone, { taskId: 'M1.1', note: 'n' }, ['implementing']],
+    finishImplementation: [m.applyFinishImplementation, { summary: 'ok' }, ['implementing']],
+    recordReview: [m.applyRecordReview, { commit: 'abc', verdict: 'clean', summary: 'ok' }, ['local_review']],
+    startBlindQa: [m.applyStartBlindQa, { commit: 'abc' }, ['qa']],
+    recordQa: [m.applyRecordQa, { commit: 'abc', verdict: 'approve', summary: 'ok', reports: [] }, ['qa']],
+    reviewDecision: [m.applyReviewDecision, { revision: 1, decision: 'approve' }, ['awaiting_review']],
+    mergeOutcome: [m.applyMergeOutcome, { outcome: 'merged', text: 'ok' }, ['merging']],
+    pause: [m.applyPause, {}, nonSuspendable],
+    block: [m.applyBlock, { reason: 'why' }, nonSuspendable],
+    resume: [m.applyResume, {}, ['paused', 'blocked']],
+    abort: [m.applyAbort, {}, ACTIVE],
   }
   for (const phase of PILOT_PHASES) {
-    const row = { ...base, phase }
-    const wrong = phase === 'spec'
-      ? () => m.applyAnswer(row, { text: 'ans' }, 2)
-      : () => m.applySubmitSpec(row, { spec: 'spec' }, 2)
-    assert.throws(wrong, (err) => err.code === 'pilot-wrong-phase' && err.message.includes(phase) && err.message.includes('requires'))
+    for (const [name, [apply, args, phases]] of Object.entries(actions)) {
+      const allowed = phases.includes(phase)
+      let code = null
+      try { apply({ ...base, phase }, args, 2) } catch (error) { code = error.code }
+      assert.equal(code === 'pilot-wrong-phase', !allowed,
+        `${name} in ${phase} should be ${allowed ? 'allowed' : 'refused with pilot-wrong-phase'} but got ${code ?? 'no error'}`)
+    }
   }
 })
 
