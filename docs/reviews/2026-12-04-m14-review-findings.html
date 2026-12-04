@@ -73,22 +73,22 @@
 
   <div class="verdict">
     <div class="stat critical"><b>1</b><span>Critical — blocks the QC path on a real Host</span></div>
-    <div class="stat important"><b>7</b><span>Important — should fix before approval</span></div>
+    <div class="stat important"><b>2</b><span>Important still open (5 fixed)</span></div>
     <div class="stat"><b>8</b><span>Minor — polish or follow-up</span></div>
-    <div class="stat ok"><b>1,246</b><span>tests pass, 0 fail, 1 skipped</span></div>
+    <div class="stat ok"><b>1,253</b><span>tests pass, 0 fail, 1 skipped</span></div>
   </div>
 
   <p><span class="badge important">Verdict</span> <strong>Not ready to approve as-is.</strong> Everything the suite covers is green, but the suite never exercises blind-QA spawning with a real route, and one restart path re-arms a goal the design says must stay disarmed.</p>
 
   <div class="panel" style="border-color: var(--ok); margin: 0 0 8px;">
-    <p style="margin: 0;"><span class="badge ok">Update</span> <strong>The Critical blind-QA spawn defect is now fixed on this branch</strong> (<code>src/features/delegate/spawner.mjs</code>) with two regression tests in <code>tests/unit/delegate.test.mjs</code>. The seven Important findings below are unchanged and still await a scope decision.</p>
+    <p style="margin: 0;"><span class="badge ok">Update</span> <strong>Six findings are fixed on this branch.</strong> The Critical spawn defect (<code>e80f21f</code>), restart recovery without resume and the block-during-merge guard (<code>36c14df</code>), the transition/install coverage gaps (<code>c26ae8d</code>), and focus after merge (<code>91e5c2a</code>). Two Important findings remain: QA evidence links and a fresh live GUI pass.</p>
   </div>
 
   <h2>What already passes</h2>
   <div class="panel">
     <ul class="oklist">
       <li><code>npm run build</code> regenerates <code>client.js</code>; <code>npm run check</code> clean; tree clean.</li>
-      <li><code>npm test</code>: 1,247 tests, 1,246 pass, 0 fail, 1 skip (needs DSH storage peers).</li>
+      <li><code>npm test</code>: 1,254 tests, 1,253 pass, 0 fail, 1 skip (needs DSH storage peers).</li>
       <li>Focused pilot files: 70/70 pass (model, tools, start, routes, merge, skills, goal port, client, CSS, diff).</li>
       <li>State machine, ownership, claim refusal, per-task M5 reports on HEAD, real-Git merge/conflict/check-failure, skills detection, consent binding: covered by behavior tests.</li>
     </ul>
@@ -118,7 +118,7 @@
 
   <article class="finding">
     <h3><span class="badge important">Important</span>Restart recovery re-arms a disarmed goal</h3>
-    <div class="where">src/features/pilot/starter.mjs:77-84 → src/features/pilot/service.mjs:490-501</div>
+    <div class="where">src/features/pilot/starter.mjs:77-84 → src/features/pilot/service.mjs:490-501 · <strong>fixed in 36c14df</strong></div>
     <dl>
       <dt>What happens</dt>
       <dd>A pilot left in <code>merging</code> is reconciled by calling <code>pilotRecordMergeOutcome</code>. That path calls <code>resumeAndDeliver</code>, which resumes the goal. DSH disarms goals on restart, so the board auto-arms a goal the human never resumed.</dd>
@@ -131,7 +131,7 @@
 
   <article class="finding">
     <h3><span class="badge important">Important</span><code>pilot_block</code> can interrupt an integration without the guard</h3>
-    <div class="where">src/features/pilot/service.mjs:453-454 · src/features/pilot/model.mjs:173-179 (compare pause :508, abort :542)</div>
+    <div class="where">src/features/pilot/service.mjs:453-454 · src/features/pilot/model.mjs:173-179 · <strong>fixed in 36c14df</strong></div>
     <dl>
       <dt>What happens</dt>
       <dd>Pause and abort call <code>kernel.assertNotIntegrating</code> in <code>merging</code>; block does not. A block during a merge moves the pilot out of <code>merging</code> while the merger is running, so the merger’s later outcome can no longer be recorded and the merge is left unaccounted.</dd>
@@ -142,7 +142,7 @@
 
   <article class="finding">
     <h3><span class="badge important">Important</span>“Every legal and illegal transition” is not covered</h3>
-    <div class="where">tests/unit/pilot-model.test.mjs:155-169</div>
+    <div class="where">tests/unit/pilot-model.test.mjs:155-169 · <strong>fixed in c26ae8d</strong></div>
     <dl>
       <dt>What happens</dt>
       <dd>The loop runs one wrong action per phase (answer in <code>spec</code>, submit-spec everywhere else). Most illegal pairs are never exercised, and legal transitions are only covered indirectly by the happy-path test.</dd>
@@ -153,7 +153,7 @@
 
   <article class="finding">
     <h3><span class="badge important">Important</span>Install cleanup, rollback and starter success path are unasserted</h3>
-    <div class="where">tests/unit/pilot-skills.test.mjs:57-82 · tests/host/pilot-start.test.mjs:135</div>
+    <div class="where">tests/unit/pilot-skills.test.mjs:57-82 · tests/host/pilot-start.test.mjs:135 · <strong>fixed in c26ae8d</strong></div>
     <dl>
       <dt>What happens</dt>
       <dd>The test named “clears its temporary clone” never checks the temp directory. No test forces a partial copy, so the rollback branch never runs. The starter’s successful project-install path (first commit on the pilot branch, then clear the queued request) is only covered on the failure side.</dd>
@@ -186,7 +186,7 @@
 
   <article class="finding">
     <h3><span class="badge important">Important</span>Focus is lost when the merge gate unmounts</h3>
-    <div class="where">client/655-pilot.js:333-341, 497-516</div>
+    <div class="where">client/655-pilot.js:333-341, 497-516 · <strong>fixed in 91e5c2a</strong></div>
     <dl>
       <dt>What happens</dt>
       <dd>After “Approve &amp; merge”, focus sits on the merge button. The gate unmounts, the focused node disappears, and the focus guard returns early for the same pilot, so keyboard users land on the document.</dd>
@@ -211,7 +211,7 @@
 
   <h2>Decision</h2>
   <div class="panel">
-    <p><strong>The Critical fix is in; the Important items are not.</strong> The pilot is back in implementation until you choose:</p>
+    <p><strong>The Critical and five Important fixes are in; two Important items remain.</strong> The pilot is in implementation until you choose:</p>
     <ol>
       <li><strong>Fix Critical + Important, then re-review and QA.</strong> Smallest honest path: route fix, reconcile no-resume, block guard, transition table, install seams, QA evidence link, focus on merge, plus one fresh GUI pass or a waiver. Delays approval by one cycle.</li>
       <li><strong>Fix only the Critical spawn bug and disclose the rest.</strong> One focused change; the Important items appear as known issues on the final review card for your approval.</li>
