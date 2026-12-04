@@ -318,16 +318,29 @@ test('Roadmap settings shows the pilot round cap read-only', () => {
 test('focus stays on a poll but moves when the focused gate action unmounts', () => {
   const keep = hooks.pilotKeepFocus
   const previous = { id: 'run-1', withFooter: true }
-  assert.equal(keep(previous, { id: 'run-1', withFooter: true, focusInside: true }), true)
+  assert.equal(keep(previous, { id: 'run-1', withFooter: true, focusLost: false }), true)
   // A footer that unmounts on a poll must not pull focus away from the step.
-  assert.equal(keep(previous, { id: 'run-1', withFooter: false, focusInside: true }), true)
+  assert.equal(keep(previous, { id: 'run-1', withFooter: false, focusLost: false }), true)
   // A footer that first appears moves focus once, then stays.
-  assert.equal(keep({ id: 'run-1', withFooter: false }, { id: 'run-1', withFooter: true, focusInside: true }), false)
-  // The focused button is gone: hand focus to the new step's control.
-  assert.equal(keep(previous, { id: 'run-1', withFooter: true, focusInside: false }), false)
+  assert.equal(keep({ id: 'run-1', withFooter: false }, { id: 'run-1', withFooter: true, focusLost: false }), false)
+  // The focused button is gone (focus fell back to the body): hand focus to the new step's control.
+  assert.equal(keep(previous, { id: 'run-1', withFooter: true, focusLost: true }), false)
+  assert.equal(keep(previous, { id: 'run-1', withFooter: false, focusLost: true }), false)
   // Another pilot selected, or no pilot at all, always refocuses.
-  assert.equal(keep(previous, { id: 'run-2', withFooter: true, focusInside: true }), false)
-  assert.equal(keep(null, { id: 'run-1', withFooter: true, focusInside: true }), false)
+  assert.equal(keep(previous, { id: 'run-2', withFooter: true, focusLost: false }), false)
+  assert.equal(keep(null, { id: 'run-1', withFooter: true, focusLost: false }), false)
+})
+
+test('a poll never steals focus from a field outside the non-modal panel', () => {
+  const focusLost = hooks.pilotFocusLost
+  const outside = { id: 'composer' }
+  const doc = { body: { id: 'body' }, documentElement: { id: 'html' } }
+  assert.equal(focusLost(outside, doc), false)
+  assert.equal(focusLost(doc.body, doc), true)
+  assert.equal(focusLost(doc.documentElement, doc), true)
+  assert.equal(focusLost(null, doc), true)
+  // The user types in the chat composer while a poll moves the gate into the footer.
+  assert.equal(hooks.pilotKeepFocus({ id: 'run-1', withFooter: true }, { id: 'run-1', withFooter: true, focusLost: focusLost(outside, doc) }), true)
 })
 
 test('the dialog names the same branch the Host derives for any title length', () => {

@@ -158,9 +158,16 @@
      * Whether the panel keeps focus where it is. A poll that only changes the
      * step must not move it, but a focused gate action that unmounted (the
      * merge succeeded) must hand focus to the new step's control.
+     * Focus outside the panel stays put: the panel is non-modal, so the user
+     * may be typing in the chat composer while a poll changes the step.
      */
-    function pilotKeepFocus(previous, { id, withFooter, focusInside }) {
-      return focusInside && previous != null && previous.id === id && (previous.withFooter || !withFooter)
+    function pilotKeepFocus(previous, { id, withFooter, focusLost }) {
+      return !focusLost && previous != null && previous.id === id && (previous.withFooter || !withFooter)
+    }
+
+    /** Whether nothing holds focus: the focused node unmounted and focus fell back to the page. */
+    function pilotFocusLost(holder, doc = globalThis.document) {
+      return holder == null || holder === doc?.body || holder === doc?.documentElement
     }
 
     /** A disclosure row: label plus a chevron, expanded on demand. */
@@ -528,12 +535,11 @@
         if (startsOpen.current) return
         const id = selected?.id ?? null
         const root = panelRef.current
-        const holder = globalThis.document?.activeElement
-        const focusInside = root != null && holder != null && root.contains?.(holder) === true
+        const focusLost = pilotFocusLost(globalThis.document?.activeElement)
         // The gate actions start inline and move into the footer portal once its
         // node exists: refocus that once, after the move, and never again for
         // this pilot (a footer that unmounts on a poll must not pull focus).
-        if (pilotKeepFocus(focused.current, { id, withFooter: footer !== null, focusInside })) return
+        if (pilotKeepFocus(focused.current, { id, withFooter: footer !== null, focusLost })) return
         // Wait for a footer only when this step renders one; otherwise a poll that
         // later mounts it (a failed merge back to implementing) would pull focus.
         focused.current = { id, withFooter: footer !== null || PILOT_FOOTLESS_STEPS.includes(selected?.phase) }
