@@ -85,7 +85,7 @@ function privateChain() {
  * @param {(doc: any) => any} [options.parseDirectory] the storage schema's parse, run before every put
  */
 export function createAgentService({ rootOf, mappings = null, models = null, now = Date.now, serialize, revision, republish, parseDirectory }) {
-  if (typeof rootOf !== 'function') throw new TypeError('dsh-roadmap-board: createAgentService needs rootOf(projectId)')
+  if (typeof rootOf !== 'function') throw new TypeError('dsh-pilot-board: createAgentService needs rootOf(projectId)')
   const lock = typeof serialize === 'function' ? serialize : privateChain()
   const store = mappings ?? agentTables({ mappings: memoryTable(), delegations: memoryTable() })
 

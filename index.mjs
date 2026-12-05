@@ -1,4 +1,4 @@
-/** Host entry for dsh-roadmap-board (SPEC.md). Plain ESM, no build step. */
+/** Host entry for dsh-pilot-board (SPEC.md). Plain ESM, no build step. */
 import { createRequire } from 'node:module'
 import { resolveConfig, DEFAULT_CONFIG } from './src/core/config.mjs'
 import { ROUTE_AUTH, createRequestGuard } from './src/core/admission.mjs'

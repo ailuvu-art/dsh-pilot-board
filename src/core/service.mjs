@@ -105,8 +105,8 @@ export function createRoadmapService({
   parseRoadmapDoc,
   extensions = [],
 } = {}) {
-  if (table === undefined || table === null) throw new TypeError('dsh-roadmap-board: createRoadmapService needs a table')
-  if (config === undefined || config === null) throw new TypeError('dsh-roadmap-board: createRoadmapService needs a config')
+  if (table === undefined || table === null) throw new TypeError('dsh-pilot-board: createRoadmapService needs a table')
+  if (config === undefined || config === null) throw new TypeError('dsh-pilot-board: createRoadmapService needs a config')
 
   const gitOptions = { timeoutMs: config.gitTimeoutMs }
   /** Compaction needs somewhere to put archived events; without it the ledger is only note-capped. */
@@ -799,7 +799,7 @@ export function createRoadmapService({
     },
 
     subscribe(projectId, fn) {
-      if (typeof fn !== 'function') throw new TypeError('dsh-roadmap-board: subscribe needs a function')
+      if (typeof fn !== 'function') throw new TypeError('dsh-pilot-board: subscribe needs a function')
       if (table.get(projectId) === undefined) throw fail('unknown-project', `unknown project: ${String(projectId)}`)
       const state = liveOf(projectId)
       state.subscribers.add(fn)
@@ -825,14 +825,14 @@ export function createRoadmapService({
         if (settings.baseBranch !== undefined) {
           const branch = settings.baseBranch
           if (typeof branch !== 'string' || !/^[A-Za-z0-9._/-]+$/.test(branch) || branch.startsWith('/') || branch.startsWith('-') || branch.endsWith('/')) {
-            throw new TypeError(`dsh-roadmap-board: invalid baseBranch: ${JSON.stringify(branch)}`)
+            throw new TypeError(`dsh-pilot-board: invalid baseBranch: ${JSON.stringify(branch)}`)
           }
           next.baseBranch = branch
         }
         if (settings.roadmapPath !== undefined) {
           const roadmapPath = typeof settings.roadmapPath === 'string' ? settings.roadmapPath.trim() : ''
           if (!roadmapPath || roadmapPath.startsWith('-') || roadmapPath.startsWith('/')) {
-            throw new TypeError(`dsh-roadmap-board: invalid roadmapPath: ${JSON.stringify(settings.roadmapPath)}`)
+            throw new TypeError(`dsh-pilot-board: invalid roadmapPath: ${JSON.stringify(settings.roadmapPath)}`)
           }
           next.roadmapPath = roadmapPath
         }

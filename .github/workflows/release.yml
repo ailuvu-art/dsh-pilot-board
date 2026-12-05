@@ -1,0 +1,63 @@
+# npm Trusted Publishing (OIDC): no npm token is stored in this repository.
+#
+# Prerequisites (one-time, on npmjs.com):
+#   dsh-pilot-board -> Settings -> Trusted Publisher -> GitHub Actions
+#     Organization or user: ailuvu-art
+#     Repository:           dsh-roadmap-board
+#     Workflow filename:    release.yml
+#     Environment:          npm-release
+#
+# Prerequisites (one-time, on GitHub):
+#   Settings -> Environments -> npm-release -> required reviewer (a human approves
+#   each publish before it reaches the registry).
+#
+# Release: bump the version on main, tag it, push the tag:
+#   npm version 0.2.0 && git push --follow-tags
+#
+# Requires npm >= 11.5.1 (installed below) and Node >= 22.14.0 on a
+# GitHub-hosted runner (https://docs.npmjs.com/trusted-publishers/).
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  id-token: write # lets the job request the short-lived OIDC credential npm checks
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm-release
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # npm < 11.15 can create trusted publishers that only stage releases.
+      - name: Use current npm
+        run: npm install -g npm@latest
+
+      - name: Tag must match package.json version
+        run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+
+      - name: Build and check
+        run: |
+          npm run build
+          npm run check
+
+      - name: Test
+        run: npm test
+
+      # No NODE_AUTH_TOKEN: npm exchanges the job's OIDC claims with the registry
+      # (Trusted Publisher) and attaches a public provenance statement.
+      - name: Publish to npm
+        run: npm publish --access public --provenance

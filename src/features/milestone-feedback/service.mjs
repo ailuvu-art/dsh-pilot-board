@@ -90,8 +90,8 @@ function findTask(view, taskId) {
  *   (M12.3): in db mode a follow-up task is written into the document instead of published by hand
  */
 export function createFeedbackService({ table, readView, now = Date.now, createId = () => `fb_${randomUUID()}`, knowsProject, serialize: shared, roadmaps } = {}) {
-  if (table === undefined || table === null) throw new TypeError('dsh-roadmap-board: createFeedbackService needs a table')
-  if (typeof readView !== 'function') throw new TypeError('dsh-roadmap-board: createFeedbackService needs readView')
+  if (table === undefined || table === null) throw new TypeError('dsh-pilot-board: createFeedbackService needs a table')
+  if (typeof readView !== 'function') throw new TypeError('dsh-pilot-board: createFeedbackService needs readView')
 
   /** @type {Map<string, Promise<unknown>>} one mutation chain per project */
   const chains = new Map()
