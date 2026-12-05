@@ -31,12 +31,14 @@ header per milestone instead of one flat list.
   - Every group with a match shows open, even if its stored choice is
     collapsed. Toggling it during the search closes it for that same set of
     matches and never rewrites the stored choice.
-  - Matching rows are highlighted with the warn-secondary background.
+  - Matching rows are highlighted: a light warn tint mixed into the theme
+    background (`color-mix`, so the theme's text stays readable in light and
+    dark) plus a warn-coloured border, so the mark is not colour alone.
   - Clearing the query restores the stored choices.
 - **Accessibility.**
   - Each header has `aria-expanded` and an `aria-controls` that points at its
     list. The list ids are unique per mounted board.
-  - Its name reads "M3 Parser, 4 done tasks".
+  - Its name reads "M3 Parser, 4 done tasks" (or "M2 Board, 1 done task").
   - Each group is a `<section aria-label>`.
 - **Theming.** The styles use only `--dsw-*` tokens and the milestone swatch
   variable `--rb-mc`, so light and dark both work.
@@ -68,4 +70,5 @@ page only.
 ## Copy
 
 - `kanban.doneGroup.label`: `{id} {title}, {count} done tasks`
+- `kanban.doneGroup.labelOne`: `{id} {title}, 1 done task`
 - `kanban.doneGroup.toggle`: `Show or hide the done tasks of {id}`

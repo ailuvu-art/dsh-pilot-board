@@ -312,6 +312,7 @@
       'kanban.doneShow': 'Show the Done column ({count})',
       'kanban.doneHide': 'Collapse the Done column',
       'kanban.doneGroup.label': '{id} {title}, {count} done tasks',
+      'kanban.doneGroup.labelOne': '{id} {title}, 1 done task',
       'kanban.doneGroup.toggle': 'Show or hide the done tasks of {id}',
       'kanban.search': 'Search tasks',
       'kanban.searchPlaceholder': 'Search id or title… ( / )',

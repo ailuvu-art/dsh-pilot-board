@@ -193,3 +193,19 @@ test('the full and compact boards never share a group list id', () => {
   const b = walk(stateful()(() => hooks.doneGroup(groupProps(group)))).find(element => element.type === 'ul')
   assert.notEqual(a.props.id, b.props.id)
 })
+
+test('the search highlight keeps theme text readable: a light tint over the theme background, not a solid warn fill', () => {
+  const rule = source.match(/\.rb-kb-done-match>\.rb-kb-card\{([^}]*)\}/)
+  assert.ok(rule, 'the match rule exists')
+  assert.doesNotMatch(rule[1], /warn-secondary/, 'warn-secondary is a solid bright fill in both themes')
+  assert.match(rule[1], /color-mix\(in srgb,var\(--dsw-alias-state-warn-primary\) \d{1,2}%,var\(--dsw-alias-bg-base\)\)/)
+  assert.match(rule[1], /border-color:var\(--dsw-alias-state-warn-primary\)/, 'the match is also marked by shape, not tint alone')
+})
+
+test('a single-task group says "1 done task"', () => {
+  const group = hooks.kanbanModel(view).doneGroups.find(item => item.id === 'M2')
+  const head = header(stateful()(() => hooks.doneGroup(groupProps(group))))
+  assert.equal(head.props['aria-label'], 'M2 Board, 1 done task')
+  const many = hooks.kanbanModel(view).doneGroups.find(item => item.id === 'M1')
+  assert.equal(header(stateful()(() => hooks.doneGroup(groupProps(many)))).props['aria-label'], 'M1 Parser, 2 done tasks')
+})

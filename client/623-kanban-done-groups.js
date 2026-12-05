@@ -83,7 +83,7 @@
         writeDoneGroupCollapsed(projectId, group.id, !stored)
         setStored(!stored)
       }
-      const name = t('kanban.doneGroup.label', { id: group.id, title: group.title, count: group.count })
+      const name = t(group.count === 1 ? 'kanban.doneGroup.labelOne' : 'kanban.doneGroup.label', { id: group.id, title: group.title, count: group.count })
       return h('section', { className: `rb-kb-done-group ${group.swatch}`, 'data-done-group': group.id, 'aria-label': name },
         h('button', {
           type: 'button', className: 'rb-kb-done-head', 'aria-expanded': open, 'aria-controls': open ? listId : undefined,

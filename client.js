@@ -357,6 +357,7 @@ window.__ModuleLoader__.load({
       'kanban.doneShow': 'Show the Done column ({count})',
       'kanban.doneHide': 'Collapse the Done column',
       'kanban.doneGroup.label': '{id} {title}, {count} done tasks',
+      'kanban.doneGroup.labelOne': '{id} {title}, 1 done task',
       'kanban.doneGroup.toggle': 'Show or hide the done tasks of {id}',
       'kanban.search': 'Search tasks',
       'kanban.searchPlaceholder': 'Search id or title… ( / )',
@@ -2044,7 +2045,7 @@ button.rb-pilot-card-head:hover{background:var(--dsw-alias-interactive-bg-hover)
 .rb-kb-done-head:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
 .rb-kb-done-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
 .rb-kb-done-list{padding:0 0 0 6px;overflow:visible}
-.rb-kb-done-match>.rb-kb-card{background:var(--dsw-alias-state-warn-secondary)}
+.rb-kb-done-match>.rb-kb-card{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,var(--dsw-alias-bg-base));border-color:var(--dsw-alias-state-warn-primary);box-shadow:0 0 0 1px var(--dsw-alias-state-warn-primary)}
 .rb-kb-compact .rb-kb-done-head{min-height:32px}
 `
     /* ── styles (theme tokens only, one <style> id) ───────────────────────── */
@@ -4360,7 +4361,7 @@ ${DONE_GROUPS_CSS}
         writeDoneGroupCollapsed(projectId, group.id, !stored)
         setStored(!stored)
       }
-      const name = t('kanban.doneGroup.label', { id: group.id, title: group.title, count: group.count })
+      const name = t(group.count === 1 ? 'kanban.doneGroup.labelOne' : 'kanban.doneGroup.label', { id: group.id, title: group.title, count: group.count })
       return h('section', { className: `rb-kb-done-group ${group.swatch}`, 'data-done-group': group.id, 'aria-label': name },
         h('button', {
           type: 'button', className: 'rb-kb-done-head', 'aria-expanded': open, 'aria-controls': open ? listId : undefined,
