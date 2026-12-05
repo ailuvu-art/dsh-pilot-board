@@ -18,15 +18,28 @@ The board reads pilots on load and on a slow poll, so the count badge and a **Ne
 the drawer. Each row opens the pilot at its current gate; a blocked or disarmed pilot is listed with its reason. A failed read
 keeps the last good list (and polls again promptly) so an active pilot's tickets never fall back into the lanes.
 
-### Piloted tickets on the board
+### Piloted milestones in Running
 
-While a milestone's pilot is active (any step except `done` or `aborted`), that milestone's tickets leave the Kanban lanes
-and appear once, in a **Pilot milestones** group above them. A group header shows the milestone ID and title, the pilot
-step, and `done / total`; each ticket is one line — ID, title, then status — and opens the usual task drawer. The group
-counts a ticket as done once either the roadmap or the pilot's own progress marks it, and an unmerged mark reads
-**Done (unmerged)** until the merge writes the roadmap. Groups start expanded, collapse independently, and respect the
-board filters; board progress and milestone chips keep counting every task. When the pilot ends, its tickets return to
-their lanes.
+While a milestone's pilot is active (any step except `done` or `aborted`), its tickets leave every lane and the milestone
+appears as **one card at the top of Running**, which counts it as one. The header shows the ID, title, step, `done / total`,
+a progress bar (hatched while the pilot's own marks are not merged yet) and, while implementing, the current task. The
+task list opens from the header, starts closed, and is remembered per milestone in this browser. Search opens the card
+and highlights matching rows. Hiding the milestone chip hides the card.
+
+A status block shows when the pilot needs you:
+
+| Block | When | Buttons |
+|---|---|---|
+| Needs your input | `asking`, `awaiting_approval`, `awaiting_review` | Answer / Review plan / Review & merge (open the pilot drawer at that gate) |
+| Blocked | `blocked` (with its reason), or a merge that returned to `implementing` | Open pilot, Resume |
+| Stopped | `paused`, or a goal disarmed by a restart | Resume, Open pilot |
+| Merged · cleanup kept items | `done` with a kept worktree, branch or session | Retry cleanup, Dismiss |
+
+After a merge, the tickets go back to Done and a notice reports the teardown. The merge removes the pilot worktree and
+deletes its branch, then the board archives the pilot session (never stopping a running one) and records each result on
+the pilot row as `cleanup`. **Retry cleanup** retries only the kept items, without force: a worktree only when it is the
+registered, clean checkout of the pilot branch, and a branch only when its tip is in the base. **Dismiss** deletes nothing.
+Aborting keeps everything, as before.
 
 ## Steps
 
@@ -86,6 +99,8 @@ The pilot session gets a DSH goal (`ctx.goals`) whose objective tells it to work
 | `POST /pilot/runs/:pilotId/answer` | `{ text }` for a question step |
 | `POST /pilot/runs/:pilotId/decide` | `{ gate, revision?, confirmation?, decision, text? }` |
 | `POST /pilot/runs/:pilotId/pause` · `/resume` · `/abort` | Lifecycle; `/resume` re-arms a disarmed goal without changing the step |
+| `POST /pilot/runs/:pilotId/cleanup` | Retry the kept teardown items of a merged pilot |
+| `POST /pilot/runs/:pilotId/cleanup/dismiss` | Stop showing the kept items; deletes nothing |
 | `GET /pilot/skills/:projectId` | Detection plus the project's choice |
 | `POST /pilot/skills/install` | `{ projectId, scope: 'user'\|'project', baseConfigVersion? }` |
 | `PUT /pilot/skills/enabled` | `{ projectId, enabled, baseConfigVersion }` |
@@ -100,6 +115,7 @@ The pilot session gets a DSH goal (`ctx.goals`) whose objective tells it to work
 | `pilot-gate-unmet` | 409 |
 | `pilot-not-owner` | 403 |
 | `pilot-stale-revision` | 409 |
+| `pilot-cleanup-not-needed` | 409 |
 | `pilot-goal-unavailable` | 503 |
 | `pilot-skills-install-failed` | 502 |
 | `pilot-start-failed` | 500 |
@@ -107,4 +123,5 @@ The pilot session gets a DSH goal (`ctx.goals`) whose objective tells it to work
 
 ## Tests
 
-`tests/unit/pilot-{model,prompts,schema,skills,kernel,goal-port,client,revision-diff,consent-client,css}.test.mjs`, `tests/host/pilot-{tools,start,routes,merge,skills-branch,list}.test.mjs`.
+`tests/unit/pilot-{model,prompts,schema,skills,kernel,goal-port,client,revision-diff,consent-client,css,cleanup-model,cleanup-port,running-card-client}.test.mjs`,
+`tests/unit/core-integrate-cleanup.test.mjs`, `tests/host/pilot-{tools,start,routes,merge,cleanup,skills-branch,list}.test.mjs`.

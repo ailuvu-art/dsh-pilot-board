@@ -269,36 +269,40 @@
     }
 
     /** One column: tone + glyph + name + count, a hint, and its cards; Done can collapse to a rail. */
-    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, onChat, compact, t }) {
+    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, onChat, compact, t, pilotCards = [], pilotActions }) {
       const name = t(`kanban.column.${id}`)
-      const label = t('kanban.columnLabel', { name, count: cards.length })
+      const count = cards.length + pilotCards.length
+      const label = t('kanban.columnLabel', { name, count })
       if (collapsed) {
         return h('section', { className: `rb-kb-col rb-kb-c-${id} rb-kb-collapsed`, 'aria-label': label, 'data-kanban-column': id, tabIndex: compact ? -1 : undefined },
           h('button', {
             type: 'button', className: 'rb-kb-expand', 'aria-expanded': false,
-            'aria-label': t('kanban.doneShow', { count: cards.length }), title: t('kanban.doneShow', { count: cards.length }),
+            'aria-label': t('kanban.doneShow', { count }), title: t('kanban.doneShow', { count }),
             onClick: onToggle,
           },
           h('span', { className: 'rb-kb-colicon' }, h(Glyph, { name: COLUMN_GLYPH[id] })),
           h('span', null, name),
-          h('span', { className: 'rb-kb-count' }, String(cards.length))))
+          h('span', { className: 'rb-kb-count' }, String(count))))
       }
       return h('section', { className: `rb-kb-col rb-kb-c-${id}`, 'aria-label': label, 'data-kanban-column': id, tabIndex: compact ? -1 : undefined },
         h('div', { className: 'rb-kb-colhead' },
           h('span', { className: 'rb-kb-tone', 'aria-hidden': 'true' }),
           h('span', { className: 'rb-kb-colicon' }, h(Glyph, { name: COLUMN_GLYPH[id] })),
           h('h3', { className: 'rb-kb-colname' }, name),
-          h('span', { className: 'rb-kb-count' }, String(cards.length)),
+          h('span', { className: 'rb-kb-count' }, String(count)),
           h('span', { className: 'rb-grow' }),
           typeof onToggle === 'function' ? h('button', {
             type: 'button', className: 'rb-btn rb-btn-icon', 'aria-expanded': true,
             'aria-label': t('kanban.doneHide'), title: t('kanban.doneHide'), onClick: onToggle,
           }, h(Glyph, { name: 'x', size: 12 })) : null),
         h('p', { className: 'rb-kb-hint' }, t(`kanban.hint.${id}`)),
-        cards.length === 0
+        count === 0
           ? h('p', { className: 'rb-kb-empty' }, t('kanban.empty'))
-          : h('ul', { className: 'rb-kb-list' }, cards.map(card => h('li', { key: card.task.id },
-              h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t })))))
+          : h('ul', { className: 'rb-kb-list' },
+              pilotCards.map(card => h('li', { key: `pilot:${card.id}` },
+                h(PilotRunningCard, { card, selectedId, actions: pilotActions, t }))),
+              cards.map(card => h('li', { key: card.task.id },
+                h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t })))))
     }
 
     /**

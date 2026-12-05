@@ -131,7 +131,8 @@ export async function runMergePipeline({
   if (taskTip === null) {
     const prior = !verificationPending && await mergedEarlier(root, base)
     if (prior && await baseMatches(baseTip)) {
-      return { outcome: 'already-merged', base, commit: prior.commit, notes: ['Already merged earlier; nothing else to clean up.'] }
+      return { outcome: 'already-merged', base, commit: prior.commit, notes: ['Already merged earlier; nothing else to clean up.'],
+        cleanup: { worktree: { state: 'absent', path: worktree || null }, branch: { state: 'removed', name: branch } } }
     }
     return record('blocked', missingBranchMessage ?? `Branch ${branch} does not exist. Nothing was changed.`)
   }
@@ -197,8 +198,17 @@ export async function runMergePipeline({
 
   const summary = already ? `${branch} was already in ${base}.` : `Merged ${branch} into ${base} as ${String(commit).slice(0, 7)}.`
   if (!(await onVerifiedMerge({ commit, summary, notes: [...notes], already }))) return { outcome: 'halted' }
-  const result = { outcome: already ? 'already-merged' : 'merged', base, commit, notes, text: summary, verificationPending: false }
-  if (checkoutRepairRequired) return result
+  // Per-item cleanup state for callers that must show what was left behind.
+  const NOT_RUN = 'Cleanup did not run.'
+  const cleanup = {
+    worktree: tree === null ? { state: 'absent', path: worktree || null } : { state: 'kept', path: worktree, message: NOT_RUN },
+    branch: { state: 'kept', name: branch, message: NOT_RUN },
+  }
+  const result = { outcome: already ? 'already-merged' : 'merged', base, commit, notes, text: summary, verificationPending: false, cleanup }
+  if (checkoutRepairRequired) {
+    for (const item of Object.values(cleanup)) if (item.message === NOT_RUN) item.message = 'Skipped: the base checkout needs repair.'
+    return result
+  }
   try {
     step('cleanup')
     if (!(await baseMatches(commit)) || !(await taskMatches()) || !(await git.commitInBranch(root, taskTip, base, gitOptions))) {
@@ -207,11 +217,15 @@ export async function runMergePipeline({
     if (tree !== null) {
       const removed = await git.removeWorktree(root, tree, gitOptions)
       notes.push(removed.ok ? `Removed worktree ${worktree}.` : `Kept worktree ${worktree}: ${removed.message}`)
+      cleanup.worktree = removed.ok ? { state: 'removed', path: worktree } : { state: 'kept', path: worktree, message: removed.message }
     }
     const deleted = await git.deleteBranch(root, branch, { ...gitOptions, commonDir: project.commonDir, baseBranch: base, baseTip: commit, taskTip })
     notes.push(deleted.ok ? `Deleted branch ${branch}.` : `Kept branch ${branch}: ${deleted.message}`)
+    cleanup.branch = deleted.ok ? { state: 'removed', name: branch } : { state: 'kept', name: branch, message: deleted.message }
   } catch (error) {
-    notes.push(`Cleanup stopped: ${String(error?.message ?? error)}`)
+    const message = `Cleanup stopped: ${String(error?.message ?? error)}`
+    notes.push(message)
+    for (const item of Object.values(cleanup)) if (item.message === NOT_RUN) item.message = message
   }
   return { ...result, detail: notes.join('\n') }
 }

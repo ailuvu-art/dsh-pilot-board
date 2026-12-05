@@ -30,6 +30,7 @@ import {
 import { blindQaPrompt, gateResumeMessage, pilotPhaseInstructions } from './prompts.mjs'
 import { pilotRowParser } from './schema.mjs'
 import { createPilotSkills } from './skills-service.mjs'
+import { createPilotCleanup } from './cleanup.mjs'
 
 const messageOf = error => String(error?.message ?? error)
 
@@ -553,6 +554,7 @@ export function extendService(kernel, deps = {}) {
 
   return {
     ...pilotSkills,
+    ...createPilotCleanup({ kernel, requirePilot, saveRow, pilotPorts, pilotProject, git: deps.git, gitTimeoutMs }),
     pilotHydrate,
     pilotProject,
     pilotCreateRow,

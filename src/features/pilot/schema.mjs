@@ -75,6 +75,14 @@ export function pilotRowSchema(z) {
     text: z.string(),
     at: z.number().int(),
   })
+  const cleanupState = z.enum(['removed', 'kept', 'absent'])
+  const cleanupRecord = z.object({
+    worktree: z.object({ state: cleanupState, path: z.string().nullable(), message: z.string().optional() }),
+    branch: z.object({ state: cleanupState, name: z.string(), message: z.string().optional() }),
+    session: z.object({ state: cleanupState, id: z.string(), message: z.string().optional() }),
+    at: z.number().int(),
+    dismissedAt: z.number().int().nullable(),
+  })
   return z.object({
     id: z.string(),
     projectId: z.string(),
@@ -96,6 +104,7 @@ export function pilotRowSchema(z) {
     decisions: z.array(decision),
     taskProgress: z.record(z.string(), taskEntry),
     lastMerge: mergeOutcome.nullable(),
+    cleanup: cleanupRecord.nullable().optional(),
     superpowers: z.boolean(),
     history: z.array(historyEntry),
     createdAt: z.number().int(),

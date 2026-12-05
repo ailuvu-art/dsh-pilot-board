@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pilot milestone in Running — mockup + decision form</title>
+<style>
+:root{
+  --bg:#0F172A;--layer:#182132;--layer2:#222D42;--col:#131B2B;--border:#2D3B54;--border2:#435473;
+  --fg:#F8FAFC;--fg2:#CBD5E1;--fg3:#94A3B8;--link:#38BDF8;--ring:#E2E8F0;
+  --lock:#64748B;--ready:#4ADE80;--prog:#60A5FA;--rev:#FBBF24;--block:#F87171;--done:#34D399;--pause:#A78BFA;
+  --primary:#22C55E;--on-primary:#052E16;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;
+}
+html[data-theme=light]{
+  --bg:#F8FAFC;--layer:#FFFFFF;--layer2:#F1F5F9;--col:#EEF2F7;--border:#E2E8F0;--border2:#CBD5E1;
+  --fg:#0F172A;--fg2:#334155;--fg3:#64748B;--link:#0284C7;--ring:#0F172A;
+  --lock:#64748B;--ready:#15803D;--prog:#2563EB;--rev:#B45309;--block:#DC2626;--done:#059669;--pause:#7C3AED;
+  --primary:#16A34A;--on-primary:#FFFFFF;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.5 var(--sans)}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:5px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.mono{font-family:var(--mono);font-size:11.5px}
+.cap{color:var(--fg3);font-size:12px}
+.page{max-width:1460px;margin:0 auto;padding:18px 22px 40px}
+h1{margin:0 0 4px;font-size:19px}
+h2{font-size:15px;margin:26px 0 10px}
+.lead{color:var(--fg3);max-width:900px;margin:0 0 14px}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--border2);background:var(--layer);font-size:12.5px;white-space:nowrap}
+.btn:hover{background:var(--layer2)}
+.btn-primary{background:var(--primary);color:var(--on-primary);border-color:transparent;font-weight:600}
+.btn-link{border:0;background:none;color:var(--link);padding:0;height:auto}
+.seg{display:inline-flex;flex-wrap:wrap;gap:3px;background:var(--col);padding:3px;border-radius:8px;border:1px solid var(--border)}
+.seg button{border:0;background:transparent;padding:5px 10px;border-radius:6px;font-size:12.5px;color:var(--fg2)}
+.seg button[aria-pressed=true]{background:var(--layer2);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;padding:10px 12px;background:var(--layer);border:1px solid var(--border);border-radius:10px}
+
+/* board */
+.host{border:1px solid var(--border2);border-radius:12px;overflow:hidden;background:var(--bg)}
+.host.compact{width:390px}
+.kb-head{padding:9px 12px;border-bottom:1px solid var(--border);background:var(--layer);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.attn{margin:8px 12px 0;padding:6px 10px;border-radius:8px;font-size:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;
+  background:color-mix(in srgb,var(--rev) 12%,transparent);border:1px solid color-mix(in srgb,var(--rev) 40%,var(--border))}
+.cols{display:flex;gap:10px;padding:10px 12px;overflow-x:auto;align-items:flex-start;min-height:430px}
+.col{flex:1 1 0;min-width:210px;background:var(--col);border:1px solid var(--border);border-radius:10px;display:flex;flex-direction:column}
+.host.compact .col{flex:0 0 300px}
+.col.running{flex:1.5 1 0;min-width:300px}
+.col.collapsed{flex:0 0 42px;min-width:42px}
+.col.collapsed .col-head span.name,.col.collapsed .cards{display:none}
+.col-head{padding:8px 10px;display:flex;align-items:center;gap:6px;font-weight:600;font-size:12px;border-bottom:1px solid var(--border)}
+.col-head i{width:8px;height:8px;border-radius:2px;background:var(--tone)}
+.count{margin-left:auto;background:var(--layer2);color:var(--fg2);border-radius:999px;padding:1px 7px;font-size:11px}
+.cards{padding:8px;display:flex;flex-direction:column;gap:7px}
+.card{background:var(--layer);border:1px solid var(--border);border-left:3px solid var(--sw,#60A5FA);border-radius:8px;padding:8px 9px;display:flex;flex-direction:column;gap:5px}
+.card .id{font-family:var(--mono);font-weight:700;color:var(--fg2);font-size:11.5px}
+.card .title{font-weight:600;font-size:12.5px;line-height:1.35}
+
+/* milestone pilot card */
+.mcard{background:var(--layer);border:1px solid var(--border2);border-left:4px solid #A78BFA;border-radius:9px;display:flex;flex-direction:column;overflow:hidden}
+.mcard.state-input{border-color:color-mix(in srgb,var(--rev) 60%,var(--border));box-shadow:0 0 0 1px color-mix(in srgb,var(--rev) 35%,transparent)}
+.mcard.state-blocked{border-color:color-mix(in srgb,var(--block) 60%,var(--border))}
+.mhead{display:flex;flex-direction:column;gap:6px;padding:9px 10px;background:none;border:0;text-align:left;width:100%}
+.mrow{display:flex;align-items:center;gap:7px;min-width:0}
+.mtag{font-family:var(--mono);font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:color-mix(in srgb,#A78BFA 20%,transparent);color:var(--fg)}
+.mkind{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg3)}
+.mtitle{font-weight:650;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chev{margin-left:auto;transition:transform .15s;color:var(--fg3)}
+.mcard[data-open=true] .chev{transform:rotate(90deg)}
+.bar{height:5px;background:var(--col);border-radius:99px;overflow:hidden;flex:1}
+.bar span{display:block;height:100%;background:var(--done)}
+.bar span.prov{background:repeating-linear-gradient(45deg,var(--done) 0 4px,color-mix(in srgb,var(--done) 45%,transparent) 4px 8px)}
+.step{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid var(--border2);color:var(--fg2)}
+.step i{width:7px;height:7px;border-radius:50%;background:var(--prog)}
+.step.working i{animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.status{margin:0 10px 9px;padding:7px 9px;border-radius:7px;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.status .row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.status b{font-size:12px}
+.status.input{background:color-mix(in srgb,var(--rev) 13%,transparent);border:1px solid color-mix(in srgb,var(--rev) 45%,var(--border))}
+.status.input b{color:var(--rev)}
+.status.blocked{background:color-mix(in srgb,var(--block) 12%,transparent);border:1px solid color-mix(in srgb,var(--block) 45%,var(--border))}
+.status.blocked b{color:var(--block)}
+.status.stopped{background:color-mix(in srgb,var(--pause) 12%,transparent);border:1px solid color-mix(in srgb,var(--pause) 40%,var(--border))}
+.status.stopped b{color:var(--pause)}
+.status.ok{background:color-mix(in srgb,var(--done) 11%,transparent);border:1px solid color-mix(in srgb,var(--done) 40%,var(--border))}
+.status.ok b{color:var(--done)}
+.status .why{color:var(--fg2);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.tasks{list-style:none;margin:0;padding:0 0 4px;border-top:1px solid var(--border)}
+.tasks li button{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;min-height:32px;padding:4px 10px;border:0;background:none;text-align:left}
+.tasks li button:hover{background:var(--layer2)}
+.tasks li.current button{background:color-mix(in srgb,var(--prog) 10%,transparent)}
+.ttitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tst{font-size:11px;padding:0 6px;border-radius:999px;border:1px solid var(--border2);color:var(--fg2);white-space:nowrap}
+.tst.done{color:var(--done);border-color:color-mix(in srgb,var(--done) 45%,var(--border))}
+.tst.now{color:var(--prog);border-color:color-mix(in srgb,var(--prog) 45%,var(--border))}
+.mfoot{display:flex;gap:6px;padding:7px 10px;border-top:1px solid var(--border);flex-wrap:wrap}
+.teardown{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+.teardown li{display:flex;gap:6px;align-items:center}
+.teardown .ok{color:var(--done)} .teardown .kept{color:var(--rev)}
+.note{font-size:11.5px;color:var(--fg3);padding:0 12px 10px}
+
+/* form */
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px}
+fieldset{margin:0;border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--layer)}
+legend{padding:0 6px;font-weight:650}
+fieldset .q{color:var(--fg2);margin:0 0 8px}
+label.opt{display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border-radius:7px;border:1px solid transparent;cursor:pointer}
+label.opt:hover{background:var(--layer2)}
+label.opt:has(input:checked){border-color:var(--primary);background:color-mix(in srgb,var(--primary) 8%,transparent)}
+label.opt small{display:block;color:var(--fg3)}
+.rec{font-size:10.5px;font-weight:700;color:var(--primary);margin-left:6px}
+textarea{width:100%;min-height:46px;margin-top:6px;background:var(--col);border:1px solid var(--border2);border-radius:7px;padding:6px 8px;resize:vertical}
+.out{margin-top:14px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--layer)}
+.out textarea{min-height:200px;font-family:var(--mono);font-size:12px}
+.facts{border:1px solid var(--border);border-radius:10px;background:var(--layer);padding:10px 14px}
+.facts li{margin:3px 0}
+code{font-family:var(--mono);font-size:11.5px;background:var(--layer2);padding:0 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Pilot milestone in the Running column</h1>
+  <p class="lead">Draft changes for review. An active pilot appears as <b>one milestone card in Running</b> (decided). The tasks expand inside the card. A status block shows <b>Needs your input</b>, <b>Blocked</b>, or <b>Stopped</b> while the pilot runs. After the merge, the card reports the teardown of the worktree, branch, and session. Click through the states below, then answer the form at the bottom. <b>Copy answers</b> creates text you can paste back into the chat.</p>
+
+  <div class="controls">
+    <span class="cap"><b>Pilot state:</b></span>
+    <div class="seg" id="states">
+      <button aria-pressed="true" data-s="working">Working · implementing</button>
+      <button aria-pressed="false" data-s="asking">Needs input · question</button>
+      <button aria-pressed="false" data-s="plan">Needs input · plan</button>
+      <button aria-pressed="false" data-s="review">Needs input · review &amp; merge</button>
+      <button aria-pressed="false" data-s="blocked">Blocked</button>
+      <button aria-pressed="false" data-s="conflict">Merge conflict</button>
+      <button aria-pressed="false" data-s="stopped">Paused / restarted</button>
+      <button aria-pressed="false" data-s="merging">Merging</button>
+      <button aria-pressed="false" data-s="merged">Merged · torn down</button>
+      <button aria-pressed="false" data-s="kept">Merged · cleanup kept items</button>
+    </div>
+    <div class="seg" id="sizes">
+      <button aria-pressed="true" data-z="wide">Full panel</button>
+      <button aria-pressed="false" data-z="compact">Sidebar 390px</button>
+    </div>
+    <button class="btn" id="theme" type="button">Theme</button>
+  </div>
+
+  <div class="host" id="host">
+    <div class="kb-head">
+      <b>dsh-roadmap-board</b><span class="cap mono">main @ 2bb6b9e</span>
+      <span style="flex:1"></span>
+      <button class="btn btn-primary" type="button">⚑ Pilot <span id="pilotBadge" class="mono"></span></button>
+    </div>
+    <div class="attn" id="attn" hidden></div>
+    <div class="cols">
+      <section class="col" style="--tone:var(--lock)"><div class="col-head"><i></i><span class="name">Locked</span><span class="count">1</span></div>
+        <div class="cards"><article class="card" style="--sw:#F472B6"><span class="id">M16.2</span><span class="title">Export board snapshot</span><span class="cap">waiting on M16.1</span></article></div></section>
+      <section class="col" style="--tone:var(--ready)"><div class="col-head"><i></i><span class="name">Ready</span><span class="count">1</span></div>
+        <div class="cards"><article class="card" style="--sw:#F472B6"><span class="id">M16.1</span><span class="title">Snapshot data model</span><button class="btn" type="button" style="align-self:flex-start">▶ Start</button></article></div></section>
+      <section class="col running" style="--tone:var(--prog)"><div class="col-head"><i></i><span class="name">Running</span><span class="count" id="runCount">2</span></div>
+        <div class="cards" id="runCards"></div></section>
+      <section class="col" style="--tone:var(--rev)" id="reviewCol"><div class="col-head"><i></i><span class="name">Review</span><span class="count" id="revCount">0</span></div>
+        <div class="cards" id="revCards"></div></section>
+      <section class="col collapsed" style="--tone:var(--done)" id="doneCol"><div class="col-head"><i></i><span class="name">Done</span><span class="count" id="doneCount">31</span></div>
+        <div class="cards" id="doneCards"></div></section>
+    </div>
+    <p class="note" id="note"></p>
+  </div>
+
+  <h2>Current behaviour that affects this design</h2>
+  <ul class="facts">
+    <li>Today a pilot's tasks leave the lanes and appear in a <b>Pilot milestones</b> section above the columns (<code>client/657-pilot-milestones.js</code>). This change replaces that section.</li>
+    <li>A merge already removes the pilot worktree and deletes its branch (<code>src/core/integrate.mjs</code>, cleanup step). However, the pilot records its outcome <b>before</b> cleanup runs, so the <em>Kept worktree …</em> and <em>Kept branch …</em> notes never reach the pilot row, and the board cannot show them.</li>
+    <li>The pilot <b>session</b> is never closed or archived after the merge. <b>Abort</b> keeps the branch, worktree, and session on purpose.</li>
+    <li><code>blocked</code> stores <code>blockerReason</code>. A failed merge returns to <code>implementing</code> with <code>lastMerge.outcome</code> set to conflict, check-failed, or blocked.</li>
+  </ul>
+
+  <h2>Decisions — pick one per question, add notes if needed</h2>
+  <form class="form" id="form">
+    <fieldset data-q="Column over time">
+      <legend>1. Where does the card sit over time?</legend>
+      <label class="opt"><input type="radio" name="q1" value="Always Running until merged; the status block shows the gate" checked><span>Always in Running until the merge<span class="rec">RECOMMENDED</span><small>Stays in one place. The gate appears in the status block. After the merge, the tasks go to Done.</small></span></label>
+      <label class="opt"><input type="radio" name="q1" value="Move to Review at awaiting_review"><span>Move to Review at the final review<small>Matches single tasks. Moves back to Running if you request changes.</small></span></label>
+      <textarea name="n1" placeholder="Notes"></textarea>
+    </fieldset>
+
+    <fieldset data-q="Done column after merge">
+      <legend>2. What does Done show after the merge?</legend>
+      <label class="opt"><input type="radio" name="q2" value="Individual task cards (today's behaviour)" checked><span>Individual task cards<span class="rec">RECOMMENDED</span><small>No new card type in Done. The teardown result appears once as a board notice.</small></span></label>
+      <label class="opt"><input type="radio" name="q2" value="One collapsed milestone card holding its tasks and teardown report"><span>One collapsed milestone card<small>Keeps the merge and teardown report visible next to the tasks.</small></span></label>
+      <textarea name="n2" placeholder="Notes"></textarea>
+    </fieldset>
+
+    <fieldset data-q="Status block mapping">
+      <legend>3. Which phases show which status block?</legend>
+      <p class="q">Proposed: <b>Needs your input</b> (amber) = asking, awaiting_approval, awaiting_review. <b>Blocked</b> (red) = blocked, or a merge conflict or failed check. <b>Stopped</b> (violet) = paused, or a disarmed goal after a restart. No block while it is working (spec, planning, implementing, local_review, qa, merging).</p>
+      <label class="opt"><input type="radio" name="q3" value="As proposed: input / blocked / stopped" checked><span>As proposed<span class="rec">RECOMMENDED</span></span></label>
+      <label class="opt"><input type="radio" name="q3" value="Only two: input and blocked (paused counts as blocked)"><span>Two blocks only<small>Paused and restarted pilots show as Blocked.</small></span></label>
+      <textarea name="n3" placeholder="Notes"></textarea>
+    </fieldset>
+
+    <fieldset data-q="Action on the card">
+      <legend>4. What can you do from the status block?</legend>
+      <label class="opt"><input type="radio" name="q4" value="One button that opens the pilot drawer at that gate" checked><span>One button that opens the gate in the pilot drawer<span class="rec">RECOMMENDED</span><small>Reuses the existing gate cards and merge consent. The card stays small.</small></span></label>
+      <label class="opt"><input type="radio" name="q4" value="Inline: answer box / approve buttons on the card"><span>Inline answer and approve controls<small>Faster, but duplicates the gate UI and the merge confirmation.</small></span></label>
+      <textarea name="n4" placeholder="Notes"></textarea>
+    </fieldset>
+
+    <fieldset data-q="Expand default">
+      <legend>5. Is the task list open or closed by default?</legend>
+      <label class="opt"><input type="radio" name="q5" value="Collapsed; remembered per milestone in this browser" checked><span>Closed, remembered per milestone<span class="rec">RECOMMENDED</span><small>The header shows the current task and the progress bar.</small></span></label>
+      <label class="opt"><input type="radio" name="q5" value="Expanded by default"><span>Open by default</span></label>
+      <textarea name="n5" placeholder="Notes"></textarea>
+    </fieldset>
+
+    <fieldset data-q="Teardown scope">
+      <legend>6. What does teardown remove after a successful merge?</legend>
+      <label class="opt"><input type="radio" name="q6" value="Pilot worktree + pilot branch (already done) + record the cleanup result on the pilot row + archive the pilot session" checked><span>Worktree, branch, and record, plus archive the pilot session<span class="rec">RECOMMENDED</span><small>Also fixes the lost cleanup notes. Archiving the session stops it appearing as an open session.</small></span></label>
+      <label class="opt"><input type="radio" name="q6" value="Pilot worktree + branch + record cleanup result; keep the session"><span>Worktree, branch, and record only<small>The session stays open for reading history.</small></span></label>
+      <label class="opt"><input type="radio" name="q6" value="Also remove leftover task/* worktrees and branches of the milestone's tasks"><span>The above, plus leftover per-task worktrees and branches<small>Removes <code>task/mX-*</code> branches left from earlier, released claims of these tasks.</small></span></label>
+      <textarea name="n6" placeholder="Notes"></textarea>
+    </fieldset>
+
+    <fieldset data-q="Kept items">
+      <legend>7. If cleanup keeps something (dirty or locked worktree, unmerged branch)</legend>
+      <label class="opt"><input type="radio" name="q7" value="Show kept items on the card + 'Retry cleanup' button (never --force)" checked><span>Show the kept items with a <b>Retry cleanup</b> button<span class="rec">RECOMMENDED</span><small>The milestone card stays in Running with an amber block until cleanup succeeds or you dismiss it. Cleanup never uses <code>--force</code>.</small></span></label>
+      <label class="opt"><input type="radio" name="q7" value="Report only in the notice; human cleans up manually"><span>Report only<small>Shows a notice, and you clean up yourself.</small></span></label>
+      <textarea name="n7" placeholder="Notes"></textarea>
+    </fieldset>
+
+    <fieldset data-q="Abort">
+      <legend>8. Teardown for an aborted pilot?</legend>
+      <label class="opt"><input type="radio" name="q8" value="Keep everything (today). Tasks return to lanes." checked><span>Keep everything, as today<span class="rec">RECOMMENDED</span><small>Nothing is deleted without a merge. The tasks return to their lanes.</small></span></label>
+      <label class="opt"><input type="radio" name="q8" value="Offer 'Discard branch & worktree' with an explicit confirmation naming them"><span>Offer <b>Discard branch and worktree</b><small>Requires a confirmation that names the exact branch and worktree.</small></span></label>
+      <textarea name="n8" placeholder="Notes"></textarea>
+    </fieldset>
+
+    <fieldset data-q="Search and filters">
+      <legend>9. Search and milestone filters</legend>
+      <label class="opt"><input type="radio" name="q9" value="Card shows if any of its tasks match; matching rows are highlighted and the card expands" checked><span>Show the card when any task matches, and highlight the matches<span class="rec">RECOMMENDED</span><small>Hiding the milestone chip hides the whole card.</small></span></label>
+      <label class="opt"><input type="radio" name="q9" value="Card always visible while the pilot runs"><span>Always visible<small>Filters never hide an active pilot.</small></span></label>
+      <textarea name="n9" placeholder="Notes"></textarea>
+    </fieldset>
+
+    <fieldset data-q="Anything else">
+      <legend>10. Anything else?</legend>
+      <textarea name="n10" placeholder="For example: more than one pilot at once, what the card shows in the compact sidebar, or the column count"></textarea>
+    </fieldset>
+  </form>
+
+  <div class="out">
+    <button class="btn btn-primary" type="button" id="copy">Copy answers</button>
+    <span class="cap" id="copied"></span>
+    <textarea id="answers" readonly></textarea>
+  </div>
+</div>
+
+<script>
+const TASKS = [
+  ['M15.1','Running column hosts the pilot milestone card'],
+  ['M15.2','Status block for input, blocked and stopped pilots'],
+  ['M15.3','Record cleanup result and archive the pilot session'],
+  ['M15.4','Retry cleanup for kept worktrees and branches'],
+];
+const S = {
+  working:{phase:'Implementing',working:true,done:1,current:1,block:null},
+  asking:{phase:'Waiting for your answer',done:0,current:-1,block:{k:'input',t:'Needs your input',why:'Question: should a merged milestone stay visible in Done as one card, or as its tasks?',act:'Answer'}},
+  plan:{phase:'Review spec and plan',done:0,current:-1,block:{k:'input',t:'Needs your input',why:'Spec + plan revision 2 is ready for approval.',act:'Review plan'}},
+  review:{phase:'Ready for your review',done:4,prov:true,current:-1,block:{k:'input',t:'Needs your input',why:'Code review clean · blind QA approved at 9f3c2a1. Review the result and merge.',act:'Review & merge'}},
+  blocked:{phase:'Blocked',done:2,current:2,block:{k:'blocked',t:'Blocked',why:'npm test fails on Node 26: tests/host/pilot-merge.test.mjs needs a git ≥ 2.44 binary.',act:'Open pilot',sec:'Resume'}},
+  conflict:{phase:'Implementing',working:true,done:4,prov:true,current:3,block:{k:'blocked',t:'Merge returned to implementation',why:'Conflict: rebasing pilot/m15-… onto main stopped in client/635-kanban-board.js. The pilot is fixing it.',act:'Open pilot'}},
+  stopped:{phase:'Paused',done:2,current:2,block:{k:'stopped',t:'Stopped',why:'The session restarted, so the goal is not continuing on its own.',act:'Resume',sec:'Open pilot'}},
+  merging:{phase:'Merging',working:true,done:4,prov:true,current:-1,block:{k:'ok',t:'Merging',why:'rebase → check → merge → cleanup · step: check (npm test)',act:null}},
+  merged:{merged:true},
+  kept:{merged:true,kept:true},
+};
+const runCards = document.getElementById('runCards');
+let open = true;
+
+function taskRows(st){
+  return TASKS.map(([id,title],i)=>{
+    let tag = '<span class="tst">Todo</span>';
+    if (i < st.done) tag = st.prov ? '<span class="tst done" title="The pilot marked this done; the roadmap records it at merge">Done (unmerged)</span>' : '<span class="tst done">Done</span>';
+    if (i === st.current) tag = '<span class="tst now">In progress</span>';
+    return `<li class="${i===st.current?'current':''}"><button type="button"><span class="mono">${id}</span><span class="ttitle" title="${title}">${title}</span>${tag}</button></li>`;
+  }).join('');
+}
+function blockHtml(b){
+  if (!b) return '';
+  return `<div class="status ${b.k}" role="${b.k==='input'||b.k==='blocked'?'alert':'status'}"><div class="row"><b>${b.k==='input'?'⚠ ':b.k==='blocked'?'⛔ ':b.k==='stopped'?'⏸ ':'⟳ '}${b.t}</b></div><div class="why">${b.why}</div>${b.act?`<div class="row"><button class="btn ${b.k==='input'?'btn-primary':''}" type="button">${b.act}</button>${b.sec?`<button class="btn" type="button">${b.sec}</button>`:''}</div>`:''}</div>`;
+}
+function milestoneCard(st){
+  const pct = Math.round(st.done/TASKS.length*100);
+  const cls = st.block?.k==='input'?'state-input':st.block?.k==='blocked'?'state-blocked':'';
+  const cur = st.current>=0 ? `Now: <span class="mono">${TASKS[st.current][0]}</span> ${TASKS[st.current][1]}` : '';
+  return `<article class="mcard ${cls}" data-open="${open}">
+    <button class="mhead" type="button" aria-expanded="${open}" id="mtoggle">
+      <span class="mrow"><span class="mtag">M15</span><span class="mkind">Pilot milestone</span><span class="chev">▸</span></span>
+      <span class="mtitle">Pilot milestones in the Running column</span>
+      <span class="mrow"><span class="step ${st.working?'working':''}"><i style="background:${st.block?.k==='blocked'?'var(--block)':st.block?.k==='input'?'var(--rev)':st.block?.k==='stopped'?'var(--pause)':'var(--prog)'}"></i>${st.phase}</span><span class="cap">${st.done} / ${TASKS.length} done</span></span>
+      <span class="mrow"><span class="bar"><span class="${st.prov?'prov':''}" style="width:${pct}%"></span></span></span>
+      ${cur?`<span class="cap">${cur}</span>`:''}
+    </button>
+    ${blockHtml(st.block)}
+    ${open?`<ul class="tasks">${taskRows(st)}</ul>`:''}
+    <div class="mfoot"><button class="btn" type="button">💬 Pilot chat</button><button class="btn" type="button">Open pilot</button><span class="cap mono" style="margin-left:auto;align-self:center">pilot/m15-pilot-milestones…</span></div>
+  </article>`;
+}
+function plainCard(){
+  return `<article class="card" style="--sw:#38BDF8"><span class="id">M1.3</span><span class="title">Publish package</span><span class="cap">● session-f738… working</span></article>`;
+}
+function teardownReport(kept){
+  return `<div class="status ${kept?'input':'ok'}" role="status">
+    <div class="row"><b>${kept?'⚠ Merged · cleanup kept 1 item':'✓ M15 merged into main as 4e1d7b2'}</b></div>
+    <ul class="teardown">
+      <li><span class="ok">✓</span> 4 tasks marked done</li>
+      <li>${kept?'<span class="kept">!</span> Kept worktree <span class="mono">../…-worktrees/m15</span>: contains untracked files':'<span class="ok">✓</span> Removed worktree <span class="mono">../…-worktrees/m15</span>'}</li>
+      <li><span class="ok">✓</span> Deleted branch <span class="mono">pilot/m15-pilot-milestones…</span></li>
+      <li><span class="ok">✓</span> Pilot session archived</li>
+    </ul>
+    ${kept?'<div class="row"><button class="btn btn-primary" type="button">Retry cleanup</button><button class="btn" type="button">Show path</button><button class="btn" type="button">Dismiss</button></div>':''}
+  </div>`;
+}
+function render(name){
+  const st = S[name];
+  const attn = document.getElementById('attn');
+  const badge = document.getElementById('pilotBadge');
+  const note = document.getElementById('note');
+  const doneCol = document.getElementById('doneCol');
+  const doneCards = document.getElementById('doneCards');
+  if (st.merged){
+    runCards.innerHTML = plainCard() + (st.kept ? `<article class="mcard state-input"><div class="mhead"><span class="mrow"><span class="mtag">M15</span><span class="mkind">Pilot milestone · cleanup</span></span><span class="mtitle">Pilot milestones in the Running column</span></div>${teardownReport(true)}</article>` : '');
+    document.getElementById('runCount').textContent = st.kept ? '2' : '1';
+    doneCol.classList.remove('collapsed');
+    doneCards.innerHTML = (st.kept?'':teardownReport(false).replace('class="status ok"','class="status ok" style="margin:0"')) + TASKS.map(([id,t])=>`<article class="card" style="--sw:#A78BFA"><span class="id">${id}</span><span class="title">${t}</span></article>`).join('');
+    document.getElementById('doneCount').textContent = '35';
+    attn.hidden = true; badge.textContent = '';
+    note.textContent = st.kept
+      ? 'Cleanup kept an item. The card stays in Running with a Retry cleanup button (no --force). The tasks are already Done.'
+      : 'Merged and torn down. The tasks return to Done as normal cards. A one-time report shows the teardown result (Question 2, option A).';
+    return;
+  }
+  doneCol.classList.add('collapsed'); doneCards.innerHTML=''; document.getElementById('doneCount').textContent='31';
+  runCards.innerHTML = milestoneCard(st) + plainCard();
+  document.getElementById('runCount').textContent = '2';
+  document.getElementById('mtoggle').onclick = () => { open = !open; render(name); };
+  const needs = st.block && (st.block.k==='input' || st.block.k==='blocked' || st.block.k==='stopped');
+  attn.hidden = !needs;
+  badge.textContent = needs ? '1' : '';
+  attn.innerHTML = needs ? `<b>1 needs your decision</b><code>M15</code> ${st.block.t} — ${st.block.why.slice(0,70)}… <button class="btn-link btn" type="button">${st.block.act}</button>` : '';
+  note.textContent = 'The Running column holds one card for the pilot milestone. Its tasks are not repeated anywhere else on the board. Click the card header to open or close the task list.';
+}
+document.querySelectorAll('#states button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#states button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+  render(b.dataset.s);
+});
+document.querySelectorAll('#sizes button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#sizes button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+  document.getElementById('host').className = 'host ' + (b.dataset.z==='compact'?'compact':'');
+});
+document.getElementById('theme').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='light'?'dark':'light'};
+
+function collect(){
+  const lines = ['Pilot milestone in Running: decisions'];
+  document.querySelectorAll('#form fieldset').forEach((fs,i)=>{
+    const pick = fs.querySelector('input[type=radio]:checked');
+    const note = fs.querySelector('textarea').value.trim();
+    lines.push(`${i+1}. ${fs.dataset.q}: ${pick?pick.value:'-'}${note?` | note: ${note}`:''}`);
+  });
+  document.getElementById('answers').value = lines.join('\n');
+}
+document.getElementById('form').addEventListener('input', collect);
+document.getElementById('copy').onclick = async () => {
+  collect();
+  try { await navigator.clipboard.writeText(document.getElementById('answers').value); document.getElementById('copied').textContent='Copied, paste it into the chat'; }
+  catch { document.getElementById('answers').select(); document.getElementById('copied').textContent='Select all and copy'; }
+};
+render('working'); collect();
+</script>
+</body>
+</html>
