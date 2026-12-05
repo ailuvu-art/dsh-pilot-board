@@ -364,6 +364,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 @media (pointer:coarse){.rb-pilot-panel .rb-btn,.rb-pilot-disclosure,.rb-pilot-attention-row .rb-btn{min-height:40px}}
 
 ${PILOT_MILESTONES_CSS}
+${DONE_GROUPS_CSS}
 `
     let ownsStyle = false
 
