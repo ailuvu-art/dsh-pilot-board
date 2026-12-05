@@ -1,6 +1,32 @@
-# dsh-roadmap-board
+# dsh-pilot-board
 
 One board for the milestones and tasks of a project. Agents in any git worktree claim, note, and submit tasks; you watch progress live in the right sidebar and approve or send feedback.
+
+## Screenshots
+
+### Full Kanban board
+
+Five live columns (`Locked`, `Ready`, `Running`, `Review`, and the collapsible `Done` rail) track tasks across worktrees with live agent activity, milestone filters, Master agent chat, and one-click milestone pilots.
+
+![Full Kanban board](docs/screenshots/kanban-board.png)
+
+### Right-sidebar compact board alongside an active task session
+
+Starting a task creates its dedicated worktree and branch, opens a new session with the kickoff message, and keeps the compact Kanban board synchronized in the right sidebar.
+
+![Compact Kanban board in the right sidebar](docs/screenshots/sidebar-board.png)
+
+### Task details drawer & Start controls
+
+Click any card to inspect its description, `Done when` criteria, dependencies, QA reports, and timeline, or launch work in a new worktree with **Start**.
+
+![Task details drawer](docs/screenshots/task-drawer.png)
+
+### Master agent pane
+
+Open the project-level **Master** chat directly on the board to review status, onboard new repositories, and confirm milestone or agent proposals.
+
+![Master agent pane](docs/screenshots/master-pane.png)
 
 ```mermaid
 flowchart LR
@@ -180,11 +206,32 @@ Limits: the check runs with the Host's environment; the board never pushes; a Ho
 
 ## Install (web profile)
 
+Install from npm:
+
 ```bash
-dsh plugin --profile web add /absolute/path/to/dsh-roadmap-board
+dsh plugin --profile web add dsh-pilot-board@0.1.0
 ```
 
-or the `plugin_manager` tool with `action: install_bundle`, `target: /absolute/path/to/dsh-roadmap-board`. Then refresh the page and open **Roadmap** in the right sidebar.
+or with the `plugin_manager` tool (`action: install_bundle`, `target: dsh-pilot-board@0.1.0`).
+
+### Upgrading from `dsh-roadmap-board`
+
+The package was renamed to `dsh-pilot-board` before its first release. Remove the old name first, because two entries would insert the same plugin row and both halves register the same tabs:
+
+```bash
+dsh plugin --profile web remove dsh-roadmap-board
+dsh plugin --profile web add dsh-pilot-board@0.1.0
+```
+
+or **Plugins** in the sidebar: remove the `dsh-roadmap-board` bundle, then add `dsh-pilot-board@0.1.0`. Every storage domain keeps its `dsh_roadmap_board_*` name (`_v2`, `_archive_v2`, `_feedback_v1`, `_agents_v1`, `_roadmaps_v1`, `_qa_blobs_v1`), so board state, feedback, stored roadmaps, agent mappings, and QA evidence carry over unchanged. If a local dev checkout already generated Codex agent files, delete `.agent/targets/codex/agents/*.toml` once so they are regenerated with the new header.
+
+From a local checkout during development:
+
+```bash
+dsh plugin --profile web add /absolute/path/to/dsh-pilot-board
+```
+
+Then refresh the page and open **Roadmap board** in the left sidebar (full Kanban panel) or **Roadmap** in the right sidebar.
 
 ## Configuration (`cordis.patch.yml`)
 

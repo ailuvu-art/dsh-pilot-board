@@ -1,5 +1,5 @@
 /**
- * Event ledger for dsh-roadmap-board (SPEC §5, §9; CONTRACTS.md `src/core/ledger.mjs`).
+ * Event ledger for dsh-pilot-board (SPEC §5, §9; CONTRACTS.md `src/core/ledger.mjs`).
  *
  * Pure functions only: no I/O, no clock — every command carries `at`.
  *

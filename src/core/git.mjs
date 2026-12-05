@@ -127,7 +127,7 @@ export async function currentBranch(cwd, opts = {}) {
   if (sym.ok && sym.stdout.trim() !== '') return sym.stdout.trim()
   const short = await git(cwd, ['rev-parse', '--short=7', 'HEAD'], opts)
   if (!short.ok) {
-    throw new Error(`dsh-roadmap-board: cannot determine branch: ${firstLine(short.stderr) || 'not a git repository with a commit'}`)
+    throw new Error(`dsh-pilot-board: cannot determine branch: ${firstLine(short.stderr) || 'not a git repository with a commit'}`)
   }
   return `HEAD@${short.stdout.trim()}`
 }
@@ -170,10 +170,10 @@ export async function addWorktree({ root, branch, path: dir, baseBranch }, opts 
   assertDirectory(dir, 'path')
   await assertBaseBranch(baseBranch, root, opts)
   if (typeof branch !== 'string' || branch === '' || branch.startsWith('-')) {
-    throw new TypeError(`dsh-roadmap-board: invalid branch: ${JSON.stringify(branch)}`)
+    throw new TypeError(`dsh-pilot-board: invalid branch: ${JSON.stringify(branch)}`)
   }
   const check = await git(root, ['check-ref-format', '--branch', branch], opts)
-  if (!check.ok || check.stdout.trim() !== branch) throw new TypeError(`dsh-roadmap-board: invalid branch: ${JSON.stringify(branch)}`)
+  if (!check.ok || check.stdout.trim() !== branch) throw new TypeError(`dsh-pilot-board: invalid branch: ${JSON.stringify(branch)}`)
   const exists = await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], opts)
   if (exists.ok) throw fail('worktree-exists', `Branch ${branch} already exists; nothing was created.`)
   // lstat: a broken symlink still occupies the path.
@@ -182,7 +182,7 @@ export async function addWorktree({ root, branch, path: dir, baseBranch }, opts 
   // A registered worktree whose directory was deleted (not pruned) would make
   // `worktree add -b` create the branch and then fail. Never prune here.
   const list = await git(root, ['worktree', 'list', '--porcelain'], opts)
-  if (!list.ok) throw new Error(`dsh-roadmap-board: git worktree list failed: ${firstLine(list.stderr)}`)
+  if (!list.ok) throw new Error(`dsh-pilot-board: git worktree list failed: ${firstLine(list.stderr)}`)
   const target = await canonicalPath(dir)
   for (const line of list.stdout.split('\n')) {
     if (!line.startsWith('worktree ')) continue
@@ -196,7 +196,7 @@ export async function addWorktree({ root, branch, path: dir, baseBranch }, opts 
     if (/already exists|already registered|cannot lock ref/.test(added.stderr)) {
       throw fail('worktree-exists', `git worktree add refused: ${firstLine(added.stderr)}`)
     }
-    throw new Error(`dsh-roadmap-board: git worktree add failed: ${firstLine(added.stderr)}`)
+    throw new Error(`dsh-pilot-board: git worktree add failed: ${firstLine(added.stderr)}`)
   }
   return { branch, path: dir }
 }
@@ -211,7 +211,7 @@ const slow = opts => ({ ...opts, timeoutMs: Math.max(opts.timeoutMs ?? 0, INTEGR
 /** A task branch name, refused when it could become an option or a revision expression. @returns {string} */
 function assertBranchName(branch) {
   if (typeof branch !== 'string' || branch === '' || branch === 'HEAD' || branch.startsWith('-') || REVISION_CHARS.test(branch) || /\s/.test(branch)) {
-    throw new TypeError(`dsh-roadmap-board: invalid branch: ${JSON.stringify(branch)}`)
+    throw new TypeError(`dsh-pilot-board: invalid branch: ${JSON.stringify(branch)}`)
   }
   return branch
 }
@@ -308,7 +308,7 @@ export async function unmergedBranches(dir, baseBranch, opts = {}) {
   // Full refname: %(refname:short) turns into heads/<x> when a tag shares the name.
   const res = await git(dir, ['for-each-ref', `--no-merged=refs/heads/${baseBranch}`, '--format=%(refname)', 'refs/heads/'], opts)
   // A failed lookup must not read as "everything is merged".
-  if (!res.ok) throw new Error(`dsh-roadmap-board: git for-each-ref failed: ${firstLine(res.stderr)}`)
+  if (!res.ok) throw new Error(`dsh-pilot-board: git for-each-ref failed: ${firstLine(res.stderr)}`)
   return res.stdout.split('\n').map(line => line.trim()).filter(Boolean).map(ref => ref.replace(/^refs\/heads\//, ''))
 }
 
@@ -617,12 +617,12 @@ async function git(cwd, args, opts) {
     return { ok: true, stdout, stderr }
   } catch (err) {
     if (err?.killed === true || err?.signal != null || err?.code === 'ETIMEDOUT') {
-      throw new Error(`dsh-roadmap-board: git ${args[0]} timed out after ${timeout}ms`)
+      throw new Error(`dsh-pilot-board: git ${args[0]} timed out after ${timeout}ms`)
     }
     if (typeof err?.code === 'number' && (EXPECTED_EXIT_CODES.has(err.code) || opts.extraExitCodes?.includes(err.code))) {
       return { ok: false, stdout: String(err.stdout ?? ''), stderr: String(err.stderr ?? '') }
     }
-    throw new Error(`dsh-roadmap-board: git ${args[0]} failed: ${err?.message ?? String(err)}`)
+    throw new Error(`dsh-pilot-board: git ${args[0]} failed: ${err?.message ?? String(err)}`)
   }
 }
 
@@ -636,10 +636,10 @@ function repoNameOf(commonDir) {
 function assertDirectory(value, name) {
   // Absolute only: a relative cwd would resolve against the plugin process, not the caller.
   if (typeof value !== 'string' || value === '') {
-    throw new TypeError(`dsh-roadmap-board: ${name} must be a non-empty absolute directory path`)
+    throw new TypeError(`dsh-pilot-board: ${name} must be a non-empty absolute directory path`)
   }
-  if (!path.isAbsolute(value)) throw new TypeError(`dsh-roadmap-board: ${name} must be absolute: ${value}`)
-  if (value.startsWith('-')) throw new TypeError(`dsh-roadmap-board: ${name} must not start with "-": ${value}`)
+  if (!path.isAbsolute(value)) throw new TypeError(`dsh-pilot-board: ${name} must be absolute: ${value}`)
+  if (value.startsWith('-')) throw new TypeError(`dsh-pilot-board: ${name} must not start with "-": ${value}`)
 }
 
 /**
@@ -651,33 +651,33 @@ function assertDirectory(value, name) {
  */
 async function assertBaseBranch(value, cwd, opts) {
   if (typeof value !== 'string' || value === '') {
-    throw new TypeError('dsh-roadmap-board: baseBranch must be a non-empty string')
+    throw new TypeError('dsh-pilot-board: baseBranch must be a non-empty string')
   }
   // Explicit denylist first: these make a revision expression even where
   // check-ref-format is lenient, and HEAD is a ref but never a branch.
   if (REVISION_CHARS.test(value) || /\s/.test(value) || value === 'HEAD' || value.startsWith('-')) {
-    throw new TypeError(`dsh-roadmap-board: invalid baseBranch: ${JSON.stringify(value)}`)
+    throw new TypeError(`dsh-pilot-board: invalid baseBranch: ${JSON.stringify(value)}`)
   }
   // Then let git decide the rest of the branch-name rules (no `..`, `//`,
   // trailing `.`/`.lock`, control characters, and so on).
   const format = await git(cwd, ['check-ref-format', '--branch', value], opts)
   const name = format.ok ? format.stdout.trim() : ''
   if (name === '' || name !== value) {
-    throw new TypeError(`dsh-roadmap-board: invalid baseBranch: ${JSON.stringify(value)}`)
+    throw new TypeError(`dsh-pilot-board: invalid baseBranch: ${JSON.stringify(value)}`)
   }
 }
 
 /** @param {unknown} value */
 function assertRoadmapPath(value) {
   if (typeof value !== 'string' || value === '') {
-    throw new TypeError('dsh-roadmap-board: path must be a non-empty string')
+    throw new TypeError('dsh-pilot-board: path must be a non-empty string')
   }
   if (value.startsWith('-') || value.includes('\0') || value.includes('\n')) {
-    throw new TypeError(`dsh-roadmap-board: invalid path: ${JSON.stringify(value)}`)
+    throw new TypeError(`dsh-pilot-board: invalid path: ${JSON.stringify(value)}`)
   }
   const normalized = path.posix.normalize(value)
   if (path.posix.isAbsolute(normalized) || normalized === '..' || normalized.startsWith('../')) {
-    throw new TypeError(`dsh-roadmap-board: path must stay inside the repository: ${JSON.stringify(value)}`)
+    throw new TypeError(`dsh-pilot-board: path must stay inside the repository: ${JSON.stringify(value)}`)
   }
 }
 

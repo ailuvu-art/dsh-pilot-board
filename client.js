@@ -1,6 +1,6 @@
 /** @ts-check */
 /**
- * Browser half of dsh-roadmap-board (SPEC.md §8–§10).
+ * Browser half of dsh-pilot-board (SPEC.md §8–§10).
  *
  * One right-sidebar tab, `roadmap-board`, for the Session in view:
  *  - header — project picker, roadmap title, base branch + short commit,
@@ -30,7 +30,7 @@
  * requested optionally.
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-roadmap-board',
+  id: 'dsh-pilot-board',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -43,6 +43,7 @@ window.__ModuleLoader__.load({
     }
 
     const BASE = '/api/roadmap-board'
+
     /* ── copy ─────────────────────────────────────────────────────────────── */
 
     /** English UI copy for the roadmap board (`{name}` placeholders interpolated by `t`). */
