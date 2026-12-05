@@ -356,6 +356,9 @@ window.__ModuleLoader__.load({
       'kanban.empty': 'No tasks',
       'kanban.doneShow': 'Show the Done column ({count})',
       'kanban.doneHide': 'Collapse the Done column',
+      'kanban.doneGroup.label': '{id} {title}, {count} done tasks',
+      'kanban.doneGroup.labelOne': '{id} {title}, 1 done task',
+      'kanban.doneGroup.toggle': 'Show or hide the done tasks of {id}',
       'kanban.search': 'Search tasks',
       'kanban.searchPlaceholder': 'Search id or title… ( / )',
       'kanban.milestones': 'Filter by milestone',
@@ -2033,6 +2036,18 @@ button.rb-pilot-card-head:hover{background:var(--dsw-alias-interactive-bg-hover)
 .rb-pilot-card-branch{margin-inline-start:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rb-pilot-card-head:focus-visible,.rb-pilot-card-taskrow:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px}
 `
+    /* ── Done column milestone groups (M16) ─────────────────────────────── */
+    const DONE_GROUPS_CSS = `
+.rb-kb-done-groups{display:flex;flex-direction:column;gap:8px;padding:2px 8px 10px;overflow-y:auto;min-height:0}
+.rb-kb-done-group{display:flex;flex-direction:column;gap:6px}
+.rb-kb-done-head{display:flex;align-items:center;gap:6px;box-sizing:border-box;width:100%;min-height:30px;padding:5px 8px;border:1px solid var(--dsw-alias-border-l2);border-inline-start:4px solid var(--rb-mc,var(--dsw-alias-state-business-primary));border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit;font-weight:600;text-align:left;cursor:pointer}
+.rb-kb-done-head:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.rb-kb-done-head:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
+.rb-kb-done-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
+.rb-kb-done-list{padding:0 0 0 6px;overflow:visible}
+.rb-kb-done-match>.rb-kb-card{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,var(--dsw-alias-bg-base));border-color:var(--dsw-alias-state-warn-primary);border-left-color:var(--rb-mc)}
+.rb-kb-compact .rb-kb-done-head{min-height:32px}
+`
     /* ── styles (theme tokens only, one <style> id) ───────────────────────── */
 
     const STYLE_ID = 'dsh-roadmap-board-style'
@@ -2399,6 +2414,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 @media (pointer:coarse){.rb-pilot-panel .rb-btn,.rb-pilot-disclosure,.rb-pilot-attention-row .rb-btn{min-height:40px}}
 
 ${PILOT_MILESTONES_CSS}
+${DONE_GROUPS_CSS}
 `
     let ownsStyle = false
 
@@ -3880,7 +3896,7 @@ ${PILOT_MILESTONES_CSS}
     }
 
     /** One column: tone + glyph + name + count, a hint, and its cards; Done can collapse to a rail. */
-    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, onChat, compact, t, pilotCards = [], pilotActions }) {
+    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, onChat, compact, t, pilotCards = [], pilotActions, doneGroups, projectId = null }) {
       const name = t(`kanban.column.${id}`)
       const count = cards.length + pilotCards.length
       const label = t('kanban.columnLabel', { name, count })
@@ -3909,11 +3925,13 @@ ${PILOT_MILESTONES_CSS}
         h('p', { className: 'rb-kb-hint' }, t(`kanban.hint.${id}`)),
         count === 0
           ? h('p', { className: 'rb-kb-empty' }, t('kanban.empty'))
-          : h('ul', { className: 'rb-kb-list' },
-              pilotCards.map(card => h('li', { key: `pilot:${card.id}` },
-                h(PilotRunningCard, { card, selectedId, actions: pilotActions, t }))),
-              cards.map(card => h('li', { key: card.task.id },
-                h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t })))))
+          : id === 'done'
+            ? h(DoneGroups, { groups: doneGroups ?? doneGroupsOf(cards), projectId, selectedId, cardProps: { busy, startingId, onOpen, onStart, onChat }, t })
+            : h('ul', { className: 'rb-kb-list' },
+                pilotCards.map(card => h('li', { key: `pilot:${card.id}` },
+                  h(PilotRunningCard, { card, selectedId, actions: pilotActions, t }))),
+                cards.map(card => h('li', { key: card.task.id },
+                  h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t })))))
     }
 
     /**
@@ -4169,6 +4187,7 @@ ${PILOT_MILESTONES_CSS}
      * `pilotCards`, listed first in Running and counted there as one. A done
      * pilot whose teardown kept something stays as a cleanup-only card while
      * its tasks show in their lanes.
+     * `doneGroups` is `columns.done` grouped by milestone (M16, see doneGroupsOf).
      * @param {any} view
      * @param {{ query?: string, hidden?: Iterable<string>, pilotRuns?: any[] }} [filters]
      */
@@ -4255,7 +4274,113 @@ ${PILOT_MILESTONES_CSS}
         totals.running += 1
         if (!milestoneHidden && (pilotCard.cleanupOnly || needle === '' || pilotCard.matches.length > 0)) pilotCards.push(pilotCard)
       })
-      return { index, columns, totals, chips, cards, shown, total, progress, pilotCards }
+      return { index, columns, totals, chips, cards, shown, total, progress, pilotCards, doneGroups: doneGroupsOf(columns.done, needle) }
+    }
+    /* ── Done column grouped by milestone (M16, docs/features/done-groups.md) ── */
+
+    /** A group's collapsed choice, per project and milestone, in this browser (`'1'` = collapsed). */
+    const DONE_GROUP_KEY = 'dsh-roadmap-board.done-group'
+    /** Natural id order: M3.2 before M3.10. */
+    const compareTaskIds = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: true })
+    /** List ids for aria-controls; a counter, so a full and a compact board never share one. */
+    let doneGroupIds = 0
+
+    /**
+     * The Done column's cards (already filtered, roadmap order) grouped by
+     * milestone. Newest-completed milestone first: the newest `updatedAtOf`
+     * among its tasks (none counts as 0), a tie going to the later milestone.
+     * Tasks inside a group are in id order; `matches` lists the ids a non-empty
+     * search (`needle`, lower case) matched.
+     */
+    function doneGroupsOf(cards, needle = '') {
+      const groups = new Map()
+      for (const card of Array.isArray(cards) ? cards : []) {
+        let group = groups.get(card.milestoneId)
+        if (group === undefined) {
+          group = { id: card.milestoneId, title: card.milestoneTitle, swatch: card.swatch, cards: [], latestAt: 0, matches: [], position: groups.size }
+          groups.set(card.milestoneId, group)
+        }
+        group.cards.push(card)
+        const at = updatedAtOf(card.task)
+        if (typeof at === 'number' && at > group.latestAt) group.latestAt = at
+        if (needle !== '' && matchesQuery(card.task, needle)) group.matches.push(card.task.id)
+      }
+      return [...groups.values()]
+        .sort((a, b) => b.latestAt - a.latestAt || b.position - a.position)
+        .map(({ position, ...group }) => ({
+          ...group, count: group.cards.length,
+          cards: [...group.cards].sort((x, y) => compareTaskIds(x.task.id, y.task.id)),
+        }))
+    }
+
+    function readDoneGroupCollapsed(projectId, milestoneId) {
+      try {
+        return globalThis.localStorage?.getItem(`${DONE_GROUP_KEY}.${projectId ?? ''}.${milestoneId}`) === '1'
+      } catch {
+        return false
+      }
+    }
+
+    function writeDoneGroupCollapsed(projectId, milestoneId, collapsed) {
+      try {
+        globalThis.localStorage?.setItem(`${DONE_GROUP_KEY}.${projectId ?? ''}.${milestoneId}`, collapsed ? '1' : '0')
+      } catch {
+        // Private mode or a full quota: the choice holds for this page only.
+      }
+    }
+
+    /**
+     * The Done column's open state. Collapsed by default; a search that matches
+     * a done task shows it open, and its toggle then closes it for that query only.
+     */
+    function useDoneColumn(query, doneCount) {
+      const [open, setOpen] = useState(false)
+      const [closedFor, setClosedFor] = useState(null)
+      const key = String(query ?? '').trim().toLowerCase()
+      const searching = key !== '' && doneCount > 0
+      return {
+        collapsed: searching ? closedFor === key : !open,
+        toggle: () => (searching ? setClosedFor(closedFor === key ? null : key) : setOpen(value => !value)),
+      }
+    }
+
+    /** One milestone in Done: a header that toggles, then its done cards. */
+    function DoneGroup({ group, projectId, selectedId, cardProps, t }) {
+      const [stored, setStored] = useState(() => readDoneGroupCollapsed(projectId, group.id))
+      // A search opens the group for its matches; closing it then holds only for that same set.
+      const [closedFor, setClosedFor] = useState(null)
+      const [listId] = useState(() => `rb-kb-done-${++doneGroupIds}`)
+      const matchKey = group.matches.join(',')
+      const searching = group.matches.length > 0
+      const open = searching ? closedFor !== matchKey : !stored
+      const toggle = () => {
+        if (searching) {
+          setClosedFor(closedFor === matchKey ? null : matchKey)
+          return
+        }
+        writeDoneGroupCollapsed(projectId, group.id, !stored)
+        setStored(!stored)
+      }
+      const name = t(group.count === 1 ? 'kanban.doneGroup.labelOne' : 'kanban.doneGroup.label', { id: group.id, title: group.title, count: group.count })
+      return h('section', { className: `rb-kb-done-group ${group.swatch}`, 'data-done-group': group.id, 'aria-label': name },
+        h('button', {
+          type: 'button', className: 'rb-kb-done-head', 'aria-expanded': open, 'aria-controls': open ? listId : undefined,
+          'aria-label': name, title: t('kanban.doneGroup.toggle', { id: group.id }), onClick: toggle,
+        },
+        h(Glyph, { name: open ? 'chevronDown' : 'chevron', size: 12 }),
+        h('span', { className: 'rb-kb-tag' }, group.id),
+        h('span', { className: 'rb-kb-done-title', title: group.title }, group.title),
+        h('span', { className: 'rb-kb-count' }, String(group.count))),
+        !open ? null : h('ul', { id: listId, className: 'rb-kb-list rb-kb-done-list' }, group.cards.map(card => h('li', {
+          key: card.task.id, className: group.matches.includes(card.task.id) ? 'rb-kb-done-match' : undefined,
+        }, h(KanbanCard, { ...cardProps, card, selected: selectedId === card.task.id, t })))))
+    }
+
+    /** The open Done column's body: one group per milestone. */
+    function DoneGroups({ groups, projectId, selectedId, cardProps, t }) {
+      return h('div', { className: 'rb-kb-done-groups' }, groups.map(group => h(DoneGroup, {
+        key: `${projectId ?? ''}:${group.id}`, group, projectId, selectedId, cardProps, t,
+      })))
     }
     /* ── retained chat target (shared by task chat and Master) ── */
 
@@ -4689,7 +4814,6 @@ ${PILOT_MILESTONES_CSS}
       }, [requestedPilot, projectId])
       const [query, setQuery] = useState('')
       const [hidden, setHidden] = useState([])
-      const [doneOpen, setDoneOpen] = useState(false)
       const [selectedId, setSelectedId] = useState(null)
       // Give feedback from the drawer: `{ taskId, milestoneId, nonce }` opens that milestone's capture form.
       const [feedback, setFeedback] = useState(null)
@@ -4934,6 +5058,7 @@ ${PILOT_MILESTONES_CSS}
       }, [selectedId])
 
       const model = kanbanModel(view, { query, hidden, pilotRuns: pilotData.pilots })
+      const done = useDoneColumn(query, model.columns.done.length)
       const pilotActions = usePilotCardActions({ pilots: pilotData.pilots, compact, projectId, onOpenFull, showPilot, openSession, openTask: open, refresh: pilotData.refresh, setNotice, setActionError, t })
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
       // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
@@ -5187,9 +5312,9 @@ ${PILOT_MILESTONES_CSS}
               ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
               : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
                 key: id, id, cards: model.columns[id], t, busy, startingId, selectedId, compact,
-                pilotCards: id === 'running' ? model.pilotCards : [], pilotActions,
-                collapsed: id === 'done' && !doneOpen,
-                onToggle: id === 'done' ? () => setDoneOpen(value => !value) : undefined,
+                pilotCards: id === 'running' ? model.pilotCards : [], pilotActions, doneGroups: model.doneGroups, projectId,
+                collapsed: id === 'done' && done.collapsed,
+                onToggle: id === 'done' ? done.toggle : undefined,
                 onOpen: open,
                 onStart: typeof handlers.start === 'function' ? handlers.start : undefined,
                 onChat: openChat,
@@ -8204,6 +8329,10 @@ ${PILOT_MILESTONES_CSS}
         kanbanColumn: (task, index) => kanbanColumn(task, index),
         kanbanKeyAction: (event, state) => kanbanKeyAction(event, state),
         kanbanModel: (view, filters) => kanbanModel(view, filters),
+        /** M16: the Done column grouped by milestone. */
+        doneGroupsOf: (cards, needle) => doneGroupsOf(cards, needle),
+        useDoneColumn: (query, doneCount) => useDoneColumn(query, doneCount),
+        doneGroup: (props) => DoneGroup(props),
         kanbanColumns: () => [...KANBAN_COLUMNS],
         pickProject: (projects, remembered) => pickProject(projects, remembered),
         kanbanPanel: KanbanPanel,

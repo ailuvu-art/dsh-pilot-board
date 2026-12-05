@@ -43,7 +43,6 @@
       }, [requestedPilot, projectId])
       const [query, setQuery] = useState('')
       const [hidden, setHidden] = useState([])
-      const [doneOpen, setDoneOpen] = useState(false)
       const [selectedId, setSelectedId] = useState(null)
       // Give feedback from the drawer: `{ taskId, milestoneId, nonce }` opens that milestone's capture form.
       const [feedback, setFeedback] = useState(null)
@@ -288,6 +287,7 @@
       }, [selectedId])
 
       const model = kanbanModel(view, { query, hidden, pilotRuns: pilotData.pilots })
+      const done = useDoneColumn(query, model.columns.done.length)
       const pilotActions = usePilotCardActions({ pilots: pilotData.pilots, compact, projectId, onOpenFull, showPilot, openSession, openTask: open, refresh: pilotData.refresh, setNotice, setActionError, t })
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
       // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
@@ -541,9 +541,9 @@
               ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
               : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
                 key: id, id, cards: model.columns[id], t, busy, startingId, selectedId, compact,
-                pilotCards: id === 'running' ? model.pilotCards : [], pilotActions,
-                collapsed: id === 'done' && !doneOpen,
-                onToggle: id === 'done' ? () => setDoneOpen(value => !value) : undefined,
+                pilotCards: id === 'running' ? model.pilotCards : [], pilotActions, doneGroups: model.doneGroups, projectId,
+                collapsed: id === 'done' && done.collapsed,
+                onToggle: id === 'done' ? done.toggle : undefined,
                 onOpen: open,
                 onStart: typeof handlers.start === 'function' ? handlers.start : undefined,
                 onChat: openChat,

@@ -205,7 +205,9 @@ test('Done is collapsed to a rail with its count; open, it lists its cards and c
   assert.equal(rail.props['aria-label'], 'Show the Done column (2)')
   assert.equal(walk(collapsed).some(node => node.type === hooks.kanbanCard), false, 'no cards while collapsed')
   const open = hooks.kanbanColumnView({ ...props, collapsed: false })
-  assert.equal(walk(open).filter(node => node.type === hooks.kanbanCard).length, 2)
+  // M16: open, Done lists its cards under milestone groups (tests/unit/done-groups-client.test.mjs).
+  const groups = walk(open).find(node => Array.isArray(node.props?.groups))
+  assert.equal(groups.props.groups.flatMap(group => group.cards).length, 2)
   assert.ok(walk(open).some(node => node.type === 'button' && node.props['aria-label'] === 'Collapse the Done column'))
   assert.match(textOf(open), /Done2Approved/)
 })

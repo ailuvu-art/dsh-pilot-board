@@ -11,6 +11,7 @@
      * `pilotCards`, listed first in Running and counted there as one. A done
      * pilot whose teardown kept something stays as a cleanup-only card while
      * its tasks show in their lanes.
+     * `doneGroups` is `columns.done` grouped by milestone (M16, see doneGroupsOf).
      * @param {any} view
      * @param {{ query?: string, hidden?: Iterable<string>, pilotRuns?: any[] }} [filters]
      */
@@ -97,5 +98,5 @@
         totals.running += 1
         if (!milestoneHidden && (pilotCard.cleanupOnly || needle === '' || pilotCard.matches.length > 0)) pilotCards.push(pilotCard)
       })
-      return { index, columns, totals, chips, cards, shown, total, progress, pilotCards }
+      return { index, columns, totals, chips, cards, shown, total, progress, pilotCards, doneGroups: doneGroupsOf(columns.done, needle) }
     }

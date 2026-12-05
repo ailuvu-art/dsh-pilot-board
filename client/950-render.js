@@ -156,6 +156,10 @@
         kanbanColumn: (task, index) => kanbanColumn(task, index),
         kanbanKeyAction: (event, state) => kanbanKeyAction(event, state),
         kanbanModel: (view, filters) => kanbanModel(view, filters),
+        /** M16: the Done column grouped by milestone. */
+        doneGroupsOf: (cards, needle) => doneGroupsOf(cards, needle),
+        useDoneColumn: (query, doneCount) => useDoneColumn(query, doneCount),
+        doneGroup: (props) => DoneGroup(props),
         kanbanColumns: () => [...KANBAN_COLUMNS],
         pickProject: (projects, remembered) => pickProject(projects, remembered),
         kanbanPanel: KanbanPanel,
