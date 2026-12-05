@@ -33,7 +33,8 @@ header per milestone instead of one flat list.
     matches and never rewrites the stored choice.
   - Matching rows are highlighted: a light warn tint mixed into the theme
     background (`color-mix`, so the theme's text stays readable in light and
-    dark) plus a warn-coloured border, so the mark is not colour alone.
+    dark) plus a warn-coloured border (the milestone swatch edge and the
+    selected-card ring stay), so the mark is not tint alone.
   - Clearing the query restores the stored choices.
 - **Accessibility.**
   - Each header has `aria-expanded` and an `aria-controls` that points at its

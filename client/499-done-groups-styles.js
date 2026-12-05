@@ -7,6 +7,6 @@
 .rb-kb-done-head:focus-visible{outline:2px solid var(--dsw-alias-border-selected);outline-offset:1px}
 .rb-kb-done-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
 .rb-kb-done-list{padding:0 0 0 6px;overflow:visible}
-.rb-kb-done-match>.rb-kb-card{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,var(--dsw-alias-bg-base));border-color:var(--dsw-alias-state-warn-primary);box-shadow:0 0 0 1px var(--dsw-alias-state-warn-primary)}
+.rb-kb-done-match>.rb-kb-card{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,var(--dsw-alias-bg-base));border-color:var(--dsw-alias-state-warn-primary);border-left-color:var(--rb-mc)}
 .rb-kb-compact .rb-kb-done-head{min-height:32px}
 `

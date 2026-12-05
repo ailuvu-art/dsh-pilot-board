@@ -200,6 +200,8 @@ test('the search highlight keeps theme text readable: a light tint over the them
   assert.doesNotMatch(rule[1], /warn-secondary/, 'warn-secondary is a solid bright fill in both themes')
   assert.match(rule[1], /color-mix\(in srgb,var\(--dsw-alias-state-warn-primary\) \d{1,2}%,var\(--dsw-alias-bg-base\)\)/)
   assert.match(rule[1], /border-color:var\(--dsw-alias-state-warn-primary\)/, 'the match is also marked by shape, not tint alone')
+  assert.match(rule[1], /border-left-color:var\(--rb-mc\)/, 'the milestone swatch edge stays')
+  assert.doesNotMatch(rule[1], /box-shadow/, 'the selected-card ring (aria-current) must stay visible')
 })
 
 test('a single-task group says "1 done task"', () => {
