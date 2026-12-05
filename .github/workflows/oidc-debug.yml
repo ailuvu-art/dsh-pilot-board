@@ -1,0 +1,30 @@
+# One-off diagnostic: prints the exact OIDC claims GitHub would hand to npm.
+# Run it from the Actions tab (Run workflow), then compare the values with the
+# Trusted Publisher fields on npmjs.com — they must match string for string.
+name: oidc-debug
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+
+jobs:
+  claims:
+    runs-on: ubuntu-latest
+    environment: npm-release
+    steps:
+      - name: Decode OIDC claims
+        run: |
+          set -e
+          RESP=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org")
+          TOKEN=$(echo "$RESP" | jq -r .value)
+          PAYLOAD=$(echo "$TOKEN" | cut -d. -f2)
+          python3 - "$PAYLOAD" << 'PY'
+          import base64, json, sys
+          pad = "=" * (-len(sys.argv[1]) % 4)
+          claims = json.loads(base64.urlsafe_b64decode(sys.argv[1] + pad))
+          keys = ["repository", "repository_owner", "workflow", "environment", "ref", "job_workflow_ref", "iss", "aud"]
+          for k in keys:
+              print(f"{k} = {claims.get(k)!r}")
+          PY
