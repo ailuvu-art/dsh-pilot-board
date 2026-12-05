@@ -35,7 +35,8 @@ Environment: DSH `0.2.3-alpha.3`, Node `v26.14.0`, pnpm `10.24.0`, a brand-new `
 | `dsh-pilot-board` is in the profile's bundle layer stack | PASS |
 | README screenshots are shipped in the package | PASS |
 | Board API refuses an unauthenticated request (401, `Cache-Control: no-store`) | PASS |
-| **Roadmap board** entry renders; the board opens on the disposable repository | PASS |
+| **Roadmap board** entry renders in the Web UI | PASS |
+| The board opens on the disposable repository's roadmap | PASS |
 | A project record is created for the repository | PASS |
 | **Start** is offered on a claimable task (M1.2) | PASS |
 | Start creates worktree `disposable-repo-worktrees/m1-2` on branch `task/m1-2-database-schema` | PASS |
