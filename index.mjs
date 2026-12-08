@@ -81,6 +81,7 @@ export function installHost(ctx, config, domainSpecs) {
     // Delegation ports (M7.3), filled in once the agent service and storage exist.
     const delegatePorts = {}
     const pilotPorts = { goals: createGoalPort(ctx) }
+    const projectSyncPorts = {}
     service = createRoadmapService({
       table: store.table,
       archives: store.archives,
@@ -91,6 +92,8 @@ export function installHost(ctx, config, domainSpecs) {
       masterProposals: store.masterProposals,
       masterPorts,
       qaBlobs: store.qaBlobs,
+      feedbackTable: store.feedback,
+      projectSyncPorts,
       // M12.2: stored roadmap documents (lazy domain) and the feedback rows that reserve task ids.
       roadmaps: store.roadmaps,
       reservationsOf: store.feedback === undefined ? undefined : projectId => store.feedback.list(projectId),
@@ -110,10 +113,11 @@ export function installHost(ctx, config, domainSpecs) {
     })
     host.service = service
     await service.pilotHydrate().catch(error => log(`roadmap-board: could not load pilots: ${String(error?.message ?? error)}`))
-    const pilotMerger = createPilotMerger({ service, config, logger: { warn: log } })
+    const onMerged = (projectId, label) => service.projectSyncAutoAfterMerge(projectId, label)
+    const pilotMerger = createPilotMerger({ service, config, logger: { warn: log }, onMerged })
     host.pilotMerger = pilotMerger
     // Approve merges the task branch and cleans up (M8.1).
-    const integrator = createIntegrator({ service, config, logger: { warn: log } })
+    const integrator = createIntegrator({ service, config, logger: { warn: log }, onMerged })
     host.integrator = integrator
     // Human board feedback only: no agent tool reads or writes it.
     const feedback = createFeedbackService({

@@ -19,7 +19,7 @@ async function isAncestor(dir, ancestor, descendant) {
   }
 }
 
-export function createPilotMerger({ service, config, git = gitModule, check, logger } = {}) {
+export function createPilotMerger({ service, config, git = gitModule, check, logger, onMerged } = {}) {
   const running = new Map()
   const checks = new Set()
   let stopped = false
@@ -134,11 +134,21 @@ export function createPilotMerger({ service, config, git = gitModule, check, log
     await settle(result)
     // Teardown is reported after the outcome; a failure here never undoes the merge.
     if (result.outcome !== 'merged' && result.outcome !== 'already-merged') return
+    let completed = false
     try {
       if ((await service.pilotGetById(pilotId)).phase !== 'done') return
+      completed = true
       await service.pilotRecordCleanup({ pilotId, cleanup: result.cleanup })
     } catch (error) {
       warn(`pilot ${pilotId} cleanup could not be recorded: ${messageOf(error)}`)
+    }
+    if (completed && typeof onMerged === 'function') {
+      try {
+        service.setIntegrating(projectId, null)
+        await onMerged(projectId, `${milestoneId} ${milestoneTitle}`)
+      } catch (error) {
+        warn(`pilot ${pilotId} post-merge auto-sync failed: ${messageOf(error)}`)
+      }
     }
   }
 

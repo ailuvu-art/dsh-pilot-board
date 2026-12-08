@@ -50,7 +50,7 @@
  */
 
 import { fail, RoadmapError } from './errors.mjs'
-import { firstSightSource } from './first-sight.mjs'
+import { firstSightSource, probeCaller as probeCallerGit } from './first-sight.mjs'
 import { approvalMessage, collectFeedback, feedbackMessage, undeliverableMarker } from './feedback-text.mjs'
 import * as gitModule from './git.mjs'
 import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
@@ -103,6 +103,7 @@ export function createRoadmapService({
   roadmaps = memoryRoadmapTable(memoryTable()),
   reservationsOf,
   parseRoadmapDoc,
+  projectSyncPorts = {},
   extensions = [],
 } = {}) {
   if (table === undefined || table === null) throw new TypeError('dsh-pilot-board: createRoadmapService needs a table')
@@ -496,25 +497,7 @@ export function createRoadmapService({
     })
   }
 
-  /**
-   * Probe the caller's worktree for the claim record (SPEC §6). A git failure
-   * degrades to null fields instead of failing the call.
-   * @param {string} cwd @returns {Promise<{ worktree: string|null, branch: string|null }>}
-   */
-  async function probeCaller(cwd) {
-    /** @type {string|null} */
-    let worktree = null
-    /** @type {string|null} */
-    let branch = null
-    try {
-      const project = await git.resolveProject(cwd, gitOptions)
-      if (typeof project?.toplevel === 'string' && project.toplevel !== '') worktree = project.toplevel
-      branch = await git.currentBranch(cwd, gitOptions)
-    } catch (error) {
-      logger?.warn?.(`roadmap-board: cannot probe caller ${cwd}: ${String(error?.message ?? error)}`)
-    }
-    return { worktree: typeof branch === 'string' ? worktree : null, branch: typeof branch === 'string' ? branch : null }
-  }
+  const probeCaller = cwd => probeCallerGit(git, cwd, { gitOptions, logger })
 
   /**
    * Resolve (and on first sight create) the project of a working directory.
@@ -539,8 +522,14 @@ export function createRoadmapService({
         const where = { baseBranch: config.baseBranch, roadmapPath: config.roadmapPath }
         // M13.1: no roadmap file on the base branch starts a blank stored roadmap.
         const roadmapSource = await firstSightSource(git, { commonDir, ...where, gitOptions, logger })
-        const record = newProjectRecord({ projectId, commonDir, repoName, ...where, roadmapSource }, now())
+        const initial = newProjectRecord({ projectId, commonDir, repoName, ...where, roadmapSource }, now())
+        const hydrated = typeof projectSyncPorts?.hydrateFirstSight === 'function' ? await projectSyncPorts.hydrateFirstSight(initial) : null
+        const record = hydrated ?? initial
         await table.put(record.projectId, record)
+        if (hydrated !== null) {
+          setWatchEnabled(record.projectId, false)
+          publish(record.projectId, viewOf(record, await readRoadmap(record)))
+        }
       }
       return project.projectId
     })

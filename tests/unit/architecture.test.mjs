@@ -167,7 +167,7 @@ test('UI copy is inline English; locale/ holds only en.json plugin metadata', ()
  */
 const LINE_LIMIT = 600
 const LEGACY_CAPS = new Map([
-  ['src/core/service.mjs', 1213],
+  ['src/core/service.mjs', 1201],
   ['src/core/git.mjs', 687],
 ])
 

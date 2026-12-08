@@ -154,6 +154,8 @@ export function feedbackTable(kv) {
     },
     /** @param {{ projectId: string, id: string }} row */
     put: async row => { await kv.put(feedbackKey(row.projectId, row.id), row) },
+    /** @param {string} projectId @param {string} id */
+    delete: async (projectId, id) => { await kv.delete(feedbackKey(projectId, id)) },
   }
 }
 
@@ -263,6 +265,7 @@ export function lazyFeedbackTable(opener) {
     list: projectId => domain.call(handle => rows(handle).list(projectId)),
     get: (projectId, id) => domain.call(handle => rows(handle).get(projectId, id)),
     put: row => domain.call(handle => rows(handle).put(row)),
+    delete: (projectId, id) => domain.call(handle => rows(handle).delete(projectId, id)),
     isOpen: domain.isOpen,
     close: domain.close,
   }

@@ -29,3 +29,26 @@ export async function firstSightSource(git, { commonDir, baseBranch, roadmapPath
     return 'git'
   }
 }
+
+/**
+ * Probe the caller's worktree for the claim record (SPEC §6). A git failure
+ * degrades to null fields instead of failing the call.
+ * @param {{ resolveProject: Function, currentBranch: Function }} git
+ * @param {string} cwd
+ * @param {{ gitOptions?: object, logger?: { warn?: Function } }} [opts]
+ * @returns {Promise<{ worktree: string|null, branch: string|null }>}
+ */
+export async function probeCaller(git, cwd, { gitOptions, logger } = {}) {
+  /** @type {string|null} */
+  let worktree = null
+  /** @type {string|null} */
+  let branch = null
+  try {
+    const project = await git.resolveProject(cwd, gitOptions)
+    if (typeof project?.toplevel === 'string' && project.toplevel !== '') worktree = project.toplevel
+    branch = await git.currentBranch(cwd, gitOptions)
+  } catch (error) {
+    logger?.warn?.(`roadmap-board: cannot probe caller ${cwd}: ${String(error?.message ?? error)}`)
+  }
+  return { worktree: typeof branch === 'string' ? worktree : null, branch: typeof branch === 'string' ? branch : null }
+}
