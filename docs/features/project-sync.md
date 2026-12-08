@@ -81,7 +81,7 @@ Let `syncedGitHash = record.bundleSync?.bundleHash ?? null` and `syncedLocalHash
 
 A `bundleSync` without `localBundleHash` (a record written before that field existed) falls back to `syncedGitHash` for the local side, so it cannot be mistaken for the sanitized-clone case: with one side unchanged it classifies as `ahead` or `behind`, and with both moved as `diverged`.
 
-`hasLegacyMarkdown` is reported separately: it is true when `record.roadmapPath` is readable on the base branch (or in the main working tree on an unborn branch). A `git`-mode project also gets a status computed from its stored document (or the blank fallback), which is what the card's hint and badge describe; whether the card offers **Migrate** instead of the sync actions is decided by `roadmapSource !== 'db'` and `hasLegacyMarkdown`.
+`hasLegacyMarkdown` is reported separately: it is true when `record.roadmapPath` is readable on the base branch (or in the main working tree on an unborn branch). A `git`-mode project also gets a status computed from its stored document (or the blank fallback), which is what the card's badge describes; the status hint follows it only in db mode, because a legacy project's hint always explains migration. Whether the card offers **Migrate** instead of the sync actions is decided by `roadmapSource !== 'db'` and `hasLegacyMarkdown`.
 
 ### Push (`POST /projects/:projectId/sync/push`)
 
@@ -210,7 +210,7 @@ Feature codes (`src/features/project-sync/errors.mjs`):
 | Code | Status | When |
 |---|---|---|
 | `sync-diverged` | 409 | Push while `diverged` or `behind` without `force`; pull while `ahead` or `diverged` without `force`. The error body's top-level `status` carries the observed status |
-| `bundle-invalid` | 422 | `parseBundle` rejects any file, reference, task state, or size in a pull or first-sight hydration (validation failures carry `details.errors`, a list of `{ file, field?, message }`); a committed symlink under `.roadmap/` is refused while reading the tree |
+| `bundle-invalid` | 422 | `parseBundle` rejects any file, reference, task state, or size in a pull or first-sight hydration (validation failures carry a top-level `errors` list of `{ file, field?, message }`); a committed symlink under `.roadmap/` is refused while reading the tree |
 | `bundle-missing` | 404 | Pull when the base branch has no `.roadmap/manifest.json` |
 
 Shared codes thrown by this feature:
@@ -292,7 +292,7 @@ Copy placeholders: `{status}`, `{base}`, `{path}`, `{time}`, `{commit}`, `{count
 
 ## Known limits and deferred work
 
-- **A files-only push is not a sync by itself.** `commitToBase: false` writes `<mainRoot>/.roadmap/` and records the local hash, but nothing is committed. `GET /sync` then reports `uninitialized` (no bundle on the base branch) or `behind` (a stale one) until the files are committed. That working-tree export (untracked files, or modified tracked files under `.roadmap/`) also makes the next committing push or migrate answer `409 base-busy` ("untracked files under .roadmap" or a dirty tree), so the human must commit or remove the export first. This is the deliberate export-then-commit workflow.
+- **A files-only push is not a sync by itself.** `commitToBase: false` writes `<mainRoot>/.roadmap/` and records the local hash, but nothing is committed. On a base branch that has a commit, `GET /sync` then reports `uninitialized` (no bundle on the base branch) or `behind` (a stale one) until the files are committed; an unborn base branch reads the working tree instead and reports `synced` immediately (see the next bullet). That working-tree export (untracked files, or modified tracked files under `.roadmap/`) also makes the next committing push or migrate answer `409 base-busy` ("untracked files under .roadmap" or a dirty tree), so the human must commit or remove the export first. This is the deliberate export-then-commit workflow.
 - **An unborn base branch needs a manual first commit.** First-sight hydration can read `.roadmap/` from the working tree when `baseHead` is null. A committing push or migrate then answers `409 base-busy` ("the main working tree already contains untracked .roadmap") because `commitTreeToBase` refuses to create the initial commit over an existing directory. Run `git add .roadmap && git commit` once; later pushes work normally.
 - **Binary and oversized QA evidence stays metadata on another machine.** Only text evidence up to 4096 bytes travels inline; images and larger text answer `404 qa-evidence-not-synced` after hydration. Blobs are never pushed through Git.
 - **Divergence is resolved explicitly, never merged.** There is no automatic three-way merge and no automatic pull. Unforced push refuses `behind`/`diverged`; unforced pull refuses `ahead`/`diverged`; post-merge auto-sync skips both. The two overwrite choices replace one side wholesale.
