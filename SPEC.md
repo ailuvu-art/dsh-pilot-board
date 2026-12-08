@@ -325,6 +325,7 @@ interface Activity {
 Storage-domain roadmap, project agents, and per-project config (M12): [docs/features/roadmap-store.md](docs/features/roadmap-store.md).
 A human marks unclaimed To Do work done without review (2026-12-02): [docs/features/manual-completion.md](docs/features/manual-completion.md).
 New repositories without ROADMAP.md start on a blank stored board with Master onboarding (M13): [docs/features/onboarding.md](docs/features/onboarding.md).
+The `.roadmap/` project bundle syncs the board across machines and migrates legacy `ROADMAP.md` one way: [docs/features/project-sync.md](docs/features/project-sync.md).
 
 ## 10. HTTP API (web composition)
 

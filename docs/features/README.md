@@ -19,3 +19,5 @@ Roadmap task: Mx.y · Code: src/features/<feature-id>/ · UI: client/NNN-<featur
 ## Storage            (tables / record fields, migration notes)
 ## Copy               (keys added to COPY in client/100-copy.js; English only)
 ```
+
+- [project-sync](project-sync.md) — `.roadmap/` bundle sync, clone hydration, and one-way legacy migration.
