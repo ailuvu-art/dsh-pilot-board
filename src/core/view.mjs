@@ -93,9 +93,10 @@ export function integrationOf(state) {
 
 /** Default first: the active owner, then distinct owners by most recent claim. */
 export function chatLinksOf(state) {
-  const links = state?.chatSessionIds ?? []
+  const real = id => isPlainString(id) && !id.startsWith('synced:')
+  const links = (state?.chatSessionIds ?? []).filter(real)
   const active = ACTIVE.has(state?.status) ? state?.claim?.sessionId : null
-  return isPlainString(active) ? [active, ...links.filter(id => id !== active)] : [...links]
+  return real(active) ? [active, ...links.filter(id => id !== active)] : links
 }
 
 /**
@@ -187,6 +188,7 @@ export function deriveView(parsed, record, { states = fold(record.events, record
       roadmapSource: source,
       roadmapVersion: source === 'db' ? (roadmapVersion ?? 0) : null,
       configVersion: record.configVersion ?? 1,
+      bundleSyncedAt: record.bundleSync?.at ?? null,
     },
     title: parsed.title,
     errors,

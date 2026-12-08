@@ -136,33 +136,36 @@ export function normalizeDoc(doc) {
 const fieldOf = (milestoneId, taskId, key) =>
   taskId ? `milestones.${milestoneId}.tasks.${taskId}.${key}` : `milestones.${milestoneId}.${key}`
 
-function checkTitle(errors, value, field, nullable = false) {
+function checkTitle(errors, value, field, nullable = false, markdownCompat = true) {
   const bad = (message) => errors.push({ code: 'invalid-roadmap-edit', message, field })
   if (value === null && nullable) return
   if (typeof value !== 'string' || value.trim() === '') return bad(`${field} must be a non-empty string.`)
   if (value.length > TITLE_MAX) return bad(`${field} is longer than ${TITLE_MAX} characters.`)
   if (/[\r\n]/.test(value)) return bad(`${field} must be a single line.`)
   if (value !== value.trim()) return bad(`${field} must not start or end with whitespace.`)
+  if (!markdownCompat) return
   if (/\s#+$/.test(value)) return bad(`${field} must not end with a closing "#" sequence.`)
   const forged = forgedLine(value, 'title')
   if (forged) bad(`${field} must not be ${forged.reason}.`)
 }
 
-function checkText(errors, value, field, kind) {
+function checkText(errors, value, field, kind, markdownCompat = true) {
   const bad = (message, line) => errors.push({ code: 'invalid-roadmap-edit', message, field, ...(line ? { line } : {}) })
   if (typeof value !== 'string') return bad(`${field} must be a string.`)
   if (value.length > DESCRIPTION_MAX) return bad(`${field} is longer than ${DESCRIPTION_MAX} characters.`)
   if (value !== normalizeFreeText(value)) return bad(`${field} is not normalized (trailing whitespace, edge blank lines, or CR).`)
+  if (!markdownCompat) return
   const forged = forgedLine(value, kind)
   if (forged) bad(`${field} line ${forged.line} is ${forged.reason}, which the Markdown format would read as structure.`, forged.line)
 }
 
-function checkDoneWhen(errors, value, field) {
+function checkDoneWhen(errors, value, field, markdownCompat = true) {
   const bad = (message) => errors.push({ code: 'invalid-roadmap-edit', message, field })
   if (value === null) return
   if (typeof value !== 'string' || value === '') return bad(`${field} must be a non-empty string or null.`)
   if (value.length > DONE_WHEN_MAX) return bad(`${field} is longer than ${DONE_WHEN_MAX} characters.`)
   if (value !== normalizeDoneWhen(value)) return bad(`${field} is not normalized (each line trimmed, no blank lines).`)
+  if (!markdownCompat) return
   const lines = value.split('\n')
   for (let i = 0; i < lines.length; i += 1) {
     const reason = forgedDoneWhenLine(lines[i])
@@ -226,13 +229,13 @@ function findCycles(byId) {
  * `taskStates` is accepted for signature parity; the delete guards live in the edit helpers.
  * @returns {{ errors: { code: string, message: string, field?: string, line?: number }[], warnings: string[] }}
  */
-export function validateDoc(doc, { taskStates = new Map() } = {}) {
+export function validateDoc(doc, { taskStates = new Map(), markdownCompat = true } = {}) {
   void taskStates
   const errors = []
   const warnings = []
   const bad = (code, message, field) => errors.push({ code, message, ...(field ? { field } : {}) })
-  checkTitle(errors, doc?.title ?? null, 'title', true)
-  checkText(errors, doc?.preamble ?? '', 'preamble', 'preamble')
+  checkTitle(errors, doc?.title ?? null, 'title', true, markdownCompat)
+  checkText(errors, doc?.preamble ?? '', 'preamble', 'preamble', markdownCompat)
   const milestones = Array.isArray(doc?.milestones) ? doc.milestones : []
   if (!Array.isArray(doc?.milestones)) bad('invalid-roadmap-edit', 'milestones must be an array.', 'milestones')
   if (milestones.length > MILESTONES_MAX) bad('invalid-roadmap-edit', `A roadmap holds at most ${MILESTONES_MAX} milestones.`, 'milestones')
@@ -249,8 +252,8 @@ export function validateDoc(doc, { taskStates = new Map() } = {}) {
       bad('duplicate-roadmap-id', `Duplicate roadmap id ${mid}.`, mField('id'))
     }
     seen.add(mid)
-    checkTitle(errors, milestone?.title, mField('title'))
-    checkText(errors, milestone?.description, mField('description'), 'description')
+    checkTitle(errors, milestone?.title, mField('title'), false, markdownCompat)
+    checkText(errors, milestone?.description, mField('description'), 'description', markdownCompat)
     checkDropped(errors, milestone?.dropped ?? null, mField('dropped'))
     const tasks = Array.isArray(milestone?.tasks) ? milestone.tasks : []
     if (tasks.length > TASKS_PER_MILESTONE_MAX) {
@@ -268,9 +271,9 @@ export function validateDoc(doc, { taskStates = new Map() } = {}) {
       }
       seen.add(tid)
       if (!byId.has(tid)) byId.set(tid, { id: tid, mid, depends: Array.isArray(task?.depends) ? task.depends : [] })
-      checkTitle(errors, task?.title, tField('title'))
-      checkText(errors, task?.description, tField('description'), 'description')
-      checkDoneWhen(errors, task?.doneWhen ?? null, tField('doneWhen'))
+      checkTitle(errors, task?.title, tField('title'), false, markdownCompat)
+      checkText(errors, task?.description, tField('description'), 'description', markdownCompat)
+      checkDoneWhen(errors, task?.doneWhen ?? null, tField('doneWhen'), markdownCompat)
       const depends = task?.depends
       if (!Array.isArray(depends) || depends.some((dep) => typeof dep !== 'string')) {
         bad('invalid-roadmap-edit', `${tField('depends')} must be an array of task ids.`, tField('depends'))

@@ -445,6 +445,9 @@ export function createQaReports({
       const report = reports.get(row.reportId)
       if (!isReportRow(row.reportId, report, projectId)) throw fail('unknown-evidence', 'Evidence not found in this project.')
       const standing = summaryOf(report, byTask(projectId).get(report.taskId) ?? [report])
+      if (row.syncedWithoutBlob === true) {
+        throw fail('qa-evidence-not-synced', `Evidence "${row.title}" was not synced across machines.`)
+      }
       const content = await blobs.get(row.blob)
       if (typeof content?.content !== 'string' || `sha256-${content.sha256}` !== row.blob) {
         throw new RoadmapError('unavailable', `The content of evidence ${row.id} is missing from storage.`, 503)

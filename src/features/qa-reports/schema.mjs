@@ -46,6 +46,7 @@ export function qaEvidenceSchema(z) {
     length: z.number().int().nonnegative(),
     blob: z.string().regex(/^sha256-[0-9a-f]{64}$/),
     at: z.number().int(),
+    syncedWithoutBlob: z.literal(true).optional(),
   })
 }
 

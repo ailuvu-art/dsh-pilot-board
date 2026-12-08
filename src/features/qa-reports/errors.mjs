@@ -8,6 +8,7 @@ export const fail = defineErrors({
   'unknown-qa-report': 404,
   'invalid-evidence-id': 400,
   'unknown-evidence': 404,
+  'qa-evidence-not-synced': 404,
 })
 
 export const errors = fail.codes

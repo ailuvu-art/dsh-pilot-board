@@ -17,10 +17,10 @@ import * as gitModule from '../../core/git.mjs'
 import { fold } from '../../core/ledger.mjs'
 import { normalizeFreeText } from '../../core/roadmap-text.mjs'
 import {
-  addMilestoneDoc, addTaskDoc, emptyRoadmapDoc, removeMilestoneDoc, removeTaskDoc, reorderMilestones, reorderTasks,
-  updateMilestoneDoc, updateTaskDoc,
+  DOC_BYTES_MAX, addMilestoneDoc, addTaskDoc, emptyRoadmapDoc, removeMilestoneDoc, removeTaskDoc, reorderMilestones, reorderTasks,
+  updateMilestoneDoc, updateTaskDoc, validateDoc,
 } from '../../core/roadmap-doc.mjs'
-import { importRoadmapMarkdown, renderRoadmapMarkdown, verifyDoc } from '../../core/roadmap-markdown.mjs'
+import { importRoadmapMarkdown, renderRoadmapMarkdown } from '../../core/roadmap-markdown.mjs'
 import { sourceOf } from '../../core/view.mjs'
 import { fail } from './errors.mjs'
 
@@ -46,8 +46,12 @@ export function extendService(kernel, deps = {}) {
 
   /** Throw the first verification error of a document about to be written. */
   function assertValid(doc, taskStates) {
-    const { errors } = verifyDoc(doc, { taskStates })
-    if (errors.length === 0) return
+    const { errors } = validateDoc(doc, { taskStates, markdownCompat: false })
+    const bytes = Buffer.byteLength(JSON.stringify(doc), 'utf8')
+    if (errors.length === 0 && bytes <= DOC_BYTES_MAX) return
+    if (errors.length === 0) {
+      throw fail('invalid-roadmap-edit', `The stored roadmap is ${bytes} bytes; the limit is ${DOC_BYTES_MAX}.`)
+    }
     const first = errors[0]
     const code = KEPT_CODES.has(first.code) ? first.code : 'invalid-roadmap-edit'
     throw fail(code, first.message, { errors })

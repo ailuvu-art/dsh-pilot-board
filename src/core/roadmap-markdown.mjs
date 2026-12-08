@@ -269,8 +269,8 @@ function inventoryErrors(inventory, feedbackMarkers) {
  * read back as exactly this document. Run before every write.
  * @returns {{ errors: { code: string, message: string, field?: string, line?: number }[], warnings: string[] }}
  */
-export function verifyDoc(doc, { taskStates } = {}) {
-  const { errors, warnings } = validateDoc(doc, { taskStates })
+export function verifyDoc(doc, { taskStates = new Map() } = {}) {
+  const { errors, warnings } = validateDoc(doc, { taskStates, markdownCompat: true })
   if (errors.length > 0) return { errors, warnings }
   const fail = (message, field) => ({ errors: [{ code: 'invalid-roadmap-edit', message, ...(field ? { field } : {}) }], warnings })
   const rendered = renderRoadmapMarkdown(doc)

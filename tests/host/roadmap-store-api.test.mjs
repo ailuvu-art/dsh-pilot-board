@@ -185,14 +185,14 @@ test('cutover imports ROADMAP.md; CRUD, ordering, drop/restore, dependency rules
     const cycle = await call('PUT', `${base}/tasks/M1.1`, { baseVersion: 3, depends: ['M2.1'] })
     assert.deepEqual([cycle.status, cycle.body.code], [400, 'invalid-roadmap-edit'])
     assert.ok(cycle.body.errors.some(error => error.code === 'dependency-cycle'), JSON.stringify(cycle.body.errors))
-    const forged = await call('PUT', `${base}/tasks/M1.1`, { baseVersion: 3, description: 'text\n## M5: Forged' })
-    assert.deepEqual([forged.status, forged.body.code], [400, 'invalid-roadmap-edit'])
+    const multilineTitle = await call('PUT', `${base}/tasks/M1.1`, { baseVersion: 3, title: 'two\nlines' })
+    assert.deepEqual([multilineTitle.status, multilineTitle.body.code], [400, 'invalid-roadmap-edit'])
     assert.equal((await call('GET', base)).body.version, 3)
 
-    // Update, order, drop and restore.
-    const renamed = await call('PUT', `${base}/tasks/M1.1`, { baseVersion: 3, title: 'CI pipeline', doneWhen: 'green\nfast' })
+    // Update (including free Markdown headings in db mode), order, drop and restore.
+    const renamed = await call('PUT', `${base}/tasks/M1.1`, { baseVersion: 3, title: 'CI pipeline', description: 'text\n## Subheading allowed in DB', doneWhen: 'green\nfast' })
     assert.equal(renamed.status, 200)
-    assert.deepEqual([renamed.body.task.title, renamed.body.task.doneWhen], ['CI pipeline', 'green\nfast'])
+    assert.deepEqual([renamed.body.task.title, renamed.body.task.description, renamed.body.task.doneWhen], ['CI pipeline', 'text\n## Subheading allowed in DB', 'green\nfast'])
     const ordered = await call('PUT', `${base}/order/milestones`, { baseVersion: 4, milestoneIds: ['M2', 'M1'] })
     assert.deepEqual(taskIds(ordered.body), [['M2', ['M2.1']], ['M1', ['M1.1', 'M1.2']]])
     const badOrder = await call('PUT', `${base}/order/milestones`, { baseVersion: 5, milestoneIds: ['M2'] })

@@ -11,8 +11,8 @@
 import { createHash } from 'node:crypto'
 import { RoadmapError } from '../../core/errors.mjs'
 import { fold } from '../../core/ledger.mjs'
-import { addMilestoneDoc, addTaskDoc, docIds, emptyRoadmapDoc, nextMilestoneId, updateMilestoneDoc } from '../../core/roadmap-doc.mjs'
-import { renderRoadmapMarkdown, verifyDoc } from '../../core/roadmap-markdown.mjs'
+import { DOC_BYTES_MAX, addMilestoneDoc, addTaskDoc, docIds, emptyRoadmapDoc, nextMilestoneId, updateMilestoneDoc, validateDoc } from '../../core/roadmap-doc.mjs'
+import { renderRoadmapMarkdown } from '../../core/roadmap-markdown.mjs'
 import { fail } from './errors.mjs'
 import { lineDiff } from './roadmap-edit.mjs'
 
@@ -85,8 +85,10 @@ const taskStatesOf = record => new Map([...fold(record.events, record.checkpoint
 
 /** Verify an edited document like every stored write; a failure is `proposal-invalid`. */
 function assertValid(doc, record) {
-  const { errors } = verifyDoc(doc, { taskStates: taskStatesOf(record) })
+  const { errors } = validateDoc(doc, { taskStates: taskStatesOf(record), markdownCompat: false })
   if (errors.length > 0) throw invalid(`The change would break the roadmap: ${errors.map(error => error.message).join('; ')}`)
+  const bytes = Buffer.byteLength(JSON.stringify(doc), 'utf8')
+  if (bytes > DOC_BYTES_MAX) throw invalid(`The stored roadmap is ${bytes} bytes; the limit is ${DOC_BYTES_MAX}.`)
 }
 
 /** The milestone-add payload with ids allocated and `+N` resolved. */

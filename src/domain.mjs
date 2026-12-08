@@ -91,6 +91,12 @@ export function projectRecordSchema(z) {
     // M12.2: where the roadmap lives and the settings version. Optional: undefined reads 'git' and 1.
     roadmapSource: z.enum(['git', 'db']).optional(),
     configVersion: z.number().int().positive().optional(),
+    bundleSync: z.object({
+      bundleHash: z.string(),
+      treeSha: z.string().nullable(),
+      baseCommit: z.string().nullable(),
+      at: z.number().int(),
+    }).optional(),
     // Passive compatibility for question exchanges already stored on disk.
     questions: z.array(z.object({
       id: z.string(),
