@@ -1,0 +1,376 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { baseHead, resolveProject } from '../../src/core/git.mjs'
+import { commitTreeToBase, readBaseTree, readWorktreeTree, writeWorktreeTree } from '../../src/core/git-tree.mjs'
+
+function makeRepo(t, { initialCommit = true } = {}) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rb-git-tree-')))
+  t?.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  execFileSync('git', ['init', '-qb', 'main'], { cwd: dir })
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: dir })
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir })
+  execFileSync('git', ['config', 'commit.gpgsign', 'false'], { cwd: dir })
+  if (initialCommit) {
+    fs.writeFileSync(path.join(dir, 'README.md'), '# hello\n')
+    fs.writeFileSync(path.join(dir, 'ROADMAP.md'), '# Roadmap: Legacy\n')
+    execFileSync('git', ['add', '.'], { cwd: dir })
+    execFileSync('git', ['commit', '-qm', 'init'], { cwd: dir })
+  }
+  return dir
+}
+
+test('commitTreeToBase writes .roadmap/ files, prunes removed milestones, short-circuits no-op, and optionally removes ROADMAP.md', async (t) => {
+  const root = makeRepo(t)
+  const project = await resolveProject(root)
+  const head0 = await baseHead(root, 'main')
+  assert.equal(await readBaseTree(project.commonDir, 'main'), null)
+
+  const files1 = new Map([
+    ['manifest.json', '{"schemaVersion":1}\n'],
+    ['milestones/M1.json', '{"id":"M1"}\n'],
+    ['milestones/M2.json', '{"id":"M2"}\n'],
+    ['state/tasks.json', '{\n  "schemaVersion": 1,\n  "tasks": []\n}\n'],
+  ])
+  const res1 = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main', files: files1,
+    removePaths: ['ROADMAP.md'], expected: head0, message: 'chore(roadmap): init bundle',
+  })
+  assert.equal(res1.ok, true)
+  assert.equal(res1.noop, false)
+  assert.deepEqual(res1.warnings, [])
+  assert.equal(fs.existsSync(path.join(root, 'ROADMAP.md')), false)
+  assert.equal(fs.existsSync(path.join(root, '.roadmap/milestones/M2.json')), true)
+  assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: root }).toString().trim(), '')
+
+  const expectedSubtree1 = execFileSync('git', ['rev-parse', `${res1.commit}:.roadmap`], { cwd: root }).toString().trim()
+  assert.equal(res1.treeSha, expectedSubtree1)
+
+  // Identical second commit is a no-op (no empty commit created)
+  const resNoop = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main', files: files1,
+    expected: res1.commit, message: 'chore(roadmap): noop',
+  })
+  assert.equal(resNoop.ok, true)
+  assert.equal(resNoop.noop, true)
+  assert.equal(resNoop.commit, res1.commit)
+  assert.equal(resNoop.treeSha, expectedSubtree1)
+
+  // If .roadmap/ is unchanged, removing an existing root path (like README.md) is NOT a no-op because root tree changes
+  fs.writeFileSync(path.join(root, 'ROADMAP.md'), '# Roadmap: Restored\n')
+  execFileSync('git', ['add', 'ROADMAP.md'], { cwd: root })
+  execFileSync('git', ['commit', '-qm', 're-add legacy roadmap'], { cwd: root })
+  const headWithLegacy = await baseHead(root, 'main')
+
+  const resRemoveOnly = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main', files: files1,
+    removePaths: ['ROADMAP.md'], expected: headWithLegacy, message: 'chore(roadmap): remove legacy only',
+  })
+  assert.equal(resRemoveOnly.ok, true)
+  assert.equal(resRemoveOnly.noop, false)
+  assert.notEqual(resRemoveOnly.commit, headWithLegacy)
+  assert.equal(resRemoveOnly.treeSha, expectedSubtree1)
+  assert.equal(fs.existsSync(path.join(root, 'ROADMAP.md')), false)
+
+  // Removing M2.json from files map deletes .roadmap/milestones/M2.json from git tree and checkout
+  const files2 = new Map([
+    ['manifest.json', '{"schemaVersion":1,"v":2}\n'],
+    ['milestones/M1.json', '{"id":"M1"}\n'],
+  ])
+  const res2 = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main', files: files2,
+    expected: resRemoveOnly.commit, message: 'chore(roadmap): drop M2 file',
+  })
+  assert.equal(res2.ok, true)
+  assert.equal(res2.noop, false)
+  assert.equal(fs.existsSync(path.join(root, '.roadmap/milestones/M2.json')), false)
+  assert.equal(fs.existsSync(path.join(root, '.roadmap/state/tasks.json')), false)
+
+  const readBack = await readBaseTree(project.commonDir, 'main')
+  assert.equal(readBack.commit, res2.commit)
+  assert.equal(readBack.treeSha, res2.treeSha)
+  assert.deepEqual([...readBack.files.keys()].sort(), ['manifest.json', 'milestones/M1.json'])
+  assert.equal(readBack.files.get('manifest.json'), '{"schemaVersion":1,"v":2}\n')
+})
+
+test('commitTreeToBase refuses dirty, wrong-branch, merging, and moved checkouts without mutating git state', async (t) => {
+  const root = makeRepo(t)
+  const project = await resolveProject(root)
+  const head0 = await baseHead(root, 'main')
+  const files = new Map([['manifest.json', '{}\n']])
+
+  // Dirty tracked file -> busy
+  fs.writeFileSync(path.join(root, 'README.md'), 'dirty\n')
+  const dirty = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main', files, expected: head0, message: 'blocked dirty',
+  })
+  assert.deepEqual([dirty.ok, dirty.code], [false, 'busy'])
+  execFileSync('git', ['checkout', '--', 'README.md'], { cwd: root })
+
+  // Untracked colliding file under .roadmap/ -> busy before committing
+  fs.mkdirSync(path.join(root, '.roadmap'), { recursive: true })
+  fs.writeFileSync(path.join(root, '.roadmap/manifest.json'), '{"untracked":true}\n')
+  const untrackedPrefix = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main', files, expected: head0, message: 'blocked untracked .roadmap',
+  })
+  assert.deepEqual([untrackedPrefix.ok, untrackedPrefix.code], [false, 'busy'])
+  assert.equal(await baseHead(root, 'main'), head0)
+  fs.rmSync(path.join(root, '.roadmap'), { recursive: true, force: true })
+
+  // Merge in progress -> busy
+  fs.writeFileSync(path.join(project.commonDir, 'MERGE_HEAD'), `${head0}\n`)
+  const merging = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main', files, expected: head0, message: 'blocked merge',
+  })
+  assert.deepEqual([merging.ok, merging.code], [false, 'busy'])
+  fs.rmSync(path.join(project.commonDir, 'MERGE_HEAD'))
+
+  // Checkout on another branch -> busy
+  execFileSync('git', ['checkout', '-qb', 'feature'], { cwd: root })
+  const wrongBranch = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main', files, expected: head0, message: 'blocked branch',
+  })
+  assert.deepEqual([wrongBranch.ok, wrongBranch.code], [false, 'busy'])
+  execFileSync('git', ['checkout', '-q', 'main'], { cwd: root })
+
+  // Base moved -> moved
+  fs.writeFileSync(path.join(root, 'README.md'), '# moved\n')
+  execFileSync('git', ['commit', '-qam', 'advance main'], { cwd: root })
+  const head1 = await baseHead(root, 'main')
+  const moved = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main', files, expected: head0, message: 'blocked moved',
+  })
+  assert.deepEqual([moved.ok, moved.code], [false, 'moved'])
+  assert.equal(await baseHead(root, 'main'), head1)
+})
+
+test('commitTreeToBase supports initial commit on an unborn base branch (expected === null) and leaves clean status', async (t) => {
+  const root = makeRepo(t, { initialCommit: false })
+  const project = await resolveProject(root)
+  assert.equal(await baseHead(root, 'main'), null)
+  assert.equal(await readBaseTree(project.commonDir, 'main'), null)
+
+  // Staged file on unborn branch -> dirty -> busy
+  fs.writeFileSync(path.join(root, 'staged.txt'), 'staged\n')
+  execFileSync('git', ['add', 'staged.txt'], { cwd: root })
+  const busyStaged = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main',
+    files: new Map([['manifest.json', '{"init":true}\n']]), expected: null, message: 'blocked staged',
+  })
+  assert.deepEqual([busyStaged.ok, busyStaged.code], [false, 'busy'])
+  execFileSync('git', ['rm', '-f', '-q', 'staged.txt'], { cwd: root })
+
+  // Untracked colliding file under .roadmap/ -> refused cleanly or avoided; clean unborn checkout succeeds
+  const files = new Map([
+    ['manifest.json', '{\n  "schemaVersion": 1\n}\n'],
+    ['milestones/M1.json', '{\n  "id": "M1"\n}\n'],
+  ])
+  const res = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main',
+    files, expected: null, message: 'chore(roadmap): initial commit on unborn main',
+  })
+  assert.equal(res.ok, true)
+  assert.equal(res.noop, false)
+  assert.deepEqual(res.warnings, [])
+  assert.equal(await baseHead(root, 'main'), res.commit)
+  assert.equal(execFileSync('git', ['rev-list', '--count', 'main'], { cwd: root }).toString().trim(), '1')
+  assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: root }).toString().trim(), '')
+  assert.equal(fs.readFileSync(path.join(root, '.roadmap/manifest.json'), 'utf8'), '{\n  "schemaVersion": 1\n}\n')
+
+  // Attempting expected: null again now that main exists returns moved
+  const secondNull = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main',
+    files, expected: null, message: 'should fail CAS',
+  })
+  assert.deepEqual([secondNull.ok, secondNull.code], [false, 'moved'])
+
+  // Untracked colliding file under .roadmap/ on an unborn branch -> refused cleanly with busy without advancing ref
+  const rootUnbornCollide = makeRepo(t, { initialCommit: false })
+  const projCollide = await resolveProject(rootUnbornCollide)
+  fs.mkdirSync(path.join(rootUnbornCollide, '.roadmap'), { recursive: true })
+  fs.writeFileSync(path.join(rootUnbornCollide, '.roadmap/manifest.json'), '{"untracked":"local"}\n')
+  const refusedCollide = await commitTreeToBase(rootUnbornCollide, {
+    commonDir: projCollide.commonDir, baseBranch: 'main',
+    files, expected: null, message: 'blocked untracked collision',
+  })
+  assert.deepEqual([refusedCollide.ok, refusedCollide.code], [false, 'busy'])
+  assert.equal(await baseHead(rootUnbornCollide, 'main'), null)
+  assert.equal(fs.readFileSync(path.join(rootUnbornCollide, '.roadmap/manifest.json'), 'utf8'), '{"untracked":"local"}\n')
+})
+
+test('readBaseTree works against a bare repository without a working tree', async (t) => {
+  const root = makeRepo(t)
+  const project = await resolveProject(root)
+  const head0 = await baseHead(root, 'main')
+  const files = new Map([
+    ['manifest.json', '{"bare":true}\n'],
+    ['milestones/M1.json', '{"id":"M1"}\n'],
+    ['state/feedback.json', '{"items":[]}\n'],
+  ])
+  const committed = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main', files, expected: head0, message: 'chore(roadmap): seed for bare clone',
+  })
+  assert.equal(committed.ok, true)
+
+  const bareDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rb-git-tree-bare-')))
+  t.after(() => fs.rmSync(bareDir, { recursive: true, force: true }))
+  const bareRepo = path.join(bareDir, 'origin.git')
+  execFileSync('git', ['clone', '--bare', '-q', root, bareRepo])
+
+  const readBare = await readBaseTree(bareRepo, 'main')
+  assert.notEqual(readBare, null)
+  assert.equal(readBare.commit, committed.commit)
+  assert.equal(readBare.treeSha, committed.treeSha)
+  assert.deepEqual(readBare.files, files)
+})
+
+test('writeWorktreeTree and readWorktreeTree round-trip, prune stale files, reject invalid paths, and refuse symlinks', async (t) => {
+  const root = makeRepo(t)
+
+  // Missing manifest.json returns null
+  assert.equal(await readWorktreeTree(root), null)
+  fs.mkdirSync(path.join(root, '.roadmap/milestones'), { recursive: true })
+  fs.writeFileSync(path.join(root, '.roadmap/milestones/M99.json'), '{"stale":true}\n')
+  assert.equal(await readWorktreeTree(root), null)
+
+  // Write bundle and verify M99.json + nested stale files are pruned
+  fs.mkdirSync(path.join(root, '.roadmap/state'), { recursive: true })
+  fs.writeFileSync(path.join(root, '.roadmap/state/old.json'), '{"old":true}\n')
+  const written = await writeWorktreeTree(root, new Map([
+    ['manifest.json', '{"disk":true}\n'],
+    ['milestones/M1.json', '{"id":"M1"}\n'],
+    ['state/tasks.json', '{"tasks":[]}\n'],
+  ]))
+  assert.equal(written.filesWritten, 3)
+  assert.equal(fs.existsSync(path.join(root, '.roadmap/milestones/M99.json')), false)
+  assert.equal(fs.existsSync(path.join(root, '.roadmap/state/old.json')), false)
+
+  const disk = await readWorktreeTree(root)
+  assert.deepEqual([...disk.keys()].sort(), ['manifest.json', 'milestones/M1.json', 'state/tasks.json'])
+  assert.equal(disk.get('manifest.json'), '{"disk":true}\n')
+
+  // Reject path traversal, leading slash, and backslashes
+  for (const badPath of ['../outside.json', 'milestones/../../escape.json', '/abs.json', 'state\\tasks.json', '-flag.json', '']) {
+    await assert.rejects(
+      () => writeWorktreeTree(root, new Map([[badPath, '{}\n']])),
+      TypeError,
+      `writeWorktreeTree must reject ${JSON.stringify(badPath)}`,
+    )
+    await assert.rejects(
+      () => commitTreeToBase(root, {
+        commonDir: path.join(root, '.git'), baseBranch: 'main',
+        files: new Map([[badPath, '{}\n']]), expected: null, message: 'bad path',
+      }),
+      TypeError,
+      `commitTreeToBase must reject ${JSON.stringify(badPath)}`,
+    )
+  }
+
+  // Refuse symlinks at <root>/.roadmap or inside subdirectories
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rb-git-tree-outside-')))
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(outside, 'manifest.json'), '{"hijack":true}\n')
+
+  // Case 1: subdirectory inside .roadmap is a symlink
+  fs.rmSync(path.join(root, '.roadmap/state'), { recursive: true, force: true })
+  fs.symlinkSync(outside, path.join(root, '.roadmap/state'))
+  await assert.rejects(() => readWorktreeTree(root), /symlink|symbolic link/i)
+  await assert.rejects(
+    () => writeWorktreeTree(root, new Map([['manifest.json', '{}\n'], ['state/tasks.json', '{}\n']])),
+    /symlink|symbolic link/i,
+  )
+
+  // Case 2: .roadmap itself is a symlink
+  fs.rmSync(path.join(root, '.roadmap'), { recursive: true, force: true })
+  fs.symlinkSync(outside, path.join(root, '.roadmap'))
+  await assert.rejects(() => readWorktreeTree(root), /symlink|symbolic link/i)
+  await assert.rejects(
+    () => writeWorktreeTree(root, new Map([['manifest.json', '{}\n']])),
+    /symlink|symbolic link/i,
+  )
+})
+
+test('every git command of commitTreeToBase and readBaseTree runs with LC_ALL=C, GIT_OPTIONAL_LOCKS=0, GIT_TERMINAL_PROMPT=0', async (t) => {
+  const root = makeRepo(t)
+  const project = await resolveProject(root)
+  const head0 = await baseHead(root, 'main')
+
+  const realGit = execFileSync('sh', ['-c', 'command -v git']).toString().trim()
+  const bin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rb-git-tree-bin-')))
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }))
+  const log = path.join(bin, 'env.log')
+  fs.writeFileSync(path.join(bin, 'git'), [
+    '#!/bin/sh',
+    `printf '%s %s %s %s\\n' "$1" "$LC_ALL" "$GIT_OPTIONAL_LOCKS" "$GIT_TERMINAL_PROMPT" >> '${log}'`,
+    `exec '${realGit}' "$@"`,
+  ].join('\n'), { mode: 0o755 })
+
+  const saved = {
+    PATH: process.env.PATH,
+    LC_ALL: process.env.LC_ALL,
+    GIT_OPTIONAL_LOCKS: process.env.GIT_OPTIONAL_LOCKS,
+    GIT_TERMINAL_PROMPT: process.env.GIT_TERMINAL_PROMPT,
+  }
+  Object.assign(process.env, {
+    PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+    LC_ALL: 'fr_FR.UTF-8',
+    GIT_OPTIONAL_LOCKS: '1',
+    GIT_TERMINAL_PROMPT: '1',
+  })
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+
+  const committed = await commitTreeToBase(root, {
+    commonDir: project.commonDir,
+    baseBranch: 'main',
+    files: new Map([['manifest.json', '{"env":true}\n']]),
+    expected: head0,
+    message: 'chore(roadmap): test git env',
+  })
+  assert.equal(committed.ok, true)
+  const read = await readBaseTree(project.commonDir, 'main')
+  assert.equal(read.files.get('manifest.json'), '{"env":true}\n')
+
+  const lines = fs.readFileSync(log, 'utf8').trim().split('\n')
+  for (const sub of ['hash-object', 'read-tree', 'update-index', 'write-tree', 'commit-tree', 'update-ref', 'ls-tree', 'cat-file']) {
+    assert.ok(lines.some(line => line.startsWith(`${sub} `)), `${sub} ran through wrapper`)
+  }
+  for (const line of lines) assert.match(line, / C 0 0$/, line)
+})
+
+test('a git that exits early without reading stdin during commitTreeToBase returns busy refusal instead of crashing', async (t) => {
+  const root = makeRepo(t)
+  const project = await resolveProject(root)
+  const head0 = await baseHead(root, 'main')
+
+  const realGit = execFileSync('sh', ['-c', 'command -v git']).toString().trim()
+  const bin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rb-git-tree-early-')))
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(bin, 'git'), [
+    '#!/bin/sh',
+    'if [ "$1" = hash-object ]; then exit 1; fi',
+    `exec '${realGit}' "$@"`,
+  ].join('\n'), { mode: 0o755 })
+
+  const savedPath = process.env.PATH
+  process.env.PATH = `${bin}${path.delimiter}${savedPath}`
+  t.after(() => { process.env.PATH = savedPath })
+
+  const res = await commitTreeToBase(root, {
+    commonDir: project.commonDir,
+    baseBranch: 'main',
+    files: new Map([['manifest.json', `${'x'.repeat(8 * 1024 * 1024)}\n`]]),
+    expected: head0,
+    message: 'chore(roadmap): early exit',
+  })
+  assert.deepEqual([res.ok, res.code], [false, 'busy'])
+  assert.equal(await baseHead(root, 'main'), head0)
+})
