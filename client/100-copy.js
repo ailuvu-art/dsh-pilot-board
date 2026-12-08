@@ -452,7 +452,7 @@
       'quickCreate.task': 'New task',
       'quickCreate.pickMilestone': 'New task in…',
       'quickCreate.noMilestones': 'Add a milestone first.',
-      'quickCreate.gitHint': 'This board reads {path}. To add milestones and tasks here, switch it to a database roadmap first.',
+      'quickCreate.gitHint': 'This board reads {path}. To add milestones and tasks here, migrate it to .roadmap/ first.',
       'roadmapStore.milestone.new': 'New milestone',
       'roadmapStore.milestone.edit': 'Edit',
       'roadmapStore.milestone.delete': 'Delete',

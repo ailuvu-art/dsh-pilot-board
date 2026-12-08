@@ -223,18 +223,19 @@ test('a stale edit keeps the draft from error.details, and Apply on latest resen
 
 test('git mode shows the migrate action and no editor; migrating posts the .roadmap/ bundle', async () => {
   hooks.clear()
+  calls.length = 0
   const store = hooks.store('s-rs2')
   const view = VIEW(null)
   view.project.roadmapSource = 'git'
   hooks.seedView(store, view)
   store.attached = 1
-  reply('GET /projects/p/roadmap', { body: { source: 'git', version: 0, roadmap: null } })
   reply('POST /projects/p/sync/migrate', { body: { status: 'synced', commit: 'abc1234', removedLegacyMarkdown: true, view: VIEW(1) } })
   const harness = hookHarness()
   const syncState = { status: 'uninitialized', hasLegacyMarkdown: true }
   const render = () => harness.render(() => rs.panel({ store, projectId: 'p', view: store.view, t: keyT, syncState, reloadSync: () => {} }))
   let tree = render(); harness.flush(); await settle()
   tree = render()
+  assert.equal(calls.some(call => call.path === '/projects/p/roadmap'), false, 'a git board does not read the stored document')
   assert.equal(expand(tree).some(node => node.props?.['data-roadmap-form'] !== undefined || node.type === 'ol'), false)
   // The old ROADMAP.md switch/import/export controls are gone; migration replaces them.
   for (const label of ['roadmapStore.switchToDb', 'roadmapStore.switchExisting', 'roadmapStore.switchToGit', 'roadmapStore.import', 'roadmapStore.export', 'roadmapStore.rollback.confirm']) {
@@ -281,7 +282,6 @@ test('git mode with a stored document: migration is still the only way into the 
   view.project.roadmapSource = 'git'
   hooks.seedView(store, view)
   store.attached = 1
-  reply('GET /projects/p/roadmap', { body: { source: 'git', version: 4, roadmap: DOC(4) } })
   reply('POST /projects/p/sync/migrate', { body: { status: 'synced', commit: 'abc1234', removedLegacyMarkdown: false, view: VIEW(5) } })
   const harness = hookHarness()
   const syncState = { status: 'uninitialized', hasLegacyMarkdown: true }

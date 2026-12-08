@@ -141,14 +141,16 @@
       const [notice, setNotice] = useState(null)
       const [form, setForm] = useState(null)
       const [armed, setArmed] = useState(null)
-      // In git mode `doc` is the stored (not shown) document, if any; migrate imports it.
+      // In db mode `doc` is the edited document; a pending form needs it too while a migration flips the source.
       const version = doc?.version ?? (db ? project.roadmapVersion ?? 0 : 0)
       // Every published version (this tab's or another's, via SSE) re-reads the document.
       useEffect(() => {
         let cancelled = false
-        if (projectId === null) { setDoc(null); return undefined }
+        // A legacy git board has no editor and migrate reads ROADMAP.md on the server:
+        // only a pending form needs the stored document before the source flips.
+        if (projectId === null || (!db && pendingForm.current === null)) { setDoc(null); return undefined }
         request(roadmapStorePath(projectId)).then((answer) => { if (!cancelled) setDoc(answer?.roadmap ?? null) }, (failed) => {
-          // Git mode only asks whether a stored copy exists; an unavailable store means "nothing stored".
+          // The pending-form path tolerates an unavailable store; the editor must show the failure.
           if (!cancelled && db) setError(failed)
         })
         return () => { cancelled = true }

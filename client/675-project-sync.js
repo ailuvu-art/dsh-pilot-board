@@ -25,11 +25,17 @@
       const [error, setError] = useState(null)
       const [loading, setLoading] = useState(false)
       const ticket = useRef(0)
+      const lastProject = useRef(null)
       const updatedAt = view?.updatedAt ?? null
       const roadmapVersion = view?.project?.roadmapVersion ?? null
       const bundleSyncedAt = view?.project?.bundleSyncedAt ?? null
       const load = useCallback(() => {
         const mine = ++ticket.current
+        // A different project never shows the previous project's badge while its read is in flight.
+        if (lastProject.current !== projectId) {
+          lastProject.current = projectId
+          setState(null); setError(null)
+        }
         if (projectId === null || projectId === undefined || projectId === '') {
           setState(null); setError(null); setLoading(false)
           return Promise.resolve(null)
@@ -76,11 +82,14 @@
       const [commitToBase, setCommitToBase] = useState(true)
       const [removeLegacy, setRemoveLegacy] = useState(true)
       const [confirm, setConfirm] = useState(null)
+      const [failureStatus, setFailureStatus] = useState(null)
       const project = view?.project ?? {}
       const base = String(project.baseBranch ?? 'main')
       const path = String(project.roadmapPath ?? 'ROADMAP.md')
       const legacy = project.roadmapSource !== 'db'
-      const status = PROJECT_SYNC_STATUSES.includes(syncState?.status) ? syncState.status : null
+      const propStatus = PROJECT_SYNC_STATUSES.includes(syncState?.status) ? syncState.status : null
+      // A refused push/pull carries the status it saw; show it until the prop catches up.
+      const status = failureStatus !== null && failureStatus.from === propStatus ? failureStatus.status : propStatus
       const known = status !== null
       const hasLegacyFile = syncState?.hasLegacyMarkdown === true
 
@@ -91,12 +100,20 @@
           if (answer?.view !== undefined && answer.view !== null) applyView(store, answer.view, projectId)
           else if (answer?.project !== undefined) applyView(store, answer, projectId)
           setConfirm(null)
+          setFailureStatus(null)
           const text = done?.(answer)
           if (typeof text === 'string' && text !== '') setNotice(text)
           reloadSync?.()
           return answer
         }, (failed) => {
           setError(failed)
+          setConfirm(null)
+          // A stale "synced/ahead" badge would hide the recovery controls: adopt the
+          // diverged status the Host refused with, then refetch to confirm it.
+          if (failed?.code === 'sync-diverged' && PROJECT_SYNC_STATUSES.includes(failed?.details?.status)) {
+            setFailureStatus({ from: propStatus, status: failed.details.status })
+          }
+          if (failed?.code === 'sync-diverged') reloadSync?.()
           return null
         }).finally(() => setBusy(false))
       }
@@ -154,7 +171,9 @@
           rsButton('cancel', t('projectSync.cancel'), () => setConfirm(null), busy, { 'data-sync-action': 'cancel' }),
           rsButton('confirm', t(confirm.kind === 'pull' ? 'projectSync.pullConfirmYes' : 'projectSync.confirm'), () => {
             if (confirm.kind === 'pull') pull(false)
-            else if (confirm.kind === 'push-force') push(true)
+            // Overwriting the repository always commits: the commit toggle is not
+            // rendered while diverged, so it must not silently send files only.
+            else if (confirm.kind === 'push-force') push(true, true)
             else pull(true)
           }, busy, { className: 'rb-btn rb-btn-primary', 'data-sync-action': 'confirm' })))
 

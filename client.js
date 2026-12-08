@@ -498,7 +498,7 @@ window.__ModuleLoader__.load({
       'quickCreate.task': 'New task',
       'quickCreate.pickMilestone': 'New task in…',
       'quickCreate.noMilestones': 'Add a milestone first.',
-      'quickCreate.gitHint': 'This board reads {path}. To add milestones and tasks here, switch it to a database roadmap first.',
+      'quickCreate.gitHint': 'This board reads {path}. To add milestones and tasks here, migrate it to .roadmap/ first.',
       'roadmapStore.milestone.new': 'New milestone',
       'roadmapStore.milestone.edit': 'Edit',
       'roadmapStore.milestone.delete': 'Delete',
@@ -615,11 +615,10 @@ window.__ModuleLoader__.load({
       'projectSync.resolveHint': 'Both sides changed since the last sync. Pick the version to keep.',
       'projectSync.overwriteGit': 'Overwrite .roadmap/ from Board',
       'projectSync.overwriteBoard': 'Overwrite Board from .roadmap/',
-      'projectSync.overwriteGitConfirm': 'Overwrite .roadmap/ on {base} with the board?',
+      'projectSync.overwriteGitConfirm': 'Overwrite .roadmap/ on {base} with the board and commit it?',
       'projectSync.overwriteBoardConfirm': 'Overwrite the board with .roadmap/ from {base}?',
       'projectSync.confirm': 'Confirm overwrite',
       'projectSync.cancel': 'Cancel',
-      'projectSync.pushed': 'Committed .roadmap/ to {base}.',
       'projectSync.pushedCommit': 'Committed .roadmap/ to {base} as {commit}.',
       'projectSync.pushedNoop': '.roadmap/ was already up to date.',
       'projectSync.written': 'Wrote {count} files into .roadmap/.',
@@ -7681,14 +7680,16 @@ ${DONE_GROUPS_CSS}
       const [notice, setNotice] = useState(null)
       const [form, setForm] = useState(null)
       const [armed, setArmed] = useState(null)
-      // In git mode `doc` is the stored (not shown) document, if any; migrate imports it.
+      // In db mode `doc` is the edited document; a pending form needs it too while a migration flips the source.
       const version = doc?.version ?? (db ? project.roadmapVersion ?? 0 : 0)
       // Every published version (this tab's or another's, via SSE) re-reads the document.
       useEffect(() => {
         let cancelled = false
-        if (projectId === null) { setDoc(null); return undefined }
+        // A legacy git board has no editor and migrate reads ROADMAP.md on the server:
+        // only a pending form needs the stored document before the source flips.
+        if (projectId === null || (!db && pendingForm.current === null)) { setDoc(null); return undefined }
         request(roadmapStorePath(projectId)).then((answer) => { if (!cancelled) setDoc(answer?.roadmap ?? null) }, (failed) => {
-          // Git mode only asks whether a stored copy exists; an unavailable store means "nothing stored".
+          // The pending-form path tolerates an unavailable store; the editor must show the failure.
           if (!cancelled && db) setError(failed)
         })
         return () => { cancelled = true }
@@ -7874,11 +7875,17 @@ ${DONE_GROUPS_CSS}
       const [error, setError] = useState(null)
       const [loading, setLoading] = useState(false)
       const ticket = useRef(0)
+      const lastProject = useRef(null)
       const updatedAt = view?.updatedAt ?? null
       const roadmapVersion = view?.project?.roadmapVersion ?? null
       const bundleSyncedAt = view?.project?.bundleSyncedAt ?? null
       const load = useCallback(() => {
         const mine = ++ticket.current
+        // A different project never shows the previous project's badge while its read is in flight.
+        if (lastProject.current !== projectId) {
+          lastProject.current = projectId
+          setState(null); setError(null)
+        }
         if (projectId === null || projectId === undefined || projectId === '') {
           setState(null); setError(null); setLoading(false)
           return Promise.resolve(null)
@@ -7925,11 +7932,14 @@ ${DONE_GROUPS_CSS}
       const [commitToBase, setCommitToBase] = useState(true)
       const [removeLegacy, setRemoveLegacy] = useState(true)
       const [confirm, setConfirm] = useState(null)
+      const [failureStatus, setFailureStatus] = useState(null)
       const project = view?.project ?? {}
       const base = String(project.baseBranch ?? 'main')
       const path = String(project.roadmapPath ?? 'ROADMAP.md')
       const legacy = project.roadmapSource !== 'db'
-      const status = PROJECT_SYNC_STATUSES.includes(syncState?.status) ? syncState.status : null
+      const propStatus = PROJECT_SYNC_STATUSES.includes(syncState?.status) ? syncState.status : null
+      // A refused push/pull carries the status it saw; show it until the prop catches up.
+      const status = failureStatus !== null && failureStatus.from === propStatus ? failureStatus.status : propStatus
       const known = status !== null
       const hasLegacyFile = syncState?.hasLegacyMarkdown === true
 
@@ -7940,12 +7950,20 @@ ${DONE_GROUPS_CSS}
           if (answer?.view !== undefined && answer.view !== null) applyView(store, answer.view, projectId)
           else if (answer?.project !== undefined) applyView(store, answer, projectId)
           setConfirm(null)
+          setFailureStatus(null)
           const text = done?.(answer)
           if (typeof text === 'string' && text !== '') setNotice(text)
           reloadSync?.()
           return answer
         }, (failed) => {
           setError(failed)
+          setConfirm(null)
+          // A stale "synced/ahead" badge would hide the recovery controls: adopt the
+          // diverged status the Host refused with, then refetch to confirm it.
+          if (failed?.code === 'sync-diverged' && PROJECT_SYNC_STATUSES.includes(failed?.details?.status)) {
+            setFailureStatus({ from: propStatus, status: failed.details.status })
+          }
+          if (failed?.code === 'sync-diverged') reloadSync?.()
           return null
         }).finally(() => setBusy(false))
       }
@@ -8003,7 +8021,9 @@ ${DONE_GROUPS_CSS}
           rsButton('cancel', t('projectSync.cancel'), () => setConfirm(null), busy, { 'data-sync-action': 'cancel' }),
           rsButton('confirm', t(confirm.kind === 'pull' ? 'projectSync.pullConfirmYes' : 'projectSync.confirm'), () => {
             if (confirm.kind === 'pull') pull(false)
-            else if (confirm.kind === 'push-force') push(true)
+            // Overwriting the repository always commits: the commit toggle is not
+            // rendered while diverged, so it must not silently send files only.
+            else if (confirm.kind === 'push-force') push(true, true)
             else pull(true)
           }, busy, { className: 'rb-btn rb-btn-primary', 'data-sync-action': 'confirm' })))
 

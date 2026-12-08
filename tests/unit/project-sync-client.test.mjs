@@ -280,6 +280,46 @@ test('diverged: an explicit overwrite choice sends force: true in both direction
   assert.equal(props.store.view.viewRevision, 10)
 })
 
+test('a refused push adopts the diverged status and shows the overwrite choices at once', async () => {
+  reset()
+  const props = sectionProps({ syncState: SYNC('synced') })
+  let reloads = 0
+  props.reloadSync = () => { reloads += 1 }
+  reply('POST /projects/p/sync/push', { status: 409, body: { code: 'sync-diverged', message: 'both sides changed', status: 'diverged' } })
+  const harness = hookHarness()
+  let tree = harness.render(() => ps.section(props))
+  buttonNamed(tree, 'projectSync.sync').props.onClick()
+  await settle(); await settle()
+  tree = harness.render(() => ps.section(props))
+  assert.equal(expand(tree).find(node => node.props?.['data-project-sync'] !== undefined)?.props['data-project-sync'], 'diverged')
+  assert.ok(buttonNamed(tree, 'projectSync.overwriteGit'), 'the board side can be chosen after the refusal')
+  assert.ok(buttonNamed(tree, 'projectSync.overwriteBoard'), 'the git side can be chosen after the refusal')
+  assert.equal(buttonNamed(tree, 'projectSync.sync'), undefined, 'no blind push while diverged')
+  assert.equal(buttonNamed(tree, 'projectSync.pull'), undefined, 'no blind pull while diverged')
+  assert.equal(reloads, 1, 'the refused action refetches the status')
+  assert.ok(Object.hasOwn(hooks.copy, 'error.sync-diverged'), 'the refusal has English copy')
+  assert.match(textOf(tree), /error\./, 'the refusal message stays visible')
+})
+
+test('diverged overwrite commits even when files-only was chosen before', async () => {
+  reset()
+  const props = sectionProps({ syncState: SYNC('ahead') })
+  const harness = hookHarness()
+  let tree = harness.render(() => ps.section(props))
+  // The human unchecks "Commit to main" while the board is ahead.
+  expand(tree).find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: false } })
+  props.syncState = SYNC('diverged')
+  tree = harness.render(() => ps.section(props))
+  buttonNamed(tree, 'projectSync.overwriteGit').props.onClick()
+  tree = harness.render(() => ps.section(props))
+  assert.match(textOf(tree), /projectSync\.overwriteGitConfirm/)
+  assert.match(hooks.copy['projectSync.overwriteGitConfirm'], /and commit it/, 'the confirmation promises a commit')
+  reply('POST /projects/p/sync/push', { body: { status: 'synced', commit: 'abc1234', treeSha: 'tree', noop: false, filesWritten: 1, warnings: [], view: VIEW(2) } })
+  buttonNamed(tree, 'projectSync.confirm').props.onClick()
+  await settle(); await settle()
+  assert.deepEqual(calls.filter(call => call.path === '/projects/p/sync/push').at(-1).body, { commitToBase: true, force: true })
+})
+
 /* ── legacy migration ─────────────────────────────────────────────────────── */
 
 test('a legacy git project migrates ROADMAP.md and deletes it by default', async () => {
@@ -354,6 +394,21 @@ test('useProjectSync refetches when the project or a sync-relevant view field ch
   view = { ...view, project: { ...view.project, bundleSyncedAt: 55 } }
   render(); harness.flush(); await settle()
   assert.equal(calls.filter(call => call.path === '/projects/p/sync').length, 4)
+})
+
+test('switching project clears the previous status while the new read is in flight', async () => {
+  reset()
+  reply('GET /projects/p/sync', { body: SYNC('ahead') })
+  reply('GET /projects/q/sync', { body: SYNC('behind') })
+  const harness = hookHarness()
+  const view = VIEW(1)
+  const use = projectId => harness.render(() => ps.use(projectId, view))
+  use('p'); harness.flush(); await settle()
+  assert.equal(use('p').state.status, 'ahead')
+  use('q'); harness.flush()
+  assert.equal(use('q').state, null, 'the previous project status is not shown')
+  await settle()
+  assert.equal(use('q').state.status, 'behind')
 })
 
 /* ── copy ─────────────────────────────────────────────────────────────────── */

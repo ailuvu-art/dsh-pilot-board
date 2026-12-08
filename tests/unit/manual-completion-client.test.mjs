@@ -19,16 +19,7 @@ function createElement(type, props, ...children) {
   return { type, props: { ...(props ?? {}), children: flat } }
 }
 const stubReact = { createElement, Fragment: Symbol('Fragment') }
-/** Hooks used when a test expands a component outside its own render; state is inert. */
-const IDLE_HOOKS = {
-  useState: value => [typeof value === 'function' ? value() : value, () => {}],
-  useRef: value => ({ current: value }),
-  useEffect: () => undefined,
-  useCallback: fn => fn,
-  useMemo: fn => fn(),
-  useLayoutEffect: () => undefined,
-}
-let currentHooks = IDLE_HOOKS
+let currentHooks = null
 for (const name of ['useState', 'useRef', 'useEffect', 'useCallback', 'useMemo', 'useLayoutEffect']) {
   stubReact[name] = (...args) => currentHooks[name](...args)
 }
@@ -285,20 +276,26 @@ test('a task form whose milestone is absent after a switch says so instead of po
   const run = async (initialForm, milestones) => {
     globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ roadmap: doc(milestones) }) })
     const harness = hookHarness()
-    const render = () => harness.render(() => expandKeep(hooks.roadmapStore.panel({ store: {}, projectId: 'p', view: dbView, t: keyT, initialForm })))
     let tree = []
+    let text = ''
     for (let i = 0; i < 6; i += 1) {
-      tree = render()
+      // Expand and read inside the render: the sync section calls hooks too.
+      const painted = harness.render(() => {
+        const out = expandKeep(hooks.roadmapStore.panel({ store: {}, projectId: 'p', view: dbView, t: keyT, initialForm }))
+        return { tree: out, text: textOf(out) }
+      })
+      tree = painted.tree
+      text = painted.text
       harness.flush()
       await new Promise(done => setImmediate(done))
     }
-    return tree
+    return { tree, text }
   }
   const forms = (tree) => tree.filter(node => node.type === 'form').map(node => node.props['data-roadmap-form'])
-  assert.deepEqual(forms(await run({ form: 'task-new', milestoneId: 'M1' }, [milestone('M1')])), ['task-new'])
+  assert.deepEqual(forms((await run({ form: 'task-new', milestoneId: 'M1' }, [milestone('M1')])).tree), ['task-new'])
   const missing = await run({ form: 'task-new', milestoneId: 'M2' }, [milestone('M1')])
-  assert.deepEqual(forms(missing), [], 'no form opens for a milestone this document does not have')
-  assert.ok(textOf(missing).includes('roadmapStore.taskMilestoneGone'), 'the human is told why and can pick again')
+  assert.deepEqual(forms(missing.tree), [], 'no form opens for a milestone this document does not have')
+  assert.ok(missing.text.includes('roadmapStore.taskMilestoneGone'), 'the human is told why and can pick again')
 })
 
 test('a switch is not mistaken for a missing milestone while the stored document is still shown', async () => {
@@ -314,9 +311,14 @@ test('a switch is not mistaken for a missing milestone while the stored document
   const steps = async (view, rounds) => {
     let tree = []
     for (let i = 0; i < rounds; i += 1) {
-      tree = render(view)
+      // Expand and read inside the render: the sync section calls hooks too.
+      const painted = harness.render(() => {
+        const out = expandKeep(hooks.roadmapStore.panel({ store: {}, projectId: 'p', view, t: keyT, initialForm: { form: 'task-new', milestoneId: 'M1' } }))
+        return { tree: out, text: textOf(out) }
+      })
+      tree = painted.tree
+      notices.push(painted.text.includes('roadmapStore.taskMilestoneGone'))
       harness.flush()
-      notices.push(textOf(tree).includes('roadmapStore.taskMilestoneGone'))
       await new Promise(done => setImmediate(done))
     }
     return tree
