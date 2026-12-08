@@ -16,18 +16,15 @@ import path from 'node:path'
 import { atomicWriteFile } from './atomic-write.mjs'
 import { RoadmapError, fail } from './errors.mjs'
 import {
-  BUNDLE_FILE_BYTES_MAX,
-  BUNDLE_TOTAL_BYTES_MAX,
   cachedHead,
   cachedTree,
-  invalidBundle,
   parseBatchBlobs,
   rememberTree,
 } from './git-tree-cache.mjs'
 import { baseHead, branchHead, checkoutMatches, resolveProject, worktreeStatus } from './git.mjs'
-import { isBundleFilePath } from './roadmap-bundle.mjs'
+import { assertBundleBudget, isBundleFilePath } from './roadmap-bundle.mjs'
 
-export { BUNDLE_FILE_BYTES_MAX, BUNDLE_TOTAL_BYTES_MAX } from './git-tree-cache.mjs'
+export { BUNDLE_FILE_BYTES_MAX, BUNDLE_TOTAL_BYTES_MAX } from './roadmap-bundle.mjs'
 
 /** Same values as git.mjs & git-commit.mjs: ASCII errors, no optional locks, never prompt. */
 const GIT_ENV = Object.freeze({ GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' })
@@ -183,7 +180,8 @@ async function unbornCheckoutMatches(root, commonDir, baseBranch, opts) {
 }
 
 /**
- * Read every file under `<prefix>` as committed on `<baseBranch>` (works on bare repos and worktrees).
+ * Read the bundle-owned files under `<prefix>` as committed on `<baseBranch>`
+ * (works on bare repos and worktrees); unowned files are ignored.
  * @param {string} commonDirOrCwd
  * @param {string} baseBranch
  * @param {string} [prefix='.roadmap']
@@ -217,7 +215,7 @@ export async function readBaseTree(commonDirOrCwd, baseBranch, prefix = '.roadma
   }
 
   const entries = []
-  let totalBytes = 0
+  const sizes = new Map()
   for (const record of listed.stdout.split('\0')) {
     if (record === '') continue
     const tabIdx = record.indexOf('\t')
@@ -228,6 +226,8 @@ export async function readBaseTree(commonDirOrCwd, baseBranch, prefix = '.roadma
     const type = header[1]
     const blobSha = header[2]
     const rawSize = header[3]
+    // Unowned files are ignored entirely: never read, counted, parsed or pruned.
+    if (!isBundleFilePath(relPath)) continue
     if (mode === '120000') {
       throw new RoadmapError('bundle-invalid', `Invalid .roadmap/ bundle: ${relPath} is a committed symbolic link.`, 422)
     }
@@ -236,15 +236,10 @@ export async function readBaseTree(commonDirOrCwd, baseBranch, prefix = '.roadma
     if (!Number.isInteger(size) || size < 0) {
       throw new Error(`dsh-pilot-board: git ls-tree reported no size for ${relPath}`)
     }
-    if (size > BUNDLE_FILE_BYTES_MAX) {
-      throw invalidBundle(relPath, `${relPath} is ${size} bytes; a .roadmap/ file may carry at most ${BUNDLE_FILE_BYTES_MAX} bytes.`)
-    }
-    totalBytes += size
-    if (totalBytes > BUNDLE_TOTAL_BYTES_MAX) {
-      throw invalidBundle('.roadmap', `the .roadmap/ bundle exceeds ${BUNDLE_TOTAL_BYTES_MAX} bytes.`)
-    }
+    sizes.set(relPath, size)
     entries.push({ relPath, blobSha })
   }
+  assertBundleBudget(sizes)
 
   const files = new Map()
   const shas = [...new Set(entries.map(entry => entry.blobSha))]
@@ -318,7 +313,8 @@ async function collectSubtreeFiles(baseDir, currentRel = '') {
 }
 
 /**
- * Read `<root>/<prefix>/**` from disk when `manifest.json` exists, else `null`.
+ * Read the bundle-owned files under `<root>/<prefix>` when `manifest.json`
+ * exists, else `null`; unowned files are ignored.
  * Refuses symlinks anywhere along or inside `<root>/<prefix>`.
  * @param {string} root
  * @param {string} [prefix='.roadmap']
@@ -331,20 +327,15 @@ export async function readWorktreeTree(root, prefix = '.roadmap') {
   if (!exists) return null
 
   const { files } = await collectSubtreeFiles(targetDir)
-  if (!files.includes('manifest.json')) return null
+  const owned = files.filter(isBundleFilePath).sort()
+  if (!owned.includes('manifest.json')) return null
 
+  const sizes = new Map()
+  for (const rel of owned) sizes.set(rel, (await fs.stat(path.join(targetDir, rel))).size)
+  assertBundleBudget(sizes)
   const map = new Map()
-  let totalBytes = 0
-  for (const rel of files.sort()) {
+  for (const rel of owned) {
     const full = path.join(targetDir, rel)
-    const info = await fs.stat(full)
-    if (info.size > BUNDLE_FILE_BYTES_MAX) {
-      throw invalidBundle(rel, `${rel} is ${info.size} bytes; a .roadmap/ file may carry at most ${BUNDLE_FILE_BYTES_MAX} bytes.`)
-    }
-    totalBytes += info.size
-    if (totalBytes > BUNDLE_TOTAL_BYTES_MAX) {
-      throw invalidBundle('.roadmap', `the .roadmap/ bundle exceeds ${BUNDLE_TOTAL_BYTES_MAX} bytes.`)
-    }
     const content = await fs.readFile(full, 'utf8')
     map.set(rel, content)
   }
@@ -353,7 +344,7 @@ export async function readWorktreeTree(root, prefix = '.roadmap') {
 
 /**
  * Atomically write every `[relPath, text]` under `<root>/<prefix>/` and prune
- * stale files inside `<root>/<prefix>` absent from `filesMap`.
+ * stale bundle-owned files absent from `filesMap` (unowned files stay).
  * Refuses symlinks anywhere along or inside `<root>/<prefix>`.
  * @param {string} root
  * @param {Map<string, string> | Record<string, string>} filesMap

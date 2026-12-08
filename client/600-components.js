@@ -264,7 +264,7 @@
           notice === null || (notice === t('integrate.started') && integrating?.taskId !== task.id)
             ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
         confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'approve', busy: locked, qa, t, onConfirm: () => approve({ confirmation: confirming.task.integrationToken }), onCancel: () => setConfirming(false) }) : null,
-        !confirming && syncedTarget && ownBranch && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
+        !confirming && syncedTarget && ownBranch
           ? h('p', { className: 'rb-caption', 'data-synced-branch': task.target.branch }, t('integrate.syncedBranchHint', { branch: task.target.branch }))
           : null,
         h('label', { className: 'rb-label' }, t('review.feedbackLabel'),

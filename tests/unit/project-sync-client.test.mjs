@@ -212,7 +212,7 @@ test('ahead: Sync to Project commits to the base branch by default', async () =>
 test('Sync to Project can write files only', async () => {
   reset()
   const props = sectionProps({ syncState: SYNC('ahead') })
-  reply('POST /projects/p/sync/push', { body: { status: 'synced', commit: null, treeSha: null, noop: false, filesWritten: 6, warnings: [], view: VIEW(2) } })
+  reply('POST /projects/p/sync/push', { body: { status: 'ahead', commit: null, treeSha: null, noop: false, filesWritten: 6, warnings: [], view: VIEW(2) } })
   const harness = hookHarness()
   let tree = harness.render(() => ps.section(props))
   const checkbox = expand(tree).find(node => node.type === 'input' && node.props.type === 'checkbox')
@@ -258,18 +258,19 @@ test('a migrate answer with warnings shows them too', async () => {
   assert.match(textOf(tree), /updating the main checkout failed/)
 })
 
-test('a synced target hides Approve without merging and shows the fetch hint', () => {
+test('a synced target hides Approve without merging and shows the fetch hint before any attempt', () => {
   reset()
   const task = {
     id: 'M1.1', title: 'Remote work', description: '', doneWhen: null, depends: [], status: 'review',
     claim: null, chatSessionIds: [], lastSummary: 'Ready', blockerReason: null, needsHumanInput: false,
     timeline: [], target: { branch: 'task/remote', worktree: null, synced: true },
-    integration: { outcome: 'blocked', text: 'Branch task/remote not found', at: 2 }, mergeable: false,
+    integration: null, mergeable: false,
   }
   const tree = hooks.taskCard({
     task, handlers: { project: PROJECT(), approve: async () => {} }, now: 2, t: keyT,
   })
   assert.equal(buttonNamed(tree, 'integrate.approveWithoutMerge'), undefined)
+  assert.ok(Object.hasOwn(hooks.copy, 'integrate.syncedBranchHint'), 'the approval copy fragment owns the hint')
   assert.match(textOf(tree), /integrate\.syncedBranchHint/)
   assert.match(textOf(tree), /task\/remote/)
 })

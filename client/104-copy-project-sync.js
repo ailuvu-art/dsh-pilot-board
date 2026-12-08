@@ -40,7 +40,6 @@
       'projectSync.removeLegacy': 'Delete legacy ROADMAP.md in the same commit',
       'projectSync.migrated': 'Migrated to .roadmap/.',
       'projectSync.migratedRemoved': 'Migrated to .roadmap/ and removed {path}.',
-      'integrate.syncedBranchHint': 'Branch recorded on another machine. Fetch it (`git fetch origin {branch} && git branch {branch} origin/{branch}`) and retry, or approve without merging deliberately.',
       'error.sync-diverged': 'The board and .roadmap/ both changed since the last sync. Choose which version to keep.',
       'error.bundle-invalid': 'The .roadmap/ bundle in the repository is invalid; fix it there and try again.',
       'error.bundle-missing': 'No .roadmap/manifest.json was found on the base branch.',

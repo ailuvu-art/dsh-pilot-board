@@ -2,15 +2,12 @@
  * Bounded, commit-keyed cache and `git cat-file --batch` parsing for
  * `readBaseTree` (src/core/git-tree.mjs). Split out to keep that module small.
  */
+import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-import { RoadmapError } from './errors.mjs'
 import { baseHead } from './git.mjs'
 
-/** Most bytes one `.roadmap/` file may carry; the whole bundle is bounded too. */
-export const BUNDLE_FILE_BYTES_MAX = 1024 * 1024
-export const BUNDLE_TOTAL_BYTES_MAX = 4 * 1024 * 1024
 /** A few commits of tree snapshots: status reads repeat at the same commit. */
 const CACHE_LIMIT = 8
 
@@ -36,8 +33,9 @@ async function refStorageDir(cwdOrCommonDir) {
 
 /**
  * Ref storage changes whenever a branch moves (a loose ref is replaced, or
- * `packed-refs`/the reftable list is rewritten). Comparing that fingerprint lets
- * a repeated read skip even the head lookup, while any move misses.
+ * `packed-refs`/the reftable list is rewritten). The content digest is part of
+ * the fingerprint too, so an in-place rewrite that keeps the same timestamps
+ * still misses. Comparing it lets a repeated read skip even the head lookup.
  */
 async function refFingerprint(dir, baseBranch) {
   const candidates = [
@@ -47,8 +45,13 @@ async function refFingerprint(dir, baseBranch) {
   ]
   const parts = []
   for (const file of candidates) {
-    const info = await fs.stat(file).catch(() => null)
-    parts.push(info === null ? 'missing' : `${info.mtimeMs}:${info.ctimeMs}:${info.size}:${info.ino}`)
+    const [info, content] = await Promise.all([
+      fs.stat(file).catch(() => null),
+      fs.readFile(file).catch(() => null),
+    ])
+    const stat = info === null ? 'missing' : `${info.mtimeMs}:${info.ctimeMs}:${info.size}:${info.ino}`
+    const digest = content === null ? 'none' : createHash('sha256').update(content).digest('hex')
+    parts.push(`${stat}:${digest}`)
   }
   return parts.join('|')
 }
@@ -75,10 +78,6 @@ export function cachedTree(key) {
 export function rememberTree(key, value) {
   remember(treeCache, key, value)
 }
-
-export const invalidBundle = (file, message) => new RoadmapError(
-  'bundle-invalid', `Invalid .roadmap/ bundle: ${message}`, 422, { errors: [{ file, message }] },
-)
 
 /**
  * Parse a `git cat-file --batch` stream (`<sha> blob <size>\n<content>\n`, or

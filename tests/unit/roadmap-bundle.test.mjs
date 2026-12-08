@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 
 import {
+  BUNDLE_FILE_BYTES_MAX,
   BUNDLE_SCHEMA_VERSION,
   SYNCED_SESSION_PREFIX,
+  assertBundleBudget,
   bundleHashOf,
   canonicalJson,
   parseBundle,
@@ -19,6 +21,26 @@ import { deriveView, decorateView } from '../../src/core/view.mjs'
 import { createQaReports } from '../../src/features/qa-reports/service.mjs'
 
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex')
+
+test('assertBundleBudget enforces the per-file and total limits and ignores unowned files', () => {
+  const chunk = 'x'.repeat(900 * 1024)
+  const invalid = error => error.code === 'bundle-invalid' && error.status === 422
+  assert.throws(
+    () => assertBundleBudget(new Map([['state/feedback.json', 'x'.repeat(BUNDLE_FILE_BYTES_MAX + 1)]])),
+    error => invalid(error) && /state\/feedback\.json/.test(error.message) && /at most/.test(error.message),
+  )
+  assert.throws(
+    () => assertBundleBudget(new Map([
+      ['manifest.json', chunk], ['milestones/M1.json', chunk], ['milestones/M2.json', chunk],
+      ['milestones/M3.json', chunk], ['state/tasks.json', chunk],
+    ])),
+    error => invalid(error) && /total limit/.test(error.message),
+  )
+  assert.doesNotThrow(
+    () => assertBundleBudget(new Map([['README.md', 'x'.repeat(BUNDLE_FILE_BYTES_MAX + 1)]]),
+      'unowned files are not part of the bundle budget'),
+  )
+})
 
 test('validateDoc allows arbitrary Markdown headings and bullets when markdownCompat is false', () => {
   const doc = {

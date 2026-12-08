@@ -13,6 +13,9 @@ import { SYNCED_SESSION_PREFIX, integrationOf, targetOf } from './view.mjs'
 export { SYNCED_SESSION_PREFIX }
 export const BUNDLE_SCHEMA_VERSION = 1
 export const INLINE_EVIDENCE_BYTES_MAX = 4096
+/** Most bytes one bundle file may carry; the whole bundle is bounded too. */
+export const BUNDLE_FILE_BYTES_MAX = 1024 * 1024
+export const BUNDLE_TOTAL_BYTES_MAX = 4 * 1024 * 1024
 
 const MILESTONE_ID_RE = /^M[1-9]\d*$/
 const MILESTONE_FILE_RE = /^milestones\/(M[1-9]\d*)\.json$/
@@ -25,7 +28,6 @@ const FEEDBACK_STATUSES = Object.freeze(new Set(['pending', 'linked', 'closed'])
 const QA_RESULTS = new Set(['pass', 'fail', 'not-checked'])
 const QA_KINDS = new Set(['text', 'image'])
 const KNOWN_ROOT_FILES = new Set(['manifest.json', 'state/tasks.json', 'state/feedback.json', 'state/qa-reports.json'])
-const STATE_FILE_RE = /^state\/[^/]+\.json$/
 const ZERO_BLOB = `sha256-${'0'.repeat(64)}`
 const SYSTEM_RELEASE_TEXT = 'Synced from repository; previous session is not on this machine.'
 
@@ -66,7 +68,7 @@ export function bundleHashOf(filesMap) {
 /** Whether `relPath` is a file the `.roadmap/` bundle owns (and may therefore prune). */
 export function isBundleFilePath(relPath) {
   const clean = normalizeRelPath(relPath)
-  return clean === 'manifest.json' || MILESTONE_FILE_RE.test(clean) || STATE_FILE_RE.test(clean)
+  return KNOWN_ROOT_FILES.has(clean) || MILESTONE_FILE_RE.test(clean)
 }
 
 /**
@@ -82,6 +84,37 @@ export function bundleFilesOf(filesMap) {
     if (isBundleFilePath(clean)) owned.set(clean, content)
   }
   return owned
+}
+
+function budgetFailure(file, size, limit, total) {
+  const message = total
+    ? `the .roadmap/ bundle is ${size} bytes across its bundle files; the total limit is ${limit} bytes. Prune old feedback or QA reports from this project, then sync again.`
+    : `${file} is ${size} bytes; a .roadmap/ file may carry at most ${limit} bytes. Prune old feedback or QA reports from this project, then sync again.`
+  return new RoadmapError('bundle-invalid', `Invalid .roadmap/ bundle: ${message}`, 422, {
+    errors: [{ file, field: 'size', message }],
+  })
+}
+
+/**
+ * The one per-file and total byte budget for a bundle, shared by the writers
+ * (`serializeBundle`) and every reader (`parseBundle`, `readBaseTree`,
+ * `readWorktreeTree`). Values are UTF-8 byte lengths or, when a reader already
+ * has them from `ls-tree`/`stat`, numbers. Unowned files are ignored.
+ * @param {Map<string, string|number> | Record<string, string|number>} files
+ * @returns {number} total bytes counted
+ */
+export function assertBundleBudget(files) {
+  const entries = files instanceof Map ? files.entries() : Object.entries(files ?? {})
+  let total = 0
+  for (const [relPath, value] of entries) {
+    const clean = normalizeRelPath(relPath)
+    if (!isBundleFilePath(clean)) continue
+    const size = typeof value === 'number' ? value : Buffer.byteLength(String(value), 'utf8')
+    if (size > BUNDLE_FILE_BYTES_MAX) throw budgetFailure(clean, size, BUNDLE_FILE_BYTES_MAX, false)
+    total += size
+    if (total > BUNDLE_TOTAL_BYTES_MAX) throw budgetFailure('.roadmap', total, BUNDLE_TOTAL_BYTES_MAX, true)
+  }
+  return total
 }
 
 function compareTaskIds(a, b) {
@@ -219,6 +252,7 @@ export async function serializeBundle({ doc, record, feedbackRows = [], qaReport
   files.set('state/tasks.json', canonicalJson({ schemaVersion: BUNDLE_SCHEMA_VERSION, tasks }))
   files.set('state/feedback.json', canonicalJson({ schemaVersion: BUNDLE_SCHEMA_VERSION, items: feedbackItems }))
   files.set('state/qa-reports.json', canonicalJson({ schemaVersion: BUNDLE_SCHEMA_VERSION, reports }))
+  assertBundleBudget(files)
   return { files, bundleHash: bundleHashOf(files), manifest }
 }
 
@@ -455,6 +489,7 @@ export function parseBundle(filesMap, { projectId, now } = {}) {
     else normalized.set(relPath, content)
   }
   if (!normalized.has('manifest.json')) throw rejectBundle([...errors, { file: 'manifest.json', message: 'Missing .roadmap/manifest.json.' }])
+  assertBundleBudget(normalized)
 
   for (const relPath of normalized.keys()) {
     if (!KNOWN_ROOT_FILES.has(relPath) && !MILESTONE_FILE_RE.test(relPath)) {

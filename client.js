@@ -317,6 +317,7 @@ window.__ModuleLoader__.load({
       'integrate.confirmMerge': 'Merge',
       'integrate.cancel': 'Cancel',
       'integrate.approveWithoutMerge': 'Approve without merging',
+      'integrate.syncedBranchHint': 'Branch recorded on another machine. Fetch it (`git fetch origin {branch} && git branch {branch} origin/{branch}`) and retry.',
       'integrate.merge': 'Merge',
       'integrate.mergeHint': 'This branch is not in {base} yet.',
       'integrate.started': 'Merging started; the card shows the progress.',
@@ -629,7 +630,6 @@ window.__ModuleLoader__.load({
       'projectSync.removeLegacy': 'Delete legacy ROADMAP.md in the same commit',
       'projectSync.migrated': 'Migrated to .roadmap/.',
       'projectSync.migratedRemoved': 'Migrated to .roadmap/ and removed {path}.',
-      'integrate.syncedBranchHint': 'Branch recorded on another machine. Fetch it (`git fetch origin {branch} && git branch {branch} origin/{branch}`) and retry, or approve without merging deliberately.',
       'error.sync-diverged': 'The board and .roadmap/ both changed since the last sync. Choose which version to keep.',
       'error.bundle-invalid': 'The .roadmap/ bundle in the repository is invalid; fix it there and try again.',
       'error.bundle-missing': 'No .roadmap/manifest.json was found on the base branch.',
@@ -2735,7 +2735,7 @@ ${DONE_GROUPS_CSS}
           notice === null || (notice === t('integrate.started') && integrating?.taskId !== task.id)
             ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
         confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'approve', busy: locked, qa, t, onConfirm: () => approve({ confirmation: confirming.task.integrationToken }), onCancel: () => setConfirming(false) }) : null,
-        !confirming && syncedTarget && ownBranch && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
+        !confirming && syncedTarget && ownBranch
           ? h('p', { className: 'rb-caption', 'data-synced-branch': task.target.branch }, t('integrate.syncedBranchHint', { branch: task.target.branch }))
           : null,
         h('label', { className: 'rb-label' }, t('review.feedbackLabel'),

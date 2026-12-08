@@ -247,7 +247,7 @@ test('writeWorktreeTree and readWorktreeTree round-trip, prune stale files, reje
 
   // Write bundle and verify M99.json + nested stale files are pruned
   fs.mkdirSync(path.join(root, '.roadmap/state'), { recursive: true })
-  fs.writeFileSync(path.join(root, '.roadmap/state/old.json'), '{"old":true}\n')
+  fs.writeFileSync(path.join(root, '.roadmap/state/feedback.json'), '{"old":true}\n')
   const written = await writeWorktreeTree(root, new Map([
     ['manifest.json', '{"disk":true}\n'],
     ['milestones/M1.json', '{"id":"M1"}\n'],
@@ -255,7 +255,7 @@ test('writeWorktreeTree and readWorktreeTree round-trip, prune stale files, reje
   ]))
   assert.equal(written.filesWritten, 3)
   assert.equal(fs.existsSync(path.join(root, '.roadmap/milestones/M99.json')), false)
-  assert.equal(fs.existsSync(path.join(root, '.roadmap/state/old.json')), false)
+  assert.equal(fs.existsSync(path.join(root, '.roadmap/state/feedback.json')), false)
 
   const disk = await readWorktreeTree(root)
   assert.deepEqual([...disk.keys()].sort(), ['manifest.json', 'milestones/M1.json', 'state/tasks.json'])
@@ -453,9 +453,10 @@ test('readBaseTree throws on unexpected git errors, timeouts, and committed syml
     process.env.PATH = savedPath
   }
 
-  // 3. Committed symlink inside .roadmap/ (mode 120000) -> rejects with 422 bundle-invalid
-  fs.symlinkSync('../README.md', path.join(root, '.roadmap/evil-link'))
-  execFileSync('git', ['add', '.roadmap/evil-link'], { cwd: root })
+  // 3. Committed symlink at an owned bundle path (mode 120000) -> rejects with 422 bundle-invalid
+  fs.mkdirSync(path.join(root, '.roadmap/state'), { recursive: true })
+  fs.symlinkSync('../README.md', path.join(root, '.roadmap/state/tasks.json'))
+  execFileSync('git', ['add', '.roadmap/state/tasks.json'], { cwd: root })
   execFileSync('git', ['commit', '-qm', 'add committed symlink'], { cwd: root })
   await assert.rejects(
     () => readBaseTree(project.commonDir, 'main'),
@@ -557,7 +558,7 @@ test('readBaseTree refuses an oversized .roadmap/ file or bundle with 422 bundle
   })
   assert.equal(totalBig.ok, true)
   assert.ok(chunk.length * 5 > BUNDLE_TOTAL_BYTES_MAX, 'the fixture exceeds the total budget')
-  await assert.rejects(() => readBaseTree(project.commonDir, 'main'), error => invalid(error) && /exceeds/.test(error.message))
+  await assert.rejects(() => readBaseTree(project.commonDir, 'main'), error => invalid(error) && /total limit/.test(error.message))
 })
 
 test('writeWorktreeTree prunes only bundle-owned paths, keeps unowned files (~ / spaces), and removePaths handles spaced legacy paths', async (t) => {
@@ -571,14 +572,15 @@ test('writeWorktreeTree prunes only bundle-owned paths, keeps unowned files (~ /
   fs.writeFileSync(path.join(root, '.roadmap/notes (1).txt'), 'scratch\n')
 
   const rawDisk = await readWorktreeTree(root)
-  assert.equal(rawDisk.has('manifest.json~'), true)
-  assert.equal(rawDisk.has('notes (1).txt'), true)
+  assert.equal(rawDisk.has('manifest.json~'), false, 'unowned files are ignored by the bundle reader')
+  assert.equal(rawDisk.has('notes (1).txt'), false)
+  assert.deepEqual([...rawDisk.keys()], ['manifest.json'])
 
   await writeWorktreeTree(root, new Map([['manifest.json', '{"clean":true}\n']]))
   assert.equal(fs.existsSync(path.join(root, '.roadmap/manifest.json~')), true, 'an unowned backup file is not the bundle\'s to delete')
   assert.equal(fs.existsSync(path.join(root, '.roadmap/notes (1).txt')), true, 'an unowned note is not the bundle\'s to delete')
   const cleanedDisk = await readWorktreeTree(root)
-  assert.deepEqual([...cleanedDisk.keys()], ['manifest.json', 'manifest.json~', 'notes (1).txt'])
+  assert.deepEqual([...cleanedDisk.keys()], ['manifest.json'])
 
   // Clear working tree .roadmap before testing commitTreeToBase
   fs.rmSync(path.join(root, '.roadmap'), { recursive: true, force: true })

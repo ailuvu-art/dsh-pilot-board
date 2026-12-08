@@ -378,7 +378,9 @@ export function extendService(kernel, deps = {}) {
         }
         await kernel.table.put(projectId, nextRecord)
         const view = await kernel.refresh(projectId, { force: true })
-        return { status: 'synced', commit, treeSha, noop, filesWritten, warnings, view }
+        // A files-only export did not sync with git: answer the status the next
+        // GET /sync reports (normally "ahead"), not a misleading "synced".
+        return { status: commitToBase === false ? status : 'synced', commit, treeSha, noop, filesWritten, warnings, view }
       })
     },
 

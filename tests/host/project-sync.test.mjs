@@ -949,6 +949,7 @@ test('Scenario 10: a files-only push keeps the last sync point, so the board sta
 
   const exported = await machine.request('POST', `/projects/${projectId}/sync/push`, { commitToBase: false })
   assert.equal(exported.status, 200)
+  assert.equal(exported.json.status, 'ahead', 'the answer reports the real post-write status')
   assert.equal(exported.json.commit, null)
   assert.equal(exported.json.filesWritten > 0, true)
   assert.match(await fs.readFile(path.join(repoDir, '.roadmap/milestones/M1.json'), 'utf8'), /Exported edit/)
@@ -963,7 +964,7 @@ test('Scenario 10: a files-only push keeps the last sync point, so the board sta
   assert.equal(pulled.json.status, 'ahead')
 })
 
-test('Scenario 11: a hand-written .roadmap/README.md survives a push and is ignored by the bundle status', async (t) => {
+test('Scenario 11: an oversized unowned .roadmap/README.md is ignored by status and survives a push', async (t) => {
   const root = await makeTempRoot(t, 'rb-sync-e2e-11-')
   const repoDir = await initEmptyGitRepo(path.join(root, 'owned-paths-repo'))
   const machine = await bootMachineHost(t)
@@ -981,8 +982,9 @@ test('Scenario 11: a hand-written .roadmap/README.md survives a push and is igno
   assert.equal(res.status, 201)
   assert.equal((await machine.request('POST', `/projects/${projectId}/sync/push`, {})).status, 200)
 
-  // A repository file the bundle does not own must neither break the status nor be pruned.
-  const note = 'Hand-written notes about this bundle.\n'
+  // A repository file the bundle does not own must neither break the status,
+  // count toward the byte budget, nor be pruned (even when it exceeds the cap).
+  const note = `${'h'.repeat(1024 * 1024 + 1)}\n`
   await fs.writeFile(path.join(repoDir, '.roadmap/README.md'), note, 'utf8')
   git(repoDir, 'add', '.roadmap/README.md')
   git(repoDir, 'commit', '-q', '-m', 'docs: explain the roadmap bundle')
@@ -995,7 +997,44 @@ test('Scenario 11: a hand-written .roadmap/README.md survives a push and is igno
   assert.equal(res.status, 201)
   const pushed = await machine.request('POST', `/projects/${projectId}/sync/push`, {})
   assert.equal(pushed.status, 200)
-  assert.equal(git(repoDir, 'show', 'main:.roadmap/README.md'), note.trim())
-  assert.equal(await fs.readFile(path.join(repoDir, '.roadmap/README.md'), 'utf8'), note)
+  assert.equal(git(repoDir, 'cat-file', '-s', 'main:.roadmap/README.md'), String(Buffer.byteLength(note)))
+  assert.equal((await fs.stat(path.join(repoDir, '.roadmap/README.md'))).size, Buffer.byteLength(note))
   assert.equal((await machine.request('GET', `/projects/${projectId}/sync`)).json.status, 'synced')
+})
+
+test('Scenario 12: a bundle over the per-file budget refuses the push before committing, then recovers after pruning', async (t) => {
+  const root = await makeTempRoot(t, 'rb-sync-e2e-12-')
+  const repoDir = await initEmptyGitRepo(path.join(root, 'budget-repo'))
+  const feedback = feedbackTable(memoryTable())
+  const service = createRoadmapService({ table: memoryTable(), feedbackTable: feedback, config: resolveConfig({}) })
+  const projectId = await service.projectForCwd(repoDir)
+
+  // Enough feedback rows to serialize state/feedback.json past the 1 MiB per-file cap.
+  for (let i = 0; i < 1300; i += 1) {
+    await feedback.put({
+      id: `fb-${String(i).padStart(4, '0')}`, projectId, milestoneId: 'M1', sourceTaskId: null,
+      text: 'x'.repeat(1024), category: null, actor: 'board', createdAt: i, version: 1, status: 'pending',
+      resolution: null, conversion: null, retiredTaskIds: [], sessions: [],
+    })
+  }
+
+  const headBefore = git(repoDir, 'rev-parse', 'HEAD')
+  const rejected = await service.projectSyncPush(projectId).catch(error => error)
+  assert.equal(rejected.code, 'bundle-invalid')
+  assert.equal(rejected.status, 422)
+  assert.match(rejected.message, /state\/feedback\.json/)
+  assert.match(rejected.message, /1048576/)
+  assert.match(rejected.message, /feedback or QA reports/)
+  assert.equal(rejected.details.errors[0].file, 'state/feedback.json')
+  assert.equal(git(repoDir, 'rev-parse', 'HEAD'), headBefore, 'the refused push creates no commit')
+  assert.throws(() => git(repoDir, 'cat-file', '-e', 'main:.roadmap'), 'no partial .roadmap tree was committed')
+
+  // Pruning the oversized state makes the same board pushable and readable again.
+  const rows = await feedback.list(projectId)
+  for (const row of rows.slice(5)) await feedback.delete(projectId, row.id)
+  const pushed = await service.projectSyncPush(projectId)
+  assert.match(pushed.commit, /^[0-9a-f]{40}$/)
+  assert.equal((await service.projectSyncStatus(projectId)).status, 'synced')
+  const pulled = await service.projectSyncPull(projectId)
+  assert.equal(pulled.sync.status, 'synced')
 })

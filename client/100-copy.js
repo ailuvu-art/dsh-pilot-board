@@ -271,6 +271,7 @@
       'integrate.confirmMerge': 'Merge',
       'integrate.cancel': 'Cancel',
       'integrate.approveWithoutMerge': 'Approve without merging',
+      'integrate.syncedBranchHint': 'Branch recorded on another machine. Fetch it (`git fetch origin {branch} && git branch {branch} origin/{branch}`) and retry.',
       'integrate.merge': 'Merge',
       'integrate.mergeHint': 'This branch is not in {base} yet.',
       'integrate.started': 'Merging started; the card shows the progress.',
