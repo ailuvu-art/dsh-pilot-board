@@ -57,6 +57,14 @@ export function extendService(kernel, deps = {}) {
   const qaBlobs = deps.qaBlobs ?? null
   const gitOptions = { timeoutMs: kernel.config.gitTimeoutMs }
 
+  // Pull prunes rows the incoming bundle no longer has. A table without delete
+  // would leave stale rows behind and silently diverge, so refuse it at startup.
+  for (const [name, table] of [['feedbackTable', feedbackTable], ['qaReports', qaReports], ['qaEvidence', qaEvidence]]) {
+    if (table !== null && typeof table.delete !== 'function') {
+      throw new TypeError(`project-sync: ${name} must support delete() so Pull can prune stale rows`)
+    }
+  }
+
   function mainRootOf(record) {
     return git.mainWorktreeRoot(record.commonDir)
   }
@@ -130,7 +138,7 @@ export function extendService(kernel, deps = {}) {
       const existingById = new Map(existingFb.map(row => [row.id, row]))
       const incomingIds = new Set(parsed.feedbackRows.map(row => row.id))
       for (const old of existingFb) {
-        if (!incomingIds.has(old.id)) await feedbackTable.delete?.(projectId, old.id)
+        if (!incomingIds.has(old.id)) await feedbackTable.delete(projectId, old.id)
       }
       for (const row of parsed.feedbackRows) {
         const prev = existingById.get(row.id)
@@ -155,10 +163,8 @@ export function extendService(kernel, deps = {}) {
     const writtenEvidence = []
     if (qaEvidence) {
       const incomingEvIds = new Set(parsed.qaEvidence.map(row => row.id))
-      if (typeof qaEvidence.delete === 'function') {
-        for (const [key, row] of [...qaEvidence.entries()]) {
-          if (row?.projectId === projectId && !incomingEvIds.has(key)) await qaEvidence.delete(key)
-        }
+      for (const [key, row] of [...qaEvidence.entries()]) {
+        if (row?.projectId === projectId && !incomingEvIds.has(key)) await qaEvidence.delete(key)
       }
       for (const evRow of parsed.qaEvidence) {
         let toStore = evRow
@@ -178,10 +184,8 @@ export function extendService(kernel, deps = {}) {
 
     if (qaReports) {
       const incomingRepIds = new Set(parsed.qaReports.map(row => row.id))
-      if (typeof qaReports.delete === 'function') {
-        for (const [key, row] of [...qaReports.entries()]) {
-          if (row?.projectId === projectId && !incomingRepIds.has(key)) await qaReports.delete(key)
-        }
+      for (const [key, row] of [...qaReports.entries()]) {
+        if (row?.projectId === projectId && !incomingRepIds.has(key)) await qaReports.delete(key)
       }
       for (const repRow of parsed.qaReports) await qaReports.put(repRow.id, repRow)
     }
@@ -222,37 +226,44 @@ export function extendService(kernel, deps = {}) {
     return { nextRecord, localHash: postLocal.bundleHash }
   }
 
-  /** First-sight clone auto-hydration hook invoked inside `projectForCwd`'s write slot. */
-  async function hydrateFirstSight(initialRecord) {
-    try {
-      let gitState = await readGitBundleState(initialRecord)
-      if (gitState.files === null && gitState.baseCommit === null) {
-        const headBranch = await git.currentBranch(initialRecord.commonDir, gitOptions)
-        if (!headBranch.startsWith('HEAD@') && headBranch !== initialRecord.baseBranch) {
-          const headCommit = await git.baseHead(initialRecord.commonDir, headBranch, gitOptions)
-          if (headCommit !== null) {
-            const tree = await readBaseTree(initialRecord.commonDir, headBranch, '.roadmap', gitOptions)
-            if (tree && tree.files.has('manifest.json')) {
-              gitState = { baseCommit: headCommit, treeSha: tree.treeSha, files: tree.files, gitHash: bundleHashOf(tree.files) }
-            }
+  /** Probe `.roadmap/` on the base branch (falling back to the checked-out branch or worktree). */
+  async function probeGitBundleState(record) {
+    let gitState = await readGitBundleState(record)
+    if (gitState.files === null && gitState.baseCommit === null) {
+      const headBranch = await git.currentBranch(record.commonDir, gitOptions)
+      if (!headBranch.startsWith('HEAD@') && headBranch !== record.baseBranch) {
+        const headCommit = await git.baseHead(record.commonDir, headBranch, gitOptions)
+        if (headCommit !== null) {
+          const tree = await readBaseTree(record.commonDir, headBranch, '.roadmap', gitOptions)
+          if (tree && tree.files.has('manifest.json')) {
+            gitState = { baseCommit: headCommit, treeSha: tree.treeSha, files: tree.files, gitHash: bundleHashOf(tree.files) }
           }
         }
       }
-      if (gitState.files === null) return null
-      const parsed = parseBundle(gitState.files, { projectId: initialRecord.projectId, now: kernel.now() })
-      const { nextRecord } = await applyHydratedBundle(initialRecord.projectId, initialRecord, parsed, {
-        treeSha: gitState.treeSha,
-        baseCommit: gitState.baseCommit,
-        bumpConfig: false,
-      })
-      return nextRecord
+    }
+    return gitState
+  }
+
+  /** First-sight clone auto-hydration hook invoked inside `projectForCwd`'s write slot. */
+  async function hydrateFirstSight(initialRecord) {
+    let gitState
+    try {
+      gitState = await probeGitBundleState(initialRecord)
     } catch (error) {
-      // A malformed bundle is a real problem the user must see; anything else
-      // (no git binary, unreadable worktree) keeps first sight on its fallback.
+      // A malformed bundle is a real problem the user must see; an unreadable
+      // repository keeps first sight on its legacy/blank fallback.
       if (error?.code === 'bundle-invalid') throw error
       kernel.logger?.warn?.(`roadmap-board: first-sight .roadmap/ hydration skipped for ${initialRecord.projectId}: ${String(error?.message ?? error)}`)
       return null
     }
+    if (gitState.files === null) return null
+    const parsed = parseBundle(gitState.files, { projectId: initialRecord.projectId, now: kernel.now() })
+    const { nextRecord } = await applyHydratedBundle(initialRecord.projectId, initialRecord, parsed, {
+      treeSha: gitState.treeSha,
+      baseCommit: gitState.baseCommit,
+      bumpConfig: false,
+    })
+    return nextRecord
   }
 
   if (deps.projectSyncPorts && typeof deps.projectSyncPorts === 'object') {
@@ -304,6 +315,21 @@ export function extendService(kernel, deps = {}) {
           gitHash: gitState.gitHash,
           bundleSync: record.bundleSync ?? null,
         })
+        // A clone whose only local difference is foreign-session sanitization is
+        // already in sync; pushing would erase the owning machine's live claims.
+        if (status === 'synced' && localBundle.bundleHash !== gitState.gitHash &&
+            localBundle.bundleHash === record.bundleSync?.localBundleHash) {
+          const view = await kernel.refresh(projectId, { force: true })
+          return {
+            status: 'synced',
+            commit: null,
+            treeSha: record.bundleSync?.treeSha ?? null,
+            noop: true,
+            filesWritten: 0,
+            warnings: [],
+            view,
+          }
+        }
         if (!force && (status === 'diverged' || status === 'behind')) {
           throw fail('sync-diverged', `Cannot push while .roadmap/ sync status is "${status}"; pull first or pass force: true.`, { status })
         }
@@ -436,12 +462,11 @@ export function extendService(kernel, deps = {}) {
             path: record.roadmapPath,
           })
           nextDoc = { ...imported, projectId, version: (currentDoc?.version ?? 0) + 1, updatedAt: at }
-          await kernel.writeRoadmapDoc(projectId, nextDoc)
         } else if (nextDoc === null) {
           const blank = emptyRoadmapDoc({ projectId, title: record.repoName, now: at })
           nextDoc = { ...blank, projectId, version: 1, updatedAt: at }
-          await kernel.writeRoadmapDoc(projectId, nextDoc)
         }
+        const docChanged = nextDoc !== currentDoc
 
         const draftRecord = {
           ...record,
@@ -476,12 +501,17 @@ export function extendService(kernel, deps = {}) {
           removedLegacyMarkdown = removePaths.length > 0
         } else {
           await writeWorktreeTree(root, localBundle.files, '.roadmap')
-          if (removeLegacyMarkdown === true) {
-            const wtLegacy = await safeWorktreeFile(root, record.roadmapPath)
-            if (wtLegacy?.exists) {
-              await fs.unlink(wtLegacy.target).catch(() => {})
-              removedLegacyMarkdown = true
-            }
+        }
+
+        // Parity with Pull: the document and then the record are written only
+        // once the repository side is settled, so a base-busy/moved refusal
+        // leaves the project in its previous git mode and retryable.
+        if (docChanged) await kernel.writeRoadmapDoc(projectId, nextDoc)
+        if (commitToBase === false && removeLegacyMarkdown === true) {
+          const wtLegacy = await safeWorktreeFile(root, record.roadmapPath)
+          if (wtLegacy?.exists) {
+            await fs.unlink(wtLegacy.target).catch(() => {})
+            removedLegacyMarkdown = true
           }
         }
 

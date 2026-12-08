@@ -144,7 +144,6 @@ export function createPilotMerger({ service, config, git = gitModule, check, log
     }
     if (completed && typeof onMerged === 'function') {
       try {
-        service.setIntegrating(projectId, null)
         await onMerged(projectId, `${milestoneId} ${milestoneTitle}`)
       } catch (error) {
         warn(`pilot ${pilotId} post-merge auto-sync failed: ${messageOf(error)}`)

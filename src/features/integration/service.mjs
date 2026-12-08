@@ -116,7 +116,6 @@ export function createIntegrator({ service, config, git = gitModule, check = run
     const approved = await approveMerged(projectId, task, mode, { base, commit, notes })
     if (approved && typeof onMerged === 'function') {
       try {
-        service.setIntegrating(projectId, null)
         await onMerged(projectId, `${task.id} ${task.title}`)
       } catch (error) {
         logger?.warn?.(`roadmap-board: post-merge auto-sync failed for ${task.id}: ${String(error?.message ?? error)}`)

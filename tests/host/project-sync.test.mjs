@@ -16,6 +16,10 @@ import { test } from 'node:test'
 import { installHost, resolveConfig } from '../../index.mjs'
 import { BASE_PATH } from '../../src/api.mjs'
 import { pilotConfirmationToken } from '../../src/features/pilot/model.mjs'
+import { serializeBundle } from '../../src/core/roadmap-bundle.mjs'
+import * as gitModule from '../../src/core/git.mjs'
+import { feedbackTable, memoryBlobTable, memoryTable } from '../../src/core/store.mjs'
+import { createRoadmapService } from '../../src/service.mjs'
 
 /** Minimal 1x1 PNG for QA image evidence testing. */
 const PNG_1X1 = Buffer.from(
@@ -174,6 +178,79 @@ async function waitUntil(predicate, label, timeoutMs = 4000) {
     await new Promise(resolve => setTimeout(resolve, 15))
   }
   assert.fail(`Timed out waiting for ${label}`)
+}
+
+/** Minimal valid bundle document/record pair for direct-sync host tests. */
+const bundleDoc = (title = 'Hydrated Board') => ({
+  projectId: 'seed',
+  version: 1,
+  title,
+  preamble: 'Synced from `.roadmap/`.',
+  milestones: [{
+    id: 'M1',
+    title: 'Core',
+    description: '',
+    dropped: null,
+    tasks: [{ id: 'M1.1', title: 'One', description: '', doneWhen: 'Done', depends: [], feedbackId: null }],
+  }],
+  importedFrom: null,
+  updatedAt: 1,
+})
+const bundleRecord = (overrides = {}) => ({
+  projectId: 'seed',
+  commonDir: '/seed/.git',
+  repoName: 'seed',
+  baseBranch: 'main',
+  roadmapPath: 'ROADMAP.md',
+  verifyCommand: 'true',
+  pilotConfig: { superpowers: false, maxGoalRounds: 200 },
+  roadmapSource: 'db',
+  events: [],
+  updatedAt: 1,
+  ...overrides,
+})
+const FEEDBACK_ROW = {
+  id: 'fb-1', projectId: 'seed', milestoneId: 'M1', sourceTaskId: 'M1.1', text: 'Follow up',
+  category: 'addition', actor: 'board', createdAt: 2, version: 1, status: 'pending',
+  resolution: null, conversion: null, retiredTaskIds: [], sessions: [],
+}
+const REPORT_ID = '550e8400-e29b-41d4-a716-446655440000'
+const TEXT_EVIDENCE_ID = '660e8400-e29b-41d4-a716-446655440001'
+const QA_TEXT = 'PASS 12/12 checks'
+const qaFixture = () => ({
+  qaReports: [{
+    id: REPORT_ID, projectId: 'seed', taskId: 'M1.1', commit: 'a'.repeat(40), build: null, branch: null,
+    summary: 'All green', author: 'sess-qa', at: 3,
+    results: [{
+      criterion: 'Done', result: 'pass', note: null,
+      evidence: [{ id: TEXT_EVIDENCE_ID, title: 'log', kind: 'text', mediaType: 'text/plain; charset=utf-8', length: QA_TEXT.length }],
+    }],
+  }],
+  qaEvidence: [{
+    id: TEXT_EVIDENCE_ID, projectId: 'seed', taskId: 'M1.1', reportId: REPORT_ID, title: 'log',
+    kind: 'text', mediaType: 'text/plain; charset=utf-8', length: QA_TEXT.length, blob: `sha256-${'0'.repeat(64)}`, at: 3,
+  }],
+})
+
+async function bundleFiles({ doc = bundleDoc(), record = bundleRecord(), feedbackRows = [], qaReports = [], qaEvidence = [] } = {}) {
+  const { files } = await serializeBundle({
+    doc, record, feedbackRows, qaReports, qaEvidence,
+    getBlobContent: async () => QA_TEXT,
+  })
+  return files
+}
+
+async function writeBundleFiles(dir, files) {
+  for (const [relPath, contents] of files) {
+    const target = path.join(dir, '.roadmap', relPath)
+    await fs.mkdir(path.dirname(target), { recursive: true })
+    await fs.writeFile(target, contents, 'utf8')
+  }
+}
+
+async function commitBundle(dir, message = 'chore: add .roadmap bundle') {
+  git(dir, 'add', '.roadmap')
+  git(dir, 'commit', '-q', '-m', message)
 }
 
 test('Scenario 1: Machine A -> merge auto-sync -> push -> git clone -> Machine B auto-hydration & continuity', async (t) => {
@@ -391,6 +468,17 @@ test('Scenario 1: Machine A -> merge auto-sync -> push -> git clone -> Machine B
   const syncB0 = await machineB.request('GET', `/projects/${idB}/sync`)
   assert.equal(syncB0.status, 200)
   assert.equal(syncB0.json.status, 'synced')
+
+  // Pushing from a sanitized clone must be a no-op: it must not erase Machine A's live claim.
+  const headBBeforePush = git(machineBDir, 'rev-parse', 'HEAD')
+  const tasksBeforePush = git(machineBDir, 'show', 'main:.roadmap/state/tasks.json')
+  const sanitizedPush = await machineB.request('POST', `/projects/${idB}/sync/push`, {})
+  assert.equal(sanitizedPush.status, 200)
+  assert.equal(sanitizedPush.json.noop, true)
+  assert.equal(sanitizedPush.json.commit, null)
+  assert.equal(sanitizedPush.json.filesWritten, 0)
+  assert.equal(git(machineBDir, 'rev-parse', 'HEAD'), headBBeforePush)
+  assert.equal(git(machineBDir, 'show', 'main:.roadmap/state/tasks.json'), tasksBeforePush)
 
   // Milestone feedback item hydrated on Machine B
   const fbListB = await machineB.request('GET', `/projects/${idB}/milestones/M1/feedback`)
@@ -713,4 +801,118 @@ test('Scenario 5: first sight refuses a malformed .roadmap/ bundle instead of st
   await assert.rejects(machine.host.service.projectForCwd(repoDir), invalid)
   assert.deepEqual(machine.host.service.listProjects(), [])
   await assert.rejects(machine.host.service.projectForCwd(repoDir), invalid)
+})
+
+test('Scenario 6: a base-busy migrate leaves git mode and the previous document untouched, then retries', async (t) => {
+  const root = await makeTempRoot(t, 'rb-sync-e2e-6-')
+  const repoDir = await initEmptyGitRepo(path.join(root, 'busy-repo'))
+  await fs.writeFile(path.join(repoDir, 'ROADMAP.md'), '# Roadmap: Busy\n\n## M1: Core\n\n### M1.1: One\n- Done when: Done\n', 'utf8')
+  git(repoDir, 'add', 'ROADMAP.md')
+  git(repoDir, 'commit', '-q', '-m', 'docs: add roadmap')
+
+  const machine = await bootMachineHost(t)
+  const projectId = await machine.host.service.projectForCwd(repoDir)
+  assert.equal((await machine.request('GET', `/view?projectId=${projectId}`)).json.project.roadmapSource, 'git')
+
+  // A dirty tracked file makes commitTreeToBase refuse the migration commit.
+  await fs.writeFile(path.join(repoDir, 'README.md'), '# dirty\n', 'utf8')
+  const busy = await machine.request('POST', `/projects/${projectId}/sync/migrate`, {
+    commitToBase: true,
+    removeLegacyMarkdown: true,
+  })
+  assert.equal(busy.status, 409)
+  assert.equal(busy.json.code, 'base-busy')
+  assert.equal((await machine.request('GET', `/view?projectId=${projectId}`)).json.project.roadmapSource, 'git')
+  assert.equal(await machine.host.service.readRoadmapDoc(projectId), null)
+  assert.equal(fsSync.existsSync(path.join(repoDir, 'ROADMAP.md')), true)
+  assert.equal(fsSync.existsSync(path.join(repoDir, '.roadmap/manifest.json')), false)
+
+  git(repoDir, 'checkout', '--', 'README.md')
+  const retried = await machine.request('POST', `/projects/${projectId}/sync/migrate`, {
+    commitToBase: true,
+    removeLegacyMarkdown: true,
+  })
+  assert.equal(retried.status, 200)
+  assert.equal(retried.json.view.project.roadmapSource, 'db')
+  assert.equal(retried.json.view.milestones[0].tasks[0].title, 'One')
+})
+
+test('Scenario 7: a hydration write failure does not persist a blank record and retries on the next call', async (t) => {
+  const root = await makeTempRoot(t, 'rb-sync-e2e-7-')
+  const repoDir = await initEmptyGitRepo(path.join(root, 'retry-repo'))
+  await writeBundleFiles(repoDir, await bundleFiles({ feedbackRows: [FEEDBACK_ROW] }))
+  await commitBundle(repoDir)
+
+  const table = memoryTable()
+  const feedback = feedbackTable(memoryTable())
+  const put = feedback.put
+  let failWrites = true
+  feedback.put = async row => {
+    if (failWrites) {
+      failWrites = false
+      throw new Error('feedback storage offline')
+    }
+    return put(row)
+  }
+  const projectId = (await gitModule.resolveProject(repoDir, {})).projectId
+  const service = createRoadmapService({ table, feedbackTable: feedback, config: resolveConfig({}) })
+
+  await assert.rejects(service.projectForCwd(repoDir), /feedback storage offline/)
+  assert.equal(table.get(projectId), undefined)
+  // The roadmap document was already written when feedback failed; the missing
+  // record is what makes the interrupted hydration retryable.
+  assert.notEqual(await service.readRoadmapDoc(projectId), null)
+
+  assert.equal(await service.projectForCwd(repoDir), projectId)
+  assert.equal(table.get(projectId)?.roadmapSource, 'db')
+  assert.equal((await feedback.list(projectId)).length, 1)
+  assert.equal((await service.readView(projectId)).title, 'Hydrated Board')
+})
+
+test('Scenario 8: pull prunes feedback and QA rows that left the incoming bundle', async (t) => {
+  const root = await makeTempRoot(t, 'rb-sync-e2e-8-')
+  const repoDir = await initEmptyGitRepo(path.join(root, 'prune-repo'))
+  await writeBundleFiles(repoDir, await bundleFiles({
+    feedbackRows: [FEEDBACK_ROW],
+    ...qaFixture(),
+  }))
+  await commitBundle(repoDir)
+
+  const feedback = feedbackTable(memoryTable())
+  const qaReports = memoryTable()
+  const qaEvidence = memoryTable()
+  const service = createRoadmapService({
+    table: memoryTable(),
+    feedbackTable: feedback,
+    qaReports,
+    qaEvidence,
+    qaBlobs: memoryBlobTable(),
+    config: resolveConfig({}),
+  })
+  const projectId = await service.projectForCwd(repoDir)
+  assert.equal((await feedback.list(projectId)).length, 1)
+  assert.equal(qaReports.size, 1)
+  assert.equal(qaEvidence.size, 1)
+
+  await writeBundleFiles(repoDir, await bundleFiles({ feedbackRows: [], qaReports: [], qaEvidence: [] }))
+  git(repoDir, 'add', '-A')
+  git(repoDir, 'commit', '-q', '-m', 'chore: drop synced feedback and QA')
+  const pulled = await service.projectSyncPull(projectId)
+  assert.equal(pulled.sync.status, 'synced')
+  assert.deepEqual(await feedback.list(projectId), [])
+  assert.equal(qaReports.size, 0)
+  assert.equal(qaEvidence.size, 0)
+})
+
+test('Scenario 9: first sight hydrates .roadmap/ from the worktree on an unborn base branch', async (t) => {
+  const root = await makeTempRoot(t, 'rb-sync-e2e-9-')
+  const repoDir = await initEmptyGitRepo(path.join(root, 'unborn-repo'), { initialFile: null })
+  await writeBundleFiles(repoDir, await bundleFiles({ doc: bundleDoc('Unborn Board') }))
+
+  const service = createRoadmapService({ table: memoryTable(), config: resolveConfig({}) })
+  const projectId = await service.projectForCwd(repoDir)
+  const view = await service.readView(projectId)
+  assert.equal(view.project.roadmapSource, 'db')
+  assert.equal(view.title, 'Unborn Board')
+  assert.equal((await service.projectSyncStatus(projectId)).status, 'synced')
 })

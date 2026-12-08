@@ -11,14 +11,13 @@
  *   localHash: string,
  *   gitHash: string | null,
  *   bundleSync?: { bundleHash?: string | null, localBundleHash?: string | null } | null,
- *   lastSyncedHash?: string | null,
  * }} input
  * @returns {'uninitialized' | 'synced' | 'ahead' | 'behind' | 'diverged'}
  */
-export function classifySyncStatus({ localHash, gitHash, bundleSync = null, lastSyncedHash = null }) {
+export function classifySyncStatus({ localHash, gitHash, bundleSync = null }) {
   if (gitHash === null) return 'uninitialized'
   if (localHash === gitHash) return 'synced'
-  const syncedGitHash = bundleSync?.bundleHash ?? lastSyncedHash ?? null
+  const syncedGitHash = bundleSync?.bundleHash ?? null
   const syncedLocalHash = bundleSync?.localBundleHash ?? syncedGitHash
   if (syncedGitHash !== null && syncedGitHash === gitHash && localHash === syncedLocalHash) return 'synced'
   if (syncedGitHash !== null && syncedGitHash === gitHash && localHash !== syncedLocalHash) return 'ahead'
