@@ -632,14 +632,16 @@ test('KanbanBoard fires 0 HTTP requests across 3 consecutive SSE activity frames
       render()
     }
     await new Promise(resolve => setImmediate(resolve))
-    assert.deepEqual(calls, [], '0 HTTP requests across 3 SSE activity frames')
+    // `/sync` is the one read an activity-only frame may trigger (the toolbar badge);
+    // nothing task-scoped (QA reports, feedback) is re-fetched.
+    assert.deepEqual(calls.filter(([url]) => !url.endsWith('/sync')), [], '0 task-scoped HTTP requests across 3 SSE activity frames')
 
     // Opening a task drawer fetches task-scoped QA reports once, and further activity frames do not re-fetch.
     const tree = render()
     tree.find(node => node.props?.['data-kanban-task'] === 'M1.5').props.onClick()
     render()
     await new Promise(resolve => setImmediate(resolve))
-    assert.deepEqual(calls, [['/api/roadmap-board/projects/p1/qa-reports?taskId=M1.5', 'GET']])
+    assert.deepEqual(calls.filter(([url]) => !url.endsWith('/sync')), [['/api/roadmap-board/projects/p1/qa-reports?taskId=M1.5', 'GET']])
     calls.length = 0
 
     h.seedView(store, {
@@ -655,7 +657,7 @@ test('KanbanBoard fires 0 HTTP requests across 3 consecutive SSE activity frames
     })
     render()
     await new Promise(resolve => setImmediate(resolve))
-    assert.deepEqual(calls, [], '0 /qa-reports re-fetches when only activity changes on open task')
+    assert.deepEqual(calls.filter(([url]) => !url.endsWith('/sync')), [], '0 /qa-reports re-fetches when only activity changes on open task')
   } finally {
     for (const slot of slots) slot?.cleanup?.()
     h.clear()

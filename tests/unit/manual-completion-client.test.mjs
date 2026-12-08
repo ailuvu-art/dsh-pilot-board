@@ -19,7 +19,16 @@ function createElement(type, props, ...children) {
   return { type, props: { ...(props ?? {}), children: flat } }
 }
 const stubReact = { createElement, Fragment: Symbol('Fragment') }
-let currentHooks = null
+/** Hooks used when a test expands a component outside its own render; state is inert. */
+const IDLE_HOOKS = {
+  useState: value => [typeof value === 'function' ? value() : value, () => {}],
+  useRef: value => ({ current: value }),
+  useEffect: () => undefined,
+  useCallback: fn => fn,
+  useMemo: fn => fn(),
+  useLayoutEffect: () => undefined,
+}
+let currentHooks = IDLE_HOOKS
 for (const name of ['useState', 'useRef', 'useEffect', 'useCallback', 'useMemo', 'useLayoutEffect']) {
   stubReact[name] = (...args) => currentHooks[name](...args)
 }

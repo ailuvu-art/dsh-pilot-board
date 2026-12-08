@@ -234,6 +234,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-rs-milestone{border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);padding:8px}
 .rb-rs-tasks{margin-top:6px;padding-left:14px}
 .rb-rs-task{border-top:1px solid var(--dsw-alias-border-l2);padding-top:4px}
+.rb-kb-tool .rb-sync-dot{background:var(--dsw-alias-state-warn-primary)}
 .rb-kb-drawerbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .rb-kb-sidebar{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:clip}
 .rb-kb-compact{width:100%;height:auto;overflow:clip auto;overscroll-behavior-x:contain}

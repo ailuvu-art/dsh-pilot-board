@@ -107,6 +107,8 @@
         /** M13.2 blank-board onboarding: the blank rule, the hook, the card and the per-page claims. */
         onboarding: { blankBoard, useOnboarding, blankCard: BlankBoard, claimed: ONBOARDING_CLAIMED, key: ONBOARDING_KEY },
         roadmapStore: { roadmapEditRequest, roadmapConflictChanges, roadmapTarget, movedIds, parseDepends, panel: RoadmapStorePanel, form: RoadmapForm, tool: RoadmapStoreTool, path: roadmapStorePath },
+        /** 2026-12-08 `.roadmap/` sync: the status hook and the dialog card. */
+        projectSync: { use: useProjectSync, section: ProjectSyncSection, statusLabel: projectSyncStatusLabel, path: projectSyncPath },
         /** Toolbar Add (manual milestone/task creation) and Mark as done's action filter. */
         quickCreate: QuickCreate,
         roadmapCreateTools: RoadmapCreateTools,

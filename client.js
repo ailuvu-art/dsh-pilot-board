@@ -489,28 +489,7 @@ window.__ModuleLoader__.load({
       'roadmapStore.open': 'Roadmap source (Git)',
       'roadmapStore.openDb': 'Edit roadmap (database v{version})',
       'roadmapStore.close': 'Close the roadmap editor',
-      'roadmapStore.sourceTitle': 'Source',
-      'roadmapStore.source.git': 'Git · {branch}',
       'roadmapStore.source.db': 'Database · v{version}',
-      'roadmapStore.hint.git': 'The board reads {path} from {base}. Switch to the database to edit the roadmap here, with live updates for every open board.',
-      'roadmapStore.hint.db': 'The roadmap is stored in the database. Edits apply at once and every open board updates live.',
-      'roadmapStore.switchToDb': 'Switch to database (import ROADMAP.md)',
-      'roadmapStore.switchExisting': 'Switch to database (use stored v{version})',
-      'roadmapStore.hint.stored': 'A stored database roadmap (v{version}) exists from an earlier switch. Importing replaces it with ROADMAP.md; or switch to it as it is.',
-      'roadmapStore.switchToGit': 'Switch back to Git',
-      'roadmapStore.switchedDb': 'The roadmap now lives in the database.',
-      'roadmapStore.switchedGit': 'The board reads the roadmap from Git again.',
-      'roadmapStore.import': 'Import ROADMAP.md',
-      'roadmapStore.imported': 'ROADMAP.md was imported into the database roadmap.',
-      'roadmapStore.export': 'Copy Markdown',
-      'roadmapStore.exportFile': 'Write {path}',
-      'roadmapStore.copied': 'Markdown copied.',
-      'roadmapStore.written': 'Written to {path} (not committed).',
-      'roadmapStore.rollback.title': 'Switch back to Git?',
-      'roadmapStore.rollback.body': 'Git mode shows {base}:{path}. Database edits stay stored but are not shown until you export them.',
-      'roadmapStore.rollback.export': 'Export {path} to the working tree',
-      'roadmapStore.rollback.commit': 'Commit to {base}',
-      'roadmapStore.rollback.confirm': 'Switch to Git',
       'roadmapStore.editorTitle': 'Roadmap editor',
       'roadmapStore.empty': 'No milestones yet. Add one with New milestone.',
       'roadmapStore.meta.edit': 'Edit title',
@@ -608,6 +587,52 @@ window.__ModuleLoader__.load({
       'time.days': '{count}d ago',
       'time.date': '{date}',
       'timeline.empty': 'Nothing has happened yet.',
+      /* ── .roadmap/ project bundle sync (2026-12-08) ─────────────────────── */
+      'projectSync.title': '.roadmap/ sync',
+      'projectSync.toolbar': 'Project sync: {status}',
+      'projectSync.loading': 'Reading sync status…',
+      'projectSync.status.synced': 'Synced',
+      'projectSync.status.ahead': 'Ahead — changes not in git',
+      'projectSync.status.behind': 'Behind',
+      'projectSync.status.diverged': 'Diverged',
+      'projectSync.status.uninitialized': 'Not initialized',
+      'projectSync.status.unknown': 'Sync status unavailable',
+      'projectSync.hint.synced': 'The board and .roadmap/ on {base} are identical.',
+      'projectSync.hint.ahead': 'The board has changes that .roadmap/ on {base} does not have.',
+      'projectSync.hint.behind': '.roadmap/ on {base} has changes this board does not have.',
+      'projectSync.hint.diverged': 'The board and .roadmap/ changed separately. Choose which version to keep; the other is overwritten.',
+      'projectSync.hint.uninitialized': 'No .roadmap/ bundle on {base} yet. Sync to Project creates it.',
+      'projectSync.hint.unknown': 'The sync status could not be read; the board still works from its own copy.',
+      'projectSync.hint.git': 'This project still reads {path} from {base}. Migrate it to .roadmap/ to sync from here.',
+      'projectSync.lastSynced': 'Last synced {time}.',
+      'projectSync.sync': 'Sync to Project',
+      'projectSync.writeOnly': 'Write files only',
+      'projectSync.commitToBase': 'Commit to {base}',
+      'projectSync.commitHint': 'Off writes .roadmap/ into the working tree without committing.',
+      'projectSync.pull': 'Pull from Project',
+      'projectSync.pullConfirm': 'Pull .roadmap/ from {base}? Board changes that are not in Git are replaced.',
+      'projectSync.pullConfirmYes': 'Pull and replace the board',
+      'projectSync.resolveHint': 'Both sides changed since the last sync. Pick the version to keep.',
+      'projectSync.overwriteGit': 'Overwrite .roadmap/ from Board',
+      'projectSync.overwriteBoard': 'Overwrite Board from .roadmap/',
+      'projectSync.overwriteGitConfirm': 'Overwrite .roadmap/ on {base} with the board?',
+      'projectSync.overwriteBoardConfirm': 'Overwrite the board with .roadmap/ from {base}?',
+      'projectSync.confirm': 'Confirm overwrite',
+      'projectSync.cancel': 'Cancel',
+      'projectSync.pushed': 'Committed .roadmap/ to {base}.',
+      'projectSync.pushedCommit': 'Committed .roadmap/ to {base} as {commit}.',
+      'projectSync.pushedNoop': '.roadmap/ was already up to date.',
+      'projectSync.written': 'Wrote {count} files into .roadmap/.',
+      'projectSync.pulled': 'Loaded .roadmap/ from {base}.',
+      'projectSync.migrate': 'Migrate ROADMAP.md to .roadmap/',
+      'projectSync.migrateHint': 'Imports {path} once and switches the board to the database roadmap.',
+      'projectSync.removeLegacy': 'Delete legacy ROADMAP.md in the same commit',
+      'projectSync.migrated': 'Migrated to .roadmap/.',
+      'projectSync.migratedRemoved': 'Migrated to .roadmap/ and removed {path}.',
+      'error.sync-diverged': 'The board and .roadmap/ both changed since the last sync. Choose which version to keep.',
+      'error.bundle-invalid': 'The .roadmap/ bundle in the repository is invalid; fix it there and try again.',
+      'error.bundle-missing': 'No .roadmap/manifest.json was found on the base branch.',
+      'error.qa-evidence-not-synced': 'This QA evidence was not synced to this machine; open it where the report was filed.',
       /* ── milestone pilot (M14.5) ─────────────────────────────────────────── */
       'pilot.button': 'Pilot',
       'pilot.start': 'Start pilot…',
@@ -2285,6 +2310,7 @@ textarea.rb-input{min-height:54px;resize:vertical}
 .rb-rs-milestone{border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);padding:8px}
 .rb-rs-tasks{margin-top:6px;padding-left:14px}
 .rb-rs-task{border-top:1px solid var(--dsw-alias-border-l2);padding-top:4px}
+.rb-kb-tool .rb-sync-dot{background:var(--dsw-alias-state-warn-primary)}
 .rb-kb-drawerbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .rb-kb-sidebar{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:clip}
 .rb-kb-compact{width:100%;height:auto;overflow:clip auto;overscroll-behavior-x:contain}
@@ -7642,10 +7668,11 @@ ${DONE_GROUPS_CSS}
     }
 
     /**
-     * The roadmap panel: source badge and switch (with the rollback
-     * confirmation), import and export, and — in db mode — the editor.
+     * The roadmap panel: the `.roadmap/` sync card and — in db mode — the editor.
+     * File export and the source switch are gone: the bundle is the only
+     * repository format, and a legacy git project migrates instead.
      */
-    function RoadmapStorePanel({ store, projectId, view, t, initialForm = null }) {
+    function RoadmapStorePanel({ store, projectId, view, t, initialForm = null, syncState = null, syncError = null, reloadSync = () => {} }) {
       const project = view?.project ?? {}
       const db = project.roadmapSource === 'db'
       const [doc, setDoc] = useState(null)
@@ -7654,8 +7681,7 @@ ${DONE_GROUPS_CSS}
       const [notice, setNotice] = useState(null)
       const [form, setForm] = useState(null)
       const [armed, setArmed] = useState(null)
-      const [rollback, setRollback] = useState(null)
-      // In git mode `doc` is the stored (not shown) document, if any: the switch must say whether it imports or reuses it.
+      // In git mode `doc` is the stored (not shown) document, if any; migrate imports it.
       const version = doc?.version ?? (db ? project.roadmapVersion ?? 0 : 0)
       // Every published version (this tab's or another's, via SSE) re-reads the document.
       useEffect(() => {
@@ -7736,49 +7762,7 @@ ${DONE_GROUPS_CSS}
         ? h(RoadmapForm, { key: `form:${kind}`, form, busy, t, onChange: patch => setForm(f => ({ ...f, values: { ...f.values, ...patch } })), onSubmit: submitForm, onCancel: () => setForm(null) })
         : null
 
-      const copyMarkdown = () => run(async () => {
-        const answer = await request(roadmapStorePath(projectId, '/export'))
-        await globalThis.navigator?.clipboard?.writeText?.(String(answer?.markdown ?? ''))
-        setNotice(t('roadmapStore.copied'))
-      })
-      const writeFile = () => run(async () => {
-        const answer = await request(roadmapStorePath(projectId, '/export-file'), { method: 'POST', body: {} })
-        setNotice(t('roadmapStore.written', { path: String(answer?.path ?? project.roadmapPath ?? '') }))
-      })
-      const switchSource = body => run(() => mutate(store, projectId, roadmapStorePath(projectId, '/source'), { body: { ...body, baseConfigVersion: project.configVersion ?? 1 } }), () => {
-        setRollback(null)
-        setNotice(t(body.source === 'db' ? 'roadmapStore.switchedDb' : 'roadmapStore.switchedGit'))
-      })
-      const importFile = () => run(() => mutate(store, projectId, roadmapStorePath(projectId, '/import'), { body: { baseVersion: version, from: 'git' } }),
-        () => setNotice(t('roadmapStore.imported')))
-
-      const path = String(project.roadmapPath ?? 'ROADMAP.md')
-      const base = String(project.baseBranch ?? 'main')
-      const sourcePart = h('section', { className: 'rb-card rb-rs-source', 'aria-label': t('roadmapStore.sourceTitle') },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('strong', null, t('roadmapStore.sourceTitle')),
-          h('span', { className: 'rb-chip rb-mono', 'data-roadmap-source': db ? 'db' : 'git' },
-            db ? t('roadmapStore.source.db', { version }) : t('roadmapStore.source.git', { branch: base }))),
-        h('p', { className: 'rb-caption' }, db ? t('roadmapStore.hint.db') : t('roadmapStore.hint.git', { path, base })),
-        !db && version > 0 ? h('p', { className: 'rb-caption', 'data-roadmap-stored': String(version) }, t('roadmapStore.hint.stored', { version })) : null,
-        h('div', { className: 'rb-row rb-wrap' },
-          // An existing stored document is never silently reused: importing replaces it at its version, or the human picks it explicitly.
-          db ? null : rsButton('to-db', t('roadmapStore.switchToDb'), () => switchSource({ source: 'db', mode: 'import', ...(version > 0 ? { baseVersion: version } : {}) }), busy, { className: 'rb-btn rb-btn-primary' }),
-          db || version === 0 ? null : rsButton('to-db-existing', t('roadmapStore.switchExisting', { version }), () => switchSource({ source: 'db', mode: 'existing' }), busy),
-          db && rollback === null ? rsButton('to-git', t('roadmapStore.switchToGit'), () => setRollback({ exportToFile: true, commitToBase: false }), busy) : null,
-          db ? confirmable(armed, setArmed, 'import', t('roadmapStore.import'), importFile, busy, t) : null,
-          rsButton('copy', t('roadmapStore.export'), copyMarkdown, busy),
-          db ? rsButton('write', t('roadmapStore.exportFile', { path }), writeFile, busy) : null),
-        rollback === null ? null : h('div', { className: 'rb-card rb-rs-rollback', role: 'group', 'aria-label': t('roadmapStore.rollback.title') },
-          h('h5', { className: 'rb-section-title' }, t('roadmapStore.rollback.title')),
-          h('p', { className: 'rb-caption' }, t('roadmapStore.rollback.body', { base, path })),
-          h('label', { className: 'rb-row' }, h('input', { type: 'checkbox', checked: rollback.exportToFile || rollback.commitToBase, disabled: busy || rollback.commitToBase,
-            onChange: event => setRollback(r => ({ ...r, exportToFile: event.target.checked === true })) }), h('span', null, t('roadmapStore.rollback.export', { path }))),
-          h('label', { className: 'rb-row' }, h('input', { type: 'checkbox', checked: rollback.commitToBase, disabled: busy,
-            onChange: event => setRollback(r => ({ ...r, commitToBase: event.target.checked === true })) }), h('span', null, t('roadmapStore.rollback.commit', { base }))),
-          h('div', { className: 'rb-row' }, h('span', { className: 'rb-grow' }),
-            rsButton('cancel', t('roadmapStore.cancel'), () => setRollback(null), busy),
-            rsButton('confirm', t('roadmapStore.rollback.confirm'), () => switchSource({ source: 'git', exportToFile: rollback.exportToFile || rollback.commitToBase, commitToBase: rollback.commitToBase }), busy, { className: 'rb-btn rb-btn-primary' }))))
+      const syncPart = h(ProjectSyncSection, { store, projectId, view, syncState, syncError, reloadSync, t })
 
       const milestones = Array.isArray(doc?.milestones) ? doc.milestones : []
       const editor = !db ? null : h('section', { className: 'rb-rs-editor', 'aria-label': t('roadmapStore.editorTitle') },
@@ -7822,7 +7806,7 @@ ${DONE_GROUPS_CSS}
       return h('div', { className: 'rb-rs', 'data-roadmap-store': db ? 'db' : 'git' },
         h(ErrorLine, { error, t }),
         notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
-        sourcePart, editor)
+        syncPart, editor)
     }
 
     /**
@@ -7833,6 +7817,7 @@ ${DONE_GROUPS_CSS}
       const [openFor, setOpenFor] = useState(null)
       const [initialForm, setInitialForm] = useState(null)
       const buttonRef = useRef(null)
+      const sync = useProjectSync(projectId, view)
       const open = projectId !== null && openFor === projectId
       // Each new request (`{ nonce, form }`) opens the dialog on that form.
       useEffect(() => {
@@ -7845,8 +7830,10 @@ ${DONE_GROUPS_CSS}
       return [
         h('button', {
           key: 'rs-button', type: 'button', ref: buttonRef, className: `rb-btn rb-kb-tool${open ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null || view === null,
-          'aria-label': label, title: label, 'aria-haspopup': 'dialog', 'data-roadmap-store-open': '', onClick: () => { setInitialForm(null); setOpenFor(projectId) },
-        }, h(Glyph, { name: 'doc', size: 16 })),
+          'aria-label': label, title: `${label} · ${t('projectSync.toolbar', { status: projectSyncStatusLabel(sync.state?.status, t) })}`,
+          'aria-haspopup': 'dialog', 'data-roadmap-store-open': '', 'data-sync-status': sync.state?.status ?? 'unknown',
+          onClick: () => { setInitialForm(null); setOpenFor(projectId) },
+        }, h(Glyph, { name: 'doc', size: 16 }), h(ProjectSyncDot, { status: sync.state?.status })),
         !open ? null : h('dialog', {
           key: `rs:${projectId}`, ref: bind, className: 'rb-kb-agents-dialog rb-rs-dialog', 'aria-labelledby': 'rb-rs-title',
           onKeyDown: event => event.stopPropagation?.(),
@@ -7857,8 +7844,191 @@ ${DONE_GROUPS_CSS}
           h('span', { className: 'rb-grow' }),
           h('button', { type: 'button', className: 'rb-btn rb-btn-icon', 'aria-label': t('roadmapStore.close'), title: t('roadmapStore.close'), onClick: () => setOpenFor(null) },
             h(Glyph, { name: 'x', size: 14 }))),
-        h('div', { className: 'rb-kb-drawerbody' }, h(RoadmapStorePanel, { store, projectId, view, t, initialForm }))),
+        h('div', { className: 'rb-kb-drawerbody' }, h(RoadmapStorePanel, { store, projectId, view, t, initialForm, syncState: sync.state, syncError: sync.error, reloadSync: sync.reload }))),
       ]
+    }
+    /* ── .roadmap/ project sync: status, push, pull, migrate (2026-12-08) ──── */
+
+    const projectSyncPath = (projectId, rest = '') => `/projects/${encodeURIComponent(projectId)}/sync${rest}`
+    const PROJECT_SYNC_STATUSES = ['synced', 'ahead', 'behind', 'diverged', 'uninitialized']
+    /** Statuses that need the human's attention on the toolbar. */
+    const PROJECT_SYNC_ATTENTION = new Set(['ahead', 'behind', 'diverged'])
+    /** One GET /sync shared by the toolbar and the dialog, so opening it does not repeat the read. */
+    let syncInFlight = null
+    function fetchProjectSync(projectId, key) {
+      if (syncInFlight !== null && syncInFlight.key === key) return syncInFlight.promise
+      const promise = request(projectSyncPath(projectId)).finally(() => {
+        if (syncInFlight !== null && syncInFlight.key === key) syncInFlight = null
+      })
+      syncInFlight = { key, promise }
+      return promise
+    }
+
+    /**
+     * The project's live `.roadmap/` status. Re-read whenever the project or a
+     * field the Host updates on sync/roadmap writes changes — including the
+     * `bundleSyncedAt` of an SSE frame, so every open board converges.
+     */
+    function useProjectSync(projectId, view) {
+      const [state, setState] = useState(null)
+      const [error, setError] = useState(null)
+      const [loading, setLoading] = useState(false)
+      const ticket = useRef(0)
+      const updatedAt = view?.updatedAt ?? null
+      const roadmapVersion = view?.project?.roadmapVersion ?? null
+      const bundleSyncedAt = view?.project?.bundleSyncedAt ?? null
+      const load = useCallback(() => {
+        const mine = ++ticket.current
+        if (projectId === null || projectId === undefined || projectId === '') {
+          setState(null); setError(null); setLoading(false)
+          return Promise.resolve(null)
+        }
+        setLoading(true)
+        const key = `${projectId}|${updatedAt}|${roadmapVersion}|${bundleSyncedAt}`
+        return fetchProjectSync(projectId, key).then((answer) => {
+          if (ticket.current !== mine) return null
+          setState(answer); setError(null)
+          return answer
+        }, (failed) => {
+          if (ticket.current === mine) setError(failed)
+          return null
+        }).finally(() => {
+          if (ticket.current === mine) setLoading(false)
+        })
+      }, [projectId, updatedAt, roadmapVersion, bundleSyncedAt])
+      useEffect(() => { load() }, [load])
+      return { state, error, loading, reload: load }
+    }
+
+    /** "Ahead — changes not in git" and the other four, from the route's status. */
+    function projectSyncStatusLabel(status, t) {
+      return t(`projectSync.status.${status ?? 'unknown'}`)
+    }
+
+    /** The toolbar dot: only a state the human must resolve shows it. */
+    function ProjectSyncDot({ status }) {
+      return PROJECT_SYNC_ATTENTION.has(status)
+        ? h('span', { className: 'rb-dot rb-sync-dot', 'data-sync-attention': status, 'aria-hidden': 'true' })
+        : null
+    }
+
+    /**
+     * The sync card inside the roadmap dialog: the status badge, Sync to Project
+     * (commit or files only), Pull from Project, the diverged overwrite choice,
+     * and the one-way legacy `ROADMAP.md` migration. The old file export and
+     * source switch are gone: `.roadmap/` is the repository format.
+     */
+    function ProjectSyncSection({ store, projectId, view, syncState = null, syncError = null, reloadSync = () => {}, t }) {
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const [notice, setNotice] = useState(null)
+      const [commitToBase, setCommitToBase] = useState(true)
+      const [removeLegacy, setRemoveLegacy] = useState(true)
+      const [confirm, setConfirm] = useState(null)
+      const project = view?.project ?? {}
+      const base = String(project.baseBranch ?? 'main')
+      const path = String(project.roadmapPath ?? 'ROADMAP.md')
+      const legacy = project.roadmapSource !== 'db'
+      const status = PROJECT_SYNC_STATUSES.includes(syncState?.status) ? syncState.status : null
+      const known = status !== null
+      const hasLegacyFile = syncState?.hasLegacyMarkdown === true
+
+      const run = (call, done) => {
+        if (busy) return Promise.resolve(null)
+        setBusy(true); setError(null); setNotice(null)
+        return Promise.resolve().then(call).then((answer) => {
+          if (answer?.view !== undefined && answer.view !== null) applyView(store, answer.view, projectId)
+          else if (answer?.project !== undefined) applyView(store, answer, projectId)
+          setConfirm(null)
+          const text = done?.(answer)
+          if (typeof text === 'string' && text !== '') setNotice(text)
+          reloadSync?.()
+          return answer
+        }, (failed) => {
+          setError(failed)
+          return null
+        }).finally(() => setBusy(false))
+      }
+      const pushed = answer => (answer?.noop === true
+        ? t('projectSync.pushedNoop')
+        : typeof answer?.commit === 'string' && answer.commit !== ''
+          ? t('projectSync.pushedCommit', { base, commit: shortCommit(answer.commit) })
+          : t('projectSync.written', { count: Number(answer?.filesWritten ?? 0) }))
+      const push = (force, commit = commitToBase) => run(
+        () => request(projectSyncPath(projectId, '/push'), { method: 'POST', body: { commitToBase: commit, ...(force === true ? { force: true } : {}) } }),
+        pushed)
+      const pull = force => run(
+        () => request(projectSyncPath(projectId, '/pull'), { method: 'POST', body: { force: force === true } }),
+        () => t('projectSync.pulled', { base }))
+      const migrate = () => run(
+        () => request(projectSyncPath(projectId, '/migrate'), { method: 'POST', body: { commitToBase, removeLegacyMarkdown: removeLegacy } }),
+        answer => (answer?.removedLegacyMarkdown === true ? t('projectSync.migratedRemoved', { path }) : t('projectSync.migrated')))
+
+      const commitBox = h('label', { className: 'rb-row' },
+        h('input', {
+          type: 'checkbox', checked: commitToBase, disabled: busy, 'data-sync-commit': '',
+          onChange: event => setCommitToBase(event.target.checked === true),
+        }),
+        h('span', null, t('projectSync.commitToBase', { base })))
+      const syncBlock = h('div', { className: 'rb-rs-sync-actions' },
+        commitBox,
+        h('p', { className: 'rb-caption' }, t('projectSync.commitHint')),
+        h('div', { className: 'rb-row rb-wrap' },
+          rsButton('push', t('projectSync.sync'), () => push(false), busy, { className: 'rb-btn rb-btn-primary', 'data-sync-action': 'push' }),
+          rsButton('push-files', t('projectSync.writeOnly'), () => push(false, false), busy, { 'data-sync-action': 'push-files' })))
+      const pullBlock = h('div', { className: 'rb-row rb-wrap' },
+        rsButton('pull', t('projectSync.pull'), () => setConfirm({ kind: 'pull' }), busy, { className: 'rb-btn rb-btn-primary', 'data-sync-action': 'pull' }))
+      const divergedBlock = h('div', { className: 'rb-rs-diverged', 'data-sync-diverged': '' },
+        h('p', { className: 'rb-caption' }, t('projectSync.resolveHint')),
+        h('div', { className: 'rb-row rb-wrap' },
+          rsButton('overwrite-git', t('projectSync.overwriteGit'), () => setConfirm({ kind: 'push-force' }), busy, { 'data-sync-action': 'push-force' }),
+          rsButton('overwrite-board', t('projectSync.overwriteBoard'), () => setConfirm({ kind: 'pull-force' }), busy, { 'data-sync-action': 'pull-force' })))
+      const migrateBlock = h('div', { className: 'rb-rs-migrate', 'data-sync-migrate': '' },
+        h('p', { className: 'rb-caption' }, t('projectSync.migrateHint', { path, base })),
+        h('label', { className: 'rb-row' },
+          h('input', {
+            type: 'checkbox', checked: removeLegacy, disabled: busy, 'data-sync-remove-legacy': '',
+            onChange: event => setRemoveLegacy(event.target.checked === true),
+          }),
+          h('span', null, t('projectSync.removeLegacy'))),
+        h('div', { className: 'rb-row' },
+          rsButton('migrate', t('projectSync.migrate'), migrate, busy, { className: 'rb-btn rb-btn-primary', 'data-sync-action': 'migrate' })))
+      const confirmText = confirm === null
+        ? null
+        : t(confirm.kind === 'pull' ? 'projectSync.pullConfirm'
+          : confirm.kind === 'push-force' ? 'projectSync.overwriteGitConfirm' : 'projectSync.overwriteBoardConfirm', { base })
+      const confirmBlock = confirm === null ? null : h('div', { className: 'rb-card rb-rs-confirm', role: 'group', 'data-sync-confirm': confirm.kind },
+        h('p', { className: 'rb-caption' }, confirmText),
+        h('div', { className: 'rb-row' },
+          rsButton('cancel', t('projectSync.cancel'), () => setConfirm(null), busy, { 'data-sync-action': 'cancel' }),
+          rsButton('confirm', t(confirm.kind === 'pull' ? 'projectSync.pullConfirmYes' : 'projectSync.confirm'), () => {
+            if (confirm.kind === 'pull') pull(false)
+            else if (confirm.kind === 'push-force') push(true)
+            else pull(true)
+          }, busy, { className: 'rb-btn rb-btn-primary', 'data-sync-action': 'confirm' })))
+
+      const hintKey = legacy ? 'projectSync.hint.git' : `projectSync.hint.${status ?? 'unknown'}`
+      const synced = typeof syncState?.syncedAt === 'number' && syncState.syncedAt > 0
+        ? h('p', { className: 'rb-caption', 'data-sync-synced-at': String(syncState.syncedAt) }, t('projectSync.lastSynced', { time: relativeTime(syncState.syncedAt, Date.now(), t) }))
+        : null
+      const actions = legacy
+        ? (hasLegacyFile ? migrateBlock : null)
+        : !known ? null
+          : status === 'diverged' ? divergedBlock
+            : status === 'behind' ? pullBlock
+              : syncBlock
+
+      return h('section', { className: 'rb-card rb-rs-sync', 'data-project-sync': status ?? 'unknown', 'aria-label': t('projectSync.title') },
+        h('div', { className: 'rb-row rb-wrap' },
+          h('strong', { className: 'rb-grow' }, t('projectSync.title')),
+          h('span', { className: `rb-chip rb-sync-${status ?? 'unknown'}`, 'data-sync-status': status ?? 'unknown' }, projectSyncStatusLabel(status, t))),
+        h('p', { className: 'rb-caption' }, t(hintKey, { base, path })),
+        syncError !== null ? h(ErrorLine, { error: syncError, t }) : null,
+        !known && syncState === null && syncError === null ? h('p', { className: 'rb-caption' }, t('projectSync.loading')) : null,
+        synced,
+        h(ErrorLine, { error, t }),
+        notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
+        confirmBlock, actions)
     }
     /* ── blank-board onboarding (M13.2, docs/features/onboarding.md) ──────── */
 
@@ -8281,6 +8451,8 @@ ${DONE_GROUPS_CSS}
         /** M13.2 blank-board onboarding: the blank rule, the hook, the card and the per-page claims. */
         onboarding: { blankBoard, useOnboarding, blankCard: BlankBoard, claimed: ONBOARDING_CLAIMED, key: ONBOARDING_KEY },
         roadmapStore: { roadmapEditRequest, roadmapConflictChanges, roadmapTarget, movedIds, parseDepends, panel: RoadmapStorePanel, form: RoadmapForm, tool: RoadmapStoreTool, path: roadmapStorePath },
+        /** 2026-12-08 `.roadmap/` sync: the status hook and the dialog card. */
+        projectSync: { use: useProjectSync, section: ProjectSyncSection, statusLabel: projectSyncStatusLabel, path: projectSyncPath },
         /** Toolbar Add (manual milestone/task creation) and Mark as done's action filter. */
         quickCreate: QuickCreate,
         roadmapCreateTools: RoadmapCreateTools,

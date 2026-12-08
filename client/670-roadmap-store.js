@@ -128,10 +128,11 @@
     }
 
     /**
-     * The roadmap panel: source badge and switch (with the rollback
-     * confirmation), import and export, and — in db mode — the editor.
+     * The roadmap panel: the `.roadmap/` sync card and — in db mode — the editor.
+     * File export and the source switch are gone: the bundle is the only
+     * repository format, and a legacy git project migrates instead.
      */
-    function RoadmapStorePanel({ store, projectId, view, t, initialForm = null }) {
+    function RoadmapStorePanel({ store, projectId, view, t, initialForm = null, syncState = null, syncError = null, reloadSync = () => {} }) {
       const project = view?.project ?? {}
       const db = project.roadmapSource === 'db'
       const [doc, setDoc] = useState(null)
@@ -140,8 +141,7 @@
       const [notice, setNotice] = useState(null)
       const [form, setForm] = useState(null)
       const [armed, setArmed] = useState(null)
-      const [rollback, setRollback] = useState(null)
-      // In git mode `doc` is the stored (not shown) document, if any: the switch must say whether it imports or reuses it.
+      // In git mode `doc` is the stored (not shown) document, if any; migrate imports it.
       const version = doc?.version ?? (db ? project.roadmapVersion ?? 0 : 0)
       // Every published version (this tab's or another's, via SSE) re-reads the document.
       useEffect(() => {
@@ -222,49 +222,7 @@
         ? h(RoadmapForm, { key: `form:${kind}`, form, busy, t, onChange: patch => setForm(f => ({ ...f, values: { ...f.values, ...patch } })), onSubmit: submitForm, onCancel: () => setForm(null) })
         : null
 
-      const copyMarkdown = () => run(async () => {
-        const answer = await request(roadmapStorePath(projectId, '/export'))
-        await globalThis.navigator?.clipboard?.writeText?.(String(answer?.markdown ?? ''))
-        setNotice(t('roadmapStore.copied'))
-      })
-      const writeFile = () => run(async () => {
-        const answer = await request(roadmapStorePath(projectId, '/export-file'), { method: 'POST', body: {} })
-        setNotice(t('roadmapStore.written', { path: String(answer?.path ?? project.roadmapPath ?? '') }))
-      })
-      const switchSource = body => run(() => mutate(store, projectId, roadmapStorePath(projectId, '/source'), { body: { ...body, baseConfigVersion: project.configVersion ?? 1 } }), () => {
-        setRollback(null)
-        setNotice(t(body.source === 'db' ? 'roadmapStore.switchedDb' : 'roadmapStore.switchedGit'))
-      })
-      const importFile = () => run(() => mutate(store, projectId, roadmapStorePath(projectId, '/import'), { body: { baseVersion: version, from: 'git' } }),
-        () => setNotice(t('roadmapStore.imported')))
-
-      const path = String(project.roadmapPath ?? 'ROADMAP.md')
-      const base = String(project.baseBranch ?? 'main')
-      const sourcePart = h('section', { className: 'rb-card rb-rs-source', 'aria-label': t('roadmapStore.sourceTitle') },
-        h('div', { className: 'rb-row rb-wrap' },
-          h('strong', null, t('roadmapStore.sourceTitle')),
-          h('span', { className: 'rb-chip rb-mono', 'data-roadmap-source': db ? 'db' : 'git' },
-            db ? t('roadmapStore.source.db', { version }) : t('roadmapStore.source.git', { branch: base }))),
-        h('p', { className: 'rb-caption' }, db ? t('roadmapStore.hint.db') : t('roadmapStore.hint.git', { path, base })),
-        !db && version > 0 ? h('p', { className: 'rb-caption', 'data-roadmap-stored': String(version) }, t('roadmapStore.hint.stored', { version })) : null,
-        h('div', { className: 'rb-row rb-wrap' },
-          // An existing stored document is never silently reused: importing replaces it at its version, or the human picks it explicitly.
-          db ? null : rsButton('to-db', t('roadmapStore.switchToDb'), () => switchSource({ source: 'db', mode: 'import', ...(version > 0 ? { baseVersion: version } : {}) }), busy, { className: 'rb-btn rb-btn-primary' }),
-          db || version === 0 ? null : rsButton('to-db-existing', t('roadmapStore.switchExisting', { version }), () => switchSource({ source: 'db', mode: 'existing' }), busy),
-          db && rollback === null ? rsButton('to-git', t('roadmapStore.switchToGit'), () => setRollback({ exportToFile: true, commitToBase: false }), busy) : null,
-          db ? confirmable(armed, setArmed, 'import', t('roadmapStore.import'), importFile, busy, t) : null,
-          rsButton('copy', t('roadmapStore.export'), copyMarkdown, busy),
-          db ? rsButton('write', t('roadmapStore.exportFile', { path }), writeFile, busy) : null),
-        rollback === null ? null : h('div', { className: 'rb-card rb-rs-rollback', role: 'group', 'aria-label': t('roadmapStore.rollback.title') },
-          h('h5', { className: 'rb-section-title' }, t('roadmapStore.rollback.title')),
-          h('p', { className: 'rb-caption' }, t('roadmapStore.rollback.body', { base, path })),
-          h('label', { className: 'rb-row' }, h('input', { type: 'checkbox', checked: rollback.exportToFile || rollback.commitToBase, disabled: busy || rollback.commitToBase,
-            onChange: event => setRollback(r => ({ ...r, exportToFile: event.target.checked === true })) }), h('span', null, t('roadmapStore.rollback.export', { path }))),
-          h('label', { className: 'rb-row' }, h('input', { type: 'checkbox', checked: rollback.commitToBase, disabled: busy,
-            onChange: event => setRollback(r => ({ ...r, commitToBase: event.target.checked === true })) }), h('span', null, t('roadmapStore.rollback.commit', { base }))),
-          h('div', { className: 'rb-row' }, h('span', { className: 'rb-grow' }),
-            rsButton('cancel', t('roadmapStore.cancel'), () => setRollback(null), busy),
-            rsButton('confirm', t('roadmapStore.rollback.confirm'), () => switchSource({ source: 'git', exportToFile: rollback.exportToFile || rollback.commitToBase, commitToBase: rollback.commitToBase }), busy, { className: 'rb-btn rb-btn-primary' }))))
+      const syncPart = h(ProjectSyncSection, { store, projectId, view, syncState, syncError, reloadSync, t })
 
       const milestones = Array.isArray(doc?.milestones) ? doc.milestones : []
       const editor = !db ? null : h('section', { className: 'rb-rs-editor', 'aria-label': t('roadmapStore.editorTitle') },
@@ -308,7 +266,7 @@
       return h('div', { className: 'rb-rs', 'data-roadmap-store': db ? 'db' : 'git' },
         h(ErrorLine, { error, t }),
         notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
-        sourcePart, editor)
+        syncPart, editor)
     }
 
     /**
@@ -319,6 +277,7 @@
       const [openFor, setOpenFor] = useState(null)
       const [initialForm, setInitialForm] = useState(null)
       const buttonRef = useRef(null)
+      const sync = useProjectSync(projectId, view)
       const open = projectId !== null && openFor === projectId
       // Each new request (`{ nonce, form }`) opens the dialog on that form.
       useEffect(() => {
@@ -331,8 +290,10 @@
       return [
         h('button', {
           key: 'rs-button', type: 'button', ref: buttonRef, className: `rb-btn rb-kb-tool${open ? ' rb-kb-tool-active' : ''}`, disabled: projectId === null || view === null,
-          'aria-label': label, title: label, 'aria-haspopup': 'dialog', 'data-roadmap-store-open': '', onClick: () => { setInitialForm(null); setOpenFor(projectId) },
-        }, h(Glyph, { name: 'doc', size: 16 })),
+          'aria-label': label, title: `${label} · ${t('projectSync.toolbar', { status: projectSyncStatusLabel(sync.state?.status, t) })}`,
+          'aria-haspopup': 'dialog', 'data-roadmap-store-open': '', 'data-sync-status': sync.state?.status ?? 'unknown',
+          onClick: () => { setInitialForm(null); setOpenFor(projectId) },
+        }, h(Glyph, { name: 'doc', size: 16 }), h(ProjectSyncDot, { status: sync.state?.status })),
         !open ? null : h('dialog', {
           key: `rs:${projectId}`, ref: bind, className: 'rb-kb-agents-dialog rb-rs-dialog', 'aria-labelledby': 'rb-rs-title',
           onKeyDown: event => event.stopPropagation?.(),
@@ -343,6 +304,6 @@
           h('span', { className: 'rb-grow' }),
           h('button', { type: 'button', className: 'rb-btn rb-btn-icon', 'aria-label': t('roadmapStore.close'), title: t('roadmapStore.close'), onClick: () => setOpenFor(null) },
             h(Glyph, { name: 'x', size: 14 }))),
-        h('div', { className: 'rb-kb-drawerbody' }, h(RoadmapStorePanel, { store, projectId, view, t, initialForm }))),
+        h('div', { className: 'rb-kb-drawerbody' }, h(RoadmapStorePanel, { store, projectId, view, t, initialForm, syncState: sync.state, syncError: sync.error, reloadSync: sync.reload }))),
       ]
     }
