@@ -24,6 +24,9 @@ export const VIEW_VERSION = 1
 /** CONTRACTS: a task timeline is bounded to its last N events. */
 export const TIMELINE_LIMIT = 50
 
+/** Synthetic session prefix used when hydrating cross-machine task events. */
+export const SYNCED_SESSION_PREFIX = 'synced:'
+
 /**
  * States that hold an active claim (SPEC §5), the ledger's own notion (see
  * `activeClaimOf`): the task is not claimable by anybody, and its session may
@@ -93,7 +96,7 @@ export function integrationOf(state) {
 
 /** Default first: the active owner, then distinct owners by most recent claim. */
 export function chatLinksOf(state) {
-  const real = id => isPlainString(id) && !id.startsWith('synced:')
+  const real = id => isPlainString(id) && !id.startsWith(SYNCED_SESSION_PREFIX)
   const links = (state?.chatSessionIds ?? []).filter(real)
   const active = ACTIVE.has(state?.status) ? state?.claim?.sessionId : null
   return real(active) ? [active, ...links.filter(id => id !== active)] : links

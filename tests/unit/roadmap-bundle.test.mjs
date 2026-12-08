@@ -10,6 +10,7 @@ import {
   parseBundle,
   serializeBundle,
 } from '../../src/core/roadmap-bundle.mjs'
+import { SYNCED_SESSION_PREFIX as VIEW_SYNCED_SESSION_PREFIX } from '../../src/core/view.mjs'
 import { collectFeedback } from '../../src/core/feedback-text.mjs'
 import { fold } from '../../src/core/ledger.mjs'
 import { validateDoc } from '../../src/core/roadmap-doc.mjs'
@@ -49,6 +50,7 @@ test('validateDoc allows arbitrary Markdown headings and bullets when markdownCo
 test('canonicalJson sorts object keys deterministically with 2-space indent and trailing newline', () => {
   assert.equal(BUNDLE_SCHEMA_VERSION, 1)
   assert.equal(SYNCED_SESSION_PREFIX, 'synced:')
+  assert.equal(SYNCED_SESSION_PREFIX, VIEW_SYNCED_SESSION_PREFIX)
   const a = canonicalJson({ z: 1, a: { d: 'x', b: [2, 1] }, m: undefined })
   const b = canonicalJson({ a: { b: [2, 1], d: 'x' }, z: 1 })
   assert.equal(a, b)
@@ -103,7 +105,7 @@ test('serializeBundle and parseBundle round-trip structure, settings, tasks, fee
   }
   const feedbackRows = [{
     id: 'fb_1', projectId: 'proj_a', milestoneId: 'M1', sourceTaskId: 'M1.1', text: 'Follow up',
-    category: 'ux', actor: 'board', createdAt: 3500, version: 2, status: 'linked',
+    category: 'addition', actor: 'board', createdAt: 3500, version: 2, status: 'linked',
     resolution: { actor: 'board', at: 3600, targetTaskId: 'M1.3' }, conversion: null,
     retiredTaskIds: [], sessions: [{ sessionId: 'local-only', at: 3550 }],
   }]
@@ -190,6 +192,8 @@ test('mark-done, review, and done tasks re-serialize to an identical bundleHash 
       tasks: [
         { id: 'M1.1', title: 'Manual done', description: '', doneWhen: 'Done', depends: [], feedbackId: null },
         { id: 'M1.2', title: 'In review', description: '', doneWhen: 'Reviewed', depends: ['M1.1'], feedbackId: null },
+        { id: 'M1.3', title: 'Released todo with summary & integration', description: '', doneWhen: 'Clean', depends: [], feedbackId: null },
+        { id: 'M1.4', title: 'Review with older failed integration', description: '', doneWhen: 'Fixed', depends: [], feedbackId: null },
       ],
     }],
     importedFrom: null, updatedAt: 1000,
@@ -203,6 +207,16 @@ test('mark-done, review, and done tasks re-serialize to an identical bundleHash 
       { seq: 3, taskId: 'M1.2', kind: 'submit', actor: 'agent', sessionId: 's1', text: 'v1', at: 1300 },
       { seq: 4, taskId: 'M1.2', kind: 'feedback', actor: 'human', text: 'fix lint', at: 1400 },
       { seq: 5, taskId: 'M1.2', kind: 'submit', actor: 'agent', sessionId: 's1', text: 'v2', at: 1500 },
+      // Case A: status === 'todo' with lastSummary + integration + human release
+      { seq: 6, taskId: 'M1.3', kind: 'claim', actor: 'agent', sessionId: 's2', branch: 'task/m1-3', at: 1600 },
+      { seq: 7, taskId: 'M1.3', kind: 'submit', actor: 'agent', sessionId: 's2', text: 'Draft M1.3', at: 1650 },
+      { seq: 8, taskId: 'M1.3', kind: 'integrate', actor: 'human', outcome: 'conflict', text: 'Rebase conflict', at: 1700 },
+      { seq: 9, taskId: 'M1.3', kind: 'release', actor: 'human', at: 1750 },
+      // Case B: status === 'review' with integration.at < updatedAt and feedbackList.length === 0
+      { seq: 10, taskId: 'M1.4', kind: 'claim', actor: 'agent', sessionId: 's3', branch: 'task/m1-4', at: 1800 },
+      { seq: 11, taskId: 'M1.4', kind: 'submit', actor: 'agent', sessionId: 's3', text: 'Ready M1.4', at: 1850 },
+      { seq: 12, taskId: 'M1.4', kind: 'integrate', actor: 'human', outcome: 'check-failed', text: 'Tests failed', at: 1900 },
+      { seq: 13, taskId: 'M1.4', kind: 'note', actor: 'agent', sessionId: 's3', text: 'Investigating flake', at: 1950 },
     ],
   }
   const exported = await serializeBundle({ doc, record })
@@ -210,6 +224,13 @@ test('mark-done, review, and done tasks re-serialize to an identical bundleHash 
   const statesB = fold(hydrated.events)
   assert.equal(statesB.get('M1.1').status, 'done')
   assert.equal(statesB.get('M1.1').events[0].kind, 'mark-done')
+  assert.equal(statesB.get('M1.3').status, 'todo')
+  assert.equal(statesB.get('M1.3').claim, null)
+  assert.equal(statesB.get('M1.3').lastSummary, 'Draft M1.3')
+  assert.equal(statesB.get('M1.3').updatedAt, 1750)
+  assert.equal(statesB.get('M1.4').status, 'review')
+  assert.equal(statesB.get('M1.4').lastSummary, 'Ready M1.4')
+  assert.equal(statesB.get('M1.4').updatedAt, 1950)
   const reExported = await serializeBundle({
     doc: hydrated.doc,
     record: {
@@ -317,4 +338,37 @@ test('parseBundle rejects missing milestone files, orphan milestone files, dupli
     })],
   ])
   assert.throws(() => parseBundle(badState, { projectId: 'p1', now: 1 }), err => err.code === 'bundle-invalid' && err.status === 422)
+
+  // 6. Invalid feedback category (outside ['bug', 'addition', 'change'])
+  const badCategory = new Map([
+    ['manifest.json', canonicalJson(baseManifest)],
+    ['milestones/M1.json', canonicalJson(m1)],
+    ['state/feedback.json', canonicalJson({
+      schemaVersion: 1,
+      items: [{
+        id: 'fb_bad', milestoneId: 'M1', sourceTaskId: null, category: 'ux',
+        text: 'Not in domain enum', actor: 'board', createdAt: 10, version: 1,
+        status: 'pending', resolution: null, conversion: null, retiredTaskIds: [],
+      }],
+    })],
+  ])
+  assert.throws(() => parseBundle(badCategory, { projectId: 'p1', now: 1 }), err => err.code === 'bundle-invalid' && err.status === 422)
+
+  // 7. Uppercase / non-canonical UUID in QA reports
+  const badUuid = new Map([
+    ['manifest.json', canonicalJson(baseManifest)],
+    ['milestones/M1.json', canonicalJson(m1)],
+    ['state/qa-reports.json', canonicalJson({
+      schemaVersion: 1,
+      reports: [{
+        id: '550E8400-E29B-41D4-A716-446655440000', taskId: 'M1.1', commit: 'a'.repeat(40),
+        branch: null, build: null, summary: null, author: 'qa', at: 10,
+        results: [{
+          criterion: 'ok', result: 'pass', note: null,
+          evidence: [{ id: '660e8400-e29b-41d4-a716-446655440001', title: 'log', kind: 'text', mediaType: 'text/plain', length: 2, inlineText: 'ok' }],
+        }],
+      }],
+    })],
+  ])
+  assert.throws(() => parseBundle(badUuid, { projectId: 'p1', now: 1 }), err => err.code === 'bundle-invalid' && err.status === 422)
 })

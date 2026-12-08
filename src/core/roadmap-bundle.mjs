@@ -8,10 +8,10 @@ import { RoadmapError } from './errors.mjs'
 import { collectFeedback } from './feedback-text.mjs'
 import { INTEGRATION_OUTCOMES, STATES, fold } from './ledger.mjs'
 import { DOC_BYTES_MAX, TASK_ID_RE, normalizeDoc, validateDoc } from './roadmap-doc.mjs'
-import { integrationOf, targetOf } from './view.mjs'
+import { SYNCED_SESSION_PREFIX, integrationOf, targetOf } from './view.mjs'
 
+export { SYNCED_SESSION_PREFIX }
 export const BUNDLE_SCHEMA_VERSION = 1
-export const SYNCED_SESSION_PREFIX = 'synced:'
 export const INLINE_EVIDENCE_BYTES_MAX = 4096
 
 const MILESTONE_ID_RE = /^M[1-9]\d*$/
@@ -19,8 +19,9 @@ const MILESTONE_FILE_RE = /^milestones\/(M[1-9]\d*)\.json$/
 const TASK_NUM_RE = /^M([1-9]\d*)\.([1-9]\d*)$/
 const COMMIT_RE = /^[0-9a-f]{40,64}$/
 const BLOB_KEY_RE = /^sha256-([0-9a-f]{64})$/
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const FEEDBACK_STATUSES = new Set(['pending', 'linked', 'closed'])
+const UUID_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/
+const FEEDBACK_CATEGORIES = Object.freeze(new Set(['bug', 'addition', 'change']))
+const FEEDBACK_STATUSES = Object.freeze(new Set(['pending', 'linked', 'closed']))
 const QA_RESULTS = new Set(['pass', 'fail', 'not-checked'])
 const QA_KINDS = new Set(['text', 'image'])
 const KNOWN_ROOT_FILES = new Set(['manifest.json', 'state/tasks.json', 'state/feedback.json', 'state/qa-reports.json'])
@@ -236,13 +237,25 @@ export function synthesizeHydratedEvents(tasks) {
       }
     } else if (status === 'review') {
       push(claimEvent)
-      for (let i = 0; i < feedbackList.length; i += 1) {
+      for (const fb of feedbackList) {
         push({ taskId, kind: 'submit', actor: 'agent', sessionId, text: 'Revision', at: baseAt })
-        if (integrateEvent && integration.at < updatedAt && i === feedbackList.length - 1) push(integrateEvent)
-        push({ taskId, kind: 'feedback', actor: 'human', text: feedbackList[i], at: baseAt })
+        push({ taskId, kind: 'feedback', actor: 'human', text: fb, at: baseAt })
       }
-      push({ taskId, kind: 'submit', actor: 'agent', sessionId, text: nonEmpty(lastSummary) ? lastSummary : 'Submitted for review', at: updatedAt })
-      if (integrateEvent && !(integration.at < updatedAt && feedbackList.length > 0)) push(integrateEvent)
+      const submitAt = integrateEvent ? Math.min(updatedAt, integration.at) : updatedAt
+      push({ taskId, kind: 'submit', actor: 'agent', sessionId, text: nonEmpty(lastSummary) ? lastSummary : 'Submitted for review', at: submitAt })
+      if (integrateEvent) {
+        push(integrateEvent)
+        if (updatedAt > integration.at) push({ taskId, kind: 'note', actor: 'agent', sessionId, text: 'Synced review state', at: updatedAt })
+      }
+    } else if (status === 'todo' && (lastSummary !== null || integration !== null)) {
+      push(claimEvent)
+      for (const fb of feedbackList) {
+        push({ taskId, kind: 'submit', actor: 'agent', sessionId, text: 'Revision', at: baseAt })
+        push({ taskId, kind: 'feedback', actor: 'human', text: fb, at: baseAt })
+      }
+      push({ taskId, kind: 'submit', actor: 'agent', sessionId, text: nonEmpty(lastSummary) ? lastSummary : 'Submitted', at: baseAt })
+      if (integrateEvent) push(integrateEvent)
+      push({ taskId, kind: 'release', actor: 'human', at: Math.max(updatedAt, integration?.at ?? updatedAt) })
     } else {
       push(claimEvent)
       for (let i = 0; i < feedbackList.length; i += 1) {
@@ -321,7 +334,7 @@ function validateFeedbackFile(parsed, projectId, errors) {
     const retired = item.retiredTaskIds ?? []
     const ok = typeof item.milestoneId === 'string' && MILESTONE_ID_RE.test(item.milestoneId)
       && (item.sourceTaskId === null || (typeof item.sourceTaskId === 'string' && TASK_ID_RE.test(item.sourceTaskId)))
-      && (item.category === null || nonEmpty(item.category)) && nonEmpty(item.text) && nonEmpty(item.actor)
+      && (item.category === null || FEEDBACK_CATEGORIES.has(item.category)) && nonEmpty(item.text) && nonEmpty(item.actor)
       && Number.isInteger(item.createdAt) && Number.isInteger(item.version) && item.version >= 1
       && FEEDBACK_STATUSES.has(item.status) && resOk && convOk && Array.isArray(retired) && retired.every(x => typeof x === 'string')
     if (!ok) { errors.push({ file, field, message: `${field} (${item.id}) is malformed.` }); return }

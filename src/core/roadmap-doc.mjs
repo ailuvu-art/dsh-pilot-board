@@ -136,7 +136,7 @@ export function normalizeDoc(doc) {
 const fieldOf = (milestoneId, taskId, key) =>
   taskId ? `milestones.${milestoneId}.tasks.${taskId}.${key}` : `milestones.${milestoneId}.${key}`
 
-function checkTitle(errors, value, field, nullable = false, markdownCompat = true) {
+function checkTitle(errors, value, field, nullable = false, markdownCompat = false) {
   const bad = (message) => errors.push({ code: 'invalid-roadmap-edit', message, field })
   if (value === null && nullable) return
   if (typeof value !== 'string' || value.trim() === '') return bad(`${field} must be a non-empty string.`)
@@ -149,7 +149,7 @@ function checkTitle(errors, value, field, nullable = false, markdownCompat = tru
   if (forged) bad(`${field} must not be ${forged.reason}.`)
 }
 
-function checkText(errors, value, field, kind, markdownCompat = true) {
+function checkText(errors, value, field, kind, markdownCompat = false) {
   const bad = (message, line) => errors.push({ code: 'invalid-roadmap-edit', message, field, ...(line ? { line } : {}) })
   if (typeof value !== 'string') return bad(`${field} must be a string.`)
   if (value.length > DESCRIPTION_MAX) return bad(`${field} is longer than ${DESCRIPTION_MAX} characters.`)
@@ -159,7 +159,7 @@ function checkText(errors, value, field, kind, markdownCompat = true) {
   if (forged) bad(`${field} line ${forged.line} is ${forged.reason}, which the Markdown format would read as structure.`, forged.line)
 }
 
-function checkDoneWhen(errors, value, field, markdownCompat = true) {
+function checkDoneWhen(errors, value, field, markdownCompat = false) {
   const bad = (message) => errors.push({ code: 'invalid-roadmap-edit', message, field })
   if (value === null) return
   if (typeof value !== 'string' || value === '') return bad(`${field} must be a non-empty string or null.`)
@@ -229,7 +229,7 @@ function findCycles(byId) {
  * `taskStates` is accepted for signature parity; the delete guards live in the edit helpers.
  * @returns {{ errors: { code: string, message: string, field?: string, line?: number }[], warnings: string[] }}
  */
-export function validateDoc(doc, { taskStates = new Map(), markdownCompat = true } = {}) {
+export function validateDoc(doc, { taskStates = new Map(), markdownCompat = false } = {}) {
   void taskStates
   const errors = []
   const warnings = []

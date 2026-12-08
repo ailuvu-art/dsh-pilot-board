@@ -93,6 +93,7 @@ export function projectRecordSchema(z) {
     configVersion: z.number().int().positive().optional(),
     bundleSync: z.object({
       bundleHash: z.string(),
+      localBundleHash: z.string().optional(),
       treeSha: z.string().nullable(),
       baseCommit: z.string().nullable(),
       at: z.number().int(),
@@ -216,16 +217,15 @@ export function roadmapArchiveDomainSpec() {
  * the adapter's encoding of `[projectId, id]` (see `feedbackKey`). Kept apart
  * from the task ledger and opened lazily on the first feedback request.
  */
-export function roadmapFeedbackDomainSpec() {
-  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
-  const z = zodModule()
+/** One milestone feedback record (M6.1/M6.2/M6.4). @param {any} z */
+export function feedbackRecordSchema(z) {
   const resolution = z.object({
     actor: z.string(),
     at: z.number().int(),
     targetTaskId: z.string().optional(),
     reason: z.string().optional(),
   })
-  const feedbackRecord = z.object({
+  return z.object({
     id: z.string(),
     projectId: z.string(),
     milestoneId: z.string(),
@@ -252,11 +252,21 @@ export function roadmapFeedbackDomainSpec() {
     // M6.4: agent sessions opened from this item, oldest first. Optional for older records.
     sessions: z.array(z.object({ sessionId: z.string(), at: z.number().int() })).optional(),
   })
+}
+
+/**
+ * The feedback domain (M6.1): one record per milestone feedback item, keyed by
+ * the adapter's encoding of `[projectId, id]` (see `feedbackKey`). Kept apart
+ * from the task ledger and opened lazily on the first feedback request.
+ */
+export function roadmapFeedbackDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  const z = zodModule()
   return storageDomain.defineDomain({
     name: FEEDBACK_DOMAIN_SPEC.name,
     version: FEEDBACK_DOMAIN_SPEC.version,
     layout: 'per-record',
-    tables: { feedback: storageDomain.domainTable(feedbackRecord) },
+    tables: { feedback: storageDomain.domainTable(feedbackRecordSchema(z)) },
   })
 }
 
