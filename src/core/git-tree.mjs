@@ -14,11 +14,13 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { atomicWriteFile } from './atomic-write.mjs'
-import { fail } from './errors.mjs'
+import { RoadmapError, fail } from './errors.mjs'
 import { baseHead, branchHead, checkoutMatches, resolveProject, worktreeStatus } from './git.mjs'
 
 /** Same values as git.mjs & git-commit.mjs: ASCII errors, no optional locks, never prompt. */
 const GIT_ENV = Object.freeze({ GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' })
+const EXPECTED_EXIT_CODES = new Set([1, 128])
+const DEFAULT_READ_TIMEOUT_MS = 5000
 
 const REL_SEGMENT_RE = /^[A-Za-z0-9_.-]+$/
 const REL_PATH_RE = /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*$/
@@ -45,6 +47,38 @@ async function run(cwd, args, opts) {
   return { ok: res.ok, stdout: res.stdout.trim(), stderr: res.stderr.trim() }
 }
 
+/**
+ * Strict git runner for read operations (`readBaseTree`): matches `src/core/git.mjs`
+ * by throwing on timeouts, signals, spawn errors, maxBuffer overflows, or unexpected exit codes.
+ * @returns {Promise<{ ok: boolean, stdout: string, stderr: string }>}
+ */
+function gitReadRaw(cwd, args, { timeoutMs = DEFAULT_READ_TIMEOUT_MS, env, gitArgs, maxBuffer = 16 * 1024 * 1024 } = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'git',
+      [...(gitArgs ?? []), ...args],
+      { cwd, timeout: timeoutMs, env: { ...process.env, ...GIT_ENV, ...env }, maxBuffer, windowsHide: true },
+      (error, stdout, stderr) => {
+        if (error === null) {
+          resolve({ ok: true, stdout: String(stdout), stderr: String(stderr) })
+          return
+        }
+        if (error.killed === true || error.signal != null || error.code === 'ETIMEDOUT') {
+          reject(new Error(`dsh-pilot-board: git ${args[0]} timed out after ${timeoutMs}ms`))
+          return
+        }
+        if (typeof error.code === 'number' && EXPECTED_EXIT_CODES.has(error.code)) {
+          resolve({ ok: false, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') })
+          return
+        }
+        reject(new Error(`dsh-pilot-board: git ${args[0]} failed: ${error.message ?? String(error)}`))
+      },
+    )
+  })
+}
+
+const firstLine = text => String(text ?? '').split('\n')[0]?.trim() ?? ''
+
 function assertAbsoluteDir(value, name) {
   if (typeof value !== 'string' || value === '' || !path.isAbsolute(value) || value.startsWith('-')) {
     throw new TypeError(`dsh-pilot-board: ${name} must be a non-empty absolute directory path`)
@@ -59,6 +93,26 @@ function assertSafeRelPath(value, label = 'relative path') {
     if (seg === '.' || seg === '..' || !REL_SEGMENT_RE.test(seg)) {
       throw new TypeError(`dsh-pilot-board: invalid ${label}: ${JSON.stringify(value)}`)
     }
+  }
+  return value
+}
+
+/** Safe repo-relative path validation matching `assertRoadmapPath` in `src/core/git.mjs`. */
+function assertRepoRelPath(value, label = 'path') {
+  if (typeof value !== 'string' || value === '') {
+    throw new TypeError(`dsh-pilot-board: ${label} must be a non-empty string`)
+  }
+  if (value.startsWith('-') || value.startsWith('/') || value.includes('\\') || value.includes('\0') || value.includes('\r') || value.includes('\n')) {
+    throw new TypeError(`dsh-pilot-board: invalid ${label}: ${JSON.stringify(value)}`)
+  }
+  for (const seg of value.split('/')) {
+    if (seg === '' || seg === '.' || seg === '..') {
+      throw new TypeError(`dsh-pilot-board: ${label} must stay inside the repository: ${JSON.stringify(value)}`)
+    }
+  }
+  const normalized = path.posix.normalize(value)
+  if (path.posix.isAbsolute(normalized) || normalized === '..' || normalized.startsWith('../')) {
+    throw new TypeError(`dsh-pilot-board: ${label} must stay inside the repository: ${JSON.stringify(value)}`)
   }
   return value
 }
@@ -117,14 +171,16 @@ export async function readBaseTree(commonDirOrCwd, baseBranch, prefix = '.roadma
   const commit = await baseHead(commonDirOrCwd, baseBranch, opts)
   if (commit === null) return null
 
-  const subTree = await run(commonDirOrCwd, ['cat-file', '-t', `${commit}:${prefix}`], opts)
-  if (!subTree.ok || subTree.stdout !== 'tree') return null
-  const subSha = await run(commonDirOrCwd, ['rev-parse', '--verify', '--quiet', `${commit}:${prefix}`], opts)
-  if (!subSha.ok || !/^[0-9a-f]{40,64}$/.test(subSha.stdout)) return null
-  const treeSha = subSha.stdout
+  // Trailing slash forces Git to resolve `<prefix>` strictly as a tree object in one call
+  // (rejecting missing paths, blobs, and symlink blobs with exit code 1/128 -> null).
+  const subSha = await gitReadRaw(commonDirOrCwd, ['rev-parse', '--verify', '--quiet', `${commit}:${prefix}/`], opts)
+  const treeSha = subSha.stdout.trim()
+  if (!subSha.ok || !/^[0-9a-f]{40,64}$/.test(treeSha)) return null
 
-  const listed = await runRaw(commonDirOrCwd, ['ls-tree', '-r', '-z', treeSha], opts)
-  if (!listed.ok) return null
+  const listed = await gitReadRaw(commonDirOrCwd, ['ls-tree', '-r', '-z', treeSha], opts)
+  if (!listed.ok) {
+    throw new Error(`dsh-pilot-board: git ls-tree failed for ${treeSha}: ${firstLine(listed.stderr) || 'unexpected exit'}`)
+  }
 
   const files = new Map()
   for (const record of listed.stdout.split('\0')) {
@@ -133,12 +189,17 @@ export async function readBaseTree(commonDirOrCwd, baseBranch, prefix = '.roadma
     if (tabIdx < 0) continue
     const header = record.slice(0, tabIdx).trim().split(/\s+/)
     const relPath = record.slice(tabIdx + 1)
+    const mode = header[0]
     const type = header[1]
     const blobSha = header[2]
+    if (mode === '120000') {
+      throw new RoadmapError('bundle-invalid', `Invalid .roadmap/ bundle: ${relPath} is a committed symbolic link.`, 422)
+    }
     if (type !== 'blob' || !blobSha) continue
-    assertSafeRelPath(relPath, 'git tree entry')
-    const blob = await runRaw(commonDirOrCwd, ['cat-file', 'blob', blobSha], opts)
-    if (!blob.ok) return null
+    const blob = await gitReadRaw(commonDirOrCwd, ['cat-file', 'blob', blobSha], opts)
+    if (!blob.ok) {
+      throw new Error(`dsh-pilot-board: git cat-file blob failed for ${blobSha} (${relPath}): ${firstLine(blob.stderr) || 'unexpected exit'}`)
+    }
     files.set(relPath, blob.stdout)
   }
 
@@ -185,7 +246,6 @@ async function collectSubtreeFiles(baseDir, currentRel = '') {
       found.push(...sub.files)
       dirs.push(...sub.dirs, rel)
     } else if (info.isFile()) {
-      assertSafeRelPath(rel, 'worktree file path')
       found.push(rel)
     }
   }
@@ -302,13 +362,13 @@ export async function commitTreeToBase(
     throw new TypeError(`dsh-pilot-board: expected must be a full commit sha or null: ${JSON.stringify(expected)}`)
   }
   const entries = normalizeFilesEntries(files)
-  const cleanRemovals = removePaths.map(p => assertSafeRelPath(p, 'removePath'))
+  const cleanRemovals = removePaths.map(p => assertRepoRelPath(p, 'removePath'))
 
+  const tip = await branchHead(root, baseBranch, opts)
   const status = await worktreeStatus(root, opts)
   const busy = busyReason(status, baseBranch)
   if (busy !== null) return refusal('busy', busy)
 
-  const tip = await branchHead(root, baseBranch, opts)
   if (tip !== expected) {
     return refusal('moved', `${baseBranch} moved from ${expected === null ? 'unborn' : expected.slice(0, 7)} to ${tip === null ? 'unborn' : tip.slice(0, 7)}`)
   }

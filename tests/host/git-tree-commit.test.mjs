@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { RoadmapError } from '../../src/core/errors.mjs'
 import { baseHead, resolveProject } from '../../src/core/git.mjs'
 import { commitTreeToBase, readBaseTree, readWorktreeTree, writeWorktreeTree } from '../../src/core/git-tree.mjs'
 
@@ -373,4 +374,154 @@ test('a git that exits early without reading stdin during commitTreeToBase retur
   })
   assert.deepEqual([res.ok, res.code], [false, 'busy'])
   assert.equal(await baseHead(root, 'main'), head0)
+})
+
+test('readBaseTree throws on unexpected git errors, timeouts, and committed symlinks instead of returning null', async (t) => {
+  const root = makeRepo(t)
+  const project = await resolveProject(root)
+  const head0 = await baseHead(root, 'main')
+
+  const seeded = await commitTreeToBase(root, {
+    commonDir: project.commonDir,
+    baseBranch: 'main',
+    files: new Map([['manifest.json', '{"ok":true}\n']]),
+    expected: head0,
+    message: 'chore(roadmap): seed',
+  })
+  assert.equal(seeded.ok, true)
+
+  // 1. Timeout via blocking FIFO in include.path -> must reject, not return null
+  const fifoDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rb-git-tree-fifo-')))
+  t.after(() => fs.rmSync(fifoDir, { recursive: true, force: true }))
+  const fifo = path.join(fifoDir, 'slow.fifo')
+  let hasFifo = true
+  try {
+    execFileSync('mkfifo', [fifo])
+  } catch {
+    hasFifo = false
+  }
+  if (hasFifo) {
+    await assert.rejects(
+      () => readBaseTree(project.commonDir, 'main', '.roadmap', { timeoutMs: 300, gitArgs: ['-c', `include.path=${fifo}`] }),
+      /timed out/i,
+    )
+  }
+
+  // 2. Unexpected failure in ls-tree / cat-file after subtree resolves -> must reject, not return null
+  const realGit = execFileSync('sh', ['-c', 'command -v git']).toString().trim()
+  const bin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rb-git-tree-fail-')))
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(bin, 'git'), [
+    '#!/bin/sh',
+    'if [ "$1" = "ls-tree" ]; then echo "corrupt tree" >&2; exit 128; fi',
+    `exec '${realGit}' "$@"`,
+  ].join('\n'), { mode: 0o755 })
+
+  const savedPath = process.env.PATH
+  process.env.PATH = `${bin}${path.delimiter}${savedPath}`
+  try {
+    await assert.rejects(
+      () => readBaseTree(project.commonDir, 'main'),
+      /ls-tree failed/i,
+    )
+  } finally {
+    process.env.PATH = savedPath
+  }
+
+  // 2b. Timeout in readBaseTree's own rev-parse/ls-tree call (after baseHead succeeds) -> must reject, not return null
+  const binSlowSub = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rb-git-tree-slowsub-')))
+  t.after(() => fs.rmSync(binSlowSub, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(binSlowSub, 'git'), [
+    '#!/bin/sh',
+    'if [ "$1" = "ls-tree" ]; then sleep 2; fi',
+    `exec '${realGit}' "$@"`,
+  ].join('\n'), { mode: 0o755 })
+  process.env.PATH = `${binSlowSub}${path.delimiter}${savedPath}`
+  try {
+    await assert.rejects(
+      () => readBaseTree(project.commonDir, 'main', '.roadmap', { timeoutMs: 250 }),
+      /timed out/i,
+    )
+  } finally {
+    process.env.PATH = savedPath
+  }
+
+  // 3. Committed symlink inside .roadmap/ (mode 120000) -> rejects with 422 bundle-invalid
+  fs.symlinkSync('../README.md', path.join(root, '.roadmap/evil-link'))
+  execFileSync('git', ['add', '.roadmap/evil-link'], { cwd: root })
+  execFileSync('git', ['commit', '-qm', 'add committed symlink'], { cwd: root })
+  await assert.rejects(
+    () => readBaseTree(project.commonDir, 'main'),
+    (err) => err instanceof RoadmapError && err.code === 'bundle-invalid' && err.status === 422,
+  )
+})
+
+test('writeWorktreeTree prunes stray backup filenames (~ / spaces), removePaths handles spaced legacy paths, and invalid baseBranch throws TypeError upfront', async (t) => {
+  const root = makeRepo(t)
+  const project = await resolveProject(root)
+
+  // (a) Stray editor backup / spaced filenames inside .roadmap/ do not crash writeWorktreeTree or readWorktreeTree
+  fs.mkdirSync(path.join(root, '.roadmap/milestones'), { recursive: true })
+  fs.writeFileSync(path.join(root, '.roadmap/manifest.json'), '{"ok":true}\n')
+  fs.writeFileSync(path.join(root, '.roadmap/manifest.json~'), '{"backup":true}\n')
+  fs.writeFileSync(path.join(root, '.roadmap/notes (1).txt'), 'scratch\n')
+
+  const rawDisk = await readWorktreeTree(root)
+  assert.equal(rawDisk.has('manifest.json~'), true)
+  assert.equal(rawDisk.has('notes (1).txt'), true)
+
+  await writeWorktreeTree(root, new Map([['manifest.json', '{"clean":true}\n']]))
+  assert.equal(fs.existsSync(path.join(root, '.roadmap/manifest.json~')), false)
+  assert.equal(fs.existsSync(path.join(root, '.roadmap/notes (1).txt')), false)
+  const cleanedDisk = await readWorktreeTree(root)
+  assert.deepEqual([...cleanedDisk.keys()], ['manifest.json'])
+
+  // Clear working tree .roadmap before testing commitTreeToBase
+  fs.rmSync(path.join(root, '.roadmap'), { recursive: true, force: true })
+
+  // (b) commitTreeToBase removes legacy roadmapPath with spaces (e.g. docs/My Roadmap.md)
+  fs.mkdirSync(path.join(root, 'docs'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'docs/My Roadmap.md'), '# Legacy Spaced Roadmap\n')
+  execFileSync('git', ['add', 'docs/My Roadmap.md'], { cwd: root })
+  execFileSync('git', ['commit', '-qm', 'add spaced roadmap'], { cwd: root })
+  const headSpaced = await baseHead(root, 'main')
+
+  const res = await commitTreeToBase(root, {
+    commonDir: project.commonDir,
+    baseBranch: 'main',
+    files: new Map([['manifest.json', '{"migrated":true}\n']]),
+    removePaths: ['docs/My Roadmap.md'],
+    expected: headSpaced,
+    message: 'chore(roadmap): migrate spaced legacy path',
+  })
+  assert.equal(res.ok, true)
+  assert.equal(fs.existsSync(path.join(root, 'docs/My Roadmap.md')), false)
+
+  // Also ensure dangerous removePaths are still rejected with TypeError
+  for (const badRemove of ['', '../outside.md', 'docs/../escape.md', '/abs.md', '-flag.md', 'docs\\win.md']) {
+    await assert.rejects(
+      () => commitTreeToBase(root, {
+        commonDir: project.commonDir,
+        baseBranch: 'main',
+        files: new Map([['manifest.json', '{}\n']]),
+        removePaths: [badRemove],
+        expected: res.commit,
+        message: 'bad removePath',
+      }),
+      TypeError,
+    )
+  }
+
+  // (c) Invalid baseBranch throws TypeError upfront even if working tree is dirty or missing
+  fs.writeFileSync(path.join(root, 'README.md'), 'dirty\n')
+  await assert.rejects(
+    () => commitTreeToBase(root, {
+      commonDir: project.commonDir,
+      baseBranch: 'HEAD',
+      files: new Map([['manifest.json', '{}\n']]),
+      expected: res.commit,
+      message: 'invalid branch',
+    }),
+    TypeError,
+  )
 })
