@@ -103,6 +103,7 @@
           setFailureStatus(null)
           const text = done?.(answer)
           if (typeof text === 'string' && text !== '') setNotice(text)
+          else if (Array.isArray(text) && text.length > 0) setNotice(text)
           reloadSync?.()
           return answer
         }, (failed) => {
@@ -117,11 +118,19 @@
           return null
         }).finally(() => setBusy(false))
       }
-      const pushed = answer => (answer?.noop === true
+      const warningNotices = answer => (Array.isArray(answer?.warnings) ? answer.warnings : [])
+        .filter(warning => typeof warning === 'string' && warning !== '')
+        .map(warning => t('projectSync.pushWarning', { warning }))
+      const pushed = (answer) => {
+        const summary = answer?.noop === true
         ? t('projectSync.pushedNoop')
         : typeof answer?.commit === 'string' && answer.commit !== ''
           ? t('projectSync.pushedCommit', { base, commit: shortCommit(answer.commit) })
-          : t('projectSync.written', { count: Number(answer?.filesWritten ?? 0) }))
+          : t('projectSync.written', { count: Number(answer?.filesWritten ?? 0) })
+        // A commit that could not fast-forward the checkout is not a clean commit.
+        const warnings = warningNotices(answer)
+        return warnings.length === 0 ? summary : [summary, ...warnings]
+      }
       const push = (force, commit = commitToBase) => run(
         () => request(projectSyncPath(projectId, '/push'), { method: 'POST', body: { commitToBase: commit, ...(force === true ? { force: true } : {}) } }),
         pushed)
@@ -130,7 +139,11 @@
         () => t('projectSync.pulled', { base }))
       const migrate = () => run(
         () => request(projectSyncPath(projectId, '/migrate'), { method: 'POST', body: { commitToBase, removeLegacyMarkdown: removeLegacy } }),
-        answer => (answer?.removedLegacyMarkdown === true ? t('projectSync.migratedRemoved', { path }) : t('projectSync.migrated')))
+        (answer) => {
+          const summary = answer?.removedLegacyMarkdown === true ? t('projectSync.migratedRemoved', { path }) : t('projectSync.migrated')
+          const warnings = warningNotices(answer)
+          return warnings.length === 0 ? summary : [summary, ...warnings]
+        })
 
       const commitBox = h('label', { className: 'rb-row' },
         h('input', {
@@ -181,6 +194,7 @@
       const synced = typeof syncState?.syncedAt === 'number' && syncState.syncedAt > 0
         ? h('p', { className: 'rb-caption', 'data-sync-synced-at': String(syncState.syncedAt) }, t('projectSync.lastSynced', { time: relativeTime(syncState.syncedAt, Date.now(), t) }))
         : null
+      const notices = notice === null ? [] : Array.isArray(notice) ? notice : [notice]
       const actions = legacy
         ? (hasLegacyFile ? migrateBlock : null)
         : !known ? null
@@ -197,6 +211,9 @@
         !known && syncState === null && syncError === null ? h('p', { className: 'rb-caption' }, t('projectSync.loading')) : null,
         synced,
         h(ErrorLine, { error, t }),
-        notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
+        notices.length === 0 ? null : h('div', { className: 'rb-rs-notices', 'data-sync-notices': '' },
+          notices.map((line, index) => h('p', {
+            key: `notice-${index}`, className: `rb-notice ${index === 0 ? 'rb-notice-ok' : ''}`, role: 'status',
+          }, line))),
         confirmBlock, actions)
     }

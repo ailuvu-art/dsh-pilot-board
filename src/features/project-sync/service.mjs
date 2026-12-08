@@ -9,7 +9,7 @@ import path from 'node:path'
 import { RoadmapError } from '../../core/errors.mjs'
 import { commitTreeToBase as commitTreeToBaseDefault, readBaseTree, readWorktreeTree, writeWorktreeTree } from '../../core/git-tree.mjs'
 import * as gitModule from '../../core/git.mjs'
-import { bundleHashOf, parseBundle, serializeBundle } from '../../core/roadmap-bundle.mjs'
+import { bundleFilesOf, bundleHashOf, parseBundle, serializeBundle } from '../../core/roadmap-bundle.mjs'
 import { emptyRoadmapDoc } from '../../core/roadmap-doc.mjs'
 import { importRoadmapMarkdown } from '../../core/roadmap-markdown.mjs'
 import { sourceOf } from '../../core/view.mjs'
@@ -102,12 +102,15 @@ export function extendService(kernel, deps = {}) {
     const baseCommit = await git.baseHead(record.commonDir, record.baseBranch, gitOptions)
     if (baseCommit !== null) {
       const tree = await readBaseTree(record.commonDir, record.baseBranch, '.roadmap', gitOptions)
-      const files = tree && tree.files.has('manifest.json') ? tree.files : null
+      // Files the bundle does not own (a hand-written `.roadmap/README.md`) are
+      // neither hashed nor parsed, so they cannot make a synced board look behind.
+      const files = tree && tree.files.has('manifest.json') ? bundleFilesOf(tree.files) : null
       return { baseCommit, treeSha: files ? tree.treeSha : null, files, gitHash: files ? bundleHashOf(files) : null }
     }
     const root = mainRootOf(record)
     const wtFiles = root ? await readWorktreeTree(root, '.roadmap') : null
-    return { baseCommit: null, treeSha: null, files: wtFiles, gitHash: wtFiles ? bundleHashOf(wtFiles) : null }
+    const files = wtFiles === null ? null : bundleFilesOf(wtFiles)
+    return { baseCommit: null, treeSha: null, files, gitHash: files ? bundleHashOf(files) : null }
   }
 
   async function hasLegacyMarkdownOf(record, baseCommit) {
@@ -236,7 +239,8 @@ export function extendService(kernel, deps = {}) {
         if (headCommit !== null) {
           const tree = await readBaseTree(record.commonDir, headBranch, '.roadmap', gitOptions)
           if (tree && tree.files.has('manifest.json')) {
-            gitState = { baseCommit: headCommit, treeSha: tree.treeSha, files: tree.files, gitHash: bundleHashOf(tree.files) }
+            const files = bundleFilesOf(tree.files)
+            gitState = { baseCommit: headCommit, treeSha: tree.treeSha, files, gitHash: bundleHashOf(files) }
           }
         }
       }
@@ -363,15 +367,13 @@ export function extendService(kernel, deps = {}) {
           filesWritten = written.filesWritten
         }
 
+        const syncPoint = { bundleHash: localBundle.bundleHash, localBundleHash: localBundle.bundleHash, treeSha, baseCommit: commit, at }
         const nextRecord = {
           ...record,
-          bundleSync: {
-            bundleHash: localBundle.bundleHash,
-            localBundleHash: localBundle.bundleHash,
-            treeSha,
-            baseCommit: commit ?? gitState.baseCommit,
-            at,
-          },
+          // A files-only export changes neither git nor the last real sync point:
+          // recording the local hash here would invert `ahead` into `behind` and
+          // invite a pull that throws the exported edit away.
+          ...(commitToBase === false ? {} : { bundleSync: syncPoint }),
           updatedAt: at,
         }
         await kernel.table.put(projectId, nextRecord)
@@ -479,6 +481,7 @@ export function extendService(kernel, deps = {}) {
         let commit = null
         let treeSha = null
         let removedLegacyMarkdown = false
+        let warnings = []
 
         if (commitToBase !== false) {
           const hasLegacyInGit = baseCommit !== null && legacyFile !== null && typeof legacyFile.text === 'string'
@@ -499,6 +502,7 @@ export function extendService(kernel, deps = {}) {
           commit = res.commit
           treeSha = res.treeSha
           removedLegacyMarkdown = removePaths.length > 0
+          warnings = res.warnings ?? []
         } else {
           await writeWorktreeTree(root, localBundle.files, '.roadmap')
         }
@@ -528,7 +532,7 @@ export function extendService(kernel, deps = {}) {
         await kernel.table.put(projectId, nextRecord)
         kernel.setWatchEnabled(projectId, false)
         const view = await kernel.refresh(projectId, { force: true })
-        return { status: 'synced', commit, removedLegacyMarkdown, view }
+        return { status: 'synced', commit, removedLegacyMarkdown, warnings, view }
       })
     },
 

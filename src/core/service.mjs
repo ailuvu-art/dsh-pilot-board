@@ -18,7 +18,7 @@
  * @typedef {{ id: string, title: string, description: string, doneWhen: string|null, depends: string[],
  *             status: Status, claim: Claim|null, chatSessionIds: string[], lastSummary: string|null,
  *             blockerReason: string|null, needsHumanInput: boolean, timeline: LedgerEvent[],
- *             target: { branch: string, worktree: string|null }|null,
+ *             target: { branch: string, worktree: string|null, synced?: true }|null,
  *             integration: { outcome: string|null, text: string, at: number, commit?: string, detail?: string }|null,
  *             mergeable: boolean }} TaskView
  * @typedef {{ id: string, title: string, description: string, progress: { done: number, total: number },

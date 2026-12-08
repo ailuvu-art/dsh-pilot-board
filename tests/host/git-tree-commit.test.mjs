@@ -7,7 +7,14 @@ import path from 'node:path'
 
 import { RoadmapError } from '../../src/core/errors.mjs'
 import { baseHead, resolveProject } from '../../src/core/git.mjs'
-import { commitTreeToBase, readBaseTree, readWorktreeTree, writeWorktreeTree } from '../../src/core/git-tree.mjs'
+import {
+  BUNDLE_FILE_BYTES_MAX,
+  BUNDLE_TOTAL_BYTES_MAX,
+  commitTreeToBase,
+  readBaseTree,
+  readWorktreeTree,
+  writeWorktreeTree,
+} from '../../src/core/git-tree.mjs'
 
 function makeRepo(t, { initialCommit = true } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rb-git-tree-')))
@@ -456,7 +463,104 @@ test('readBaseTree throws on unexpected git errors, timeouts, and committed syml
   )
 })
 
-test('writeWorktreeTree prunes stray backup filenames (~ / spaces), removePaths handles spaced legacy paths, and invalid baseBranch throws TypeError upfront', async (t) => {
+test('readBaseTree loads every blob through one cat-file --batch, caches the same commit, and notices a moved branch', async (t) => {
+  const root = makeRepo(t)
+  const project = await resolveProject(root)
+  const head0 = await baseHead(root, 'main')
+  const files = new Map([
+    ['manifest.json', '{"schemaVersion":1}\n'],
+    ['milestones/M1.json', '{"schemaVersion":1,"id":"M1","tasks":[]}\n'],
+    ['state/tasks.json', '{"schemaVersion":1,"tasks":[]}\n'],
+    ['state/feedback.json', '{"schemaVersion":1,"items":[]}\n'],
+  ])
+  const seeded = await commitTreeToBase(root, {
+    commonDir: project.commonDir, baseBranch: 'main', files, expected: head0, message: 'chore(roadmap): seed batch',
+  })
+  assert.equal(seeded.ok, true)
+
+  const realGit = execFileSync('sh', ['-c', 'command -v git']).toString().trim()
+  const bin = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rb-git-tree-count-')))
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }))
+  const log = path.join(bin, 'calls.log')
+  fs.writeFileSync(path.join(bin, 'git'), [
+    '#!/bin/sh',
+    `printf '%s\\n' "$*" >> '${log}'`,
+    `exec '${realGit}' "$@"`,
+  ].join('\n'), { mode: 0o755 })
+  const savedPath = process.env.PATH
+  process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`
+  t.after(() => { process.env.PATH = savedPath })
+  const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [])
+
+  const first = await readBaseTree(project.commonDir, 'main')
+  assert.equal(first.commit, seeded.commit)
+  assert.equal(first.files.get('milestones/M1.json'), files.get('milestones/M1.json'))
+  assert.equal(calls().filter(line => line === 'cat-file --batch').length, 1, 'one batch process reads every blob')
+  assert.equal(calls().some(line => line.startsWith('cat-file blob ')), false, 'no per-file cat-file process')
+
+  const afterFirst = calls().length
+  const second = await readBaseTree(project.commonDir, 'main')
+  assert.equal(second.commit, first.commit)
+  assert.equal(calls().length, afterFirst, 'the same commit costs no git process')
+  assert.notEqual(second.files, first.files, 'a cache hit still hands out its own Map')
+
+  // Moving the branch creates a new commit, a new cache key, and fresh content.
+  const moved = await commitTreeToBase(root, {
+    commonDir: project.commonDir,
+    baseBranch: 'main',
+    files: new Map([...files, ['milestones/M2.json', '{"schemaVersion":1,"id":"M2","tasks":[]}\n']]),
+    expected: seeded.commit,
+    message: 'chore(roadmap): move the branch',
+  })
+  assert.equal(moved.ok, true)
+  const afterMove = calls().length
+  const third = await readBaseTree(project.commonDir, 'main')
+  assert.equal(third.commit, moved.commit)
+  assert.notEqual(third.commit, first.commit)
+  assert.equal(third.files.has('milestones/M2.json'), true)
+  assert.ok(calls().length > afterMove, 'a moved branch is resolved through git again')
+})
+
+test('readBaseTree refuses an oversized .roadmap/ file or bundle with 422 bundle-invalid before parsing', async (t) => {
+  const root = makeRepo(t)
+  const project = await resolveProject(root)
+  const head0 = await baseHead(root, 'main')
+  const invalid = error => error instanceof RoadmapError && error.code === 'bundle-invalid' && error.status === 422
+
+  const oneBig = await commitTreeToBase(root, {
+    commonDir: project.commonDir,
+    baseBranch: 'main',
+    files: new Map([
+      ['manifest.json', '{"schemaVersion":1}\n'],
+      ['state/tasks.json', 'x'.repeat(BUNDLE_FILE_BYTES_MAX + 1)],
+    ]),
+    expected: head0,
+    message: 'chore(roadmap): oversized file',
+  })
+  assert.equal(oneBig.ok, true)
+  await assert.rejects(() => readBaseTree(project.commonDir, 'main'), error => invalid(error) && /at most/.test(error.message))
+
+  const chunk = 'y'.repeat(900 * 1024)
+  const totalBig = await commitTreeToBase(root, {
+    commonDir: project.commonDir,
+    baseBranch: 'main',
+    files: new Map([
+      ['manifest.json', '{"schemaVersion":1}\n'],
+      ['milestones/M1.json', chunk],
+      ['milestones/M2.json', chunk],
+      ['state/tasks.json', chunk],
+      ['state/feedback.json', chunk],
+      ['state/qa-reports.json', chunk],
+    ]),
+    expected: oneBig.commit,
+    message: 'chore(roadmap): oversized bundle',
+  })
+  assert.equal(totalBig.ok, true)
+  assert.ok(chunk.length * 5 > BUNDLE_TOTAL_BYTES_MAX, 'the fixture exceeds the total budget')
+  await assert.rejects(() => readBaseTree(project.commonDir, 'main'), error => invalid(error) && /exceeds/.test(error.message))
+})
+
+test('writeWorktreeTree prunes only bundle-owned paths, keeps unowned files (~ / spaces), and removePaths handles spaced legacy paths', async (t) => {
   const root = makeRepo(t)
   const project = await resolveProject(root)
 
@@ -471,10 +575,10 @@ test('writeWorktreeTree prunes stray backup filenames (~ / spaces), removePaths 
   assert.equal(rawDisk.has('notes (1).txt'), true)
 
   await writeWorktreeTree(root, new Map([['manifest.json', '{"clean":true}\n']]))
-  assert.equal(fs.existsSync(path.join(root, '.roadmap/manifest.json~')), false)
-  assert.equal(fs.existsSync(path.join(root, '.roadmap/notes (1).txt')), false)
+  assert.equal(fs.existsSync(path.join(root, '.roadmap/manifest.json~')), true, 'an unowned backup file is not the bundle\'s to delete')
+  assert.equal(fs.existsSync(path.join(root, '.roadmap/notes (1).txt')), true, 'an unowned note is not the bundle\'s to delete')
   const cleanedDisk = await readWorktreeTree(root)
-  assert.deepEqual([...cleanedDisk.keys()], ['manifest.json'])
+  assert.deepEqual([...cleanedDisk.keys()], ['manifest.json', 'manifest.json~', 'notes (1).txt'])
 
   // Clear working tree .roadmap before testing commitTreeToBase
   fs.rmSync(path.join(root, '.roadmap'), { recursive: true, force: true })

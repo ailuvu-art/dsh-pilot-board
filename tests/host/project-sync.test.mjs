@@ -916,3 +916,86 @@ test('Scenario 9: first sight hydrates .roadmap/ from the worktree on an unborn 
   assert.equal(view.title, 'Unborn Board')
   assert.equal((await service.projectSyncStatus(projectId)).status, 'synced')
 })
+
+test('Scenario 10: a files-only push keeps the last sync point, so the board stays ahead and pull is refused', async (t) => {
+  const root = await makeTempRoot(t, 'rb-sync-e2e-10-')
+  const repoDir = await initEmptyGitRepo(path.join(root, 'files-only-repo'))
+  const machine = await bootMachineHost(t)
+  const projectId = await machine.host.service.projectForCwd(repoDir)
+
+  let res = await machine.request('POST', `/projects/${projectId}/roadmap/milestones`, {
+    baseVersion: 0,
+    title: 'Files Only',
+  })
+  assert.equal(res.status, 201)
+  res = await machine.request('POST', `/projects/${projectId}/roadmap/milestones/M1/tasks`, {
+    baseVersion: res.json.roadmap.version,
+    title: 'First task',
+    doneWhen: 'Synced',
+  })
+  assert.equal(res.status, 201)
+  const committed = await machine.request('POST', `/projects/${projectId}/sync/push`, { commitToBase: true })
+  assert.equal(committed.status, 200)
+  assert.match(committed.json.commit, /^[0-9a-f]{40}$/)
+
+  // A board edit followed by a files-only export must stay "ahead": git did not move.
+  res = await machine.request('POST', `/projects/${projectId}/roadmap/milestones/M1/tasks`, {
+    baseVersion: (await machine.request('GET', `/projects/${projectId}/roadmap`)).json.version,
+    title: 'Exported edit',
+    doneWhen: 'Not thrown away',
+  })
+  assert.equal(res.status, 201)
+  assert.equal((await machine.request('GET', `/projects/${projectId}/sync`)).json.status, 'ahead')
+
+  const exported = await machine.request('POST', `/projects/${projectId}/sync/push`, { commitToBase: false })
+  assert.equal(exported.status, 200)
+  assert.equal(exported.json.commit, null)
+  assert.equal(exported.json.filesWritten > 0, true)
+  assert.match(await fs.readFile(path.join(repoDir, '.roadmap/milestones/M1.json'), 'utf8'), /Exported edit/)
+
+  const after = await machine.request('GET', `/projects/${projectId}/sync`)
+  assert.equal(after.status, 200)
+  assert.equal(after.json.status, 'ahead', 'a files-only export does not advance the recorded sync point')
+
+  const pulled = await machine.request('POST', `/projects/${projectId}/sync/pull`, {})
+  assert.equal(pulled.status, 409)
+  assert.equal(pulled.json.code, 'sync-diverged')
+  assert.equal(pulled.json.status, 'ahead')
+})
+
+test('Scenario 11: a hand-written .roadmap/README.md survives a push and is ignored by the bundle status', async (t) => {
+  const root = await makeTempRoot(t, 'rb-sync-e2e-11-')
+  const repoDir = await initEmptyGitRepo(path.join(root, 'owned-paths-repo'))
+  const machine = await bootMachineHost(t)
+  const projectId = await machine.host.service.projectForCwd(repoDir)
+
+  let res = await machine.request('POST', `/projects/${projectId}/roadmap/milestones`, {
+    baseVersion: 0,
+    title: 'Owned Paths',
+  })
+  assert.equal(res.status, 201)
+  res = await machine.request('POST', `/projects/${projectId}/roadmap/milestones/M1/tasks`, {
+    baseVersion: res.json.roadmap.version,
+    title: 'First task',
+  })
+  assert.equal(res.status, 201)
+  assert.equal((await machine.request('POST', `/projects/${projectId}/sync/push`, {})).status, 200)
+
+  // A repository file the bundle does not own must neither break the status nor be pruned.
+  const note = 'Hand-written notes about this bundle.\n'
+  await fs.writeFile(path.join(repoDir, '.roadmap/README.md'), note, 'utf8')
+  git(repoDir, 'add', '.roadmap/README.md')
+  git(repoDir, 'commit', '-q', '-m', 'docs: explain the roadmap bundle')
+  assert.equal((await machine.request('GET', `/projects/${projectId}/sync`)).json.status, 'synced')
+
+  res = await machine.request('POST', `/projects/${projectId}/roadmap/milestones/M1/tasks`, {
+    baseVersion: (await machine.request('GET', `/projects/${projectId}/roadmap`)).json.version,
+    title: 'Second task',
+  })
+  assert.equal(res.status, 201)
+  const pushed = await machine.request('POST', `/projects/${projectId}/sync/push`, {})
+  assert.equal(pushed.status, 200)
+  assert.equal(git(repoDir, 'show', 'main:.roadmap/README.md'), note.trim())
+  assert.equal(await fs.readFile(path.join(repoDir, '.roadmap/README.md'), 'utf8'), note)
+  assert.equal((await machine.request('GET', `/projects/${projectId}/sync`)).json.status, 'synced')
+})

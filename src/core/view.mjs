@@ -69,7 +69,19 @@ export function targetOf(state, checkpoint) {
   const claim = state?.claim ?? (claimant === null ? null : (findRawClaim(state.events, claimant) ?? checkpointClaim(checkpoint, claimant) ?? null))
   const branch = ownBranch(claim?.branch)
   if (branch === null) return null
-  return { branch, worktree: typeof claim.worktree === 'string' && claim.worktree !== '' ? claim.worktree : null }
+  return {
+    branch,
+    worktree: typeof claim.worktree === 'string' && claim.worktree !== '' ? claim.worktree : null,
+    // The claim came from a repository bundle, not from a session on this machine.
+    ...(state?.synced === true ? { synced: true } : {}),
+  }
+}
+
+/** The visible claim: a synthetic cross-machine claim is not a session this board can open. */
+function claimOf(state) {
+  const claim = state?.claim
+  if (!claim || typeof claim.sessionId !== 'string' || claim.sessionId.startsWith(SYNCED_SESSION_PREFIX)) return null
+  return { ...claim }
 }
 
 /** Bind consent to the displayed action, checkout and project configuration. */
@@ -135,7 +147,7 @@ export function deriveView(parsed, record, { states = fold(record.events, record
       doneWhen: task.doneWhen ?? null,
       depends: [...(task.depends ?? [])],
       status: state?.status ?? 'todo',
-      claim: state?.claim ? { ...state.claim } : null,
+      claim: claimOf(state),
       chatSessionIds: chatLinksOf(state),
       lastSummary: state?.lastSummary ?? null,
       blockerReason: state?.status === 'blocked' ? state.blockerReason ?? null : null,

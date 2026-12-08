@@ -3,7 +3,6 @@ import { defineErrors } from '../../core/errors.mjs'
 
 export const fail = defineErrors({
   'sync-diverged': 409,
-  'bundle-invalid': 422,
   'bundle-missing': 404,
 })
 

@@ -224,6 +224,56 @@ test('Sync to Project can write files only', async () => {
   assert.deepEqual(calls.filter(call => call.path === '/projects/p/sync/push').at(-1).body, { commitToBase: false })
 })
 
+test('a push answer with warnings shows them instead of reporting a clean commit', async () => {
+  reset()
+  const props = sectionProps({ syncState: SYNC('ahead') })
+  const warning = 'Committed abc1234, but updating the main checkout failed: boom'
+  reply('POST /projects/p/sync/push', {
+    body: { status: 'synced', commit: 'abc1234', treeSha: 'tree', noop: false, filesWritten: 4, warnings: [warning], view: VIEW(2) },
+  })
+  const harness = hookHarness()
+  let tree = harness.render(() => ps.section(props))
+  buttonNamed(tree, 'projectSync.sync').props.onClick()
+  await settle(); await settle()
+  tree = harness.render(() => ps.section(props))
+  assert.match(textOf(tree), /projectSync\.pushWarning/)
+  assert.match(textOf(tree), /updating the main checkout failed/)
+})
+
+test('a migrate answer with warnings shows them too', async () => {
+  reset()
+  const view = VIEW(1)
+  view.project = PROJECT({ roadmapSource: 'git' })
+  const props = sectionProps({ view, syncState: SYNC('uninitialized', { hasLegacyMarkdown: true }) })
+  const warning = 'Committed abc1234, but updating the main checkout failed: boom'
+  reply('POST /projects/p/sync/migrate', {
+    body: { status: 'synced', commit: 'abc1234', removedLegacyMarkdown: false, warnings: [warning], view: VIEW(2) },
+  })
+  const harness = hookHarness()
+  let tree = harness.render(() => ps.section(props))
+  buttonNamed(tree, 'projectSync.migrate').props.onClick()
+  await settle(); await settle()
+  tree = harness.render(() => ps.section(props))
+  assert.match(textOf(tree), /projectSync\.pushWarning/)
+  assert.match(textOf(tree), /updating the main checkout failed/)
+})
+
+test('a synced target hides Approve without merging and shows the fetch hint', () => {
+  reset()
+  const task = {
+    id: 'M1.1', title: 'Remote work', description: '', doneWhen: null, depends: [], status: 'review',
+    claim: null, chatSessionIds: [], lastSummary: 'Ready', blockerReason: null, needsHumanInput: false,
+    timeline: [], target: { branch: 'task/remote', worktree: null, synced: true },
+    integration: { outcome: 'blocked', text: 'Branch task/remote not found', at: 2 }, mergeable: false,
+  }
+  const tree = hooks.taskCard({
+    task, handlers: { project: PROJECT(), approve: async () => {} }, now: 2, t: keyT,
+  })
+  assert.equal(buttonNamed(tree, 'integrate.approveWithoutMerge'), undefined)
+  assert.match(textOf(tree), /integrate\.syncedBranchHint/)
+  assert.match(textOf(tree), /task\/remote/)
+})
+
 /* ── pull ─────────────────────────────────────────────────────────────────── */
 
 test('behind: Pull from Project confirms, then applies the returned BoardView', async () => {

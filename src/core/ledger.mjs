@@ -13,11 +13,11 @@
  * @typedef {'agent'|'human'|'system'} Actor
  * @typedef {{ seq: number, taskId: string, kind: EventKind, actor: Actor, sessionId?: string,
  *             worktree?: string, branch?: string, text?: string, outcome?: string, commit?: string,
- *             detail?: string, needsHumanInput?: true, at: number }} LedgerEvent
+ *             detail?: string, needsHumanInput?: true, synced?: true, at: number }} LedgerEvent
  * @typedef {{ sessionId: string, worktree: string|null, branch: string|null, at: number }} Claim
  * @typedef {{ status: Status, claim: Claim|null, lastSummary: string|null,
  *             lastFeedback: string|null, lastClaimant: string|null, blockerReason?: string, needsHumanInput?: true,
- *             updatedAt: number, events: LedgerEvent[], chatSessionIds?: string[] }} TaskState
+ *             synced?: true, updatedAt: number, events: LedgerEvent[], chatSessionIds?: string[] }} TaskState
  * A compact checkpoint (P2.2): the folded state of one task plus `seq`, the
  * high-water mark of events already archived (never replayed), and the
  * last raw claim metadata required by reopen. Other fields are legacy.
@@ -155,7 +155,17 @@ function step(prev, ev) {
       if (prev.status !== 'todo' || prev.claim) return null
       if (typeof ev.sessionId !== 'string' || !ev.sessionId) return null
       const chatSessionIds = [ev.sessionId, ...(prev.chatSessionIds ?? []).filter(id => id !== ev.sessionId)]
-      return applied(prev, ev, { status: 'in_progress', claim: claimFrom(ev), lastClaimant: ev.sessionId, chatSessionIds })
+      const next = applied(prev, ev, {
+        status: 'in_progress',
+        claim: claimFrom(ev),
+        lastClaimant: ev.sessionId,
+        chatSessionIds,
+        ...(ev.synced === true ? { synced: true } : {}),
+      })
+      // A session on this machine takes the branch over from the recording one.
+      if (ev.synced === true || !('synced' in next)) return next
+      const { synced: _synced, ...local } = next
+      return local
     }
     case 'note': {
       if (!ACTIVE.has(prev.status)) return null

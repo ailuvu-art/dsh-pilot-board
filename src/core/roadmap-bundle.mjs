@@ -25,6 +25,7 @@ const FEEDBACK_STATUSES = Object.freeze(new Set(['pending', 'linked', 'closed'])
 const QA_RESULTS = new Set(['pass', 'fail', 'not-checked'])
 const QA_KINDS = new Set(['text', 'image'])
 const KNOWN_ROOT_FILES = new Set(['manifest.json', 'state/tasks.json', 'state/feedback.json', 'state/qa-reports.json'])
+const STATE_FILE_RE = /^state\/[^/]+\.json$/
 const ZERO_BLOB = `sha256-${'0'.repeat(64)}`
 const SYSTEM_RELEASE_TEXT = 'Synced from repository; previous session is not on this machine.'
 
@@ -60,6 +61,27 @@ export function bundleHashOf(filesMap) {
   const hash = createHash('sha256')
   for (const [relPath, lf] of sorted) hash.update(`${relPath}\0${Buffer.byteLength(lf, 'utf8')}\n${lf}\0`, 'utf8')
   return hash.digest('hex')
+}
+
+/** Whether `relPath` is a file the `.roadmap/` bundle owns (and may therefore prune). */
+export function isBundleFilePath(relPath) {
+  const clean = normalizeRelPath(relPath)
+  return clean === 'manifest.json' || MILESTONE_FILE_RE.test(clean) || STATE_FILE_RE.test(clean)
+}
+
+/**
+ * Drop files the bundle does not own (a hand-written `.roadmap/README.md`, for
+ * example) before hashing or parsing, so they neither break the hash comparison
+ * nor make an otherwise valid bundle look unexpected.
+ */
+export function bundleFilesOf(filesMap) {
+  const entries = filesMap instanceof Map ? filesMap.entries() : Object.entries(filesMap ?? {})
+  const owned = new Map()
+  for (const [relPath, content] of entries) {
+    const clean = normalizeRelPath(relPath)
+    if (isBundleFilePath(clean)) owned.set(clean, content)
+  }
+  return owned
 }
 
 function compareTaskIds(a, b) {
@@ -211,7 +233,8 @@ export function synthesizeHydratedEvents(tasks) {
     const feedbackList = task.feedbackHistory.length > 0 ? task.feedbackHistory : (nonEmpty(lastFeedback) ? [lastFeedback] : [])
     const sessionId = `${SYNCED_SESSION_PREFIX}${taskId}`
     const baseAt = integration ? Math.min(updatedAt, integration.at) : updatedAt
-    const claimEvent = { taskId, kind: 'claim', actor: 'agent', sessionId, ...(nonEmpty(branch) ? { branch } : {}), at: baseAt }
+    // `synced` marks the claim as repository provenance: no session on this machine can open it.
+    const claimEvent = { taskId, kind: 'claim', actor: 'agent', sessionId, synced: true, ...(nonEmpty(branch) ? { branch } : {}), at: baseAt }
     const integrateEvent = integration
       ? {
           taskId, kind: 'integrate', actor: 'human', outcome: integration.outcome,

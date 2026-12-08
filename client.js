@@ -622,12 +622,14 @@ window.__ModuleLoader__.load({
       'projectSync.pushedCommit': 'Committed .roadmap/ to {base} as {commit}.',
       'projectSync.pushedNoop': '.roadmap/ was already up to date.',
       'projectSync.written': 'Wrote {count} files into .roadmap/.',
+      'projectSync.pushWarning': 'Warning: {warning}',
       'projectSync.pulled': 'Loaded .roadmap/ from {base}.',
       'projectSync.migrate': 'Migrate ROADMAP.md to .roadmap/',
       'projectSync.migrateHint': 'Imports {path} once and switches the board to the database roadmap.',
       'projectSync.removeLegacy': 'Delete legacy ROADMAP.md in the same commit',
       'projectSync.migrated': 'Migrated to .roadmap/.',
       'projectSync.migratedRemoved': 'Migrated to .roadmap/ and removed {path}.',
+      'integrate.syncedBranchHint': 'Branch recorded on another machine. Fetch it (`git fetch origin {branch} && git branch {branch} origin/{branch}`) and retry, or approve without merging deliberately.',
       'error.sync-diverged': 'The board and .roadmap/ both changed since the last sync. Choose which version to keep.',
       'error.bundle-invalid': 'The .roadmap/ bundle in the repository is invalid; fix it there and try again.',
       'error.bundle-missing': 'No .roadmap/manifest.json was found on the base branch.',
@@ -2698,6 +2700,9 @@ ${DONE_GROUPS_CSS}
       const [confirming, setConfirming] = useState(false)
       const running = integrating !== null && integrating !== undefined
       const ownBranch = typeof task.target?.branch === 'string' && task.target.branch !== '' && task.target.branch !== project?.baseBranch
+      // The branch exists only on the machine that recorded it; approving without
+      // merging here would complete work whose code is not on this clone.
+      const syncedTarget = task.target?.synced === true
       const locked = disabled === true || busy !== null || running
       const summary = plainText(task.lastSummary)
       const approve = (body = {}) => {
@@ -2725,11 +2730,14 @@ ${DONE_GROUPS_CSS}
         h('div', { className: 'rb-row' },
           confirming ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming({ task, project }) : () => approve() },
             busy === 'approve' ? t('review.approving') : t('review.approve')),
-          !confirming && ownBranch && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
+          !confirming && ownBranch && !syncedTarget && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
             ? h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => approve({ merge: false }) }, t('integrate.approveWithoutMerge')) : null,
           notice === null || (notice === t('integrate.started') && integrating?.taskId !== task.id)
             ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
         confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'approve', busy: locked, qa, t, onConfirm: () => approve({ confirmation: confirming.task.integrationToken }), onCancel: () => setConfirming(false) }) : null,
+        !confirming && syncedTarget && ownBranch && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
+          ? h('p', { className: 'rb-caption', 'data-synced-branch': task.target.branch }, t('integrate.syncedBranchHint', { branch: task.target.branch }))
+          : null,
         h('label', { className: 'rb-label' }, t('review.feedbackLabel'),
           h('textarea', {
             className: 'rb-input', rows: 3, value: feedback, placeholder: t('review.empty'), disabled: locked,
@@ -2845,7 +2853,9 @@ ${DONE_GROUPS_CSS}
       const timeline = timelineOfTask(task)
       const updated = updatedAtOf(task)
       const worktree = typeof task.claim?.worktree === 'string' && task.claim.worktree !== '' ? task.claim.worktree : null
-      const branch = typeof task.claim?.branch === 'string' && task.claim.branch !== '' ? task.claim.branch : null
+      const branch = typeof task.claim?.branch === 'string' && task.claim.branch !== ''
+        ? task.claim.branch
+        : (typeof task.target?.branch === 'string' && task.target.branch !== '' ? task.target.branch : null)
       const doneWhen = typeof task.doneWhen === 'string' && task.doneWhen.trim() !== '' ? plainText(task.doneWhen) : null
       const title = String(task.title ?? '')
       const canOpen = typeof handlers?.openSession === 'function' && claimant !== null
@@ -7953,6 +7963,7 @@ ${DONE_GROUPS_CSS}
           setFailureStatus(null)
           const text = done?.(answer)
           if (typeof text === 'string' && text !== '') setNotice(text)
+          else if (Array.isArray(text) && text.length > 0) setNotice(text)
           reloadSync?.()
           return answer
         }, (failed) => {
@@ -7967,11 +7978,19 @@ ${DONE_GROUPS_CSS}
           return null
         }).finally(() => setBusy(false))
       }
-      const pushed = answer => (answer?.noop === true
+      const warningNotices = answer => (Array.isArray(answer?.warnings) ? answer.warnings : [])
+        .filter(warning => typeof warning === 'string' && warning !== '')
+        .map(warning => t('projectSync.pushWarning', { warning }))
+      const pushed = (answer) => {
+        const summary = answer?.noop === true
         ? t('projectSync.pushedNoop')
         : typeof answer?.commit === 'string' && answer.commit !== ''
           ? t('projectSync.pushedCommit', { base, commit: shortCommit(answer.commit) })
-          : t('projectSync.written', { count: Number(answer?.filesWritten ?? 0) }))
+          : t('projectSync.written', { count: Number(answer?.filesWritten ?? 0) })
+        // A commit that could not fast-forward the checkout is not a clean commit.
+        const warnings = warningNotices(answer)
+        return warnings.length === 0 ? summary : [summary, ...warnings]
+      }
       const push = (force, commit = commitToBase) => run(
         () => request(projectSyncPath(projectId, '/push'), { method: 'POST', body: { commitToBase: commit, ...(force === true ? { force: true } : {}) } }),
         pushed)
@@ -7980,7 +7999,11 @@ ${DONE_GROUPS_CSS}
         () => t('projectSync.pulled', { base }))
       const migrate = () => run(
         () => request(projectSyncPath(projectId, '/migrate'), { method: 'POST', body: { commitToBase, removeLegacyMarkdown: removeLegacy } }),
-        answer => (answer?.removedLegacyMarkdown === true ? t('projectSync.migratedRemoved', { path }) : t('projectSync.migrated')))
+        (answer) => {
+          const summary = answer?.removedLegacyMarkdown === true ? t('projectSync.migratedRemoved', { path }) : t('projectSync.migrated')
+          const warnings = warningNotices(answer)
+          return warnings.length === 0 ? summary : [summary, ...warnings]
+        })
 
       const commitBox = h('label', { className: 'rb-row' },
         h('input', {
@@ -8031,6 +8054,7 @@ ${DONE_GROUPS_CSS}
       const synced = typeof syncState?.syncedAt === 'number' && syncState.syncedAt > 0
         ? h('p', { className: 'rb-caption', 'data-sync-synced-at': String(syncState.syncedAt) }, t('projectSync.lastSynced', { time: relativeTime(syncState.syncedAt, Date.now(), t) }))
         : null
+      const notices = notice === null ? [] : Array.isArray(notice) ? notice : [notice]
       const actions = legacy
         ? (hasLegacyFile ? migrateBlock : null)
         : !known ? null
@@ -8047,7 +8071,10 @@ ${DONE_GROUPS_CSS}
         !known && syncState === null && syncError === null ? h('p', { className: 'rb-caption' }, t('projectSync.loading')) : null,
         synced,
         h(ErrorLine, { error, t }),
-        notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
+        notices.length === 0 ? null : h('div', { className: 'rb-rs-notices', 'data-sync-notices': '' },
+          notices.map((line, index) => h('p', {
+            key: `notice-${index}`, className: `rb-notice ${index === 0 ? 'rb-notice-ok' : ''}`, role: 'status',
+          }, line))),
         confirmBlock, actions)
     }
     /* ── blank-board onboarding (M13.2, docs/features/onboarding.md) ──────── */

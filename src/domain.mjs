@@ -38,6 +38,8 @@ export function ledgerEventSchema(z) {
     detail: z.string().optional(),
     // A block that waits for a human answer; optional, so older events validate unchanged.
     needsHumanInput: z.literal(true).optional(),
+    // Provenance of a synthetic cross-machine claim (`synthesizeHydratedEvents`).
+    synced: z.literal(true).optional(),
     verificationPending: z.boolean().optional(),
     at: z.number().int(),
   })
@@ -65,6 +67,7 @@ export function projectRecordSchema(z) {
     // Folded block state a checkpoint can carry; optional, so older checkpoints validate unchanged.
     blockerReason: z.string().optional(),
     needsHumanInput: z.literal(true).optional(),
+    synced: z.literal(true).optional(),
     updatedAt: z.number().int(),
     verificationPending: z.boolean().optional(),
   })

@@ -229,6 +229,9 @@
       const [confirming, setConfirming] = useState(false)
       const running = integrating !== null && integrating !== undefined
       const ownBranch = typeof task.target?.branch === 'string' && task.target.branch !== '' && task.target.branch !== project?.baseBranch
+      // The branch exists only on the machine that recorded it; approving without
+      // merging here would complete work whose code is not on this clone.
+      const syncedTarget = task.target?.synced === true
       const locked = disabled === true || busy !== null || running
       const summary = plainText(task.lastSummary)
       const approve = (body = {}) => {
@@ -256,11 +259,14 @@
         h('div', { className: 'rb-row' },
           confirming ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming({ task, project }) : () => approve() },
             busy === 'approve' ? t('review.approving') : t('review.approve')),
-          !confirming && ownBranch && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
+          !confirming && ownBranch && !syncedTarget && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
             ? h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => approve({ merge: false }) }, t('integrate.approveWithoutMerge')) : null,
           notice === null || (notice === t('integrate.started') && integrating?.taskId !== task.id)
             ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
         confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'approve', busy: locked, qa, t, onConfirm: () => approve({ confirmation: confirming.task.integrationToken }), onCancel: () => setConfirming(false) }) : null,
+        !confirming && syncedTarget && ownBranch && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
+          ? h('p', { className: 'rb-caption', 'data-synced-branch': task.target.branch }, t('integrate.syncedBranchHint', { branch: task.target.branch }))
+          : null,
         h('label', { className: 'rb-label' }, t('review.feedbackLabel'),
           h('textarea', {
             className: 'rb-input', rows: 3, value: feedback, placeholder: t('review.empty'), disabled: locked,
@@ -376,7 +382,9 @@
       const timeline = timelineOfTask(task)
       const updated = updatedAtOf(task)
       const worktree = typeof task.claim?.worktree === 'string' && task.claim.worktree !== '' ? task.claim.worktree : null
-      const branch = typeof task.claim?.branch === 'string' && task.claim.branch !== '' ? task.claim.branch : null
+      const branch = typeof task.claim?.branch === 'string' && task.claim.branch !== ''
+        ? task.claim.branch
+        : (typeof task.target?.branch === 'string' && task.target.branch !== '' ? task.target.branch : null)
       const doneWhen = typeof task.doneWhen === 'string' && task.doneWhen.trim() !== '' ? plainText(task.doneWhen) : null
       const title = String(task.title ?? '')
       const canOpen = typeof handlers?.openSession === 'function' && claimant !== null

@@ -53,7 +53,9 @@ QaReport   = { id, taskId, commit, branch: string|null, build: string|null, summ
 - `state/feedback.json` is sorted by `id`; machine-local `sessions` links are stripped on export and never travel.
 - `state/qa-reports.json` is sorted by `(at, id)`. Text evidence up to `4096` bytes is embedded as `inlineText` and also materializes a `qa_blobs` record on hydration; larger text evidence and images keep metadata only (`inlineText: null`, `blob` possibly the zero blob).
 - `manifest.updatedAt` is the deterministic maximum of the document, task, feedback, and QA timestamps (`0` when empty), not wall-clock time.
+- The bundle owns exactly `manifest.json`, `milestones/*.json`, and `state/*.json`. Push and its worktree export prune only those paths when they leave the bundle; any other file under `.roadmap/` (a hand-written `README.md`, an editor backup) is preserved and ignored by the bundle hash. Those paths are also the only ones the status read hashes.
 - Validation is all-or-nothing before the first storage write: `schemaVersion` must be `1`, every `milestoneOrder` id needs its file, an unreferenced milestone file or unknown root file is rejected, ids and `depends` must be valid and acyclic, and the document must stay inside `DOC_BYTES_MAX` (1 MiB). A validation failure is `422 bundle-invalid` with `details.errors` naming the file/field; a committed symlink under `.roadmap/` is refused with the same code. An invalid bundle never partially hydrates.
+- The Git tree reader enforces a byte budget too: one `.roadmap/` file may carry at most 1 MiB and the whole bundle at most 4 MiB. It measures the `ls-tree` sizes before reading any blob and refuses an oversized bundle with `422 bundle-invalid`, so an invalid bundle is never loaded or partially hydrated.
 
 ### Runtime stays in DSH storage
 
@@ -76,7 +78,7 @@ Let `syncedGitHash = record.bundleSync?.bundleHash ?? null` and `syncedLocalHash
 | `uninitialized` | `gitHash === null` — the base branch has no `.roadmap/manifest.json` | **Sync to Project** (creates and commits the bundle), or **Migrate `ROADMAP.md` to `.roadmap/`** when a legacy file exists |
 | `synced` | `localHash === gitHash`; or `syncedGitHash === gitHash` and `localHash === syncedLocalHash` | Nothing to do. The second form is the sanitized clone: its only local difference is that foreign `in_progress`/`blocked` tasks became `todo`, so it is in sync with the bundle it hydrated |
 | `ahead` | `syncedGitHash === gitHash` and `localHash !== syncedLocalHash` — Git is unchanged since the last sync and the board moved | **Sync to Project** commits the local board |
-| `behind` | `syncedLocalHash === localHash` and `gitHash !== syncedGitHash` — the board is unchanged since the last sync and `.roadmap/` moved | **Pull from Project** hydrates the repository bundle |
+| `behind` | `syncedLocalHash === localHash` and `gitHash !== syncedGitHash` — the board is unchanged since the last sync and `.roadmap/` on the base branch moved. A files-only push never advances the recorded point, so the export itself cannot produce this row | **Pull from Project** hydrates the repository bundle |
 | `diverged` | anything else, including a project with no `bundleSync` record whose two hashes differ — both sides moved, or there is no common recorded point | Explicit **Overwrite `.roadmap/` from Board** or **Overwrite Board from `.roadmap/`** |
 
 A `bundleSync` without `localBundleHash` (a record written before that field existed) falls back to `syncedGitHash` for the local side, so it cannot be mistaken for the sanitized-clone case: with one side unchanged it classifies as `ahead` or `behind`, and with both moved as `diverged`.
@@ -91,10 +93,10 @@ A `bundleSync` without `localBundleHash` (a record written before that field exi
 2. **Sanitized-clone no-op.** When the status is `synced` but `localHash !== gitHash` and `localHash === bundleSync.localBundleHash`, the only local difference is sanitization. Pushing would erase the owning machine's live claims, so it writes nothing: `{ status: 'synced', commit: null, treeSha: bundleSync.treeSha, noop: true, filesWritten: 0, warnings: [], view }`.
 3. Without `force`, a `diverged` or `behind` status is refused with `409 sync-diverged` and `details.status`.
 4. With `commitToBase !== false` (the default), it calls `commitTreeToBase` with `expected: <base head read in the slot>` and the message from `message` (trimmed) or `chore(roadmap): sync .roadmap/ project bundle`. The helper builds a clean tree in a scratch index, prunes `.roadmap/` entries absent from the bundle, commits with a compare-and-swap on `refs/heads/<baseBranch>`, and fast-forwards the main checkout. An unchanged tree creates no commit (`noop: true`, `commit` is the current base head).
-5. With `commitToBase: false`, it atomically writes `<mainRoot>/.roadmap/**` and prunes stale files, without committing. `commit` is `null`, `treeSha` is `null`, and `filesWritten` is the number written.
-6. It stores `bundleSync = { bundleHash: localHash, localBundleHash: localHash, treeSha, baseCommit: commit ?? gitState.baseCommit, at }`, then refreshes and publishes.
+5. With `commitToBase: false`, it atomically writes `<mainRoot>/.roadmap/**` and prunes stale **bundle-owned** files (`manifest.json`, `milestones/*.json`, `state/*.json`), leaving every other file under `.roadmap/` untouched, without committing. `commit` is `null`, `treeSha` is `null`, and `filesWritten` is the number written.
+6. On the commit path it stores `bundleSync = { bundleHash: localHash, localBundleHash: localHash, treeSha, baseCommit: commit, at }`, then refreshes and publishes. The files-only path leaves `bundleSync` unchanged: it did not sync with git, so the recorded pair still describes the last real sync and `GET /sync` keeps reporting the status it had before the export (an unsynced edit stays `ahead`, not `behind`).
 
-The answer is `{ status: 'synced', commit, treeSha, noop, filesWritten, warnings, view }`. A commit-path `filesWritten` is the bundle's file count; a files-only push reports the count actually written. `warnings` comes from the commit helper (for example, the commit succeeded but updating the main checkout failed).
+The answer is `{ status: 'synced', commit, treeSha, noop, filesWritten, warnings, view }`. A commit-path `filesWritten` is the bundle's file count; a files-only push reports the count actually written. `warnings` comes from the commit helper (for example, the commit succeeded but updating the main checkout failed); the client renders every warning as a notice line under the success message.
 
 ### Pull (`POST /projects/:projectId/sync/pull`)
 
@@ -103,7 +105,7 @@ The answer is `{ status: 'synced', commit, treeSha, noop, filesWritten, warnings
 1. It serializes the local board and reads the base tree. No `manifest.json` on the base branch is `404 bundle-missing` (this happens before the status check, so pulling an uninitialized project is `bundle-missing`, not a no-op).
 2. Without `force`, `ahead` and `diverged` are refused with `409 sync-diverged` and `details.status`.
 3. It parses and cross-validates the whole incoming bundle in memory first (`parseBundle`), so a malformed bundle is `422 bundle-invalid` and changes nothing.
-4. It hydrates in this order: `roadmaps` document, `feedback` rows (upsert, plus prune rows the bundle no longer has), QA blobs, `qa_evidence` (prune rows that left the bundle), `qa_reports` (prune rows that left the bundle), then the `ProjectRecord` last. A write failure before the record leaves the previous record in place, and the next pull retries the same hydration.
+4. It hydrates in this order: `roadmaps` document, `feedback` rows (upsert, plus prune rows the bundle no longer has), QA blobs, `qa_evidence` (prune rows that left the bundle), `qa_reports` (prune rows that left the bundle), then the `ProjectRecord` last. A write failure before the record leaves the previous record in place; retry the same hydration with `force: true`, because a half-written pull classifies as `diverged` and an unforced pull refuses it.
 5. The record gets `roadmapSource: 'db'`, the bundle's portable settings (`baseBranch`, `verifyCommand` — removed when empty, `pilotConfig.superpowers` and `maxGoalRounds`, while local `superpowersInstall` is kept), synthesized `events`, cleared `checkpoints` and `sequenceFloor: 0`, `configVersion + 1`, and `bundleSync = { bundleHash: parsed.bundleHash, localBundleHash: postHydrationLocalHash, treeSha, baseCommit, at }`. The Git watcher is disabled.
 6. The answer is the refreshed `BoardView` plus `sync: { status: 'synced', localHash, gitHash: parsed.bundleHash, baseCommit, syncedAt, hasLegacyMarkdown }`.
 
@@ -115,7 +117,7 @@ Migration is one-way: it reads the legacy file, writes `.roadmap/`, and switches
 - In `db` mode it normally imports nothing: it renders the current stored document and writes/commits it, which also makes the route a "publish the board bundle" action subject to the same commit safety. Only when no document exists yet and a legacy file is readable does it import that file; when neither exists it starts a blank document.
 - With `commitToBase !== false` (the default), it commits the bundle with `chore(roadmap): initialize .roadmap/ project bundle`, or `chore(roadmap): migrate <path> to .roadmap/` when it also removes the legacy file. `removeLegacyMarkdown: true` adds `record.roadmapPath` to the commit's `removePaths`, so the deletion is part of the same commit. With `commitToBase: false`, it writes the working tree and, with `removeLegacyMarkdown: true`, unlinks the legacy file there; `removedLegacyMarkdown` says whether a file was removed.
 - Write order is repository first, then document, then record: a `409 base-busy` on the commit path leaves the project in its previous mode with its previous document and no `.roadmap/` commit, so the same request can be retried after clearing the obstruction (host Scenario 6). An import that fails validation answers `422 roadmap-invalid` before any write.
-- The answer is `{ status: 'synced', commit, removedLegacyMarkdown, view }`.
+- The answer is `{ status: 'synced', commit, removedLegacyMarkdown, warnings, view }`; a non-empty `warnings` (a commit that could not update the main checkout) renders as a notice line, like a push.
 
 ### First-sight clone auto-hydration
 
@@ -131,13 +133,13 @@ The first sight does not bump `configVersion`; it creates a new record.
 
 ### Hydration and sanitization rules
 
-Hydration never copies machine-local state: no `projectId` in the files, no absolute `worktree` paths, no live `sessionId` bindings, no feedback `sessions` links, and no `pilotConfig.superpowersInstall`. `synthesizeHydratedEvents` rebuilds a compact ledger (`seq = 1..N`, no checkpoints) using the placeholder session prefix `synced:<taskId>` wherever an agent event needs a holder. `chatLinksOf` filters that prefix, so a cloned board shows no dead task-chat tabs.
+Hydration never copies machine-local state: no `projectId` in the files, no absolute `worktree` paths, no live `sessionId` bindings, no feedback `sessions` links, and no `pilotConfig.superpowersInstall`. `synthesizeHydratedEvents` rebuilds a compact ledger (`seq = 1..N`, no checkpoints) using the placeholder session prefix `synced:<taskId>` wherever an agent event needs a holder, and marks those claims with `synced: true`. `chatLinksOf` filters that prefix and `TaskView.claim` is `null` for such a claim, so a cloned board shows no dead task-chat tabs or a claimant it cannot open. The branch survives on `TaskView.target` with `synced: true`; for that target the review box withholds **Approve without merging** (the branch exists only on the recording machine) and shows a hint with the `git fetch`/`git branch` commands instead.
 
 | Repository state | Synthesized events (folded result on the new machine) |
 |---|---|
 | `done` with no branch/summary/feedback/integration | one `mark-done` by a human → stays `done`, no claim |
 | `done` with history | `claim` → feedback revisions (`submit` + `feedback`) → final `submit` (`lastSummary` or `Completed`) → the recorded `integrate` when present (outcome, commit, text, detail, at) → `approve` → stays `done`, keeps the branch and merge commit |
-| `review` | `claim` → feedback revisions → final `submit` (`lastSummary` or `Submitted for review`) → optional non-merged `integrate` → an optional note when `updatedAt` is newer than the integration → stays `review`, keeps the branch and summary; the synthetic claim's session is hidden from chat links |
+| `review` | `claim` (marked `synced`) → feedback revisions → final `submit` (`lastSummary` or `Submitted for review`) → optional non-merged `integrate` → an optional note when `updatedAt` is newer than the integration → stays `review`, keeps the branch and summary; the synthetic claim is hidden from chat links and from `claim`, and `target.synced` marks the branch as remote |
 | `todo` that already carries history | `claim` → feedback revisions → `submit` → optional `integrate` → human `release` → stays claimable `todo` with its history |
 | `in_progress` or `blocked` | `claim` (with the branch) → feedback revisions → `note` carrying `Blocked: <reason>` (and `lastSummary` when there is no feedback history) → system `release` with "Synced from repository; previous session is not on this machine." → an unclaimed `todo`, with the branch, summary, feedback, and blocker reason still in the timeline and immediately claimable |
 
@@ -178,7 +180,7 @@ All paths are relative to the board API base path (`/api/roadmap-board`) and use
 | `GET /projects/:projectId/sync` | — | `{ status, localHash, gitHash, baseCommit, syncedAt, hasLegacyMarkdown }` |
 | `POST /projects/:projectId/sync/push` | `{ commitToBase?, force?, message? }` | `{ status: 'synced', commit, treeSha, noop, filesWritten, warnings, view }` |
 | `POST /projects/:projectId/sync/pull` | `{ force? }` | `BoardView & { sync: { status: 'synced', localHash, gitHash, baseCommit, syncedAt, hasLegacyMarkdown } }` |
-| `POST /projects/:projectId/sync/migrate` | `{ commitToBase?, removeLegacyMarkdown? }` | `{ status: 'synced', commit, removedLegacyMarkdown, view }` |
+| `POST /projects/:projectId/sync/migrate` | `{ commitToBase?, removeLegacyMarkdown? }` | `{ status: 'synced', commit, removedLegacyMarkdown, warnings, view }` |
 
 - `commitToBase` defaults to `true` for push and migrate; `force` and `removeLegacyMarkdown` default to `false`.
 - `GET /sync` is read-only: it serializes the local board and hashes the base tree but writes nothing and opens no write slot.
@@ -210,7 +212,6 @@ Feature codes (`src/features/project-sync/errors.mjs`):
 | Code | Status | When |
 |---|---|---|
 | `sync-diverged` | 409 | Push while `diverged` or `behind` without `force`; pull while `ahead` or `diverged` without `force`. The error body's top-level `status` carries the observed status |
-| `bundle-invalid` | 422 | `parseBundle` rejects any file, reference, task state, or size in a pull or first-sight hydration (validation failures carry a top-level `errors` list of `{ file, field?, message }`); a committed symlink under `.roadmap/` is refused while reading the tree |
 | `bundle-missing` | 404 | Pull when the base branch has no `.roadmap/manifest.json` |
 
 Shared codes thrown by this feature:
@@ -219,6 +220,7 @@ Shared codes thrown by this feature:
 |---|---|---|
 | `integration-running` | 409 | Push, pull, or migrate while a task integration or pilot merge is running (`kernel.assertNotIntegrating`, checked first) |
 | `base-busy` | 409 | A committing push or migrate is refused: the main tree is missing, dirty, on another branch, or mid-operation; the base tip moved since the slot read; or untracked files exist under `.roadmap/`. The helper's reason is in the message. Auto-sync logs and skips instead |
+| `bundle-invalid` | 422 | Core's `.roadmap/` codec and tree reader throw it: `parseBundle` rejects any file, reference, task state, or size in a pull or first-sight hydration (validation failures carry a top-level `errors` list of `{ file, field?, message }`); a committed symlink under `.roadmap/` or a bundle over the per-file/total byte budget is refused while reading the tree |
 | `no-working-tree` | 409 | Push or migrate when the project has no main working tree (a bare repository). Pull still works |
 | `roadmap-invalid` | 422 | Push on a project still on `roadmapSource: 'git'` ("run migrate first"); a `.roadmap/` path that crosses a symlink or is not a directory while reading or writing the working tree |
 | `roadmap-missing` | 503 | Migrate on a `git`-mode project whose `roadmapPath` cannot be read on the base branch or in the unborn worktree |
@@ -246,7 +248,8 @@ bundleSync: {
 | Action | Writes `bundleSync` | `configVersion` |
 |---|---|---|
 | First sight | from the parsed bundle: `bundleHash = parsed.bundleHash`, `localBundleHash = post-serialization hash` | unchanged (new record) |
-| Push | `bundleHash = localBundleHash = localHash`; `baseCommit = commit ?? the base head read in the slot`, `treeSha` from the commit or `null` for files-only | unchanged |
+| Push (commit) | `bundleHash = localBundleHash = localHash`; `baseCommit = commit`, `treeSha` from the commit | unchanged |
+| Push (files only) | unchanged: the export did not sync with git, so the previous pair still describes the last real sync | unchanged |
 | Pull | `bundleHash = parsed.bundleHash`, `localBundleHash = post-hydration hash`, `baseCommit = base head`, `treeSha = base subtree` | `+1` |
 | Migrate | `bundleHash = localBundleHash = localHash`; `baseCommit = commit ?? base head`, `treeSha` from the commit or `null` | `+1` |
 | Post-merge auto-sync | `bundleHash = localBundleHash = localHash`; `baseCommit = commit`, `treeSha` from the commit | unchanged |
@@ -282,7 +285,7 @@ All keys are English-only and live in `client/104-copy-project-sync.js`, a fragm
 | Status labels | `.status.synced`, `.status.ahead`, `.status.behind`, `.status.diverged`, `.status.uninitialized`, `.status.unknown` |
 | Hints | `.hint.synced`, `.hint.ahead`, `.hint.behind`, `.hint.diverged`, `.hint.uninitialized`, `.hint.unknown`, `.hint.git` |
 | Timestamp | `.lastSynced` |
-| Push | `.sync`, `.writeOnly`, `.commitToBase`, `.commitHint`, `.pushedCommit`, `.pushedNoop`, `.written` |
+| Push | `.sync`, `.writeOnly`, `.commitToBase`, `.commitHint`, `.pushedCommit`, `.pushedNoop`, `.written`, `.pushWarning` |
 | Pull | `.pull`, `.pullConfirm`, `.pullConfirmYes`, `.pulled` |
 | Diverged | `.resolveHint`, `.overwriteGit`, `.overwriteBoard`, `.overwriteGitConfirm`, `.overwriteBoardConfirm`, `.confirm`, `.cancel` |
 | Migration | `.migrate`, `.migrateHint`, `.removeLegacy`, `.migrated`, `.migratedRemoved` |
@@ -290,9 +293,11 @@ All keys are English-only and live in `client/104-copy-project-sync.js`, a fragm
 
 Copy placeholders: `{status}`, `{base}`, `{path}`, `{time}`, `{commit}`, `{count}`. The five status labels are exactly `Synced`, `Ahead — changes not in git`, `Behind`, `Diverged`, and `Not initialized`; an unreadable status renders `Sync status unavailable`.
 
+`integrate.syncedBranchHint` (also defined in this fragment) is the review-box hint shown instead of **Approve without merging** when `target.synced` is true; it uses the `{branch}` placeholder.
+
 ## Known limits and deferred work
 
-- **A files-only push is not a sync by itself.** `commitToBase: false` writes `<mainRoot>/.roadmap/` and records the local hash, but nothing is committed. On a base branch that has a commit, `GET /sync` then reports `uninitialized` (no bundle on the base branch) or `behind` (a stale one) until the files are committed; an unborn base branch reads the working tree instead and reports `synced` immediately (see the next bullet). That working-tree export (untracked files, or modified tracked files under `.roadmap/`) also makes the next committing push or migrate answer `409 base-busy` ("untracked files under .roadmap" or a dirty tree), so the human must commit or remove the export first. This is the deliberate export-then-commit workflow.
+- **A files-only push is not a sync by itself.** `commitToBase: false` writes `<mainRoot>/.roadmap/` and leaves `bundleSync` unchanged, but nothing is committed. `GET /sync` keeps the status it had before the export: `ahead` when the board has unsynced edits (an unforced pull keeps refusing it), `uninitialized` when no bundle exists on the base branch, or `synced` when the two sides already matched; an unborn base branch reads the working tree instead and can report `synced` immediately (see the next bullet). Because the export changes the working tree (untracked files, or modified tracked files under `.roadmap/`; unowned files are left alone), the next committing push or migrate answers `409 base-busy` ("untracked files under .roadmap" or a dirty tree), so the human must commit or remove the export first. This is the deliberate export-then-commit workflow.
 - **An unborn base branch needs a manual first commit.** First-sight hydration can read `.roadmap/` from the working tree when `baseHead` is null. A committing push or migrate then answers `409 base-busy` ("the main working tree already contains untracked .roadmap") because `commitTreeToBase` refuses to create the initial commit over an existing directory. Run `git add .roadmap && git commit` once; later pushes work normally.
 - **Binary and oversized QA evidence stays metadata on another machine.** Only text evidence up to 4096 bytes travels inline; images and larger text answer `404 qa-evidence-not-synced` after hydration. Blobs are never pushed through Git.
 - **Divergence is resolved explicitly, never merged.** There is no automatic three-way merge and no automatic pull. Unforced push refuses `behind`/`diverged`; unforced pull refuses `ahead`/`diverged`; post-merge auto-sync skips both. The two overwrite choices replace one side wholesale.
@@ -305,7 +310,8 @@ Copy placeholders: `{status}`, `{base}`, `{path}`, `{time}`, `{commit}`, `{count
 ## Tests
 
 - `tests/unit/project-sync-model.test.mjs` — all five statuses, including the sanitized-clone hash pair and the pre-`localBundleHash` record.
-- `tests/unit/project-sync-client.test.mjs` — five badges, push/files-only, confirmed pull, both diverged overwrites, refused-push recovery, migrate defaults, toolbar dot, refetch inputs, copy coverage.
-- `tests/host/project-sync.test.mjs` — nine scenarios: Machine A → clone → Machine B continuity (sanitization, QA evidence, no-op clone push), the full status lifecycle with SSE and forced resolution, legacy migration with removal, `commitToBase: false` plus pilot auto-sync, malformed first sight, busy-migrate retry, interrupted hydration retry, pull pruning, and unborn-branch worktree hydration.
-- `tests/unit/roadmap-bundle.test.mjs` — canonical JSON/hash stability, free-Markdown round-trip, invalid bundles, and hydration event synthesis.
-- `tests/host/git-tree-commit.test.mjs` — `readBaseTree`/`commitTreeToBase` on real repositories (initial commit, prune, no-op, legacy removal, busy/moved refusals).
+- `tests/unit/project-sync-client.test.mjs` — five badges, push/files-only, warnings, a synced target withholding Approve without merging, confirmed pull, both diverged overwrites, refused-push recovery, migrate defaults, toolbar dot, refetch inputs, copy coverage.
+- `tests/host/project-sync.test.mjs` — eleven scenarios: Machine A → clone → Machine B continuity (sanitization, QA evidence, no-op clone push), the full status lifecycle with SSE and forced resolution, legacy migration with removal, `commitToBase: false` plus pilot auto-sync, malformed first sight, busy-migrate retry, interrupted hydration retry, pull pruning, unborn-branch worktree hydration, a files-only push that stays `ahead` and refuses pull, and an unowned `.roadmap/README.md` that survives a push.
+- `tests/unit/roadmap-bundle.test.mjs` — canonical JSON/hash stability, free-Markdown round-trip, invalid bundles, and hydration event synthesis (including `synced` provenance).
+- `tests/unit/view.test.mjs` — the view hides a hydrated `synced:` claim but keeps `target.branch` and `target.synced`.
+- `tests/host/git-tree-commit.test.mjs` — `readBaseTree`/`commitTreeToBase` on real repositories (initial commit, owned-path prune, no-op, legacy removal, busy/moved refusals), one `cat-file --batch` per tree read, the same-commit cache with moved-branch invalidation, and the per-file/total bundle budget.

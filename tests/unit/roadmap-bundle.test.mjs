@@ -231,6 +231,9 @@ test('mark-done, review, and done tasks re-serialize to an identical bundleHash 
   assert.equal(statesB.get('M1.4').status, 'review')
   assert.equal(statesB.get('M1.4').lastSummary, 'Ready M1.4')
   assert.equal(statesB.get('M1.4').updatedAt, 1950)
+  assert.equal(statesB.get('M1.4').synced, true, 'a repository claim is marked as synced provenance')
+  assert.equal(statesB.get('M1.4').claim.sessionId, 'synced:M1.4')
+  assert.equal(statesB.get('M1.3').synced, true, 'a sanitized active task keeps its provenance')
   const reExported = await serializeBundle({
     doc: hydrated.doc,
     record: {

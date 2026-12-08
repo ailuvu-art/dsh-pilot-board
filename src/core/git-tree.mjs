@@ -15,7 +15,19 @@ import path from 'node:path'
 
 import { atomicWriteFile } from './atomic-write.mjs'
 import { RoadmapError, fail } from './errors.mjs'
+import {
+  BUNDLE_FILE_BYTES_MAX,
+  BUNDLE_TOTAL_BYTES_MAX,
+  cachedHead,
+  cachedTree,
+  invalidBundle,
+  parseBatchBlobs,
+  rememberTree,
+} from './git-tree-cache.mjs'
 import { baseHead, branchHead, checkoutMatches, resolveProject, worktreeStatus } from './git.mjs'
+import { isBundleFilePath } from './roadmap-bundle.mjs'
+
+export { BUNDLE_FILE_BYTES_MAX, BUNDLE_TOTAL_BYTES_MAX } from './git-tree-cache.mjs'
 
 /** Same values as git.mjs & git-commit.mjs: ASCII errors, no optional locks, never prompt. */
 const GIT_ENV = Object.freeze({ GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' })
@@ -50,17 +62,26 @@ async function run(cwd, args, opts) {
 /**
  * Strict git runner for read operations (`readBaseTree`): matches `src/core/git.mjs`
  * by throwing on timeouts, signals, spawn errors, maxBuffer overflows, or unexpected exit codes.
- * @returns {Promise<{ ok: boolean, stdout: string, stderr: string }>}
+ * @returns {Promise<{ ok: boolean, stdout: any, stderr: any }>}
  */
-function gitReadRaw(cwd, args, { timeoutMs = DEFAULT_READ_TIMEOUT_MS, env, gitArgs, maxBuffer = 16 * 1024 * 1024 } = {}) {
+function gitReadRaw(cwd, args, {
+  timeoutMs = DEFAULT_READ_TIMEOUT_MS, env, gitArgs, maxBuffer = 16 * 1024 * 1024, input, encoding,
+} = {}) {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       'git',
       [...(gitArgs ?? []), ...args],
-      { cwd, timeout: timeoutMs, env: { ...process.env, ...GIT_ENV, ...env }, maxBuffer, windowsHide: true },
+      {
+        cwd,
+        timeout: timeoutMs,
+        env: { ...process.env, ...GIT_ENV, ...env },
+        maxBuffer,
+        windowsHide: true,
+        ...(encoding === undefined ? {} : { encoding }),
+      },
       (error, stdout, stderr) => {
         if (error === null) {
-          resolve({ ok: true, stdout: String(stdout), stderr: String(stderr) })
+          resolve({ ok: true, stdout, stderr })
           return
         }
         if (error.killed === true || error.signal != null || error.code === 'ETIMEDOUT') {
@@ -74,6 +95,10 @@ function gitReadRaw(cwd, args, { timeoutMs = DEFAULT_READ_TIMEOUT_MS, env, gitAr
         reject(new Error(`dsh-pilot-board: git ${args[0]} failed: ${error.message ?? String(error)}`))
       },
     )
+    if (input !== undefined) {
+      child.stdin.on('error', () => {}) // A git that exits early reports through its exit code.
+      child.stdin.end(input)
+    }
   })
 }
 
@@ -168,21 +193,31 @@ async function unbornCheckoutMatches(root, commonDir, baseBranch, opts) {
 export async function readBaseTree(commonDirOrCwd, baseBranch, prefix = '.roadmap', opts = {}) {
   assertAbsoluteDir(commonDirOrCwd, 'cwd')
   assertSafeRelPath(prefix, 'prefix')
-  const commit = await baseHead(commonDirOrCwd, baseBranch, opts)
+  const commit = await cachedHead(commonDirOrCwd, baseBranch, opts)
   if (commit === null) return null
+  const cacheKey = `${commonDirOrCwd}\0${baseBranch}\0${commit}\0${prefix}`
+  const cached = cachedTree(cacheKey)
+  if (cached !== undefined) {
+    const hit = cached
+    return hit === null ? null : { commit, treeSha: hit.treeSha, files: new Map(hit.files) }
+  }
 
   // Trailing slash forces Git to resolve `<prefix>` strictly as a tree object in one call
   // (rejecting missing paths, blobs, and symlink blobs with exit code 1/128 -> null).
   const subSha = await gitReadRaw(commonDirOrCwd, ['rev-parse', '--verify', '--quiet', `${commit}:${prefix}/`], opts)
   const treeSha = subSha.stdout.trim()
-  if (!subSha.ok || !/^[0-9a-f]{40,64}$/.test(treeSha)) return null
+  if (!subSha.ok || !/^[0-9a-f]{40,64}$/.test(treeSha)) {
+    rememberTree(cacheKey, null)
+    return null
+  }
 
-  const listed = await gitReadRaw(commonDirOrCwd, ['ls-tree', '-r', '-z', treeSha], opts)
+  const listed = await gitReadRaw(commonDirOrCwd, ['ls-tree', '-r', '-l', '-z', treeSha], opts)
   if (!listed.ok) {
     throw new Error(`dsh-pilot-board: git ls-tree failed for ${treeSha}: ${firstLine(listed.stderr) || 'unexpected exit'}`)
   }
 
-  const files = new Map()
+  const entries = []
+  let totalBytes = 0
   for (const record of listed.stdout.split('\0')) {
     if (record === '') continue
     const tabIdx = record.indexOf('\t')
@@ -192,18 +227,48 @@ export async function readBaseTree(commonDirOrCwd, baseBranch, prefix = '.roadma
     const mode = header[0]
     const type = header[1]
     const blobSha = header[2]
+    const rawSize = header[3]
     if (mode === '120000') {
       throw new RoadmapError('bundle-invalid', `Invalid .roadmap/ bundle: ${relPath} is a committed symbolic link.`, 422)
     }
     if (type !== 'blob' || !blobSha) continue
-    const blob = await gitReadRaw(commonDirOrCwd, ['cat-file', 'blob', blobSha], opts)
-    if (!blob.ok) {
-      throw new Error(`dsh-pilot-board: git cat-file blob failed for ${blobSha} (${relPath}): ${firstLine(blob.stderr) || 'unexpected exit'}`)
+    const size = Number(rawSize)
+    if (!Number.isInteger(size) || size < 0) {
+      throw new Error(`dsh-pilot-board: git ls-tree reported no size for ${relPath}`)
     }
-    files.set(relPath, blob.stdout)
+    if (size > BUNDLE_FILE_BYTES_MAX) {
+      throw invalidBundle(relPath, `${relPath} is ${size} bytes; a .roadmap/ file may carry at most ${BUNDLE_FILE_BYTES_MAX} bytes.`)
+    }
+    totalBytes += size
+    if (totalBytes > BUNDLE_TOTAL_BYTES_MAX) {
+      throw invalidBundle('.roadmap', `the .roadmap/ bundle exceeds ${BUNDLE_TOTAL_BYTES_MAX} bytes.`)
+    }
+    entries.push({ relPath, blobSha })
   }
 
-  return { commit, treeSha, files }
+  const files = new Map()
+  const shas = [...new Set(entries.map(entry => entry.blobSha))]
+  if (shas.length > 0) {
+    const batch = await gitReadRaw(commonDirOrCwd, ['cat-file', '--batch'], {
+      ...opts,
+      input: shas.map(sha => `${sha}\n`).join(''),
+      encoding: 'buffer',
+    })
+    if (!batch.ok) {
+      throw new Error(`dsh-pilot-board: git cat-file --batch failed: ${firstLine(batch.stderr) || 'unexpected exit'}`)
+    }
+    const blobs = parseBatchBlobs(batch.stdout, shas)
+    for (const { relPath, blobSha } of entries) {
+      const content = blobs.get(blobSha)
+      if (content === undefined) {
+        throw new Error(`dsh-pilot-board: git cat-file --batch has no blob for ${blobSha} (${relPath})`)
+      }
+      files.set(relPath, content)
+    }
+  }
+
+  rememberTree(cacheKey, { treeSha, files })
+  return { commit, treeSha, files: new Map(files) }
 }
 
 /** Walk `<root>/<relPrefix>` ensuring no segment is a symlink or non-directory. */
@@ -269,8 +334,18 @@ export async function readWorktreeTree(root, prefix = '.roadmap') {
   if (!files.includes('manifest.json')) return null
 
   const map = new Map()
+  let totalBytes = 0
   for (const rel of files.sort()) {
-    const content = await fs.readFile(path.join(targetDir, rel), 'utf8')
+    const full = path.join(targetDir, rel)
+    const info = await fs.stat(full)
+    if (info.size > BUNDLE_FILE_BYTES_MAX) {
+      throw invalidBundle(rel, `${rel} is ${info.size} bytes; a .roadmap/ file may carry at most ${BUNDLE_FILE_BYTES_MAX} bytes.`)
+    }
+    totalBytes += info.size
+    if (totalBytes > BUNDLE_TOTAL_BYTES_MAX) {
+      throw invalidBundle('.roadmap', `the .roadmap/ bundle exceeds ${BUNDLE_TOTAL_BYTES_MAX} bytes.`)
+    }
+    const content = await fs.readFile(full, 'utf8')
     map.set(rel, content)
   }
   return map
@@ -324,8 +399,10 @@ export async function writeWorktreeTree(root, filesMap, prefix = '.roadmap') {
     await atomicWriteFile(dest, text)
   }
 
+  // Only the files this bundle owns are pruned: a hand-written `.roadmap/README.md`
+  // is not part of the bundle and must survive the export.
   for (const rel of existing.files) {
-    if (!keepSet.has(rel)) {
+    if (isBundleFilePath(rel) && !keepSet.has(rel)) {
       await fs.unlink(path.join(targetDir, rel)).catch((err) => {
         if (err?.code !== 'ENOENT') throw err
       })
@@ -399,9 +476,23 @@ export async function commitTreeToBase(
     if (expected !== null) {
       const read = await run(root, ['read-tree', expected], { ...opts, env })
       if (!read.ok) return refusal('busy', `git read-tree failed: ${read.stderr}`)
-      const rmTargets = [prefix, ...cleanRemovals]
-      const removed = await run(root, ['rm', '-r', '--cached', '--ignore-unmatch', '--', ...rmTargets], { ...opts, env })
-      if (!removed.ok) return refusal('busy', `git rm --cached failed: ${removed.stderr}`)
+      // Remove only bundle-owned paths that left the bundle. Anything else under
+      // `<prefix>` (a hand-written README, an editor backup) is not ours to delete.
+      const keep = new Set(entries.map(([relPath]) => `${prefix}/${relPath}`))
+      const listed = await run(root, ['ls-tree', '-r', '-z', '--name-only', `${expected}:${prefix}`], opts)
+      const stale = listed.ok
+        ? listed.stdout.split('\0')
+          .filter(path => path !== '')
+          // Names from `<commit>:<prefix>` are relative to the subtree.
+          .map(path => `${prefix}/${path}`)
+          .filter(path => isBundleFilePath(path.slice(prefix.length + 1)))
+          .filter(path => !keep.has(path))
+        : []
+      const rmTargets = [...stale, ...cleanRemovals]
+      if (rmTargets.length > 0) {
+        const removed = await run(root, ['rm', '--cached', '--ignore-unmatch', '--', ...rmTargets], { ...opts, env })
+        if (!removed.ok) return refusal('busy', `git rm --cached failed: ${removed.stderr}`)
+      }
     }
 
     for (const [relPath, text] of entries) {
