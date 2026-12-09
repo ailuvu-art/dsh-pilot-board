@@ -261,7 +261,7 @@ test('validateDoc enforces caps and single-line titles', () => {
 })
 
 test('validateDoc applies the free-text structure rules', () => {
-  const field = (doc) => validateDoc(doc).errors[0]?.field
+  const field = (doc) => validateDoc(doc, { markdownCompat: true }).errors[0]?.field
   assert.equal(field(makeDoc([], { preamble: 'a\n#### any heading' })), 'preamble')
   assert.equal(field(makeDoc([], { preamble: '```\nok\n```\n\n    # indented code is fine' })), undefined)
   assert.equal(field(makeDoc([milestone('M1', [task('M1.1', { description: '### P1.2: legacy' })])])), 'milestones.M1.tasks.M1.1.description')
@@ -269,6 +269,12 @@ test('validateDoc applies the free-text structure rules', () => {
   assert.equal(field(makeDoc([milestone('M1', [], { description: '~~~\n## inside\n~~~\n### Notes\n<!-- note -->' })])), undefined)
   assert.equal(field(makeDoc([milestone('M1', [], { description: '````\n```\n## still inside' })])), 'milestones.M1.description')
   assert.equal(field(makeDoc([milestone('M1', [], { description: '- **Depends**: M1.1' })])), 'milestones.M1.description')
+
+  // Default markdownCompat (false) allows headings, comments, and structural bullets in free text.
+  assert.deepEqual(validateDoc(makeDoc([], { preamble: 'a\n#### any heading' })).errors, [])
+  assert.deepEqual(validateDoc(makeDoc([
+    milestone('M1', [task('M1.1', { description: '### P1.2: legacy', doneWhen: 'ok\n- Done when: nested' })], { description: '- **Depends**: M1.1' }),
+  ])).errors, [])
 })
 
 test('docToParsed projects the document onto the ParsedRoadmap shape', () => {

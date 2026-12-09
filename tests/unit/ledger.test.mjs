@@ -85,6 +85,14 @@ describe('SPEC §5 transitions', () => {
     assert.equal(s.lastClaimant, 'agent-1')
   })
 
+  test('a local claim clears the provenance of a hydrated synced claim', () => {
+    const synced = { seq: 1, taskId: 'M1.1', kind: 'claim', actor: 'agent', sessionId: 'synced:M1.1', synced: true, branch: 'task/remote', at: at() }
+    const released = { seq: 2, taskId: 'M1.1', kind: 'release', actor: 'human', at: at() }
+    const s = fold([synced, released, { ...agentClaim('agent-1'), seq: 3 }]).get('M1.1')
+    assert.equal(s.claim.sessionId, 'agent-1')
+    assert.equal('synced' in s, false)
+  })
+
   test('in_progress -> review: submit (agent)', () => {
     const events = ledger([agentClaim('agent-1'), cmd('submit', 'agent', 'M1.1', { sessionId: 'agent-1', text: 'ready for review' })])
     const s = stateOf(events)

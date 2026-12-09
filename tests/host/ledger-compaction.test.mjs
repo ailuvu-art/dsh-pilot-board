@@ -60,6 +60,13 @@ function jsonFixtureBackend(root) {
         await writeFile(file, JSON.stringify({ version: spec.version, record }, null, 2) + '\n')
         records.set(key, record)
       },
+      entries: () => records.entries(),
+      async delete(key) {
+        const file = join(dir, `${key}.json`)
+        records.delete(key)
+        await rm(file, { force: true })
+        return true
+      },
     }) }
   }
   return { name: 'JSON test adapter (no DSH peers)', start: () => ({ open, close: async () => {} }),

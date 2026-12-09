@@ -47,3 +47,16 @@ test('needsUnmerged: only a done task on its own branch asks git', () => {
   assert.equal(needsUnmerged(states(done), base), true)
   assert.equal(needsUnmerged(states(done.map(e => (e.kind === 'claim' ? { ...e, branch: 'main' } : e))), base), false)
 })
+
+test('a hydrated review task hides its synthetic claim and keeps the branch provenance', () => {
+  const events = [
+    { seq: 1, taskId: 'M1.1', kind: 'claim', actor: 'agent', sessionId: 'synced:M1.1', synced: true, branch: 'task/remote', at: 5 },
+    { seq: 2, taskId: 'M1.1', kind: 'submit', actor: 'agent', sessionId: 'synced:M1.1', text: 'Ready', at: 6 },
+  ]
+  const view = deriveView(parsed, { ...base, roadmapSource: 'db', events })
+  const task = view.milestones[0].tasks[0]
+  assert.equal(task.status, 'review')
+  assert.equal(task.claim, null, 'a synced:<taskId> session is not a claimable local claim')
+  assert.equal(task.chatSessionIds.length, 0)
+  assert.deepEqual(task.target, { branch: 'task/remote', worktree: null, synced: true })
+})

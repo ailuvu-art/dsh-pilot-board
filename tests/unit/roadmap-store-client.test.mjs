@@ -221,44 +221,48 @@ test('a stale edit keeps the draft from error.details, and Apply on latest resen
   assert.equal(expand(tree).find(node => node.type === 'form'), undefined)
 })
 
-test('git mode shows the switch and no editor; Switch to database posts the config version', async () => {
+test('git mode shows the migrate action and no editor; migrating posts the .roadmap/ bundle', async () => {
   hooks.clear()
+  calls.length = 0
   const store = hooks.store('s-rs2')
   const view = VIEW(null)
   view.project.roadmapSource = 'git'
   hooks.seedView(store, view)
   store.attached = 1
+  reply('POST /projects/p/sync/migrate', { body: { status: 'synced', commit: 'abc1234', removedLegacyMarkdown: true, view: VIEW(1) } })
   const harness = hookHarness()
-  const render = () => harness.render(() => rs.panel({ store, projectId: 'p', view: store.view, t: keyT }))
-  let tree = render(); harness.flush()
+  const syncState = { status: 'uninitialized', hasLegacyMarkdown: true }
+  const render = () => harness.render(() => rs.panel({ store, projectId: 'p', view: store.view, t: keyT, syncState, reloadSync: () => {} }))
+  let tree = render(); harness.flush(); await settle()
   tree = render()
+  assert.equal(calls.some(call => call.path === '/projects/p/roadmap'), false, 'a git board does not read the stored document')
   assert.equal(expand(tree).some(node => node.props?.['data-roadmap-form'] !== undefined || node.type === 'ol'), false)
-  reply('POST /projects/p/roadmap/source', { body: { ...VIEW(1, { viewRevision: 5 }), roadmap: DOC(1) } })
-  assert.equal(expand(tree).some(node => node.type === 'button' && textOf(node).startsWith('roadmapStore.switchExisting')), false)
-  expand(tree).find(node => node.type === 'button' && textOf(node) === 'roadmapStore.switchToDb').props.onClick()
+  // The old ROADMAP.md switch/import/export controls are gone; migration replaces them.
+  for (const label of ['roadmapStore.switchToDb', 'roadmapStore.switchExisting', 'roadmapStore.switchToGit', 'roadmapStore.import', 'roadmapStore.export', 'roadmapStore.rollback.confirm']) {
+    assert.equal(expand(tree).some(node => node.type === 'button' && textOf(node).startsWith(label)), false, `${label} must not be rendered`)
+  }
+  expand(tree).find(node => node.type === 'button' && textOf(node) === 'projectSync.migrate').props.onClick()
   await settle(); await settle()
-  assert.deepEqual(calls.at(-1), { method: 'POST', path: '/projects/p/roadmap/source', body: { source: 'db', mode: 'import', baseConfigVersion: 2 } })
+  assert.deepEqual(calls.at(-1), { method: 'POST', path: '/projects/p/sync/migrate', body: { commitToBase: true, removeLegacyMarkdown: true } })
   assert.equal(store.view.project.roadmapSource, 'db')
 })
 
-test('rollback confirmation: export checked, commit unchecked by default', async () => {
+test('diverged: the panel offers both overwrite choices and no old rollback controls', async () => {
   hooks.clear()
   const store = hooks.store('s-rs3')
   hooks.seedView(store, VIEW(1))
   store.attached = 1
   reply('GET /projects/p/roadmap', { body: { source: 'db', version: 1, roadmap: DOC(1) } })
   const harness = hookHarness()
-  const render = () => harness.render(() => rs.panel({ store, projectId: 'p', view: store.view, t: keyT }))
+  const syncState = { status: 'diverged', hasLegacyMarkdown: false }
+  const render = () => harness.render(() => rs.panel({ store, projectId: 'p', view: store.view, t: keyT, syncState, reloadSync: () => {} }))
   render(); harness.flush(); await settle()
   let tree = render()
-  expand(tree).find(node => node.type === 'button' && textOf(node) === 'roadmapStore.switchToGit').props.onClick()
-  tree = render()
-  const boxes = expand(tree).filter(node => node.type === 'input' && node.props.type === 'checkbox')
-  assert.deepEqual(boxes.map(box => box.props.checked), [true, false])
-  reply('POST /projects/p/roadmap/source', { body: { ...VIEW(1, { viewRevision: 6 }) } })
-  expand(tree).find(node => node.type === 'button' && textOf(node) === 'roadmapStore.rollback.confirm').props.onClick()
-  await settle(); await settle()
-  assert.deepEqual(calls.at(-1).body, { source: 'git', exportToFile: true, commitToBase: false, baseConfigVersion: 2 })
+  assert.equal(expand(tree).some(node => node.type === 'button' && textOf(node).startsWith('roadmapStore.switchToGit')), false)
+  assert.equal(expand(tree).some(node => node.type === 'button' && textOf(node).startsWith('roadmapStore.rollback')), false)
+  assert.ok(expand(tree).some(node => node.type === 'button' && textOf(node) === 'projectSync.overwriteGit'))
+  assert.ok(expand(tree).some(node => node.type === 'button' && textOf(node) === 'projectSync.overwriteBoard'))
+  // Choosing a side and confirming with force: true is covered end to end in project-sync-client.test.mjs.
 })
 
 test('every roadmapStore copy key the fragment uses exists', () => {
@@ -271,29 +275,26 @@ test('every roadmapStore copy key the fragment uses exists', () => {
   }
 })
 
-test('git mode with a stored document: import replaces it at its version, or the stored one is chosen explicitly', async () => {
+test('git mode with a stored document: migration is still the only way into the database roadmap', async () => {
   hooks.clear()
   const store = hooks.store('s-rs4')
   const view = VIEW(null)
   view.project.roadmapSource = 'git'
   hooks.seedView(store, view)
   store.attached = 1
-  reply('GET /projects/p/roadmap', { body: { source: 'git', version: 4, roadmap: DOC(4) } })
+  reply('POST /projects/p/sync/migrate', { body: { status: 'synced', commit: 'abc1234', removedLegacyMarkdown: false, view: VIEW(5) } })
   const harness = hookHarness()
-  const render = () => harness.render(() => rs.panel({ store, projectId: 'p', view: store.view, t: keyT }))
+  const syncState = { status: 'uninitialized', hasLegacyMarkdown: true }
+  const render = () => harness.render(() => rs.panel({ store, projectId: 'p', view: store.view, t: keyT, syncState, reloadSync: () => {} }))
   render(); harness.flush(); await settle()
   let tree = render()
   assert.equal(expand(tree).some(node => node.type === 'ol'), false, 'no editor in git mode')
-  assert.ok(expand(tree).some(node => node.props?.['data-roadmap-stored'] === '4'))
-  reply('POST /projects/p/roadmap/source', { body: { ...VIEW(5, { viewRevision: 7 }) } })
-  expand(tree).find(node => node.type === 'button' && textOf(node) === 'roadmapStore.switchToDb').props.onClick()
+  assert.ok(expand(tree).some(node => node.type === 'button' && textOf(node) === 'projectSync.migrate'), 'migrate is offered even when a stored document exists')
+  assert.equal(expand(tree).some(node => node.type === 'button' && textOf(node).startsWith('roadmapStore.switchExisting')), false)
+  expand(tree).find(node => node.type === 'button' && textOf(node) === 'projectSync.migrate').props.onClick()
   await settle(); await settle()
-  assert.deepEqual(calls.at(-1).body, { source: 'db', mode: 'import', baseVersion: 4, baseConfigVersion: 2 })
-  hooks.seedView(store, view)
-  tree = render()
-  expand(tree).find(node => node.type === 'button' && textOf(node).startsWith('roadmapStore.switchExisting')).props.onClick()
-  await settle(); await settle()
-  assert.deepEqual(calls.at(-1).body, { source: 'db', mode: 'existing', baseConfigVersion: 2 })
+  assert.deepEqual(calls.at(-1), { method: 'POST', path: '/projects/p/sync/migrate', body: { commitToBase: true, removeLegacyMarkdown: true } })
+  assert.equal(store.view.project.roadmapSource, 'db')
 })
 
 test('a new-milestone 409 does not claim the item was removed', () => {

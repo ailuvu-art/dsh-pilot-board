@@ -51,6 +51,8 @@ export const STATUS_BY_CODE = Object.freeze({
   'config-version-conflict': 409,
   'unknown-milestone': 404,
   'base-busy': 409,
+  // The `.roadmap/` codec and tree reader throw it; the project-sync feature reports it.
+  'bundle-invalid': 422,
 })
 
 /** @param {keyof typeof STATUS_BY_CODE} code @param {string} message @param {Record<string, unknown>} [details] */

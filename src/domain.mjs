@@ -38,6 +38,8 @@ export function ledgerEventSchema(z) {
     detail: z.string().optional(),
     // A block that waits for a human answer; optional, so older events validate unchanged.
     needsHumanInput: z.literal(true).optional(),
+    // Provenance of a synthetic cross-machine claim (`synthesizeHydratedEvents`).
+    synced: z.literal(true).optional(),
     verificationPending: z.boolean().optional(),
     at: z.number().int(),
   })
@@ -65,6 +67,7 @@ export function projectRecordSchema(z) {
     // Folded block state a checkpoint can carry; optional, so older checkpoints validate unchanged.
     blockerReason: z.string().optional(),
     needsHumanInput: z.literal(true).optional(),
+    synced: z.literal(true).optional(),
     updatedAt: z.number().int(),
     verificationPending: z.boolean().optional(),
   })
@@ -91,6 +94,13 @@ export function projectRecordSchema(z) {
     // M12.2: where the roadmap lives and the settings version. Optional: undefined reads 'git' and 1.
     roadmapSource: z.enum(['git', 'db']).optional(),
     configVersion: z.number().int().positive().optional(),
+    bundleSync: z.object({
+      bundleHash: z.string(),
+      localBundleHash: z.string().optional(),
+      treeSha: z.string().nullable(),
+      baseCommit: z.string().nullable(),
+      at: z.number().int(),
+    }).optional(),
     // Passive compatibility for question exchanges already stored on disk.
     questions: z.array(z.object({
       id: z.string(),
@@ -210,16 +220,15 @@ export function roadmapArchiveDomainSpec() {
  * the adapter's encoding of `[projectId, id]` (see `feedbackKey`). Kept apart
  * from the task ledger and opened lazily on the first feedback request.
  */
-export function roadmapFeedbackDomainSpec() {
-  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
-  const z = zodModule()
+/** One milestone feedback record (M6.1/M6.2/M6.4). @param {any} z */
+export function feedbackRecordSchema(z) {
   const resolution = z.object({
     actor: z.string(),
     at: z.number().int(),
     targetTaskId: z.string().optional(),
     reason: z.string().optional(),
   })
-  const feedbackRecord = z.object({
+  return z.object({
     id: z.string(),
     projectId: z.string(),
     milestoneId: z.string(),
@@ -246,11 +255,21 @@ export function roadmapFeedbackDomainSpec() {
     // M6.4: agent sessions opened from this item, oldest first. Optional for older records.
     sessions: z.array(z.object({ sessionId: z.string(), at: z.number().int() })).optional(),
   })
+}
+
+/**
+ * The feedback domain (M6.1): one record per milestone feedback item, keyed by
+ * the adapter's encoding of `[projectId, id]` (see `feedbackKey`). Kept apart
+ * from the task ledger and opened lazily on the first feedback request.
+ */
+export function roadmapFeedbackDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  const z = zodModule()
   return storageDomain.defineDomain({
     name: FEEDBACK_DOMAIN_SPEC.name,
     version: FEEDBACK_DOMAIN_SPEC.version,
     layout: 'per-record',
-    tables: { feedback: storageDomain.domainTable(feedbackRecord) },
+    tables: { feedback: storageDomain.domainTable(feedbackRecordSchema(z)) },
   })
 }
 

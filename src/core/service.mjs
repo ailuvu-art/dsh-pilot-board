@@ -18,7 +18,7 @@
  * @typedef {{ id: string, title: string, description: string, doneWhen: string|null, depends: string[],
  *             status: Status, claim: Claim|null, chatSessionIds: string[], lastSummary: string|null,
  *             blockerReason: string|null, needsHumanInput: boolean, timeline: LedgerEvent[],
- *             target: { branch: string, worktree: string|null }|null,
+ *             target: { branch: string, worktree: string|null, synced?: true }|null,
  *             integration: { outcome: string|null, text: string, at: number, commit?: string, detail?: string }|null,
  *             mergeable: boolean }} TaskView
  * @typedef {{ id: string, title: string, description: string, progress: { done: number, total: number },
@@ -50,7 +50,7 @@
  */
 
 import { fail, RoadmapError } from './errors.mjs'
-import { firstSightSource } from './first-sight.mjs'
+import { firstSightSource, probeCaller as probeCallerGit } from './first-sight.mjs'
 import { approvalMessage, collectFeedback, feedbackMessage, undeliverableMarker } from './feedback-text.mjs'
 import * as gitModule from './git.mjs'
 import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './ledger.mjs'
@@ -103,6 +103,7 @@ export function createRoadmapService({
   roadmaps = memoryRoadmapTable(memoryTable()),
   reservationsOf,
   parseRoadmapDoc,
+  projectSyncPorts = {},
   extensions = [],
 } = {}) {
   if (table === undefined || table === null) throw new TypeError('dsh-pilot-board: createRoadmapService needs a table')
@@ -496,25 +497,7 @@ export function createRoadmapService({
     })
   }
 
-  /**
-   * Probe the caller's worktree for the claim record (SPEC §6). A git failure
-   * degrades to null fields instead of failing the call.
-   * @param {string} cwd @returns {Promise<{ worktree: string|null, branch: string|null }>}
-   */
-  async function probeCaller(cwd) {
-    /** @type {string|null} */
-    let worktree = null
-    /** @type {string|null} */
-    let branch = null
-    try {
-      const project = await git.resolveProject(cwd, gitOptions)
-      if (typeof project?.toplevel === 'string' && project.toplevel !== '') worktree = project.toplevel
-      branch = await git.currentBranch(cwd, gitOptions)
-    } catch (error) {
-      logger?.warn?.(`roadmap-board: cannot probe caller ${cwd}: ${String(error?.message ?? error)}`)
-    }
-    return { worktree: typeof branch === 'string' ? worktree : null, branch: typeof branch === 'string' ? branch : null }
-  }
+  const probeCaller = cwd => probeCallerGit(git, cwd, { gitOptions, logger })
 
   /**
    * Resolve (and on first sight create) the project of a working directory.
@@ -539,8 +522,14 @@ export function createRoadmapService({
         const where = { baseBranch: config.baseBranch, roadmapPath: config.roadmapPath }
         // M13.1: no roadmap file on the base branch starts a blank stored roadmap.
         const roadmapSource = await firstSightSource(git, { commonDir, ...where, gitOptions, logger })
-        const record = newProjectRecord({ projectId, commonDir, repoName, ...where, roadmapSource }, now())
+        const initial = newProjectRecord({ projectId, commonDir, repoName, ...where, roadmapSource }, now())
+        const hydrated = typeof projectSyncPorts?.hydrateFirstSight === 'function' ? await projectSyncPorts.hydrateFirstSight(initial) : null
+        const record = hydrated ?? initial
         await table.put(record.projectId, record)
+        if (hydrated !== null) {
+          setWatchEnabled(record.projectId, false)
+          publish(record.projectId, viewOf(record, await readRoadmap(record)))
+        }
       }
       return project.projectId
     })
@@ -904,8 +893,7 @@ export function createRoadmapService({
 
     async status(op) {
       const { projectId, view } = await prepare(op)
-      // The re-read *is* the board content for a read-only call: publish it so
-      // an open board picks up a moved base branch, which is one notification.
+      // Publish so an open board picks up a moved base branch in one notification.
       const current = publish(projectId, view)
       const ownTaskId = ownTaskOf(current, op.sessionId)
       const missing = current.errors.some((error) => error.code === 'roadmap-missing')
@@ -923,14 +911,15 @@ export function createRoadmapService({
       const id = String(taskId ?? '')
       // Approval clears the claim, so read the claimant before committing.
       const claimant = fold(record.events ?? [], record.checkpoints).get(id)?.claim?.sessionId ?? null
-      const view = await commit(projectId, [{ kind: 'approve', taskId: id, actor: 'human', mergedCommit: merged?.commit }], latest => {
+      const view = await commit(projectId, [{ kind: 'approve', taskId: id, actor: 'human', mergedCommit: merged?.commit }], async current => {
         if (merged !== undefined) return
         assertNotIntegrating(projectId, id)
-        if (directOnly) {
-          const state = fold(latest.events, latest.checkpoints).get(id)
-          const target = targetOf(state, latest.checkpoints?.find(entry => entry.taskId === id))
-          if (target && target.branch !== latest.baseBranch) throw fail('integration-confirmation-required', 'Open the merge confirmation again before approving this branch.')
-        }
+        const target = targetOf(fold(current.events, current.checkpoints).get(id), current.checkpoints?.find(entry => entry.taskId === id))
+        if (!target || target.branch === current.baseBranch) return
+        if (directOnly) throw fail('integration-confirmation-required', 'Open the merge confirmation again before approving this branch.')
+        // A fake git without branchHead cannot verify the ref; only real git refuses.
+        const absent = target.synced === true && typeof git.branchHead === 'function' && (await git.branchHead(current.commonDir, target.branch, gitOptions)) === null
+        if (absent) throw fail('not-integrable', `Branch ${target.branch} was synced from another machine and does not exist locally. Fetch it first (\`git fetch origin ${target.branch}:${target.branch}\`) before approving.`)
       })
       // Best effort: the approval is durable either way; a failed delivery is only logged.
       if (claimant !== null && typeof deliverFeedback === 'function') {

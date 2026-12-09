@@ -4,6 +4,7 @@ Plain ESM (`.mjs`), Node ≥ 22, no dependencies, tests with `node --test` + `no
 Errors: core code uses `import { fail, RoadmapError } from './errors.mjs'` → `throw fail('code', 'message')`; a feature defines its own codes in `src/features/<id>/errors.mjs` with `defineErrors` and throws its own `fail`.
 Structure and the rules for adding code: [ARCHITECTURE.md](ARCHITECTURE.md). New feature contracts go in `docs/features/<id>.md`, not in this file.
 SPEC.md is the source of truth for behaviour; this file fixes the function signatures.
+- `.roadmap/` project bundle sync (2026-12-08): [docs/features/project-sync.md](docs/features/project-sync.md) (routes under `/projects/:projectId/sync`, tool `roadmap_sync_status`, `ProjectRecord.bundleSync`).
 
 ## src/core/parser.mjs  (owner: agent `parser`)
 

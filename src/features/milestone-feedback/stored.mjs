@@ -8,8 +8,7 @@
  * these helpers never take a lock.
  */
 import { RoadmapError } from '../../core/errors.mjs'
-import { addTaskDoc } from '../../core/roadmap-doc.mjs'
-import { verifyDoc } from '../../core/roadmap-markdown.mjs'
+import { DOC_BYTES_MAX, addTaskDoc, validateDoc } from '../../core/roadmap-doc.mjs'
 
 /** Whether a view is of a project that reads its roadmap from the database. */
 export const isDbView = view => view?.project?.roadmapSource === 'db'
@@ -38,8 +37,10 @@ export function createStoredFollowUps(roadmaps, { now, publish }) {
       if (error instanceof RoadmapError && error.code === 'unknown-milestone') throw error
       throw new RoadmapError('invalid-feedback', `The follow-up task cannot be added to the roadmap: ${error?.message ?? error}`, 400)
     }
-    const { errors } = verifyDoc(edited.doc, {})
+    const { errors } = validateDoc(edited.doc, { markdownCompat: false })
     if (errors.length > 0) throw new RoadmapError('invalid-feedback', `The follow-up task cannot be added to the roadmap: ${errors[0].message}`, 400, { errors })
+    const bytes = Buffer.byteLength(JSON.stringify(edited.doc), 'utf8')
+    if (bytes > DOC_BYTES_MAX) throw new RoadmapError('invalid-feedback', `The follow-up task cannot be added to the roadmap: exceeds ${DOC_BYTES_MAX} bytes.`, 400)
     return { doc: { ...edited.doc, projectId, version: doc.version + 1, updatedAt: now() }, task: edited.task }
   }
 

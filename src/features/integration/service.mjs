@@ -18,8 +18,9 @@ export { runCheck, tail }
  * @param {typeof gitModule} [options.git]
  * @param {typeof runCheck} [options.check]
  * @param {{ warn?: Function }} [options.logger]
+ * @param {(projectId: string, label: string) => Promise<void>} [options.onMerged]
  */
-export function createIntegrator({ service, config, git = gitModule, check = runCheck, logger } = {}) {
+export function createIntegrator({ service, config, git = gitModule, check = runCheck, logger, onMerged } = {}) {
   const gitOptions = { timeoutMs: config.gitTimeoutMs }
   /** @type {Map<string, Promise<void>>} */
   const running = new Map()
@@ -112,7 +113,14 @@ export function createIntegrator({ service, config, git = gitModule, check = run
         logger?.warn?.(`roadmap-board: could not record cleanup details for ${task.id}: ${String(error?.message ?? error)}`)
       })
     }
-    await approveMerged(projectId, task, mode, { base, commit, notes })
+    const approved = await approveMerged(projectId, task, mode, { base, commit, notes })
+    if (approved && typeof onMerged === 'function') {
+      try {
+        await onMerged(projectId, `${task.id} ${task.title}`)
+      } catch (error) {
+        logger?.warn?.(`roadmap-board: post-merge auto-sync failed for ${task.id}: ${String(error?.message ?? error)}`)
+      }
+    }
   }
 
   /**
@@ -131,11 +139,13 @@ export function createIntegrator({ service, config, git = gitModule, check = run
    * @param {{ base: string, commit: string, notes: string[] }} merged
    */
   async function approveMerged(projectId, task, mode, merged) {
-    if (mode !== 'approve') return
+    if (mode !== 'approve') return true
     try {
       await service.approve({ projectId, taskId: task.id, merged })
+      return true
     } catch (error) {
       logger?.warn?.(`roadmap-board: ${task.id} was merged but could not be approved: ${String(error?.message ?? error)}`)
+      return false
     }
   }
 

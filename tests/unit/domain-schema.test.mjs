@@ -8,8 +8,11 @@ import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ledgerEventSchema, projectRecordSchema, agentMappingSchema, agentDelegationSchema, legacyRevisionSchemas } from '../../src/domain.mjs'
+import { ledgerEventSchema, projectRecordSchema, feedbackRecordSchema, agentMappingSchema, agentDelegationSchema, legacyRevisionSchemas } from '../../src/domain.mjs'
 import { agentDirectoryDocSchema } from '../../src/features/agents/schema.mjs'
+import { qaBlobSchema, qaEvidenceSchema, qaReportSchema } from '../../src/features/qa-reports/schema.mjs'
+import { roadmapDocSchema } from '../../src/core/roadmap-doc.mjs'
+import { parseBundle, serializeBundle } from '../../src/core/roadmap-bundle.mjs'
 import { fold } from '../../src/core/ledger.mjs'
 
 /**
@@ -166,4 +169,99 @@ test('AgentDirectoryDoc keeps every field at the maximum accepted values (M12.4)
   assert.throws(() => agentDirectoryDocSchema(z).parse({ ...doc, agents: [...doc.agents, agent(100)] }))
   assert.throws(() => agentDirectoryDocSchema(z).parse({ ...doc, agents: [{ ...agent(1), body: 'b'.repeat(16 * 1024 + 1) }] }))
   assert.throws(() => agentDirectoryDocSchema(z).parse({ ...doc, version: 0 }))
+})
+
+test('ProjectRecord keeps bundleSync and qaEvidenceSchema keeps syncedWithoutBlob', { skip }, () => {
+  const pSchema = projectRecordSchema(z)
+  const withBundleSync = {
+    ...record([claim]),
+    roadmapSource: 'db',
+    bundleSync: { bundleHash: 'a'.repeat(64), localBundleHash: 'd'.repeat(64), treeSha: 'b'.repeat(40), baseCommit: 'c'.repeat(40), at: 42 },
+  }
+  assert.deepEqual(pSchema.parse(JSON.parse(JSON.stringify(withBundleSync))), withBundleSync)
+  const unbornSync = {
+    ...record([]),
+    bundleSync: { bundleHash: 'a'.repeat(64), treeSha: null, baseCommit: null, at: 0 },
+  }
+  assert.deepEqual(pSchema.parse(JSON.parse(JSON.stringify(unbornSync))), unbornSync)
+
+  const evSchema = qaEvidenceSchema(z)
+  const evBase = {
+    id: '660e8400-e29b-41d4-a716-446655440002',
+    projectId: 'p',
+    taskId: 'M1.1',
+    reportId: '550e8400-e29b-41d4-a716-446655440000',
+    title: 'screen.png',
+    kind: 'image',
+    mediaType: 'image/png',
+    length: 1024,
+    blob: `sha256-${'b'.repeat(64)}`,
+    at: 10,
+  }
+  assert.deepEqual(evSchema.parse({ ...evBase, syncedWithoutBlob: true }), { ...evBase, syncedWithoutBlob: true })
+  assert.deepEqual(evSchema.parse(evBase), evBase)
+  assert.equal(evSchema.safeParse({ ...evBase, syncedWithoutBlob: false }).success, false)
+})
+
+test('parseBundle output validates cleanly through real storage domain Zod schemas', { skip }, async () => {
+  const reportId = '550e8400-e29b-41d4-a716-446655440000'
+  const textEvId = '660e8400-e29b-41d4-a716-446655440001'
+  const imgEvId = '660e8400-e29b-41d4-a716-446655440002'
+  const doc = {
+    projectId: 'p1', version: 1, title: 'Bundle Zod', preamble: '## Allowed',
+    milestones: [{
+      id: 'M1', title: 'One', description: '', dropped: null,
+      tasks: [
+        { id: 'M1.1', title: 'Done', description: '', doneWhen: 'ok', depends: [], feedbackId: null },
+        { id: 'M1.2', title: 'Active', description: '', doneWhen: 'ok', depends: ['M1.1'], feedbackId: null },
+      ],
+    }],
+    importedFrom: null, updatedAt: 100,
+  }
+  const baseRecord = {
+    projectId: 'p1', commonDir: '/c', repoName: 'r', baseBranch: 'main', roadmapPath: 'ROADMAP.md',
+    events: [
+      { seq: 1, taskId: 'M1.1', kind: 'claim', actor: 'agent', sessionId: 's1', worktree: '/wt', branch: 'task/m1-1', at: 10 },
+      { seq: 2, taskId: 'M1.1', kind: 'submit', actor: 'agent', sessionId: 's1', text: 'done', at: 20 },
+      { seq: 3, taskId: 'M1.1', kind: 'integrate', actor: 'human', outcome: 'merged', commit: 'a'.repeat(40), text: 'merged', at: 30 },
+      { seq: 4, taskId: 'M1.1', kind: 'approve', actor: 'human', at: 40 },
+      { seq: 5, taskId: 'M1.2', kind: 'claim', actor: 'agent', sessionId: 's2', branch: 'task/m1-2', at: 50 },
+    ],
+    updatedAt: 100,
+  }
+  const qaReports = [{
+    id: reportId, projectId: 'p1', taskId: 'M1.1', commit: 'a'.repeat(40), build: null, branch: 'task/m1-1', summary: 'ok', author: 'qa', at: 25,
+    results: [{
+      criterion: 'ok', result: 'pass', note: null,
+      evidence: [
+        { id: textEvId, title: 'log', kind: 'text', mediaType: 'text/plain; charset=utf-8', length: 2 },
+        { id: imgEvId, title: 'img', kind: 'image', mediaType: 'image/png', length: 99 },
+      ],
+    }],
+  }]
+  const qaEvidence = [
+    { id: textEvId, projectId: 'p1', taskId: 'M1.1', reportId, title: 'log', kind: 'text', mediaType: 'text/plain; charset=utf-8', length: 2, blob: `sha256-${'0'.repeat(64)}`, at: 25 },
+    { id: imgEvId, projectId: 'p1', taskId: 'M1.1', reportId, title: 'img', kind: 'image', mediaType: 'image/png', length: 99, blob: `sha256-${'f'.repeat(64)}`, at: 25 },
+  ]
+  const feedbackRows = [{
+    id: 'fb_1', projectId: 'p1', milestoneId: 'M1', sourceTaskId: 'M1.1', text: 'Follow up',
+    category: 'bug', actor: 'board', createdAt: 45, version: 2, status: 'linked',
+    resolution: { actor: 'board', at: 46, targetTaskId: 'M1.2' }, conversion: null,
+    retiredTaskIds: [], sessions: [{ sessionId: 'local-sess', at: 45 }],
+  }]
+  const serialized = await serializeBundle({ doc, record: baseRecord, feedbackRows, qaReports, qaEvidence, getBlobContent: async () => 'ok' })
+  const hydrated = parseBundle(serialized.files, { projectId: 'p2', now: 500 })
+
+  assert.deepEqual(roadmapDocSchema(z).parse(hydrated.doc), hydrated.doc)
+  const recB = {
+    projectId: 'p2', commonDir: '/c2', repoName: 'r', baseBranch: hydrated.settings.baseBranch, roadmapPath: 'ROADMAP.md',
+    verifyCommand: hydrated.settings.verifyCommand, pilotConfig: hydrated.settings.pilotConfig, roadmapSource: 'db',
+    bundleSync: { bundleHash: hydrated.bundleHash, localBundleHash: hydrated.bundleHash, treeSha: null, baseCommit: null, at: 500 },
+    events: hydrated.events, updatedAt: 500,
+  }
+  assert.deepEqual(projectRecordSchema(z).parse(recB), recB)
+  for (const f of hydrated.feedbackRows) assert.deepEqual(feedbackRecordSchema(z).parse(f), f)
+  for (const r of hydrated.qaReports) assert.deepEqual(qaReportSchema(z).parse(r), r)
+  for (const e of hydrated.qaEvidence) assert.deepEqual(qaEvidenceSchema(z).parse(e), e)
+  for (const b of hydrated.qaBlobs) assert.deepEqual(qaBlobSchema(z).parse(b), b)
 })

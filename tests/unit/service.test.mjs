@@ -189,6 +189,7 @@ test('refresh derives the view from parser + fold: title, milestones, progress, 
     roadmapSource: 'git',
     roadmapVersion: null,
     configVersion: 1,
+    bundleSyncedAt: null,
   })
   assert.equal(view.integrating, null)
   assert.deepEqual(view.errors, [])

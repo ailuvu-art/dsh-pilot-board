@@ -24,6 +24,9 @@ export const VIEW_VERSION = 1
 /** CONTRACTS: a task timeline is bounded to its last N events. */
 export const TIMELINE_LIMIT = 50
 
+/** Synthetic session prefix used when hydrating cross-machine task events. */
+export const SYNCED_SESSION_PREFIX = 'synced:'
+
 /**
  * States that hold an active claim (SPEC §5), the ledger's own notion (see
  * `activeClaimOf`): the task is not claimable by anybody, and its session may
@@ -66,7 +69,19 @@ export function targetOf(state, checkpoint) {
   const claim = state?.claim ?? (claimant === null ? null : (findRawClaim(state.events, claimant) ?? checkpointClaim(checkpoint, claimant) ?? null))
   const branch = ownBranch(claim?.branch)
   if (branch === null) return null
-  return { branch, worktree: typeof claim.worktree === 'string' && claim.worktree !== '' ? claim.worktree : null }
+  return {
+    branch,
+    worktree: typeof claim.worktree === 'string' && claim.worktree !== '' ? claim.worktree : null,
+    // The claim came from a repository bundle, not from a session on this machine.
+    ...(state?.synced === true ? { synced: true } : {}),
+  }
+}
+
+/** The visible claim: a synthetic cross-machine claim is not a session this board can open. */
+function claimOf(state) {
+  const claim = state?.claim
+  if (!claim || typeof claim.sessionId !== 'string' || claim.sessionId.startsWith(SYNCED_SESSION_PREFIX)) return null
+  return { ...claim }
 }
 
 /** Bind consent to the displayed action, checkout and project configuration. */
@@ -93,9 +108,10 @@ export function integrationOf(state) {
 
 /** Default first: the active owner, then distinct owners by most recent claim. */
 export function chatLinksOf(state) {
-  const links = state?.chatSessionIds ?? []
+  const real = id => isPlainString(id) && !id.startsWith(SYNCED_SESSION_PREFIX)
+  const links = (state?.chatSessionIds ?? []).filter(real)
   const active = ACTIVE.has(state?.status) ? state?.claim?.sessionId : null
-  return isPlainString(active) ? [active, ...links.filter(id => id !== active)] : [...links]
+  return real(active) ? [active, ...links.filter(id => id !== active)] : links
 }
 
 /**
@@ -131,7 +147,7 @@ export function deriveView(parsed, record, { states = fold(record.events, record
       doneWhen: task.doneWhen ?? null,
       depends: [...(task.depends ?? [])],
       status: state?.status ?? 'todo',
-      claim: state?.claim ? { ...state.claim } : null,
+      claim: claimOf(state),
       chatSessionIds: chatLinksOf(state),
       lastSummary: state?.lastSummary ?? null,
       blockerReason: state?.status === 'blocked' ? state.blockerReason ?? null : null,
@@ -187,6 +203,7 @@ export function deriveView(parsed, record, { states = fold(record.events, record
       roadmapSource: source,
       roadmapVersion: source === 'db' ? (roadmapVersion ?? 0) : null,
       configVersion: record.configVersion ?? 1,
+      bundleSyncedAt: record.bundleSync?.at ?? null,
     },
     title: parsed.title,
     errors,
