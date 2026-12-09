@@ -278,48 +278,48 @@ export function synthesizeHydratedEvents(tasks) {
           at: integration.at,
         }
       : null
+    // The source machine's summary is the only real one: when it is absent the
+    // intermediate and final submits carry no text instead of a fabricated one.
+    const submitEvent = (at, text = lastSummary) => ({
+      taskId, kind: 'submit', actor: 'agent', sessionId, ...(nonEmpty(text) ? { text } : {}), at,
+    })
+    const revisions = (at, carrySummary) => feedbackList.forEach((fb, index) => {
+      push(submitEvent(at, carrySummary && index === feedbackList.length - 1 ? lastSummary : null))
+      push({ taskId, kind: 'feedback', actor: 'human', text: fb, at })
+    })
 
     if (status === 'done') {
       if (branch === null && lastSummary === null && feedbackList.length === 0 && integration === null) {
         push({ taskId, kind: 'mark-done', actor: 'human', at: updatedAt })
       } else {
         push(claimEvent)
-        for (const fb of feedbackList) {
-          push({ taskId, kind: 'submit', actor: 'agent', sessionId, text: 'Revision', at: baseAt })
-          push({ taskId, kind: 'feedback', actor: 'human', text: fb, at: baseAt })
-        }
-        push({ taskId, kind: 'submit', actor: 'agent', sessionId, text: nonEmpty(lastSummary) ? lastSummary : 'Completed', at: baseAt })
+        revisions(baseAt, false)
+        push(submitEvent(baseAt))
         if (integrateEvent) push(integrateEvent)
         push({ taskId, kind: 'approve', actor: 'human', at: Math.max(updatedAt, integration?.at ?? updatedAt) })
       }
     } else if (status === 'review') {
       push(claimEvent)
-      for (const fb of feedbackList) {
-        push({ taskId, kind: 'submit', actor: 'agent', sessionId, text: 'Revision', at: baseAt })
-        push({ taskId, kind: 'feedback', actor: 'human', text: fb, at: baseAt })
-      }
+      revisions(baseAt, false)
       const submitAt = integrateEvent ? Math.min(updatedAt, integration.at) : updatedAt
-      push({ taskId, kind: 'submit', actor: 'agent', sessionId, text: nonEmpty(lastSummary) ? lastSummary : 'Submitted for review', at: submitAt })
+      push(submitEvent(submitAt))
       if (integrateEvent) {
         push(integrateEvent)
         if (updatedAt > integration.at) push({ taskId, kind: 'note', actor: 'agent', sessionId, text: 'Synced review state', at: updatedAt })
       }
-    } else if (status === 'todo' && (lastSummary !== null || integration !== null)) {
+    } else if (status === 'todo') {
+      // A task the source machine cleanly released is already `todo`: replay its
+      // own claim and release instead of inventing a system release for it.
       push(claimEvent)
-      for (const fb of feedbackList) {
-        push({ taskId, kind: 'submit', actor: 'agent', sessionId, text: 'Revision', at: baseAt })
-        push({ taskId, kind: 'feedback', actor: 'human', text: fb, at: baseAt })
+      revisions(baseAt, false)
+      if (lastSummary !== null || integration !== null) {
+        push(submitEvent(baseAt))
+        if (integrateEvent) push(integrateEvent)
       }
-      push({ taskId, kind: 'submit', actor: 'agent', sessionId, text: nonEmpty(lastSummary) ? lastSummary : 'Submitted', at: baseAt })
-      if (integrateEvent) push(integrateEvent)
-      push({ taskId, kind: 'release', actor: 'human', at: Math.max(updatedAt, integration?.at ?? updatedAt) })
+      push({ taskId, kind: 'release', actor: 'human', at: updatedAt })
     } else {
       push(claimEvent)
-      for (let i = 0; i < feedbackList.length; i += 1) {
-        const revText = i === feedbackList.length - 1 && nonEmpty(lastSummary) ? lastSummary : 'Revision'
-        push({ taskId, kind: 'submit', actor: 'agent', sessionId, text: revText, at: baseAt })
-        push({ taskId, kind: 'feedback', actor: 'human', text: feedbackList[i], at: baseAt })
-      }
+      revisions(baseAt, true)
       const notes = [
         ...(feedbackList.length === 0 && nonEmpty(lastSummary) ? [lastSummary] : []),
         ...(nonEmpty(task.blockerReason) ? [`Blocked: ${task.blockerReason}`] : []),

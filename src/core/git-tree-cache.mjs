@@ -9,7 +9,7 @@ import path from 'node:path'
 import { baseHead } from './git.mjs'
 
 /** A few commits of tree snapshots: status reads repeat at the same commit. */
-const CACHE_LIMIT = 8
+const CACHE_LIMIT = 32
 
 const treeCache = new Map()
 const headCache = new Map()

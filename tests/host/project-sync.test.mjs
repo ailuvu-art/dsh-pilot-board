@@ -917,6 +917,39 @@ test('Scenario 9: first sight hydrates .roadmap/ from the worktree on an unborn 
   assert.equal((await service.projectSyncStatus(projectId)).status, 'synced')
 })
 
+test('Scenario 9b: first sight adopts a checked-out default branch named by the manifest', async (t) => {
+  const root = await makeTempRoot(t, 'rb-sync-e2e-9b-')
+  const originDir = path.join(root, 'trunk-origin')
+  await fs.mkdir(originDir, { recursive: true })
+  git(originDir, 'init', '-q', '-b', 'trunk')
+  git(originDir, 'config', 'user.name', 'Roadmap Sync Test')
+  git(originDir, 'config', 'user.email', 'sync@test.local')
+  git(originDir, 'config', 'commit.gpgsign', 'false')
+  await fs.writeFile(path.join(originDir, 'README.md'), '# Trunk\n', 'utf8')
+  git(originDir, 'add', 'README.md')
+  git(originDir, 'commit', '-q', '-m', 'chore: initial commit')
+  // The manifest names `trunk`; the host configuration still defaults to `main`.
+  await writeBundleFiles(originDir, await bundleFiles({
+    doc: bundleDoc('Trunk Board'),
+    record: bundleRecord({ baseBranch: 'trunk' }),
+  }))
+  await commitBundle(originDir)
+
+  const cloneDir = path.join(root, 'trunk-clone')
+  git(root, 'clone', '-q', originDir, cloneDir)
+  const machine = await bootMachineHost(t)
+  const projectId = await machine.host.service.projectForCwd(cloneDir)
+
+  const view = await machine.request('GET', `/view?projectId=${projectId}`)
+  assert.equal(view.status, 200)
+  assert.equal(view.json.project.roadmapSource, 'db')
+  assert.equal(view.json.project.baseBranch, 'trunk', 'hydration adopts the branch the manifest names')
+  assert.equal(view.json.title, 'Trunk Board')
+  const sync = await machine.request('GET', `/projects/${projectId}/sync`)
+  assert.equal(sync.status, 200)
+  assert.equal(sync.json.status, 'synced', 'the next status read must not fall back to uninitialized')
+})
+
 test('Scenario 10: a files-only push keeps the last sync point, so the board stays ahead and pull is refused', async (t) => {
   const root = await makeTempRoot(t, 'rb-sync-e2e-10-')
   const repoDir = await initEmptyGitRepo(path.join(root, 'files-only-repo'))
@@ -1037,4 +1070,61 @@ test('Scenario 12: a bundle over the per-file budget refuses the push before com
   assert.equal((await service.projectSyncStatus(projectId)).status, 'synced')
   const pulled = await service.projectSyncPull(projectId)
   assert.equal(pulled.sync.status, 'synced')
+})
+
+test('Scenario 13: approving a synced branch without merging answers 409 not-integrable until the local ref exists', async (t) => {
+  const root = await makeTempRoot(t, 'rb-sync-e2e-13-')
+  const machineADir = await initEmptyGitRepo(path.join(root, 'machine-a'))
+  const machineA = await bootMachineHost(t)
+  const idA = await machineA.host.service.projectForCwd(machineADir)
+
+  let res = await machineA.request('POST', `/projects/${idA}/roadmap/milestones`, { baseVersion: 0, title: 'Synced Guard' })
+  assert.equal(res.status, 201)
+  res = await machineA.request('POST', `/projects/${idA}/roadmap/milestones/M1/tasks`, {
+    baseVersion: res.json.roadmap.version,
+    title: 'Remote review',
+    doneWhen: 'Guarded',
+  })
+  assert.equal(res.status, 201)
+  assert.equal((await machineA.request('POST', `/projects/${idA}/sync/push`, {})).status, 200)
+
+  const wt = path.join(root, 'wt-remote-review')
+  git(machineADir, 'worktree', 'add', '-q', '-b', 'task/m1-1', wt, 'main')
+  await fs.writeFile(path.join(wt, 'remote.txt'), 'reviewed elsewhere\n', 'utf8')
+  git(wt, 'add', 'remote.txt')
+  git(wt, 'commit', '-q', '-m', 'feat: remote review')
+  await machineA.callTool('roadmap_claim', { task_id: 'M1.1' }, { sessionId: 'sess-a', cwd: wt })
+  await machineA.callTool('roadmap_submit', { task_id: 'M1.1', summary: 'Ready for a remote approval.' }, { sessionId: 'sess-a', cwd: wt })
+  assert.equal((await machineA.request('POST', `/projects/${idA}/sync/push`, {})).status, 200)
+
+  // Machine B clones: the task branch exists only as `origin/task/m1-1`.
+  const machineBDir = path.join(root, 'machine-b')
+  git(root, 'clone', '-q', machineADir, machineBDir)
+  git(machineBDir, 'config', 'user.name', 'Machine B')
+  git(machineBDir, 'config', 'user.email', 'b@test.local')
+  git(machineBDir, 'config', 'commit.gpgsign', 'false')
+  const machineB = await bootMachineHost(t)
+  const idB = await machineB.host.service.projectForCwd(machineBDir)
+  const taskId = 'M1.1'
+
+  let viewB = (await machineB.request('GET', `/view?projectId=${idB}`)).json
+  let taskB = viewB.milestones[0].tasks.find(task => task.id === taskId)
+  assert.equal(taskB.status, 'review')
+  assert.equal(taskB.target?.synced, true)
+  assert.equal(taskB.target?.branch, 'task/m1-1')
+
+  const refused = await machineB.request('POST', `/tasks/${taskId}/approve`, { projectId: idB, merge: false })
+  assert.equal(refused.status, 409)
+  assert.equal(refused.json.code, 'not-integrable')
+  assert.match(refused.json.message, /task\/m1-1/)
+  viewB = (await machineB.request('GET', `/view?projectId=${idB}`)).json
+  taskB = viewB.milestones[0].tasks.find(task => task.id === taskId)
+  assert.equal(taskB.status, 'review', 'the refused approval persisted nothing')
+
+  // Fetching the recorded branch creates the local ref the server guard checks.
+  git(machineBDir, 'fetch', '-q', 'origin', 'task/m1-1:task/m1-1')
+  const approved = await machineB.request('POST', `/tasks/${taskId}/approve`, { projectId: idB, merge: false })
+  assert.equal(approved.status, 200)
+  taskB = approved.json.milestones[0].tasks.find(task => task.id === taskId)
+  assert.equal(taskB.status, 'done')
 })

@@ -893,8 +893,7 @@ export function createRoadmapService({
 
     async status(op) {
       const { projectId, view } = await prepare(op)
-      // The re-read *is* the board content for a read-only call: publish it so
-      // an open board picks up a moved base branch, which is one notification.
+      // Publish so an open board picks up a moved base branch in one notification.
       const current = publish(projectId, view)
       const ownTaskId = ownTaskOf(current, op.sessionId)
       const missing = current.errors.some((error) => error.code === 'roadmap-missing')
@@ -912,14 +911,15 @@ export function createRoadmapService({
       const id = String(taskId ?? '')
       // Approval clears the claim, so read the claimant before committing.
       const claimant = fold(record.events ?? [], record.checkpoints).get(id)?.claim?.sessionId ?? null
-      const view = await commit(projectId, [{ kind: 'approve', taskId: id, actor: 'human', mergedCommit: merged?.commit }], latest => {
+      const view = await commit(projectId, [{ kind: 'approve', taskId: id, actor: 'human', mergedCommit: merged?.commit }], async current => {
         if (merged !== undefined) return
         assertNotIntegrating(projectId, id)
-        if (directOnly) {
-          const state = fold(latest.events, latest.checkpoints).get(id)
-          const target = targetOf(state, latest.checkpoints?.find(entry => entry.taskId === id))
-          if (target && target.branch !== latest.baseBranch) throw fail('integration-confirmation-required', 'Open the merge confirmation again before approving this branch.')
-        }
+        const target = targetOf(fold(current.events, current.checkpoints).get(id), current.checkpoints?.find(entry => entry.taskId === id))
+        if (!target || target.branch === current.baseBranch) return
+        if (directOnly) throw fail('integration-confirmation-required', 'Open the merge confirmation again before approving this branch.')
+        // A fake git without branchHead cannot verify the ref; only real git refuses.
+        const absent = target.synced === true && typeof git.branchHead === 'function' && (await git.branchHead(current.commonDir, target.branch, gitOptions)) === null
+        if (absent) throw fail('not-integrable', `Branch ${target.branch} was synced from another machine and does not exist locally. Fetch it first (\`git fetch origin ${target.branch}:${target.branch}\`) before approving.`)
       })
       // Best effort: the approval is durable either way; a failed delivery is only logged.
       if (claimant !== null && typeof deliverFeedback === 'function') {

@@ -275,6 +275,32 @@ test('a synced target hides Approve without merging and shows the fetch hint bef
   assert.match(textOf(tree), /task\/remote/)
 })
 
+test('TaskChatPane shows the synced-branch hint instead of chat.approveElsewhere until a local merge attempt fails', () => {
+  reset()
+  const task = {
+    id: 'M1.1', title: 'Remote work', description: '', doneWhen: null, depends: [], status: 'review',
+    claim: null, chatSessionIds: [], lastSummary: 'Ready', blockerReason: null, needsHumanInput: false,
+    timeline: [], target: { branch: 'task/remote', worktree: null, synced: true },
+    integration: null, mergeable: false,
+  }
+  const props = {
+    task, chat: { getSessions: () => [] }, openSession: () => {}, onClose: () => {},
+    t: keyT, project: PROJECT(), onApprove: async () => {}, onOpenTask: () => {},
+  }
+  const harness = hookHarness()
+  let tree = harness.render(() => hooks.taskChatPane(props))
+  assert.match(textOf(tree), /integrate\.syncedBranchHint/)
+  assert.match(textOf(tree), /task\/remote/)
+  assert.doesNotMatch(textOf(tree), /chat\.approveElsewhere/,
+    'an unfetched synced branch must not offer the task-details approval')
+
+  const failed = { ...task, integration: { outcome: 'conflict', commit: null, text: 'Rebase conflict', detail: null, at: 1700 } }
+  tree = harness.render(() => hooks.taskChatPane({ ...props, task: failed }))
+  assert.doesNotMatch(textOf(tree), /integrate\.syncedBranchHint/)
+  assert.match(textOf(tree), /chat\.approveElsewhere/,
+    'after a local merge attempt, the details drawer owns Approve without merging')
+})
+
 /* ── pull ─────────────────────────────────────────────────────────────────── */
 
 test('behind: Pull from Project confirms, then applies the returned BoardView', async () => {

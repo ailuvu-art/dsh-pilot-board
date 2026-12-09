@@ -203,6 +203,18 @@
     const INTEGRATION_STEPS = ['preflight', 'rebase', 'check', 'merge', 'cleanup']
     /** Not-merged outcomes after which the drawer also offers Approve without merging. */
     const FALLBACK_OUTCOMES = ['blocked', 'conflict', 'check-failed']
+    const FETCHED_FALLBACK_OUTCOMES = ['conflict', 'check-failed']
+
+    /** A synced branch offers Approve without merging only once a local merge attempt ran (`conflict` / `check-failed`). */
+    function canApproveWithoutMerge(task) {
+      const outcome = task?.integration?.outcome
+      return task?.target?.synced === true ? FETCHED_FALLBACK_OUTCOMES.includes(outcome) : FALLBACK_OUTCOMES.includes(outcome)
+    }
+
+    /** A synced branch not yet proven fetched (`null` or `blocked` missing-branch attempt) shows the fetch hint instead. */
+    function needsSyncedBranchFetch(task) {
+      return task?.target?.synced === true && !FETCHED_FALLBACK_OUTCOMES.includes(task?.integration?.outcome)
+    }
 
     /** The running step, or the last outcome with its detail; null when there is neither. */
     function IntegrationStatus({ task, integrating, t }) {
@@ -229,9 +241,6 @@
       const [confirming, setConfirming] = useState(false)
       const running = integrating !== null && integrating !== undefined
       const ownBranch = typeof task.target?.branch === 'string' && task.target.branch !== '' && task.target.branch !== project?.baseBranch
-      // The branch exists only on the machine that recorded it; approving without
-      // merging here would complete work whose code is not on this clone.
-      const syncedTarget = task.target?.synced === true
       const locked = disabled === true || busy !== null || running
       const summary = plainText(task.lastSummary)
       const approve = (body = {}) => {
@@ -259,12 +268,12 @@
         h('div', { className: 'rb-row' },
           confirming ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming({ task, project }) : () => approve() },
             busy === 'approve' ? t('review.approving') : t('review.approve')),
-          !confirming && ownBranch && !syncedTarget && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
+          !confirming && ownBranch && canApproveWithoutMerge(task)
             ? h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => approve({ merge: false }) }, t('integrate.approveWithoutMerge')) : null,
           notice === null || (notice === t('integrate.started') && integrating?.taskId !== task.id)
             ? null : h('span', { className: 'rb-muted', role: 'status' }, notice)),
         confirming ? h(IntegrationConfirmation, { ...confirming, mode: 'approve', busy: locked, qa, t, onConfirm: () => approve({ confirmation: confirming.task.integrationToken }), onCancel: () => setConfirming(false) }) : null,
-        !confirming && syncedTarget && ownBranch
+        !confirming && ownBranch && needsSyncedBranchFetch(task)
           ? h('p', { className: 'rb-caption', 'data-synced-branch': task.target.branch }, t('integrate.syncedBranchHint', { branch: task.target.branch }))
           : null,
         h('label', { className: 'rb-label' }, t('review.feedbackLabel'),

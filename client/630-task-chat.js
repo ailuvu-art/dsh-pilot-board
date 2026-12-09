@@ -219,9 +219,12 @@
         h(IntegrationStatus, { task, integrating: integrating ?? null, t }),
         h(ErrorLine, { error: approveError, t }),
         approveNotice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, approveNotice),
+        reviewable && ownBranch && !running && !showConfirm && needsSyncedBranchFetch(task)
+          ? h('p', { className: 'rb-caption', 'data-synced-branch': task.target.branch }, t('integrate.syncedBranchHint', { branch: task.target.branch }))
+          : null,
         // After a failed merge the pane retries Approve & Merge only; approving without
         // merging stays in the task details, which this opens.
-        reviewable && ownBranch && !running && !showConfirm && FALLBACK_OUTCOMES.includes(task.integration?.outcome)
+        reviewable && ownBranch && !running && !showConfirm && canApproveWithoutMerge(task)
           ? h('div', { className: 'rb-row rb-wrap' },
             h('span', { className: 'rb-caption' }, t('chat.approveElsewhere')),
             typeof onOpenTask !== 'function' ? null : h('button', { type: 'button', className: 'rb-btn', onClick: () => onOpenTask(task.id) }, t('chat.openTaskDetails')))

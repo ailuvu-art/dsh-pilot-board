@@ -268,6 +268,87 @@ test('mark-done, review, and done tasks re-serialize to an identical bundleHash 
   assert.equal(reExported.bundleHash, exported.bundleHash)
 })
 
+const SYNC_DOC = {
+  projectId: 'proj_a', version: 1, title: 'Sync', preamble: '',
+  milestones: [{
+    id: 'M1', title: 'One', description: '', dropped: null,
+    tasks: [{ id: 'M1.1', title: 'Task', description: '', doneWhen: 'Done', depends: [], feedbackId: null }],
+  }],
+  importedFrom: null, updatedAt: 1000,
+}
+
+/** A synced project record for the single-task fixture above. @param {object[]} events */
+function syncRecord(events) {
+  return {
+    projectId: 'proj_a', commonDir: '/a/.git', repoName: 'r', baseBranch: 'main', roadmapPath: 'ROADMAP.md',
+    roadmapSource: 'db', events, updatedAt: 2000,
+  }
+}
+
+/** Machine B's record built from the hydrated bundle, ready for a re-serialization. */
+function hydratedRecord(hydrated) {
+  return {
+    projectId: 'proj_b', commonDir: '/b/.git', repoName: 'r',
+    baseBranch: hydrated.settings.baseBranch, roadmapPath: 'ROADMAP.md',
+    verifyCommand: hydrated.settings.verifyCommand, pilotConfig: hydrated.settings.pilotConfig,
+    roadmapSource: 'db', events: hydrated.events, updatedAt: 99_000,
+  }
+}
+
+async function roundTrip(record) {
+  const exported = await serializeBundle({ doc: SYNC_DOC, record })
+  const hydrated = parseBundle(exported.files, { projectId: 'proj_b', now: 99_000 })
+  const states = fold(hydrated.events)
+  const view = decorateView(
+    deriveView({ title: hydrated.doc.title, milestones: hydrated.doc.milestones, errors: [] }, hydratedRecord(hydrated), { states, roadmapVersion: 1 }),
+    { states, record: hydratedRecord(hydrated), unmerged: [] },
+  )
+  const reExported = await serializeBundle({ doc: hydrated.doc, record: hydratedRecord(hydrated) })
+  return { exported, hydrated, states, view, reExported }
+}
+
+test('a cleanly released todo task with a branch hydrates to todo without a synthetic system release', async () => {
+  const { exported, hydrated, states, view, reExported } = await roundTrip(syncRecord([
+    { seq: 1, taskId: 'M1.1', kind: 'claim', actor: 'agent', sessionId: 's1', branch: 'task/m1-1', at: 1000 },
+    { seq: 2, taskId: 'M1.1', kind: 'release', actor: 'human', at: 1500 },
+  ]))
+  assert.equal(states.get('M1.1').status, 'todo')
+  assert.equal(states.get('M1.1').claim, null)
+  assert.equal(states.get('M1.1').lastSummary, null)
+  assert.equal(view.milestones[0].tasks[0].target?.branch, 'task/m1-1', 'the branch survives hydration')
+  assert.equal(hydrated.events.some(ev => ev.kind === 'release' && ev.actor === 'system'), false,
+    'a cleanly released task gets no synthetic system release')
+  assert.equal(hydrated.events.some(ev => ev.kind === 'release' && ev.actor === 'human' && ev.at === 1500), true)
+  assert.equal(reExported.bundleHash, exported.bundleHash)
+})
+
+test('hydrated feedback revisions without a source summary keep lastSummary null instead of "Revision"', async () => {
+  const { exported, hydrated, states, reExported } = await roundTrip(syncRecord([
+    { seq: 1, taskId: 'M1.1', kind: 'claim', actor: 'agent', sessionId: 's1', branch: 'task/m1-1', at: 1000 },
+    { seq: 2, taskId: 'M1.1', kind: 'submit', actor: 'agent', sessionId: 's1', at: 1050 },
+    { seq: 3, taskId: 'M1.1', kind: 'feedback', actor: 'human', text: 'Fix the edge case', at: 1100 },
+    { seq: 4, taskId: 'M1.1', kind: 'release', actor: 'human', at: 1200 },
+  ]))
+  assert.equal(states.get('M1.1').status, 'todo')
+  assert.equal(states.get('M1.1').lastSummary, null)
+  assert.deepEqual(collectFeedback(states.get('M1.1')), ['Fix the edge case'])
+  assert.equal(hydrated.events.some(ev => ev.kind === 'submit' && ev.text === 'Revision'), false)
+  assert.equal(reExported.bundleHash, exported.bundleHash)
+})
+
+test('hydrated feedback revisions keep a real source summary on the final submit', async () => {
+  const { exported, states, reExported } = await roundTrip(syncRecord([
+    { seq: 1, taskId: 'M1.1', kind: 'claim', actor: 'agent', sessionId: 's1', branch: 'task/m1-1', at: 1000 },
+    { seq: 2, taskId: 'M1.1', kind: 'submit', actor: 'agent', sessionId: 's1', text: 'First draft', at: 1050 },
+    { seq: 3, taskId: 'M1.1', kind: 'feedback', actor: 'human', text: 'Tighten it', at: 1100 },
+    { seq: 4, taskId: 'M1.1', kind: 'submit', actor: 'agent', sessionId: 's1', text: 'Final summary', at: 1150 },
+    { seq: 5, taskId: 'M1.1', kind: 'release', actor: 'human', at: 1200 },
+  ]))
+  assert.equal(states.get('M1.1').lastSummary, 'Final summary')
+  assert.deepEqual(collectFeedback(states.get('M1.1')), ['Tighten it'])
+  assert.equal(reExported.bundleHash, exported.bundleHash)
+})
+
 test('oversized text QA evidence (> 4096 bytes) is not inlined and reading missing synced evidence throws 404 qa-evidence-not-synced', async () => {
   const bigText = 'x'.repeat(4097)
   const bigHash = sha256(bigText)
