@@ -6,11 +6,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ailuvu-art/dsh-roadmap-board.git"
+    "url": "git+https://github.com/ailuvu-art/dsh-pilot-board.git"
   },
-  "homepage": "https://github.com/ailuvu-art/dsh-roadmap-board#readme",
+  "homepage": "https://github.com/ailuvu-art/dsh-pilot-board#readme",
   "bugs": {
-    "url": "https://github.com/ailuvu-art/dsh-roadmap-board/issues"
+    "url": "https://github.com/ailuvu-art/dsh-pilot-board/issues"
   },
   "exports": {
     ".": "./index.mjs",
