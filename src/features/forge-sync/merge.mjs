@@ -186,7 +186,7 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
     // Only an action whose last step was finalizing resumes a journaled merge
     // (retry after a partial run). Any other Merge is a new merge and starts
     // with no receipt, whatever an earlier cycle left on the row.
-    const resuming = ctx.row.lastAction?.kind === 'merge' && ctx.row.lastAction?.step === 'finalize'
+    const resuming = ctx.retry === true && ctx.row.lastAction?.kind === 'merge'
     const journaled = ctx.kind === 'merge' && resuming && validReceipt(ctx.row.mergeReceipt, baseBranch)
     /** A task already approved by an earlier run: only its bookkeeping is left. */
     const bookkeepingOnly = target.alreadyFinalized === true
@@ -424,7 +424,7 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
   }
 
   async function perform(input, kind) {
-    const { projectId, subject, subjectId, confirmation } = input
+    const { projectId, subject, subjectId, confirmation, retry = false } = input
     const service = ports.facade
     if (subject !== 'task' && subject !== 'pilot') throw fail('forge-target-missing', 'No supported change request target was found.')
 
@@ -451,7 +451,7 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
     const { record, availability, repo, row, branch, worktree, text } = target
     const { commonDir, baseBranch } = record
     const ctx = {
-      kind, subject: target.subject, subjectId, row, forge: target.forge, repo, ports, git, remote, root: null, commonDir, baseBranch, branch, worktree,
+      kind, retry, subject: target.subject, subjectId, row, forge: target.forge, repo, ports, git, remote, root: null, commonDir, baseBranch, branch, worktree,
       options, remoteName: availability.remote.name, networkOptions,
       text, now: kernel.now, logger: kernel.logger,
     }
@@ -490,8 +490,10 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
   /** The kind of the failed action Retry re-runs; read inside the project lock. */
   async function failedKindOf(projectId, subject, subjectId) {
     const row = await ports.facade.forgeRowOf(projectId, subject, subjectId)
-    if (row?.lastAction?.outcome !== 'failed') throw fail('forge-target-missing', 'There is no failed PR/MR action to retry.')
-    return row.lastAction.kind
+    const mergeRun = row?.lastAction?.kind === 'merge' && (row.lastAction.outcome === 'failed' || row.mergeReceipt)
+    if (mergeRun) return 'merge'
+    if (subject === 'task' && row?.lastAction?.outcome === 'failed') return row.lastAction.kind
+    throw fail('forge-target-missing', 'There is no failed PR/MR action to retry.')
   }
 
   /** Read a pilot to find its project before taking that project's lock. */
@@ -506,7 +508,7 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
       if (ports.facade.forgeSyncModeOf(input.projectId) !== 'origin') {
         throw fail('forge-mode-required', 'Switch this project to origin mode to use PR/MRs.')
       }
-      return perform(input, await failedKindOf(input.projectId, input.subject, input.subjectId))
+      return perform({ ...input, retry: true }, await failedKindOf(input.projectId, input.subject, input.subjectId))
     }),
     forgeOpenPilot: async ({ pilotId }) => {
       const pilot = await pilotProjectOf(pilotId)
@@ -522,7 +524,7 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
         throw fail('forge-mode-required', 'Switch this project to origin mode to use PR/MRs.')
       }
       return locked(pilot.projectId, async () =>
-        perform({ projectId: pilot.projectId, subject: 'pilot', subjectId: pilotId, confirmation },
+        perform({ projectId: pilot.projectId, subject: 'pilot', subjectId: pilotId, confirmation, retry: true },
           await failedKindOf(pilot.projectId, 'pilot', pilotId)))
     },
     /** Send a failed host merge back to the pilot agent, keeping the PR/MR link for a later retry. */

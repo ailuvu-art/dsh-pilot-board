@@ -467,7 +467,7 @@ test('a squash merge the board cannot prove is refused and keeps the local work'
 })
 
 
-test('a Merge after Send back and re-review without a new Open starts a new merge, not the old receipt', async (t) => {
+test('a Retry after a failed Ancestry proof resumes the receipt; a new Merge does not', async (t) => {
   const f = await fixture(t)
   // An earlier cycle's receipt for a head that is gone.
   const stale = {
@@ -479,10 +479,26 @@ test('a Merge after Send back and re-review without a new Open starts a new merg
     lastAction: { kind: 'open', outcome: 'ok', reason: null, step: null, at: 2 },
   }
   await f.service.forgeSaveRow(stale)
-  const merged = await f.action('/merge', await f.confirm())
-  await assertMerged(f, merged)
+  // An explicit Merge is a new merge: the stale receipt is not resumed, the host runs.
+  const fresh = await f.action('/merge', await f.confirm())
+  await assertMerged(f, fresh)
   // The host ran (it was not skipped for the stale head) and the row carries this merge's head.
   assert.equal(f.calls.merge.length, 1)
   assert.equal(f.calls.merge[0], f.tip)
   assert.equal((await f.service.forgeRowOf(f.projectId, 'task', 'M1.1')).mergeReceipt.headSha, f.tip)
+})
+
+test('a Retry resumes a receipt left by a failed fetch step without calling the host again', async (t) => {
+  const f = await fixture(t)
+  // The host accepted; reading the fetched base then failed (a busy main checkout).
+  await commit(f.main, 'dirty.txt', 'x\n')
+  const first = await f.action('/merge', await f.confirm())
+  assert.equal(first.status, 409, JSON.stringify(first.json))
+  assert.equal(first.json.changeRequest.lastAction.step, 'fast-forward')
+  assert.equal(first.json.changeRequest.mergeReceipt.headSha, f.tip)
+  git(f.main, 'reset', '-q', '--hard', f.base)
+  // Retry resumes the journaled merge: the host is not asked to merge again.
+  const retried = await f.action('/retry', await f.confirm())
+  await assertMerged(f, retried)
+  assert.equal(f.calls.merge.length, 1)
 })
