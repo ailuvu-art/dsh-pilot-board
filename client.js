@@ -7802,7 +7802,7 @@ ${DONE_GROUPS_CSS}
     function useForgeSync(view) {
       const projectId = view?.project?.projectId ?? null
       const updatedAt = Number(view?.updatedAt ?? 0)
-      const [state, setState] = useState({ data: null, error: null, ready: false })
+      const [state, setState] = useState({ data: null, error: null, ready: false, projectId: null })
       const bump = useRef(null)
       if (bump.current === null) bump.current = { listeners: new Set(), value: 0 }
       const subscribeAttempt = useCallback((listener) => {
@@ -7824,12 +7824,12 @@ ${DONE_GROUPS_CSS}
         return request(`/projects/${encodeURIComponent(projectId)}/change-requests`).then(
           (data) => {
             last.current.inflight = false
-            if (mounted.current) setState({ data, error: null, ready: true })
+            if (mounted.current && last.current.projectId === projectId) setState({ data, error: null, ready: true, projectId })
             return data
           },
           (error) => {
             last.current.inflight = false
-            if (mounted.current) setState(current => ({ data: current.data, error, ready: current.ready }))
+            if (mounted.current && last.current.projectId === projectId) setState(current => ({ data: current.data, error, ready: current.ready, projectId }))
             return undefined
           },
         )
@@ -7852,11 +7852,16 @@ ${DONE_GROUPS_CSS}
       }, [projectId, updatedAt, load])
       return {
         // Until the first read lands, cards get `{ unresolved: true }` from the handlers and fail closed.
-        data: state.data, ready: state.ready === true, error: state.error, refresh: () => load(true),
+        // A result belongs to the project it was read for: another project's data
+        // never rides along through a switch (the hook is mounted per board, not re-keyed).
+        data: state.projectId === projectId ? state.data : null,
+        ready: state.projectId === projectId && state.ready === true,
+        error: state.projectId === projectId ? state.error : null,
+        refresh: () => load(true),
         // Adopt one row from an action (its view arrives on the stream).
         adopt: (row) => {
           if (row === null || row === undefined) return
-          setState(current => ({ error: current.error, ready: current.ready, data: (() => {
+          setState(current => ({ error: current.error, ready: current.ready, projectId: current.projectId, data: (() => {
             const base = current.data ?? { syncMode: 'origin', changeRequests: [] }
             const rows = (base.changeRequests ?? []).filter(entry => !(entry.subject === row.subject && entry.subjectId === row.subjectId))
             return { ...base, changeRequests: [...rows, row] }

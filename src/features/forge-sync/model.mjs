@@ -98,10 +98,14 @@ export function applySnapshot(row, snapshot, now) {
  * @param {number} now
  */
 export function applyAction(row, { kind, outcome, reason = null, step = null, receipt = null }, now) {
-  if (receipt === null || receipt === undefined) return {
-    ...row,
-    lastAction: { kind, outcome, reason: reason === null ? null : String(reason).slice(0, REASON_LIMIT), step, at: now },
-    updatedAt: now,
+  if (receipt === null || receipt === undefined) {
+    // A receipt belongs to the one merge that earned it. An Open supersedes it (a
+    // new review cycle must not finalize an old head); a failure record keeps it
+    // (that is the finalized-either-way checkpoint) but marks the action failed.
+    const lastAction = { kind, outcome, reason: reason === null ? null : String(reason).slice(0, REASON_LIMIT), step, at: now }
+    if (kind !== 'open') return { ...row, lastAction, updatedAt: now }
+    const { mergeReceipt: _receipt, mergeBaseSha: _base, ...rest } = row
+    return { ...rest, lastAction, updatedAt: now }
   }
   // The merge receipt: what the host confirmed, kept independent of the display
   // `state` (which the status poll also rewrites) so a retry finalizes exactly it.

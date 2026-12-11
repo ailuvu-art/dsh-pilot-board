@@ -78,12 +78,7 @@ function stubForge({ root, bare, main }) {
       git(root, 'clone', '-q', '--branch', 'main', bare, scratch)
       identity(scratch)
       if (behavior.squashMerge === 'full') git(scratch, 'merge', '-q', '--squash', `origin/${BRANCH}`)
-      else if (behavior.squashMerge === 'partial') {
-        // A squash that lost part of the range: only an unrelated change lands.
-        await fs.writeFile(path.join(scratch, 'unrelated.txt'), 'unrelated\n')
-        git(scratch, 'add', 'unrelated.txt')
-        git(scratch, 'commit', '-qm', 'Unrelated')
-      } else git(scratch, 'merge', '-q', '--no-ff', '-m', 'Forge merged #7', `origin/${BRANCH}`)
+else git(scratch, 'merge', '-q', '--no-ff', '-m', 'Forge merged #7', `origin/${BRANCH}`)
       if (behavior.squashMerge === 'full') git(scratch, 'commit', '-qm', 'Squash #7')
       git(scratch, 'push', '-q', 'origin', 'main')
       mergedHead = headSha
@@ -455,32 +450,19 @@ test('a squash merge on the host is proven by the exact range before cleanup', a
   assert.equal(squash.status, 200, JSON.stringify(squash.json ?? String(squash)))
 })
 
-test('a fetched base that only carries part of the merged range refuses to finalize', async (t) => {
+
+
+test('a squash merge the board cannot prove is refused and keeps the local work', async (t) => {
   const f = await fixture(t)
   assert.equal((await f.action()).status, 201)
-  f.behavior.squashMerge = 'partial'
+  f.behavior.squashMerge = 'full'
   const refused = await f.action('/merge', await f.confirm())
   assert.equal(refused.status, 409, JSON.stringify(refused.json))
+  // No ancestry proves it; the board refuses rather than delete work it cannot prove merged.
   assert.match(refused.json.changeRequest.lastAction.reason, /does not carry the merged PR\/MR head/)
   assert.equal((await f.task()).status, 'review')
   assert.equal(git(f.main, 'rev-parse', 'main'), f.base)
   assert.ok(await fs.access(f.wt).then(() => true, () => false))
+  assert.match(git(f.main, 'branch', '--list', BRANCH), new RegExp(BRANCH))
 })
 
-test('a full squash merge on the host finalizes without ancestry', async (t) => {
-  const f = await fixture(t)
-  assert.equal((await f.action()).status, 201)
-  f.behavior.squashMerge = 'full'
-  const answer = await f.action('/merge', await f.confirm())
-  assert.equal(answer.status, 200, JSON.stringify(answer.json))
-  const newHead = git(f.bare, 'rev-parse', 'refs/heads/main')
-  // A squash merge: one parent, and the task file reaches local main without a merge commit.
-  assert.equal(git(f.main, 'rev-parse', 'main'), newHead)
-  assert.equal(git(f.main, 'rev-parse', 'main^1'), f.base)
-  assert.match(git(f.main, 'show', `${newHead}:ci.txt`), /task changes/)
-  assert.equal(git(f.main, 'branch', '--list', BRANCH), '')
-  await assert.rejects(fs.access(f.wt), { code: 'ENOENT' })
-  const task = await f.task()
-  assert.equal(task.status, 'done')
-  assert.equal(task.integration.outcome, 'merged')
-})

@@ -39,53 +39,17 @@ function taskStatusOf(view, taskId) {
 
 /**
  * Whether the fetched base commit `head` carries the host's confirmed merge of
- * `receipt.headSha`: ancestry, or the net changes the host started from (`baseSha`,
- * else `head^`) to `head` cover exactly the changes from that base to the source
- * tip — a squash/rebase merge's range, computed from the trees, not from text.
+ * `receipt.headSha`. Git proves a merge commit and a fast-forward exactly
+ * (ancestry). A squash or rebase merge keeps the changes but no ancestry, and
+ * the local commit objects cannot prove that a range equals what the host
+ * wrote, so it is refused here with the local work kept (the human finishes or
+ * retries); the board never deletes work it cannot prove was merged.
  */
 async function mergeLanded(dir, receipt, head, options) {
-  if (await commitInBase(dir, receipt.headSha, head, options)) return true
-  // Try the base the host reported, then the source's merge base with the fetched
-  // head: a squash commit has one parent, which is that merge base.
-  const candidates = [FULL_SHA.test(String(receipt.baseSha ?? '')) ? receipt.baseSha : null, await mergeBase(dir, receipt.headSha, head, options)]
-  for (const from of candidates.filter(Boolean)) {
-    const [tipRange, baseRange] = await Promise.all([
-      gitDirDiff(dir, from, receipt.headSha, options),
-      gitDirDiff(dir, from, head, options),
-    ])
-    // The host's range must be exactly the tip's changes (a squash adds nothing else).
-    if (tipRange !== null && tipRange.length > 0 && tipRange === baseRange) return true
-  }
-  return false
+  return await commitInBase(dir, receipt.headSha, head, options)
 }
 
-/** The merge base of two commits, or null. */
-async function mergeBase(dir, a, b, options) {
-  const { execFile } = await import('node:child_process')
-  const { promisify } = await import('node:util')
-  try {
-    const { stdout } = await promisify(execFile)('git', ['-C', dir, 'merge-base', a, b], { timeout: options?.timeoutMs ?? 5000 })
-    const sha = String(stdout).trim()
-    return FULL_SHA.test(sha) ? sha : null
-  } catch {
-    return null
-  }
-}
 
-/** `git diff --no-renames --binary <from> <to>` for two commits, or null when Git refuses. */
-async function gitDirDiff(dir, from, to, options) {
-  const { execFile } = await import('node:child_process')
-  const { promisify } = await import('node:util')
-  const run = promisify(execFile)
-  try {
-    const { stdout } = await run('git', ['-C', dir, 'diff', '--no-renames', '--binary', from, to], {
-      timeout: options?.timeoutMs ?? 5000, maxBuffer: 32 * 1024 * 1024,
-    })
-    return String(stdout)
-  } catch {
-    return null
-  }
-}
 
 /** Whether `tip` is `head` or an ancestor of it (a fetched commit, not a branch). */
 async function commitInBase(dir, tip, head, options) {
@@ -218,12 +182,21 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
         throw Object.assign(error, { typed: true })
       }
     }
-    // Only the receipt this feature journaled after the host confirmed the
-    // merge lets an operation finish without proof: the display `state` and
-    // `lastAction` (which the status poll also writes) are never consulted.
+    // A receipt this feature journaled after the host confirmed the merge lets a
+    // retry skip the host call (never the proof below); the display `state` and
+    // `lastAction` (which the status poll also writes) are never consulted. A task
+    // already done by an earlier run only finishes its bookkeeping.
     const journaled = ctx.kind === 'merge' && validReceipt(ctx.row.mergeReceipt, baseBranch)
-    const alreadyMerged = journaled
-    if (!alreadyMerged) {
+    /** A task already approved by an earlier run: only its bookkeeping is left. */
+    const bookkeepingOnly = target.alreadyFinalized === true
+    const alreadyMerged = journaled || bookkeepingOnly
+    if (alreadyMerged) {
+      ctx.receipt = journaled ? ctx.row.mergeReceipt : {
+        url: ctx.row.url, headSha: ctx.row.headSha, baseBranch: ctx.row.baseBranch, baseSha: ctx.row.mergeBaseSha ?? null, at: ctx.now(),
+      }
+      ctx.row = { ...ctx.row, state: 'merged', mergeReady: false }
+    }
+    if (!(ctx.kind === 'merge' && journaled)) {
       const readiness = await requireReadiness(ctx)
       if (readiness) {
         step = readiness.signIn ? 'sign-in' : 'readiness'
@@ -406,7 +379,7 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
     const { baseBranch } = record
     const sessionId = pilot.sessionId ?? null
     const row = rowFor({ previous, repo, branch, baseBranch, sessionId, now, projectId, subject: 'pilot', subjectId, label: pilot.milestoneId })
-    const finalizing = kind === 'merge' && row.state === 'merged' && row.lastAction?.kind === 'merge' && row.lastAction.outcome === 'failed'
+    const finalizing = kind === 'merge' && validReceipt(row.mergeReceipt, baseBranch)
     // `pilot.step` is the row's state-machine step (the pilot feature's own `phase` field).
     const step = pilot.phase
     const retrying = kind === 'merge' && step === 'merging'
