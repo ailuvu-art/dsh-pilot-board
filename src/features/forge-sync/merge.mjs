@@ -1,6 +1,6 @@
 /** Task and pilot lifecycle for opening, merging and retrying code-host PR/MRs. */
 import * as gitModule from '../../core/git.mjs'
-import { deleteBranchAt, fastForwardBase, fetchBase, incorporated } from '../../core/git-forge.mjs'
+import { deleteBranchAt, fastForwardBase, fetchBase } from '../../core/git-forge.mjs'
 import { fail as coreFail } from '../../core/errors.mjs'
 import { syncModeOf } from '../../core/sync-settings.mjs'
 import { fail } from './errors.mjs'
@@ -25,6 +25,12 @@ export function reviewedPilotCommit(pilot) {
   return latest?.verdict === 'approve' && FULL_SHA.test(latest.commit) ? latest.commit : null
 }
 
+/** A merge receipt naming a full source commit and the configured base. */
+function validReceipt(receipt, baseBranch) {
+  return receipt !== null && receipt !== undefined && typeof receipt === 'object'
+    && FULL_SHA.test(String(receipt.headSha ?? '')) && receipt.baseBranch === baseBranch
+}
+
 /** Status of one task id in a board view, or undefined when it is not there. */
 function taskStatusOf(view, taskId) {
   for (const milestone of view.milestones) for (const task of milestone.tasks) if (task.id === taskId) return task.status
@@ -33,28 +39,52 @@ function taskStatusOf(view, taskId) {
 
 /**
  * Whether the fetched base commit `head` carries the host's confirmed merge of
- * `receipt.headSha`: ancestry, or (squash/rebase) the tip's own patch present
- * in `head`'s changes since the merge base the host reported (or `head^`).
+ * `receipt.headSha`: ancestry, or the net changes the host started from (`baseSha`,
+ * else `head^`) to `head` cover exactly the changes from that base to the source
+ * tip — a squash/rebase merge's range, computed from the trees, not from text.
  */
 async function mergeLanded(dir, receipt, head, options) {
   if (await commitInBase(dir, receipt.headSha, head, options)) return true
-  const from = FULL_SHA.test(String(receipt.baseSha ?? '')) ? receipt.baseSha : `${head}^`
-  const res = await gitPatchIds(dir, [receipt.headSha, from, head], options)
-  return res !== null && res
+  // Try the base the host reported, then the source's merge base with the fetched
+  // head: a squash commit has one parent, which is that merge base.
+  const candidates = [FULL_SHA.test(String(receipt.baseSha ?? '')) ? receipt.baseSha : null, await mergeBase(dir, receipt.headSha, head, options)]
+  for (const from of candidates.filter(Boolean)) {
+    const [tipRange, baseRange] = await Promise.all([
+      gitDirDiff(dir, from, receipt.headSha, options),
+      gitDirDiff(dir, from, head, options),
+    ])
+    // The host's range must be exactly the tip's changes (a squash adds nothing else).
+    if (tipRange !== null && tipRange.length > 0 && tipRange === baseRange) return true
+  }
+  return false
 }
 
-/** Whether the cherry-picked patch of `tip` appears in the range `from..head`. */
-async function gitPatchIds(dir, [tip, from, head], options) {
+/** The merge base of two commits, or null. */
+async function mergeBase(dir, a, b, options) {
+  const { execFile } = await import('node:child_process')
+  const { promisify } = await import('node:util')
+  try {
+    const { stdout } = await promisify(execFile)('git', ['-C', dir, 'merge-base', a, b], { timeout: options?.timeoutMs ?? 5000 })
+    const sha = String(stdout).trim()
+    return FULL_SHA.test(sha) ? sha : null
+  } catch {
+    return null
+  }
+}
+
+/** `git diff --no-renames --binary <from> <to>` for two commits, or null when Git refuses. */
+async function gitDirDiff(dir, from, to, options) {
   const { execFile } = await import('node:child_process')
   const { promisify } = await import('node:util')
   const run = promisify(execFile)
-  const git = args => run('git', ['-C', dir, ...args], { timeout: options?.timeoutMs ?? 5000, maxBuffer: 32 * 1024 * 1024 })
-    .then(result => String(result.stdout), () => null)
-  const patch = await git(['format-patch', '--stdout', '-1', tip])
-  const range = await git(['format-patch', '--stdout', `${from}..${head}`])
-  if (patch === null || range === null || patch.trim() === '' || range.trim() === '') return false
-  const relevant = text => text.split('\n').filter(line => /^[+-]/.test(line) && !/^(\+\+\+|---) /.test(line)).join('\n')
-  return relevant(range).includes(relevant(patch))
+  try {
+    const { stdout } = await run('git', ['-C', dir, 'diff', '--no-renames', '--binary', from, to], {
+      timeout: options?.timeoutMs ?? 5000, maxBuffer: 32 * 1024 * 1024,
+    })
+    return String(stdout)
+  } catch {
+    return null
+  }
 }
 
 /** Whether `tip` is `head` or an ancestor of it (a fetched commit, not a branch). */
@@ -189,11 +219,9 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
       }
     }
     // Only the receipt this feature journaled after the host confirmed the
-    // merge lets an operation finish without proof; the display `state` (which
-    // the status poll also writes) is never trusted.
-    const journaled = ctx.kind === 'merge' && ctx.row.mergeReceipt && typeof ctx.row.mergeReceipt === 'object'
-      && FULL_SHA.test(String(ctx.row.mergeReceipt.headSha ?? '')) && ctx.row.lastAction?.kind === 'merge'
-      && ctx.row.lastAction.outcome === 'failed' && ['finalize', 'fetch', 'fast-forward', 'cleanup'].includes(ctx.row.lastAction.step)
+    // merge lets an operation finish without proof: the display `state` and
+    // `lastAction` (which the status poll also writes) are never consulted.
+    const journaled = ctx.kind === 'merge' && validReceipt(ctx.row.mergeReceipt, baseBranch)
     const alreadyMerged = journaled
     if (!alreadyMerged) {
       const readiness = await requireReadiness(ctx)
@@ -250,12 +278,12 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
     if (ctx.kind === 'merge') {
       if (ctx.subject === 'pilot') {
         const reviewed = reviewedPilotCommit(await ctx.ports.facade.pilotGetById(ctx.subjectId))
-        if (reviewed === null || ctx.row.headSha !== reviewed) {
+        if (reviewed === null || ctx.receipt.headSha !== reviewed) {
           throw refuse(`The merged PR/MR head is not the QA-approved commit ${String(reviewed ?? '').slice(0, 7) || '(none)'}; re-run review and QA.`)
         }
       }
       const receipt = ctx.receipt
-      if (!receipt || !FULL_SHA.test(String(receipt.headSha ?? '')) || receipt.baseBranch !== baseBranch) {
+      if (!validReceipt(receipt, baseBranch)) {
         throw refuse('There is no verified merge to finalize; open the PR/MR and merge it again.')
       }
       mark('fetch')
@@ -340,7 +368,7 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
     const { baseBranch } = record
     const sessionId = task.claim?.sessionId ?? null
     const row = rowFor({ previous, repo, branch, baseBranch, sessionId, now, projectId, subject: 'task', subjectId, label: subjectId })
-    const finalizing = kind === 'merge' && row.state === 'merged' && row.lastAction?.kind === 'merge' && row.lastAction.outcome === 'failed'
+    const finalizing = kind === 'merge' && validReceipt(row.mergeReceipt, baseBranch)
     if ((task.status !== 'review' && !(task.status === 'done' && finalizing))
       || !validBranch(branch) || !validBranch(baseBranch) || branch === baseBranch) {
       throw fail('forge-target-missing', `Task ${subjectId} must be in review and have a branch of its own.`)

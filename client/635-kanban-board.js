@@ -282,7 +282,8 @@
         }
       }, [selectedId])
 
-      const model = kanbanModel(view, { query, hidden, pilotRuns: pilotData.pilots, forge: forge.data })
+      const forgeData = forge.ready === true ? forge.data : null
+      const model = kanbanModel(view, { query, hidden, pilotRuns: pilotData.pilots, forge: forgeData })
       const done = useDoneColumn(query, model.columns.done.length)
       const pilotActions = usePilotCardActions({ pilots: pilotData.pilots, compact, projectId, onOpenFull, showPilot, openSession, openTask: open, refresh: pilotData.refresh, setNotice, setActionError, t, forge: pilotForge })
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)

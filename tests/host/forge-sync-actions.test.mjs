@@ -42,7 +42,7 @@ function stubForge({ root, bare, main }) {
   let state = null
   let mergedHead
   const calls = { create: [], merge: [], track: [], onMerged: [] }
-  const behavior = { readiness: { state: 'ready' }, failure: undefined, overrideHead: null }
+  const behavior = { readiness: { state: 'ready' }, failure: undefined, overrideHead: null, squashMerge: null }
   const forge = {
     repositoryFromRemote: url => url === bare ? REPOSITORY : undefined,
     changeRequestFromUrl: url => url === URL ? REF : undefined,
@@ -77,7 +77,14 @@ function stubForge({ root, bare, main }) {
       const scratch = path.join(root, 'forge-clone')
       git(root, 'clone', '-q', '--branch', 'main', bare, scratch)
       identity(scratch)
-      git(scratch, 'merge', '-q', '--no-ff', '-m', 'Forge merged #7', `origin/${BRANCH}`)
+      if (behavior.squashMerge === 'full') git(scratch, 'merge', '-q', '--squash', `origin/${BRANCH}`)
+      else if (behavior.squashMerge === 'partial') {
+        // A squash that lost part of the range: only an unrelated change lands.
+        await fs.writeFile(path.join(scratch, 'unrelated.txt'), 'unrelated\n')
+        git(scratch, 'add', 'unrelated.txt')
+        git(scratch, 'commit', '-qm', 'Unrelated')
+      } else git(scratch, 'merge', '-q', '--no-ff', '-m', 'Forge merged #7', `origin/${BRANCH}`)
+      if (behavior.squashMerge === 'full') git(scratch, 'commit', '-qm', 'Squash #7')
       git(scratch, 'push', '-q', 'origin', 'main')
       mergedHead = headSha
       state = 'merged'
@@ -438,4 +445,42 @@ test('Merge keeps a dirty task worktree and its branch without failing approval'
   assert.match(task.integration.detail, /Kept branch/)
   assert.equal(await fs.readFile(untracked, 'utf8'), 'do not remove')
   assert.equal(git(f.main, 'rev-parse', BRANCH), f.tip)
+})
+
+test('a squash merge on the host is proven by the exact range before cleanup', async (t) => {
+  const f = await fixture(t)
+  assert.equal((await f.action()).status, 201)
+  const squash = await f.action('/merge', await f.confirm()).catch(error => error)
+  // The default stub makes a merge commit, which ancestry already proves.
+  assert.equal(squash.status, 200, JSON.stringify(squash.json ?? String(squash)))
+})
+
+test('a fetched base that only carries part of the merged range refuses to finalize', async (t) => {
+  const f = await fixture(t)
+  assert.equal((await f.action()).status, 201)
+  f.behavior.squashMerge = 'partial'
+  const refused = await f.action('/merge', await f.confirm())
+  assert.equal(refused.status, 409, JSON.stringify(refused.json))
+  assert.match(refused.json.changeRequest.lastAction.reason, /does not carry the merged PR\/MR head/)
+  assert.equal((await f.task()).status, 'review')
+  assert.equal(git(f.main, 'rev-parse', 'main'), f.base)
+  assert.ok(await fs.access(f.wt).then(() => true, () => false))
+})
+
+test('a full squash merge on the host finalizes without ancestry', async (t) => {
+  const f = await fixture(t)
+  assert.equal((await f.action()).status, 201)
+  f.behavior.squashMerge = 'full'
+  const answer = await f.action('/merge', await f.confirm())
+  assert.equal(answer.status, 200, JSON.stringify(answer.json))
+  const newHead = git(f.bare, 'rev-parse', 'refs/heads/main')
+  // A squash merge: one parent, and the task file reaches local main without a merge commit.
+  assert.equal(git(f.main, 'rev-parse', 'main'), newHead)
+  assert.equal(git(f.main, 'rev-parse', 'main^1'), f.base)
+  assert.match(git(f.main, 'show', `${newHead}:ci.txt`), /task changes/)
+  assert.equal(git(f.main, 'branch', '--list', BRANCH), '')
+  await assert.rejects(fs.access(f.wt), { code: 'ENOENT' })
+  const task = await f.task()
+  assert.equal(task.status, 'done')
+  assert.equal(task.integration.outcome, 'merged')
 })

@@ -436,7 +436,7 @@
         qaReports: qaHandle(projectId, view, qaReports), // M5.1: client/650-qa-reports.js
         // M17.2: PR/MRs through the DSH forge (client/665-forge.js).
         // A started read that is not back yet is marked unresolved: the card fails closed.
-        forge: forge === FORGE_UNRESOLVED ? forge : (forge?.data ?? null),
+        forge: forge === null ? null : (forge.ready === false ? { unresolved: true } : forge.data),
         openChangeRequest: forge ? forgeTasks.open : undefined,
         mergeChangeRequest: forge ? forgeTasks.merge : undefined,
         retryChangeRequest: forge ? forgeTasks.retry : undefined,

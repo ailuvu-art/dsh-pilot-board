@@ -12,7 +12,7 @@
     function useForgeSync(view) {
       const projectId = view?.project?.projectId ?? null
       const updatedAt = Number(view?.updatedAt ?? 0)
-      const [state, setState] = useState({ data: null, error: null })
+      const [state, setState] = useState({ data: null, error: null, ready: false })
       const bump = useRef(null)
       if (bump.current === null) bump.current = { listeners: new Set(), value: 0 }
       const subscribeAttempt = useCallback((listener) => {
@@ -34,12 +34,12 @@
         return request(`/projects/${encodeURIComponent(projectId)}/change-requests`).then(
           (data) => {
             last.current.inflight = false
-            if (mounted.current) setState({ data, error: null })
+            if (mounted.current) setState({ data, error: null, ready: true })
             return data
           },
           (error) => {
             last.current.inflight = false
-            if (mounted.current) setState(current => ({ data: current.data, error }))
+            if (mounted.current) setState(current => ({ data: current.data, error, ready: current.ready }))
             return undefined
           },
         )
@@ -61,11 +61,12 @@
         if (projectId !== null) load(false)
       }, [projectId, updatedAt, load])
       return {
-        data: state.data, error: state.error, refresh: () => load(true),
+        // Until the first read lands, cards get `{ unresolved: true }` from the handlers and fail closed.
+        data: state.data, ready: state.ready === true, error: state.error, refresh: () => load(true),
         // Adopt one row from an action (its view arrives on the stream).
         adopt: (row) => {
           if (row === null || row === undefined) return
-          setState(current => ({ error: current.error, data: (() => {
+          setState(current => ({ error: current.error, ready: current.ready, data: (() => {
             const base = current.data ?? { syncMode: 'origin', changeRequests: [] }
             const rows = (base.changeRequests ?? []).filter(entry => !(entry.subject === row.subject && entry.subjectId === row.subjectId))
             return { ...base, changeRequests: [...rows, row] }
@@ -241,7 +242,10 @@
         h(ForgeFailure, { row, busy, onRetry: () => call('retry'), t }),
         row?.stateError === null || row?.stateError === undefined ? null : h('p', { className: 'rb-caption rb-forge-state-error', 'data-forge-state-error': '' }, row.stateError),
         confirming ? h(ForgeMergeConfirmation, {
-          confirmation: { row, remote: data?.remoteName ?? 'origin', baseBranch: project?.baseBranch ?? 'main', worktree: task?.target?.worktree ?? null },
+          confirmation: {
+            row: { ...row, branch: row?.branch ?? task?.target?.branch, host: row?.host ?? data?.forge?.host, subjectId: task?.id },
+            remote: data?.remoteName ?? 'origin', baseBranch: project?.baseBranch ?? 'main', worktree: task?.target?.worktree ?? null,
+          },
           busy, onConfirm: () => { setConfirming(false); confirmMerge() }, onCancel: () => setConfirming(false), t,
         }) : null,
         h('div', { className: 'rb-row rb-wrap' },
@@ -285,7 +289,11 @@
         unavailable === null ? null : h('p', { className: 'rb-notice rb-notice-error', 'data-forge-unavailable': data?.forge?.reason ?? '' }, unavailable),
         h(ForgeFailure, { row, busy, onRetry: () => runAction('retry'), t }),
         confirming ? h(ForgeMergeConfirmation, {
-          confirmation: { row: row ?? { branch: pilot?.branch }, remote: data?.remoteName ?? 'origin', baseBranch: project?.baseBranch ?? 'main', worktree: pilot?.worktree ?? null },
+          confirmation: {
+            row: { ...row, branch: row?.branch ?? pilot?.branch, host: row?.host ?? data?.forge?.host, subjectId: pilot?.id },
+            remote: data?.remoteName ?? 'origin', baseBranch: project?.baseBranch ?? 'main', worktree: pilot?.worktree ?? null,
+            testedAt: run?.commit ?? null,
+          },
           busy, token: pilot?.confirmation, onConfirm: () => runAction('merge', { confirmation: pilot?.confirmation }), onCancel: () => setConfirming(false), t,
         }) : null,
         h('label', { className: 'rb-pilot-field' },
@@ -326,7 +334,10 @@
 
     /** The pilot gate wrapper: the forge gate in origin mode, the local one otherwise. */
     function PilotForgeGate({ pilot, project, data, busy, busyAction, t, onAction, footer, openPanel }) {
-      if (data?.syncMode !== 'origin') return h(PilotReviewGate, { pilot, project, busy, busyAction, onAction, footer, t })
+      // Origin, or not known yet (unresolved): the local merge gate only shows once the setting says local.
+      if (data !== null && data !== undefined && data.unresolved !== true && data.syncMode !== 'origin') {
+        return h(PilotReviewGate, { pilot, project, busy, busyAction, onAction, footer, t })
+      }
       const forge = h(ForgePilotReview, {
         pilot, project, data, busy, busyAction, t, openPanel,
         onAction: (kind, pilotId, body) => (kind === 'changes'
@@ -446,18 +457,16 @@
 
     /** One pilot PR/MR request by action kind. */
     function forgePilotRequest(kind, pilotId, body) {
-      return kind === 'return' ? forgeRequests.returnPilot(pilotId, body?.text ?? '')
+      return kind === 'return' || kind === 'back' ? forgeRequests.returnPilot(pilotId, body?.text ?? '')
         : kind === 'retry' ? forgeRequests.retryPilot(pilotId, body)
           : kind === 'merge' ? forgeRequests.mergePilot(pilotId, body) : forgeRequests.openPilot(pilotId)
     }
 
-    /** A bound-free marker: the board handing an unresolved read to the cards (it fails closed). */
-    const FORGE_UNRESOLVED = Object.freeze({ data: null, unresolved: true })
 
     /** The pilot face of `forge` state for the board and its drawer: rows, actions, panel. */
     function forgePilot(forge, perform) {
       return {
-        data: forge.data,
+        data: forge.ready === false ? { unresolved: true } : forge.data,
         forge: (kind, pilotId, body) => perform(forgeAction(forge, () => forgePilotRequest(kind, pilotId, body))),
         openPanel: (session, url) => forgePanelPort?.(session, url),
       }

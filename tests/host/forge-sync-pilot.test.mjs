@@ -342,7 +342,7 @@ test('a resumed merge never finalizes a merged PR/MR whose head is not the appro
   const refused = await f.action('/merge', { confirmation: f.confirmation })
   assert.equal(refused.status, 409, JSON.stringify(refused.json))
   assert.match(refused.json.changeRequest.lastAction.reason, /QA-approved commit|approved QA commit|does not match the pushed branch/)
-  assert.notEqual(f.behavior.refusals > 0, undefined)
+  assert.equal(f.calls.merge.length, 0, 'the QA binding refused before any host merge')
   assert.equal(git(f.main, 'rev-parse', 'main'), f.base)
   assert.match(git(f.main, 'branch', '--list', BRANCH), new RegExp(BRANCH))
   assert.ok(await fs.access(f.wt).then(() => true, () => false))

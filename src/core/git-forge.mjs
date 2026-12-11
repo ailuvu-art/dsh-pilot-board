@@ -124,27 +124,6 @@ export async function fetchBase(cwd, remote, baseBranch, opts = {}) {
   }
 }
 
-/**
- * Whether `refs/heads/<branch>` carries the confirmed merge of `tip`: the tip
- * is an ancestor of the branch's head (merge commit or fast-forward), or its
- * tree equals the branch head's (squash merge). A rebase merge keeps the same
- * changes but no ancestry, which this check cannot prove, so it refuses.
- * @param {string} cwd @param {string} tip - the confirmed source commit
- * @param {string} branch - the fetched local branch that must contain the merge
- * @param {{ timeoutMs?: number, gitArgs?: string[] }} [opts]
- * @returns {Promise<boolean>}
- */
-export async function incorporated(cwd, tip, branch, opts = {}) {
-  assertDirectory(cwd, 'cwd')
-  if (typeof tip !== 'string' || !/^[0-9a-f]{40,64}$/.test(tip)) throw new TypeError('tip must be a full sha')
-  const ref = `refs/heads/${assertBranchName(branch)}`
-  // `git merge-base --is-ancestor` against the local branch.
-  const ancestor = await git(cwd, ['merge-base', '--is-ancestor', tip, ref], opts)
-  if (ancestor.ok) return true
-  const head = await git(cwd, ['rev-parse', '--verify', '--quiet', `${ref}^{tree}`], opts)
-  const source = await git(cwd, ['rev-parse', '--verify', '--quiet', `${tip}^{tree}`], opts)
-  return head.ok && source.ok && head.stdout.trim() === source.stdout.trim()
-}
 
 
 /**

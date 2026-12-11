@@ -131,12 +131,13 @@ test('ReviewBox renders Open PR/MR and Merge in origin mode and never the local 
   // TaskCard renders the review through its helpers, so drive that helper the card uses directly.
   origin = render(() => hooks.forgeTaskReview({
     task: TASK, project: handlers.project, data: DATA, row: forgeRowForOf(DATA, TASK.id), busy: false, t,
-    onChange: (action, body) => (action === 'merge' ? handlers.mergeChangeRequest : handlers.retryChangeRequest)(TASK, body),
+    // The production ReviewBox forwarding: the same handlers the card receives.
+    onChange: (action, body) => (action === 'open' ? handlers.openChangeRequest : action === 'merge' ? handlers.mergeChangeRequest : handlers.retryChangeRequest)(TASK, body),
   }))
   withAttr(origin, 'data-forge-merge')[0].props.onClick()
   origin = render(() => hooks.forgeTaskReview({
     task: TASK, project: handlers.project, data: DATA, row: forgeRowForOf(DATA, TASK.id), busy: false, t,
-    onChange: (action, body) => (action === 'merge' ? handlers.mergeChangeRequest : handlers.retryChangeRequest)(TASK, body),
+    onChange: (action, body) => (action === 'open' ? handlers.openChangeRequest : action === 'merge' ? handlers.mergeChangeRequest : handlers.retryChangeRequest)(TASK, body),
   }))
   const confirm = withAttr(origin, 'data-forge-merge-confirm')[0]
   assert.ok(confirm, 'the confirmation renders')
@@ -310,4 +311,34 @@ test('forgePilot hands perform a callback and opens the panel through the regist
   } finally {
     hooks.setForgePanelPort(null)
   }
+})
+
+test('before the forge status lands, a review task and an awaiting pilot never show local merge controls', () => {
+  const unresolved = { unresolved: true }
+  // The TaskCard resolves `handlers.forge` for itself; the forge task review is what it renders.
+  const task = hooks.forgeTaskReview({ task: TASK, project: { baseBranch: 'main' }, data: unresolved, row: null, busy: false, t, onChange: () => {} })
+  assert.equal(withAttr(task, 'data-forge-review').length, 1, 'the forge panel shows while unresolved')
+  const local = hooks.reviewBox({ task: TASK, project: { baseBranch: 'main' }, forge: unresolved, t, onApprove: () => {}, onFeedback: () => {} })
+  assert.ok(!text(local).includes(t('review.approve')), 'no local Approve while unresolved')
+  const gate = hooks.pilotForgeGate({ pilot: PILOT, project: { baseBranch: 'main' }, data: unresolved, busy: false, footer: null, t, onAction: { forge: () => {} } })
+  assert.equal(withAttr(gate, 'data-forge-pilot-gate')[0]?.props?.['data-forge-pilot-gate'], 'review')
+  assert.ok(!text(gate).includes(t('pilot.gate.merge')), 'no local pilot merge while unresolved')
+})
+
+test('Running card Send back reaches the return route and the pilot confirmation names its tested commit', async () => {
+  const requested = []
+  const send = hooks.forgePilot({ ready: true, data: DATA, adopt: () => {}, refresh: () => {} }, work => { requested.push('perform'); return work() })
+  const failed = { ...PILOT_ROW, state: 'open', retryable: true, lastAction: { kind: 'merge', outcome: 'failed', reason: 'Review required', step: 'merge', at: 2 } }
+  const card = { pilot: { ...PILOT, phase: 'merging' }, id: 'M1', title: 'Ship', swatch: 'rb-kb-m1', done: 1, total: 2, rows: [], matches: [], provisional: [], current: null, cleanupOnly: false, changeRequest: failed }
+  const actions = hooks.usePilotCardActions({ pilots: [card.pilot], compact: false, projectId: 'p', onOpenFull: () => {}, showPilot: () => {}, openSession: () => {}, openTask: () => {},
+    refresh: () => {}, setNotice: () => {}, setActionError: () => {}, t, forge: send })
+  await actions.forge('back', card.pilot).catch(() => {})
+  assert.deepEqual(requested, ['perform'])
+  const tree = stateful()(() => hooks.pilotForgeGate({
+    pilot: { ...PILOT, phase: 'awaiting_review' }, project: { baseBranch: 'main' }, data: { ...DATA, syncMode: 'origin' }, busy: false, footer: null, t,
+    onAction: { forge: () => {} },
+  }))
+  withAttr(tree, 'data-forge-merge-pilot')[0].props.onClick()
+  const copy = text(tree)
+  assert.match(copy, new RegExp(String(PILOT.qaRuns[0].commit).slice(0, 7)))
 })
