@@ -175,7 +175,7 @@ async function fixture(t, { local = false } = {}) {
   const taskStatus = async taskId => (await service.readView(projectId)).milestones
     .flatMap(milestone => milestone.tasks).find(task => task.id === taskId)?.status
   return {
-    main, bare, wt, root, base, tip, behavior, calls, service, projectId, pilot, confirmation,
+    main, bare, wt, root, base, tip, behavior, calls, service, pilots, projectId, pilot, confirmation,
     request, action, taskStatus, row: () => service.forgeRowOf(projectId, 'pilot', pilot.id),
   }
 }
@@ -282,4 +282,49 @@ test('Local mode refuses pilot forge actions and keeps the local merge path', as
   }
   // The local pilot merger is still the route owner in local mode (covered end to end by pilot-merge.test.mjs).
   assert.equal((await f.service.pilotGetById(f.pilot.id)).phase, 'awaiting_review')
+})
+
+test('origin mode validates bodies, refuses the local integrator, and still approves without merging', async t => {
+  const { createIntegrator } = await import('../../src/features/integration/service.mjs')
+  const f = await fixture(t)
+  const actor = { sessionId: 'agent', cwd: f.main, taskId: 'M2.1' }
+  await f.service.claim(actor)
+  await f.service.submit({ ...actor, text: 'Ready' })
+  const integrator = createIntegrator({ service: f.service, config: resolveConfig({ gitTimeoutMs: 20_000 }), logger: { warn() {} } })
+  const invalid = await f.request('POST', '/tasks/M2.1/approve', { projectId: f.projectId, confirmation: 'nope' })
+  assert.equal(invalid.status, 400)
+  assert.equal(invalid.json.code, 'bad-request')
+  // The merged-settings way an old client approves: refused in origin mode before any Git work.
+  const task = (await f.service.readView(f.projectId)).milestones.flatMap(milestone => milestone.tasks).find(item => item.id === 'M2.1')
+  assert.equal(await integrator.approve({ projectId: f.projectId, taskId: 'M2.1', confirmation: task.integrationToken }), false)
+  assert.equal(await f.taskStatus('M2.1'), 'review')
+  assert.equal(git(f.main, 'branch', '--list', 'task/m2-1-guard'), '')
+})
+
+test('Merge is refused when the pilot branch moved past the QA-approved commit', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.action()).status, 201)
+  await commit(f.wt, 'later', 'unreviewed\n')
+  const refused = await f.action('/merge', { confirmation: f.confirmation })
+  assert.equal(refused.status, 409, JSON.stringify(refused.json))
+  assert.match(refused.json.changeRequest.lastAction.reason, /not at the QA-approved commit/)
+  // The human already consented; the pilot waits for a fresh review and QA of the new head.
+  assert.equal((await f.service.pilotGetById(f.pilot.id)).phase, 'merging')
+  assert.equal(f.calls.merge.length, 0)
+  assert.equal(git(f.bare, 'rev-parse', 'refs/heads/main'), f.base)
+})
+
+test('a stale pilot token is refused as a consent error, not as a forge failure', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.action()).status, 201)
+  await commit(f.wt, 'more', 'more\n')
+  const reviewed = { ...(await f.service.pilotGetById(f.pilot.id)), qaRuns: f.pilot.qaRuns.map(run => ({ ...run, commit: git(f.wt, 'rev-parse', 'HEAD') })) }
+  await f.pilots.put(reviewed)
+  const fresh = pilotConfirmationToken(f.service.pilotProject(f.projectId), reviewed)
+  const refused = await f.action('/merge', { confirmation: f.confirmation })
+  assert.equal(refused.status, 409)
+  assert.equal(refused.json.code, 'integration-confirmation-required')
+  assert.equal((await f.service.pilotGetById(f.pilot.id)).phase, 'awaiting_review')
+  const merged = await f.action('/merge', { confirmation: fresh })
+  assert.equal(merged.status, 200, JSON.stringify(merged.json))
 })

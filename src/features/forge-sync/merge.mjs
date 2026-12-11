@@ -19,6 +19,12 @@ function checkoutProblem(status, branch) {
   return null
 }
 
+/** The commit the human's QA approved for a milestone pilot (the latest QA run on its row). */
+export function reviewedPilotCommit(pilot) {
+  const latest = Array.isArray(pilot?.qaRuns) ? pilot.qaRuns.at(-1) : null
+  return latest?.verdict === 'approve' && FULL_SHA.test(latest.commit) ? latest.commit : null
+}
+
 /** Status of one task id in a board view, or undefined when it is not there. */
 function taskStatusOf(view, taskId) {
   for (const milestone of view.milestones) for (const task of milestone.tasks) if (task.id === taskId) return task.status
@@ -118,16 +124,21 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
   const networkOptions = ctx.networkOptions
   try {
     ctx.root = git.mainWorktreeRoot(commonDir)
+    // Consent covers exactly the reviewed state and is never skipped for a
+    // reused row: an awaiting-review pilot must still approve before anything.
+    if (target.consent) {
+      step = 'consent'
+      try {
+        await target.consent()
+      } catch (error) {
+        throw Object.assign(error, { typed: true })
+      }
+    }
     if (!(ctx.kind === 'merge' && ctx.row.state === 'merged')) {
       const readiness = await requireReadiness(ctx)
       if (readiness) {
         step = readiness.signIn ? 'sign-in' : 'readiness'
         throw refuse(readiness.reason, readiness.signIn)
-      }
-
-      if (target.consent) {
-        step = 'consent'
-        await target.consent()
       }
 
       step = 'status'
@@ -139,6 +150,16 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
       const merged = ctx.kind === 'merge' && known?.snapshot.state === 'merged' ? known : null
       mark('push')
       const localTip = await git.branchHead(commonDir, branch, options)
+      if (ctx.subject === 'pilot') {
+        const reviewed = reviewedPilotCommit(await ctx.ports.facade.pilotGetById(ctx.subjectId))
+        if (reviewed === null) throw refuse('The pilot has no passing QA commit to merge.')
+        if (localTip !== null && localTip !== reviewed) {
+          throw refuse(`Branch ${branch} is not at the QA-approved commit ${reviewed.slice(0, 7)}; re-run review and QA.`)
+        }
+        if (localTip === null && merged?.snapshot.headSha !== reviewed) {
+          throw refuse(`Branch ${branch} is missing and the PR/MR head is not the QA-approved commit ${reviewed.slice(0, 7)}.`)
+        }
+      }
       if (!merged) {
         if (localTip === null) throw refuse(`Branch ${branch} has no local commit to push.`)
         const pushed = await ctx.remote.pushBranch(commonDir, remoteName, branch, networkOptions)
@@ -182,6 +203,7 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
     }
     return await save({ outcome: 'ok' })
   } catch (error) {
+    if (error?.typed === true) throw error
     const reason = messageOf(error)
     // A storage outage while recording the failure must not replace the host
     // reason with a generic 500: answer with what happened; the next Retry
@@ -270,7 +292,8 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
     const finalizing = kind === 'merge' && row.state === 'merged' && row.lastAction?.kind === 'merge' && row.lastAction.outcome === 'failed'
     // `pilot.step` is the row's state-machine step (the pilot feature's own `phase` field).
     const step = pilot.phase
-    const retrying = kind === 'merge' && step === 'merging' && row.lastAction?.outcome === 'failed'
+    const retrying = kind === 'merge' && step === 'merging'
+      && row.lastAction?.kind === 'merge' && row.lastAction.outcome === 'failed'
     const allowed = kind === 'open'
       ? step === 'awaiting_review'
       : step === 'awaiting_review' || retrying || (step === 'done' && finalizing)
@@ -334,7 +357,7 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
     const { record, availability, repo, row, branch, worktree, text } = target
     const { commonDir, baseBranch } = record
     const ctx = {
-      kind, row, forge: target.forge, repo, ports, git, remote, root: null, commonDir, baseBranch, branch, worktree,
+      kind, subject: target.subject, subjectId, row, forge: target.forge, repo, ports, git, remote, root: null, commonDir, baseBranch, branch, worktree,
       options, remoteName: availability.remote.name, networkOptions,
       text, now: kernel.now, logger: kernel.logger,
     }
@@ -350,6 +373,8 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
     try {
       saved = await runPipeline(ctx, target, { save, progress, logger: kernel.logger })
     } catch (error) {
+      // Consent and staleness keep their own codes: they are not host failures.
+      if (error?.typed === true) throw error
       throw fail(error?.signIn ? 'forge-sign-in-required' : 'forge-action-failed', messageOf(error),
         error?.failedRow ? { changeRequest: publicRow(error.failedRow) } : undefined)
     } finally {
@@ -368,6 +393,13 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
     return answer
   }
 
+  /** The kind of the failed action Retry re-runs; read inside the project lock. */
+  async function failedKindOf(projectId, subject, subjectId) {
+    const row = await ports.facade.forgeRowOf(projectId, subject, subjectId)
+    if (row?.lastAction?.outcome !== 'failed') throw fail('forge-target-missing', 'There is no failed PR/MR action to retry.')
+    return row.lastAction.kind
+  }
+
   /** Read a pilot to find its project before taking that project's lock. */
   async function pilotProjectOf(pilotId) {
     return ports.facade.pilotGetById(pilotId)
@@ -380,9 +412,7 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
       if (ports.facade.forgeSyncModeOf(input.projectId) !== 'origin') {
         throw fail('forge-mode-required', 'Switch this project to origin mode to use PR/MRs.')
       }
-      const row = await ports.facade.forgeRowOf(input.projectId, input.subject, input.subjectId)
-      if (row?.lastAction?.outcome !== 'failed') throw fail('forge-target-missing', 'There is no failed PR/MR action to retry.')
-      return perform(input, row.lastAction.kind)
+      return perform(input, await failedKindOf(input.projectId, input.subject, input.subjectId))
     }),
     forgeOpenPilot: async ({ pilotId }) => {
       const pilot = await pilotProjectOf(pilotId)
@@ -397,22 +427,29 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
       if (ports.facade.forgeSyncModeOf(pilot.projectId) !== 'origin') {
         throw fail('forge-mode-required', 'Switch this project to origin mode to use PR/MRs.')
       }
-      const row = await ports.facade.forgeRowOf(pilot.projectId, 'pilot', pilotId)
-      if (row?.lastAction?.outcome !== 'failed') throw fail('forge-target-missing', 'There is no failed PR/MR action to retry.')
-      return locked(pilot.projectId, () => perform({ projectId: pilot.projectId, subject: 'pilot', subjectId: pilotId, confirmation }, row.lastAction.kind))
+      return locked(pilot.projectId, async () =>
+        perform({ projectId: pilot.projectId, subject: 'pilot', subjectId: pilotId, confirmation },
+          await failedKindOf(pilot.projectId, 'pilot', pilotId)))
     },
     /** Send a failed host merge back to the pilot agent, keeping the PR/MR link for a later retry. */
     async forgeReturnPilot({ pilotId, text = null }) {
       const pilot = await pilotProjectOf(pilotId)
-      if (pilot.phase !== 'merging') throw fail('forge-target-missing', 'This pilot is not merging a PR/MR.')
-      const row = await ports.facade.forgeRowOf(pilot.projectId, 'pilot', pilotId)
-      if (row?.lastAction?.outcome !== 'failed') throw fail('forge-target-missing', 'There is no failed PR/MR merge to send back.')
-      const extra = typeof text === 'string' && text.trim() !== '' ? `\n\n${text.trim().slice(0, 2000)}` : ''
-      const saved = await ports.facade.pilotRecordMergeOutcome({
-        pilotId, outcome: 'blocked',
-        text: `The PR/MR could not be merged on ${row.host}: ${row.lastAction.reason ?? 'the host refused it.'}${extra}`,
+      // The forge lock keeps Retry from being interrupted mid-finalize; the
+      // pilot service takes the project's write slot itself.
+      return locked(pilot.projectId, async () => {
+        const current = await ports.facade.pilotGetById(pilotId)
+        if (current.phase !== 'merging') throw fail('forge-target-missing', 'This pilot is not merging a PR/MR.')
+        const row = await ports.facade.forgeRowOf(pilot.projectId, 'pilot', pilotId)
+        if (row?.lastAction?.kind !== 'merge' || row.lastAction.outcome !== 'failed') {
+          throw fail('forge-target-missing', 'There is no failed PR/MR merge to send back.')
+        }
+        const extra = typeof text === 'string' && text.trim() !== '' ? `\n\n${text.trim().slice(0, 2000)}` : ''
+        const saved = await ports.facade.pilotRecordMergeOutcome({
+          pilotId, outcome: 'blocked',
+          text: `The PR/MR could not be merged on ${row.host}: ${row.lastAction.reason ?? 'the host refused it.'}${extra}`,
+        })
+        return { changeRequest: publicRow(row), pilot: saved }
       })
-      return { changeRequest: publicRow(row), pilot: saved }
     },
     close: () => Promise.allSettled(running.values()),
   }

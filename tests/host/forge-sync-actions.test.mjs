@@ -320,7 +320,9 @@ function faultTable(when) {
   return {
     ...table,
     async put(row) {
-      if (pending && when(row)) {
+      // Journal writes from the merge pipeline are part of the operation's progress,
+      // not the success write under test.
+      if (pending && when(row) && row.lastAction?.outcome !== 'failed') {
         pending = false
         throw new Error('temporary storage failure')
       }

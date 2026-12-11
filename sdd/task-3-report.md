@@ -27,3 +27,16 @@ TDD evidence: first run of the new file after the routes/guards were written but
 - `node --test tests/host/forge-sync-pilot.test.mjs` → 6/6 pass
 - `node --test tests/host/forge-sync-actions.test.mjs` → 21/21 pass (Task 2 regressions kept)
 - `npm run check` → exit 0
+
+## Review fix round (controller)
+
+Review verdict: Needs fixes (2 Critical, 3 Important, minors).
+
+1. **CRITICAL — fresh consent skipped for a reused `merged` row.** Consent now runs at the top of `runPipeline`, outside the remote-mutation conditional, and a consent rejection passes through with its own code (`integration-confirmation-required`) instead of being recorded as a forge failure.
+2. **CRITICAL — pilot merge not bound to the QA-approved commit.** `reviewedPilotCommit(pilot)` (latest `qaRuns` entry with verdict `approve`) must equal the live branch head before any push/merge (or the PR head when the local branch is gone); otherwise 409 `forge-action-failed` with "not at the QA-approved commit". Test: advance the pilot branch after opening → refused, no host merge, local base unchanged, pilot `merging` awaiting re-review.
+3. **IMPORTANT — tokenless `merging` retry** now requires a failed action of kind `merge` (not `open`).
+4. **IMPORTANT — Retry and Send back lock/ordering.** `forgeRetry` reads the failed kind inside the project lock; `forgeRetryPilot` and `forgeReturnPilot` run entirely under the forge lock (Send back no longer re-enters `kernel.serialize`, which deadlocked the project's write chain).
+5. **IMPORTANT — guard ordering.** `integration/routes.mjs` validates `confirmation`/`merge` before the origin check (malformed bodies stay 400); `pilot/routes.mjs` looks up the project only when `forgeSyncModeOf` exists (no-forge precedence preserved). Test asserts 400 for a malformed confirmation in origin mode.
+6. Minor: the loop test's fault table now fails only the success write (journals are progress); task Retry still token-bound (plan behavior) — deferred; goal-completion-after-done and the local-integrator pass-through: the test now drives the real `createIntegrator` (returns false in origin mode, task stays in review) and `approve { merge:false }` through the real service.
+
+Commands: `node --test tests/host/forge-sync-pilot.test.mjs` → 9/9; `forge-sync-actions` 21/21; `pilot-routes`, `terms`, `architecture` pass; `npm run check` exit 0; `npm test` → 1459 tests, 1458 pass, 0 fail, 1 skipped.
