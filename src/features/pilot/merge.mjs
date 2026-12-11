@@ -38,6 +38,14 @@ export function createPilotMerger({ service, config, git = gitModule, check, log
     if (running.has(projectId) || service.view(projectId).integrating) {
       throw coreFail('integration-running', 'Another merge is running for this project.')
     }
+    // Inside the project write slot the setting is settled (a settings write
+    // queued before this decision has run): origin mode never merges locally.
+    const originGuard = () => {
+      if (service.forgeSyncModeOf?.(projectId) === 'origin') {
+        throw coreFail('forge-merge-required', 'This project merges through PR/MRs (origin mode). Use Open PR/MR or Merge.')
+      }
+    }
+    await service.serialize(projectId, originGuard)
     const setStep = step => service.setIntegrating(projectId, { taskId: pilot.milestoneId, step })
     setStep('preflight')
     const pending = service.pilotDecide({ pilotId, gate: 'review', decision: 'approve', confirmation })

@@ -234,7 +234,7 @@
     }
 
     /** Review block: the agent's summary, Approve, and a feedback box. */
-    function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating, qa, forge = null, onForgeOpen, onForgeMerge, onOpenPanel }) {
+    function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating, qa, forge = null, onForgeOpen, onForgeMerge, onForgeRetry, onOpenPanel }) {
       // M17.2: origin mode merges through PR/MRs only (client/665-forge.js).
       const origin = forge?.syncMode === 'origin'
       const [feedback, setFeedback] = useState('')
@@ -269,8 +269,8 @@
         h('pre', { className: 'rb-pre' }, summary === '' ? '—' : summary),
         origin ? h(ForgeTaskReview, {
           task, project, data: forge, row: forgeRowFor(forge, 'task', task.id), busy: disabled === true || busy !== null,
-          t, openPanel: onOpenPanel, onOpen: (item) => onForgeOpen?.(item), onMerge: (item, body) => onForgeMerge?.(item, body),
-          onRetry: (item) => onForgeMerge?.(item, { confirmation: task.integrationToken }),
+          t, openPanel: onOpenPanel,
+          onChange: action => (action === 'open' ? onForgeOpen : action === 'merge' ? onForgeMerge : onForgeRetry)?.(task),
         }) : null,
         h('div', { className: 'rb-row' },
           origin ? null : confirming ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming({ task, project }) : () => approve() },
@@ -534,7 +534,7 @@
         children.push(h(ReviewBox, {
           key: 'review', task, disabled, t, project: handlers.project, integrating: handlers.integrating, qa: taskQa,
           onApprove: handlers.approve, forge: handlers.forge, onForgeOpen: handlers.openChangeRequest,
-          onForgeMerge: handlers.mergeChangeRequest, onOpenPanel: handlers.openChangeRequestPanel,
+          onForgeMerge: handlers.mergeChangeRequest, onForgeRetry: handlers.retryChangeRequest, onOpenPanel: handlers.openChangeRequestPanel,
           onFeedback: (id, text) => handlers.feedback(id, text),
         }))
       }

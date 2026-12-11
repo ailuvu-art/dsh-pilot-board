@@ -943,8 +943,11 @@ export function createRoadmapService({
     },
 
     /** Revalidate consent and reserve in the same slot as all board writes. */
-    reserveIntegration({ projectId, taskId, mode, confirmation, unavailable }) {
+    reserveIntegration({ projectId, taskId, mode, confirmation, unavailable, guard }) {
       return serialize(projectId, async () => {
+        // A feature guard runs inside the write slot, after any settings write
+        // queued before this reservation (M17.2: origin mode never merges locally).
+        guard?.()
         const target = await this.integrationTarget({ projectId, taskId })
         const { task, project } = target
         const wanted = mode === 'approve' ? 'review' : 'done'

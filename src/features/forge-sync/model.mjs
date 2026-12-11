@@ -97,9 +97,21 @@ export function applySnapshot(row, snapshot, now) {
  * @param {{ kind: 'open'|'merge', outcome: 'ok'|'failed', reason?: string|null, step?: string|null }} action
  * @param {number} now
  */
-export function applyAction(row, { kind, outcome, reason = null, step = null }, now) {
+export function applyAction(row, { kind, outcome, reason = null, step = null, receipt = null }, now) {
+  if (receipt === null || receipt === undefined) return {
+    ...row,
+    lastAction: { kind, outcome, reason: reason === null ? null : String(reason).slice(0, REASON_LIMIT), step, at: now },
+    updatedAt: now,
+  }
+  // The merge receipt: what the host confirmed, kept independent of the display
+  // `state` (which the status poll also rewrites) so a retry finalizes exactly it.
   return {
     ...row,
+    state: 'merged',
+    headSha: receipt.headSha,
+    baseBranch: receipt.baseBranch,
+    mergeBaseSha: receipt.baseSha ?? null,
+    mergeReceipt: receipt,
     lastAction: { kind, outcome, reason: reason === null ? null : String(reason).slice(0, REASON_LIMIT), step, at: now },
     updatedAt: now,
   }

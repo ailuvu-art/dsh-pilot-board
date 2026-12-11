@@ -1,10 +1,10 @@
 /** Task and pilot lifecycle for opening, merging and retrying code-host PR/MRs. */
 import * as gitModule from '../../core/git.mjs'
-import { deleteBranchAt, fastForwardBase, fetchBase } from '../../core/git-forge.mjs'
+import { deleteBranchAt, fastForwardBase, fetchBase, incorporated } from '../../core/git-forge.mjs'
 import { fail as coreFail } from '../../core/errors.mjs'
 import { syncModeOf } from '../../core/sync-settings.mjs'
 import { fail } from './errors.mjs'
-import { applyAction, changeRequestText, emptyRow, mergeMethodOf, publicRow, validBranch } from './model.mjs'
+import { applyAction, applySnapshot, changeRequestText, emptyRow, mergeMethodOf, publicRow, validBranch } from './model.mjs'
 import { openRequest, readKnownRequest, readSnapshot, requireReadiness, sameRepo, updateSnapshot } from './open.mjs'
 
 const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
@@ -29,6 +29,20 @@ export function reviewedPilotCommit(pilot) {
 function taskStatusOf(view, taskId) {
   for (const milestone of view.milestones) for (const task of milestone.tasks) if (task.id === taskId) return task.status
   return view.removedTasks?.find(task => task.id === taskId)?.status
+}
+
+/** Whether `tip` is `head` or an ancestor of it (a fetched commit, not a branch). */
+async function commitInBase(dir, tip, head, options) {
+  const { execFile } = await import('node:child_process')
+  const { promisify } = await import('node:util')
+  const run = promisify(execFile)
+  try {
+    await run('git', ['-C', dir, 'merge-base', '--is-ancestor', tip, head], { timeout: options?.timeoutMs ?? 5000 })
+    return true
+  } catch (error) {
+    if (error?.code === 1) return false
+    throw error
+  }
 }
 
 /** Never remove a worktree whose branch or tip changed since the host merge. */
@@ -90,18 +104,32 @@ async function mergeOnHost(ctx, { ref, snapshot }, localTip, save) {
   if (!FULL_SHA.test(snapshot.headSha) || snapshot.headSha !== localTip) {
     return { reason: 'The host PR/MR head does not match the pushed branch; review its changes and retry.' }
   }
-  if (snapshot.state === 'merged') return null
+  if (snapshot.state === 'merged') return { receipt: receiptOf(ctx, snapshot) }
   // Preserve the ref before the irreversible host action, even when Merge
   // just created it. A crash can then recover with a read, never a blind push.
   await save({ outcome: 'failed', step: 'status', reason: 'Checking whether the host merged the PR/MR.' })
   const failure = await ctx.forge.merge(ref, { method: mergeMethodOf(snapshot), headSha: snapshot.headSha }, AbortSignal.timeout(60_000))
   if (failure) return { reason: failure.message, signIn: failure.code === 'unauthenticated' }
+  // A host "accepted" is only proof once its own status reports the merge of
+  // exactly this head into exactly this base.
   const after = await readSnapshot(ctx, ref)
-  if (!after.ref) updateSnapshot(ctx, after)
-  else if (after.state === 'merged' && after.headSha === snapshot.headSha) updateSnapshot(ctx, after)
-  else ctx.row = { ...ctx.row, stateError: 'The follow-up status did not match the merge the host accepted.' }
-  ctx.row = { ...ctx.row, state: 'merged', mergeReady: false }
-  return null
+  if (!after.ref) {
+    updateSnapshot(ctx, after)
+    return { reason: `The code host did not confirm the merge (${after.message}); nothing was changed locally. Check the PR/MR, then retry.` }
+  }
+  ctx.row = applySnapshot(ctx.row, after, ctx.now())
+  if (after.state !== 'merged' || after.headSha !== snapshot.headSha || after.baseBranch !== ctx.baseBranch) {
+    return { reason: `The code host still reports the PR/MR as ${after.state} (head ${String(after.headSha).slice(0, 7)}, base ${after.baseBranch}); nothing was changed locally. Retry when the host reports it merged.` }
+  }
+  return { receipt: receiptOf(ctx, after) }
+}
+
+/** What the host merged, recorded on the row: the proof a later retry finalizes from. */
+function receiptOf(ctx, snapshot) {
+  return {
+    url: snapshot.url ?? ctx.row.url, headSha: snapshot.headSha, baseBranch: snapshot.baseBranch,
+    baseSha: typeof snapshot.baseSha === 'string' ? snapshot.baseSha : null, at: ctx.now(),
+  }
 }
 
 /**
@@ -134,7 +162,11 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
         throw Object.assign(error, { typed: true })
       }
     }
-    if (!(ctx.kind === 'merge' && ctx.row.state === 'merged')) {
+    // A row marked `merged` is a display hint (the status poll writes it); a
+    // merge is only finished from the receipt this action itself proved.
+    const alreadyMerged = ctx.kind === 'merge' && ctx.row.state === 'merged' && ctx.row.lastAction?.outcome === 'failed'
+      && ctx.row.lastAction.step === 'finalize' && FULL_SHA.test(String(ctx.row.headSha ?? ''))
+    if (!alreadyMerged) {
       const readiness = await requireReadiness(ctx)
       if (readiness) {
         step = readiness.signIn ? 'sign-in' : 'readiness'
@@ -176,11 +208,16 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
       const opened = await openRequest(ctx, merged)
       if (ctx.kind === 'merge') {
         mark('merge')
-        const failure = await mergeOnHost(ctx, opened, ctx.expected, save)
-        if (failure) throw refuse(failure.reason, failure.signIn)
+        const outcome = await mergeOnHost(ctx, opened, ctx.expected, save)
+        if (outcome.reason) throw refuse(outcome.reason, outcome.signIn)
+        ctx.receipt = outcome.receipt
         step = 'finalize'
-        await save({ outcome: 'failed', step, reason: 'Host merged; finalizing locally.' })
+        ctx.row = await save({ outcome: 'failed', step, reason: 'Host merged; finalizing locally.', receipt: ctx.receipt })
       }
+    } else {
+      // Resume from the journaled receipt: the source and base the host merged.
+      ctx.receipt = ctx.row.mergeReceipt ?? { url: ctx.row.url, headSha: ctx.row.headSha, baseBranch: ctx.row.baseBranch, baseSha: ctx.row.mergeBaseSha ?? null, at: ctx.row.updatedAt }
+      ctx.row = { ...ctx.row, state: 'merged', mergeReady: false }
     }
     if (ctx.kind === 'merge') {
       if (ctx.subject === 'pilot') {
@@ -189,10 +226,24 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
           throw refuse(`The merged PR/MR head is not the QA-approved commit ${String(reviewed ?? '').slice(0, 7) || '(none)'}; re-run review and QA.`)
         }
       }
+      const receipt = ctx.receipt
+      if (!receipt || !FULL_SHA.test(String(receipt.headSha ?? '')) || receipt.baseBranch !== baseBranch) {
+        throw refuse('There is no verified merge to finalize; open the PR/MR and merge it again.')
+      }
       mark('fetch')
-      const fetched = await fetchBase(commonDir, remoteName, baseBranch, networkOptions)
+      const fetched = await fetchBase(commonDir, remoteName, baseBranch, { ...networkOptions, id: `${ctx.subjectId}-${ctx.now()}`.replace(/[^A-Za-z0-9._-]/g, '_') })
       if (!fetched.ok || !fetched.commit) throw refuse(fetched.reason ?? 'git fetch failed')
       const commit = fetched.commit
+      // The fetched base must already carry the confirmed source commit (merge
+      // commit, fast-forward, or its patch under squash/rebase merges).
+      // Proven either against the fetched commit or against the local branch
+      // (which some cases fast-forwarded already); anything else is no proof.
+      const fetchedContains = await commitInBase(commonDir, receipt.headSha, commit, options)
+      const localContains = (await commitInBase(commonDir, receipt.headSha, `refs/heads/${baseBranch}`, options))
+        && await incorporated(commonDir, receipt.headSha, baseBranch, options)
+      if (!fetchedContains && !localContains) {
+        throw refuse(`The fetched ${baseBranch} (${commit.slice(0, 7)}) does not contain the merged PR/MR head (${receipt.headSha.slice(0, 7)}); nothing was cleaned up. Retry once the host has merged it.`)
+      }
 
       mark('fast-forward')
       if (!ctx.root) throw refuse('The repository has no main worktree to fast-forward.')
@@ -206,7 +257,7 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
       }
 
       mark('cleanup')
-      const { notes, cleanup: treeCleanup } = await cleanup(ctx, ctx.row.headSha)
+      const { notes, cleanup: treeCleanup } = await cleanup(ctx, receipt.headSha)
       step = 'finalize'
       if (!target.alreadyFinalized) {
         await save({ outcome: 'failed', step, reason: 'Host merged; finalizing locally.' })

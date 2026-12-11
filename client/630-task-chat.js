@@ -29,7 +29,7 @@
      * the pane says so and offers Retry and Open in DSH.
      */
     function TaskChatPane({ task, chat, openSession, compact = false, onClose, t, project = null, integrating = null, onApprove, disabled = false, onOpenTask, qa,
-      forge = null, onForgeOpen = null, onForgeMerge = null, onOpenPanel = null }) {
+      forge = null, onForgeOpen = null, onForgeMerge = null, onForgeRetry = null, onOpenPanel = null }) {
       const ids = chatIdsOf(task)
       const [picked, setPicked] = useState(null)
       const selected = picked !== null && ids.includes(picked) ? picked : (ids[0] ?? null)
@@ -184,9 +184,8 @@
         }, ids.map((sessionId, position) => h('option', { key: sessionId, value: sessionId, title: sessionId },
           t(position === 0 ? 'chat.sessionLatest' : 'chat.sessionEarlier', { id: shortSession(sessionId) })))) : null,
         forge?.syncMode === 'origin' && reviewable ? h(ForgeTaskReview, {
-          task, project, data: forge, row: forgeRowFor(forge, 'task', id), busy: disabled === true || running, t,
-          openPanel: onOpenPanel, onOpen: handlers => onForgeOpen?.(handlers), onMerge: handlers => onForgeMerge?.(handlers, { confirmation: task.integrationToken }),
-          onRetry: handlers => onForgeMerge?.(handlers, { confirmation: task.integrationToken }),
+          task, project, data: forge, row: forgeRowFor(forge, 'task', id), busy: disabled === true || running, t, openPanel: onOpenPanel,
+          onChange: action => (action === 'open' ? onForgeOpen : action === 'merge' ? onForgeMerge : onForgeRetry)?.(task),
         }) : null,
         forge?.syncMode === 'origin' || !reviewable || showConfirm ? null : h('button', {
           type: 'button', className: 'rb-btn rb-btn-primary', ref: approveRef, 'data-chat-approve': id,

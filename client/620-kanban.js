@@ -187,7 +187,7 @@
     }
 
     /** One card: milestone colour + id, two-line title, claimant, flags, one primary action. */
-    function KanbanCard({ card, selected, busy, startingId, onOpen, onStart, onChat, t }) {
+    function KanbanCard({ card, selected, busy, startingId, onOpen, onStart, onChat, t, forge = null, cardForge = null }) {
       const { task, column, flags, swatch } = card
       const title = String(task.title ?? '')
       const claimant = typeof task.claim?.sessionId === 'string' && task.claim.sessionId !== '' ? task.claim.sessionId : null
@@ -195,6 +195,10 @@
       const moreWaiting = flags.waiting.length - 2
       const stop = (event) => event?.stopPropagation?.()
       const flagNodes = []
+      // M17.2: the task's PR/MR link (a sibling, never nested in the card button).
+      const link = forge?.syncMode !== 'origin' ? null : h(ChangeRequestLink, {
+        row: forgeRowFor(forge, 'task', task.id), sessionId: claimant, compact: true, openPanel: cardForge?.openPanel, t,
+      })
       // Called, not mounted: the badge is plain markup with no state of its own.
       const input = inputBadge({ task, onChat, t, key: 'input' })
       if (input !== null) flagNodes.push(input)
@@ -243,7 +247,7 @@
         },
         onKeyDown: stop,
       }, h(Glyph, { name: 'chat', size: 11 }), t('chat.action'))
-      return h('article', {
+      const cardBody = h('article', {
         className: `rb-kb-card ${swatch}${column === 'done' ? ' rb-kb-card-done' : ''}`,
         tabIndex: 0,
         'data-kanban-task': task.id,
@@ -266,6 +270,7 @@
       h('div', { className: 'rb-kb-cardtitle', title }, title),
       flagNodes.length === 0 ? null : h('div', { className: 'rb-kb-flags' }, flagNodes),
       action === null && chat === null ? null : h('div', { className: 'rb-row' }, action, chat))
+      return link === null ? cardBody : h('div', { className: `rb-kb-cardwrap${column === 'done' ? ' rb-kb-card-done' : ''}` }, cardBody, link)
     }
 
     /** One column: tone + glyph + name + count, a hint, and its cards; Done can collapse to a rail. */
@@ -299,12 +304,12 @@
         count === 0
           ? h('p', { className: 'rb-kb-empty' }, t('kanban.empty'))
           : id === 'done'
-            ? h(DoneGroups, { groups: doneGroups ?? doneGroupsOf(cards), projectId, selectedId, cardProps: { busy, startingId, onOpen, onStart, onChat, openPanel: kanbanForge?.openPanel }, t })
+            ? h(DoneGroups, { groups: doneGroups ?? doneGroupsOf(cards), projectId, selectedId, cardProps: { busy, startingId, onOpen, onStart, onChat, forge: kanbanForge?.data, cardForge: kanbanForge }, t })
             : h('ul', { className: 'rb-kb-list' },
                 pilotCards.map(card => h('li', { key: `pilot:${card.id}` },
                   h(PilotRunningCard, { card, selectedId, actions: pilotActions, forge: kanbanForge, openPanel: kanbanForge?.openPanel, t }))),
                 cards.map(card => h('li', { key: card.task.id },
-                  h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t })))))
+                  h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t, forge: kanbanForge?.data, cardForge: kanbanForge })))))
     }
 
     /**

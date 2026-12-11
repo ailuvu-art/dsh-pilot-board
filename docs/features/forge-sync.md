@@ -29,6 +29,8 @@ flowchart LR
 
 A project without a remote cannot switch to `origin` (`409 origin-missing`, see origin-sync).
 
+The origin-mode guards run inside each merger's reservation, in the project's write slot: a settings change to `origin` queued before a local approval is seen by that approval, so a local merge can never start in origin mode because of a stale read.
+
 ## The setting
 
 The board's settings popover shows **Sync and merge**: a Local/Origin selector, the remote name, the detected remote URL (or "No Git remote named …") and, in origin mode, whether PR/MRs can be opened here. Saving `PUT /projects/:projectId/settings` with `{ syncMode?, remoteName?, baseConfigVersion? }` (origin-sync owns the validation; `remoteName` defaults to `origin`). The popover also states when the forge is unusable: the bundle is missing, the remote is missing, or the host is not GitHub or GitLab.
@@ -36,6 +38,8 @@ The board's settings popover shows **Sync and merge**: a Local/Origin selector, 
 ## The forge prerequisite
 
 PR/MRs need the DSH **"Change requests & worktrees"** bundle (the `forge`, `forge-github`, `forge-gitlab`, `forge-session` and forge panel plugins) and a signed-in CLI for the remote's host: run `gh auth login --hostname <host>` for GitHub or `glab auth login` for GitLab. A missing bundle makes the status answer `forge.available: false, reason: 'bundle-missing'`, and the board disables Open PR/MR and Merge with that explanation. A missing sign-in is `409 forge-sign-in-required`, and the recorded reason includes the sign-in command.
+
+Creation uses the provider's CLI (`gh`, `glab`); the board never talks to a forge API of its own.
 
 DSH 0.2.3-alpha.3 `ctx.forge` has no create method, so the board **creates** PR/MRs with the providers' own CLIs — `gh pr create` / `glab mr create` — run with literal arguments, a scrubbed non-interactive environment, a timeout and no force. Everything else goes through the forge services: `repositoryFromRemote` (host detection), `readiness` (sign-in), `findByHead` (an existing PR/MR for the branch), `changeRequestFromUrl` (the created PR/MR), `fetchChecks` (state, head, checks, review), `merge` (the host merge at an exact head) and `forgeSession.track` (binding to the board Session, so the DSH forge panel lists and polls it).
 
@@ -51,9 +55,9 @@ DSH 0.2.3-alpha.3 `ctx.forge` has no create method, so the board **creates** PR/
 4. fast-forwards local `main` (`git merge --ff-only <sha>`), refusing when the main worktree is busy, on another branch or dirty, and verifying the local head is exactly the fetched head before any cleanup;
 5. removes the worktree when it is the registered, clean checkout of the branch, and deletes the local branch at its recorded tip (a squash/rebase host merge leaves it unmerged, so the confirmed host merge is the proof);
 6. records the merge: a task gets an `integrate` event plus approval (task `done`, claim released); a pilot completes its milestone tasks, records the merge outcome (phase `done`) and the cleanup (worktree/branch/session), then archives the Session as every merged pilot is;
-7. runs the post-merge `.roadmap/` auto-sync, which pushes `main` in origin mode.
+7. runs the post-merge `.roadmap/` auto-sync: when the project's `.roadmap/` bundle is initialized, it commits and (in origin mode) pushes `main`; a project without the bundle or with a failed push keeps its local commit and records the reason.
 
-Every step is idempotent: a Retry after a partial run skips what the host and Git already did (a recorded PR/MR that is already merged is never pushed again, so a source branch the host auto-deleted is not recreated).
+A host "accepted" is not proof: the merge counts only once the host's own status reports the PR/MR merged at exactly the confirmed head into the configured base; otherwise nothing changes locally and the reason is offered with Retry. The confirmed merge is then journaled as a receipt on the row, and a retry finalizes from that receipt only — the display `state` (which the status poll also writes) is never trusted. The base is fetched into a private ref of that action (`refs/dsh-forge/<id>/base`), never through the repository-wide `FETCH_HEAD`, and the fetched base must already contain the confirmed source (ancestry, or an equal tree for a squash merge) before local `main` moves or anything is cleaned up. Every step is idempotent: a Retry after a partial run skips what the host and Git already did (a recorded PR/MR that is already merged is never pushed again, so a source branch the host auto-deleted is not recreated).
 
 **Retry** (task or pilot) re-runs the failed action with the current confirmation. A stale token answers `409 integration-confirmation-required`, so the human confirms again. **Send back** (pilot, phase `merging`, a failed merge) records the host's reason (plus optional text) with `pilotRecordMergeOutcome({ outcome: 'blocked' })`, which returns the pilot to `implementing` and resumes its agent; the PR/MR link stays for the next Merge.
 

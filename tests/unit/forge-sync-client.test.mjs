@@ -113,7 +113,22 @@ test('ChangeRequestLink shows the number and state, and nothing without a URL', 
 })
 
 test('ReviewBox renders Open PR/MR and Merge in origin mode and never the local merge action', () => {
-  const origin = hooks.taskCard({ task: TASK, index: new Map(), handlers: { forge: DATA }, t, expanded: true })
+  const changes = []
+  const handlers = {
+    forge: DATA, project: { baseBranch: 'main' }, integrating: null,
+    openChangeRequest: task => changes.push(['open', task.id]),
+    mergeChangeRequest: task => changes.push(['merge', task.id]),
+    retryChangeRequest: task => changes.push(['retry', task.id]),
+  }
+  const origin = hooks.taskCard({ task: TASK, index: new Map(), handlers, t, expanded: true })
+  for (const [selector] of [['data-forge-open'], ['data-forge-merge']]) withAttr(origin, selector)[0].props.onClick()
+  assert.deepEqual(changes, [['open', 'M1.1']])
+  withAttr(origin, 'data-forge-merge')[0].props.onClick()
+  currentForm = null
+  // Merge asks first: the confirmation's own button sends it.
+  const confirm = withAttr(origin, 'data-forge-merge-confirm')[0]
+  assert.deepEqual(changes, [['open', 'M1.1']])
+  void confirm
   const buttons = withAttr(origin, 'data-forge-open').concat(withAttr(origin, 'data-forge-merge'))
   assert.ok(withAttr(origin, 'data-forge-open').length >= 1)
   assert.ok(withAttr(origin, 'data-forge-merge').length >= 1)
@@ -131,20 +146,19 @@ test('ReviewBox keeps the local actions in local mode and shows no forge action'
   assert.ok(text(local).includes(t('review.approve')))
 })
 
-test('a failed PR/MR action shows the host reason with Retry', () => {
-  const failed = { ...ROW, stateError: null, retryable: true, lastAction: { kind: 'merge', outcome: 'failed', reason: 'Required status check "ci" is failing', step: 'merge', at: 2 } }
-  let retried = null
+test('a failed PR/MR action shows the host reason with Retry, which re-runs the retry route', () => {
+  const failed = { ...ROW, url: null, state: 'none', retryable: true, lastAction: { kind: 'open', outcome: 'failed', reason: 'Authentication failed', step: 'push', at: 2 } }
+  const calls = []
   const tree = stateful()(() => hooks.forgeTaskReview({
     task: TASK, project: { baseBranch: 'main' }, data: { ...DATA, changeRequests: [failed] }, row: failed, busy: false,
-    onOpen: () => {}, onMerge: () => {}, onRetry: (task, row) => { retried = [task.id, row.subjectId] }, t,
+    onChange: action => calls.push(action), t,
   }))
   const failure = withAttr(tree, 'data-forge-failure')[0]
   assert.ok(failure, 'failure notice rendered')
-  assert.match(text(failure), /Required status check "ci" is failing/)
-  const retry = withAttr(tree, 'data-forge-retry')[0]
-  assert.ok(retry, 'Retry button rendered')
-  retry.props.onClick()
-  assert.deepEqual(retried, ['M1.1', 'M1.1'])
+  assert.match(text(failure), /Authentication failed/)
+  withAttr(tree, 'data-forge-retry')[0].props.onClick()
+  // Retry after a failed Open is the Host's retry route, never a merge.
+  assert.deepEqual(calls, ['retry'])
 })
 
 test('an unavailable forge explains the bundle and disables both actions', () => {
@@ -193,32 +207,31 @@ const PILOT = { id: 'pilot-1', projectId: 'p', milestoneId: 'M1', milestoneTitle
   qaRuns: [{ commit: 'a'.repeat(40), verdict: 'approve', reports: [] }] }
 const PILOT_ROW = { ...ROW, subject: 'pilot', subjectId: 'pilot-1', label: 'M1', url: 'https://github.com/o/r/pull/9', number: 9 }
 
-test('the pilot gate offers Open PR/MR and Merge on the host in origin mode, never a local merge', () => {
+test('the pilot gate offers Open PR/MR, Merge and Request changes in origin mode, never a local merge', () => {
   const calls = []
   const tree = hooks.pilotForgeGate({
     pilot: PILOT, project: { baseBranch: 'main' }, data: DATA, busy: false, busyAction: null, footer: null, t,
-    onAction: { forge: (kind, id, body) => calls.push([kind, id, body]) },
+    onAction: { forge: (kind, id, body) => calls.push([kind, id, body]), run: (verb, id, body) => calls.push([verb, id, body]) },
   })
   assert.ok(withAttr(tree, 'data-forge-open-pilot').length === 1)
   assert.ok(withAttr(tree, 'data-forge-merge-pilot').length === 1)
   assert.ok(!text(tree).includes(t('pilot.gate.merge')), 'no local merge confirmation')
+  assert.ok(withAttr(tree, 'data-forge-changes').length === 1, 'Request changes stays')
   withAttr(tree, 'data-forge-open-pilot')[0].props.onClick()
   assert.deepEqual(calls, [['open', 'pilot-1', undefined]])
 })
 
-test('a host-refused pilot merge shows the reason with Retry and Send back', () => {
-  const calls = []
-  const failed = { ...PILOT_ROW, state: 'open', retryable: true, lastAction: { kind: 'merge', outcome: 'failed', reason: 'Review required', step: 'merge', at: 2 } }
-  const tree = hooks.pilotForgeGate({
-    pilot: { ...PILOT, phase: 'merging' }, project: { baseBranch: 'main' }, data: { ...DATA, changeRequests: [failed] }, busy: false, footer: null, t,
-    onAction: { forge: (kind, id) => calls.push([kind, id]) },
+test('the pilot merge confirmation names the remote, host, branch, base and worktree it merges', () => {
+  const tree = hooks.forgeMergeConfirmation({
+    confirmation: { row: { ...PILOT_ROW, host: 'gitlab.example.com', branch: 'pilot/m1-ship' }, remote: 'upstream', baseBranch: 'trunk', worktree: '/tmp/wt' },
+    t,
   })
-  assert.equal(withAttr(tree, 'data-forge-pilot-gate')[0].props['data-forge-pilot-gate'], 'merging')
-  assert.match(text(tree), /Review required/)
-  withAttr(tree, 'data-forge-retry')[0].props.onClick()
-  assert.deepEqual(calls, [['retry', 'pilot-1']])
-  withAttr(tree, 'data-forge-return')[0].props.onClick()
-  assert.ok(withAttr(tree, 'data-forge-retry').length >= 0)
+  const copy = text(tree)
+  assert.match(copy, /upstream/)
+  assert.match(copy, /trunk/)
+  assert.match(copy, /gitlab\.example\.com/)
+  assert.match(copy, /\/tmp\/wt/)
+  assert.ok(!copy.includes('Alexandria'))
 })
 
 test('the running pilot card shows the PR/MR link, and a refused merge is its status', () => {
@@ -229,8 +242,11 @@ test('the running pilot card shows the PR/MR link, and a refused merge is its st
   assert.equal(status.title, t('pilot.card.forgeFailed'))
   assert.match(status.why, /Protected branch rules/)
   assert.equal(hooks.pilotForgeFailureStatus({ ...PILOT, phase: 'awaiting_review' }, DATA, t), null)
-  const tree = stateful()(() => hooks.pilotRunningCard({ card, selectedId: null, actions: {}, t }))
+  const tree = stateful()(() => hooks.pilotRunningCard({ card, selectedId: null, actions: {}, forge: { data: DATA, openPanel: () => {} }, t }))
   assert.equal(withAttr(tree, 'data-forge-link')[0]?.props?.['data-forge-link'], PILOT_ROW.url)
+  // The link is a sibling of the toggle button, never inside it.
+  const toggle = withAttr(tree, 'data-pilot-card')[0].props.children.find(node => node?.type === 'button')
+  assert.equal(walk(toggle).some(node => node.props?.['data-forge-link'] !== undefined), false)
 })
 
 test('the Done milestone group shows the merged pilot PR/MR link', () => {
@@ -238,4 +254,53 @@ test('the Done milestone group shows the merged pilot PR/MR link', () => {
   const tree = stateful()(() => hooks.doneGroup({ group, projectId: 'p', selectedId: null, cardProps: { t }, t }))
   assert.equal(withAttr(tree, 'data-forge-link')[0]?.props?.['data-forge-link'], PILOT_ROW.url)
   assert.match(text(tree), /merged/)
+})
+
+test('a Kanban task card carries its PR/MR link as a sibling control in origin mode', () => {
+  const model = hooks.kanbanModel({ milestones: [{ id: 'M1', title: 'Foundation', tasks: [{ ...TASK, column: 'review' }] }] }, { forge: DATA })
+  const card = model.cards.get('M1.1') ?? model.columns.review[0] ?? model.columns.running[0]
+  assert.ok(card, 'the task has a card')
+  const tree = hooks.kanbanCard({ card, selected: false, busy: false, startingId: null, onOpen: () => {}, onStart: () => {}, onChat: () => {}, t, forge: DATA, cardForge: { openPanel: () => {} } })
+  assert.equal(withAttr(tree, 'data-forge-link')[0]?.props?.['data-forge-link'], ROW.url)
+  const article = walk(tree).find(node => node.type === 'article')
+  assert.equal(walk(article).some(node => node.props?.['data-forge-link'] !== undefined), false, 'the link is not inside the card button')
+})
+
+test('Done groups find a cleanly finished pilot and read its session from the group', () => {
+  const model = hooks.kanbanModel({ milestones: [{ id: 'M1', title: 'Ship', tasks: [{ id: 'M1.1', title: 'One', status: 'done', depends: [] }] }] }, {
+    forge: { ...DATA, changeRequests: [{ ...PILOT_ROW, state: 'merged' }] },
+    pilotRuns: [{ ...PILOT, phase: 'done', cleanup: { worktree: { state: 'removed' }, branch: { state: 'removed' }, session: { state: 'removed' }, dismissedAt: null } }],
+  })
+  const group = model.doneGroups.find(item => item.id === 'M1')
+  assert.equal(group.changeRequest.state, 'merged')
+  assert.equal(group.pilotSessionId, 's-pilot')
+  const tree = stateful()(() => hooks.doneGroup({ group, projectId: 'p', selectedId: null, cardProps: { forge: DATA, cardForge: { openPanel: () => {} } }, t }))
+  assert.equal(withAttr(tree, 'data-forge-link')[0]?.props?.['data-forge-link'], PILOT_ROW.url)
+})
+
+test('the forge action adapter adopts the row from success and from a refusal', async () => {
+  const seen = []
+  const forge = { adopt: row => seen.push(row), refresh: () => {} }
+  const ok = await hooks.forgeAction(forge, () => Promise.resolve({ changeRequest: { ...ROW, state: 'open' } }))()
+  assert.equal(ok.changeRequest.state, 'open')
+  const failure = Object.assign(new Error('Authentication failed'), { details: { changeRequest: { ...ROW, retryable: true } } })
+  await assert.rejects(hooks.forgeAction(forge, () => Promise.reject(failure))(), /Authentication failed/)
+  assert.deepEqual(seen.map(row => [row.state, row.retryable]), [['open', false], [ROW.state, true]])
+})
+
+test('forgePilot hands perform a callback and opens the panel through the registered function port', async () => {
+  const kinds = []
+  const fakePerform = (work) => { kinds.push(typeof work); return work() }
+  const pilots = hooks.forgePilot({ adopt: () => {}, refresh: () => {}, data: DATA }, fakePerform)
+  const opened = []
+  hooks.setForgePanelPort((session, url) => { opened.push([session, url]); return { mode: 'panel' } })
+  try {
+    pilots.openPanel('s1', ROW.url)
+    assert.deepEqual(opened, [['s1', ROW.url]])
+    const answer = await pilots.forge('open', 'pilot-1', undefined).catch(error => error)
+    assert.deepEqual(kinds, ['function'])
+    void answer
+  } finally {
+    hooks.setForgePanelPort(null)
+  }
 })

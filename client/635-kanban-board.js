@@ -591,7 +591,7 @@
           key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
           project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,
           qa: handlers.qaReports, forge: forge.data, onOpenPanel: handlers.openChangeRequestPanel,
-          onForgeOpen: handlers.openChangeRequest, onForgeMerge: handlers.mergeChangeRequest,
+          onForgeOpen: handlers.openChangeRequest, onForgeMerge: handlers.mergeChangeRequest, onForgeRetry: handlers.retryChangeRequest,
           // Approve without merging lives in the drawer: open it as a card click does (closes the chat).
           onOpenTask: open,
         }) : null)

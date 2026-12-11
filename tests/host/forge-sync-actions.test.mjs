@@ -42,7 +42,7 @@ function stubForge({ root, bare, main }) {
   let state = null
   let mergedHead
   const calls = { create: [], merge: [], track: [], onMerged: [] }
-  const behavior = { readiness: { state: 'ready' }, failure: undefined }
+  const behavior = { readiness: { state: 'ready' }, failure: undefined, overrideHead: null }
   const forge = {
     repositoryFromRemote: url => url === bare ? REPOSITORY : undefined,
     changeRequestFromUrl: url => url === URL ? REF : undefined,
@@ -58,7 +58,7 @@ function stubForge({ root, bare, main }) {
       if (!state) return { code: 'not-found', message: 'PR not found' }
       return {
         ref: REF, url: URL, title: 'M1.1: CI setup', state, draft: false, author: 'agent',
-        headBranch: BRANCH, headSha: mergedHead ?? git(bare, 'rev-parse', `refs/heads/${BRANCH}`), baseBranch: 'main',
+        headBranch: BRANCH, headSha: behavior.overrideHead ?? mergedHead ?? git(bare, 'rev-parse', `refs/heads/${BRANCH}`), baseBranch: 'main',
         baseSha: git(bare, 'rev-parse', 'refs/heads/main'), additions: 1, deletions: 0,
         mergeability: 'mergeable', checksRollup: 'success', reviewDecision: 'approved', mergeReady: true,
         mergeMethods: ['squash', 'merge'], branchUpdates: [], reviewers: [], reviewersTruncated: false,
@@ -388,12 +388,27 @@ test('Retry completes an approved task after the success row write fails', async
   assert.equal(f.calls.merge.length, 1)
 })
 
-test('An accepted host merge completes even when the follow-up snapshot fails', async t => {
+test('A host "accepted" without a confirming merged status refuses and changes nothing locally', async t => {
   const f = await fixture(t)
+  // The merge call succeeds but the follow-up status cannot be read: no proof, no local change.
   f.behavior.mergedReadFailure = { code: 'unavailable', message: 'host hiccup' }
-  const result = await f.action('/merge', await f.confirm())
-  await assertMerged(f, result)
-  assert.match(result.json.changeRequest.stateError, /unavailable.*host hiccup/)
+  const refusedNoRead = await f.action('/merge', await f.confirm())
+  assert.equal(refusedNoRead.status, 409, JSON.stringify(refusedNoRead.json))
+  assert.match(refusedNoRead.json.changeRequest.lastAction.reason, /did not confirm the merge/)
+  assert.equal((await f.task()).status, 'review')
+  assert.equal(git(f.main, 'rev-parse', 'main'), f.base)
+  assert.ok(await fs.access(f.wt).then(() => true, () => false))
+  // The next read says the PR is merged at a different head: still no proof.
+  f.behavior.mergedReadFailure = undefined
+  f.behavior.overrideHead = 'e'.repeat(40)
+  const refusedWrongHead = await f.action('/merge', await f.confirm())
+  assert.equal(refusedWrongHead.status, 409, JSON.stringify(refusedWrongHead.json))
+  assert.match(refusedWrongHead.json.changeRequest.lastAction.reason, /does not match the pushed branch/)
+  assert.equal(git(f.main, 'rev-parse', 'main'), f.base)
+  assert.match(git(f.main, 'branch', '--list', BRANCH), new RegExp(BRANCH))
+  // Once the host reports the merge of exactly this head, Retry finalizes it.
+  f.behavior.overrideHead = null
+  await assertMerged(f, await f.action('/retry', await f.confirm()))
 })
 
 test('Retry does not recreate a merged source branch deleted by the host', async t => {

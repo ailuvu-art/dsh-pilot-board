@@ -90,7 +90,7 @@
     }
 
     /** One active pilot in Running: header (the expand toggle), status block, task rows, footer. */
-    function PilotRunningCard({ card, selectedId = null, actions, forge = null, openPanel, t }) {
+    function PilotRunningCard({ card, selectedId = null, actions, forge = null, t }) {
       const { pilot } = card
       const [stored, setStored] = useState(() => readPilotCardOpen(pilot.projectId, card.id))
       // A search opens the card for its matches; closing it then holds only for that same set of matches.
@@ -99,10 +99,16 @@
       const searching = card.matches.length > 0
       const open = !card.cleanupOnly && (searching ? closedFor !== matchKey : stored)
       // M17.2: a host-refused PR/MR merge is the pilot's status and its reason.
-      const status = pilotCardStatus(pilot, t) ?? pilotForgeFailureStatus(pilot, forge, t)
+      const forgeStatus = pilotForgeFailureStatus(pilot, forge?.data ?? null, t)
+      const status = pilotCardStatus(pilot, t) ?? forgeStatus
       const percent = card.total === 0 ? 0 : Math.round((card.done / card.total) * 100)
       const listId = `rb-pilot-card-${card.id}`
       const press = action => {
+        // A forge failure's Retry or Send back belongs to the forge, not the local cleanup.
+        if (forgeStatus !== null && (action === 'retry' || action === 'back')) {
+          actions?.forge?.(action, pilot)
+          return
+        }
         const name = Object.values(PILOT_GATE_ACTION).includes(action) ? 'open' : action
         actions?.[name]?.(pilot)
       }
@@ -129,8 +135,7 @@
           h('span', { style: { width: `${percent}%` } })),
         card.current === null ? null : h('span', { key: 'now', className: 'rb-caption rb-pilot-card-now' },
           t('pilot.card.now', { id: card.current.task.id, title: String(card.current.task.title ?? '') })),
-        card.changeRequest === null || card.changeRequest === undefined ? null : h('span', { key: 'cr', className: 'rb-pilot-card-row' },
-          h(ChangeRequestLink, { row: card.changeRequest, sessionId: pilot.sessionId ?? null, compact: true, openPanel, t })),
+
       ]
       return h('article', {
         className: `rb-pilot-card ${card.swatch}${status === null ? '' : ` rb-pilot-card-${status.kind}`}`,
@@ -142,6 +147,9 @@
           type: 'button', className: 'rb-pilot-card-head', 'aria-expanded': open, 'aria-controls': open ? listId : undefined,
           title: t('pilot.card.toggle', { id: card.id }), onClick: toggle,
         }, head),
+      // The PR/MR link is a sibling of the toggle button, never inside it.
+      card.changeRequest === null || card.changeRequest === undefined ? null
+        : h('div', { className: 'rb-pilot-card-row rb-pilot-card-link' }, h(ChangeRequestLink, { row: card.changeRequest, sessionId: pilot.sessionId ?? null, compact: true, openPanel: forge?.openPanel, t })),
       status === null ? null : h(PilotCardStatus, { status, busy: actions?.busy != null, onAction: press, t }),
       !open ? null : h('ul', { id: listId, className: 'rb-pilot-card-tasks' }, card.rows.map(row => {
         const id = row.task.id
@@ -188,7 +196,7 @@
     }
 
     /** What the Running card's buttons do on this board, plus the one-time merge notice. */
-    function usePilotCardActions({ pilots, compact, projectId, onOpenFull, showPilot, openSession, openTask, refresh, setNotice, setActionError, t }) {
+    function usePilotCardActions({ pilots, compact, projectId, onOpenFull, showPilot, openSession, openTask, refresh, setNotice, setActionError, t, forge = null }) {
       const [busy, setBusy] = useState(null)
       const seen = useRef(new Set())
       useEffect(() => {
@@ -216,5 +224,7 @@
         resume: pilot => call(pilot, 'resume', pilotRequests.resume),
         retry: pilot => call(pilot, 'retry', pilotCleanupRequests.retry),
         dismiss: pilot => call(pilot, 'dismiss', pilotCleanupRequests.dismiss),
+        // M17.2: the forge's Retry and Send back from the card's status.
+        forge: (kind, pilot) => call(pilot, `forge-${kind}`, id => forge?.forge?.(kind, id)),
       }
     }

@@ -93,19 +93,62 @@ export async function fetchRemote(cwd, remote, opts = {}) {
   return res.ok ? { ok: true, reason: null } : { ok: false, reason: reasonOf(res, 'git fetch failed') }
 }
 
-/** Fetch the named base itself, independent of the configured tracking refspec. */
+/** Ref namespace of one action's private remote reads (`refs/dsh-forge/<id>/base`). */
+const PRIVATE_REF = /^[A-Za-z0-9._-]{1,80}$/
+
+/**
+ * Fetch the named base into a ref this action owns, independent of the
+ * configured refspec and of the repository-wide `FETCH_HEAD`, which any other
+ * process may overwrite between the fetch and the read.
+ * @param {string} cwd @param {string} remote @param {string} baseBranch
+ * @param {{ id: string, timeoutMs?: number, gitArgs?: string[] }} opts - `id` names the private ref
+ * @returns {Promise<{ ok: boolean, reason: string|null, commit: string|null }>}
+ */
 export async function fetchBase(cwd, remote, baseBranch, opts = {}) {
   assertDirectory(cwd, 'cwd')
   assertRemoteName(remote)
   assertBranchName(baseBranch)
-  const fetched = await git(cwd, ['fetch', '--no-tags', '--refmap=', '--', remote, `refs/heads/${baseBranch}`], {
-    ...opts, timeoutMs: opts.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
-  })
-  if (!fetched.ok) return { ok: false, reason: reasonOf(fetched, 'git fetch failed'), commit: null }
-  const head = await git(cwd, ['rev-parse', '--verify', '--quiet', 'FETCH_HEAD^{commit}'], opts)
-  const commit = head.ok ? head.stdout.trim() : ''
-  if (commit === '') return { ok: false, reason: `Could not read the fetched ${baseBranch} head.`, commit: null }
-  return { ok: true, reason: null, commit }
+  if (typeof opts.id !== 'string' || !PRIVATE_REF.test(opts.id)) throw new TypeError('dsh-pilot-board: id must name the private ref')
+  const ref = `refs/dsh-forge/${opts.id}/base`
+  try {
+    const fetched = await git(cwd, ['fetch', '--no-tags', '--refmap=', '--', remote, `+refs/heads/${baseBranch}:${ref}`], {
+      ...opts, timeoutMs: opts.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
+    })
+    if (!fetched.ok) return { ok: false, reason: reasonOf(fetched, 'git fetch failed'), commit: null }
+    const head = await git(cwd, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], opts)
+    const commit = head.ok ? head.stdout.trim() : ''
+    if (commit === '') return { ok: false, reason: `Could not read the fetched ${baseBranch} head.`, commit: null }
+    return { ok: true, reason: null, commit }
+  } finally {
+    await git(cwd, ['update-ref', '-d', ref], opts).catch(() => {})
+  }
+}
+
+/**
+ * Whether `refs/heads/<branch>` carries the confirmed merge of `tip`: the tip
+ * is an ancestor of the branch's head (merge commit or fast-forward), or its
+ * tree equals the branch head's (squash merge). A rebase merge keeps the same
+ * changes but no ancestry, which this check cannot prove, so it refuses.
+ * @param {string} cwd @param {string} tip - the confirmed source commit
+ * @param {string} branch - the fetched local branch that must contain the merge
+ * @param {{ timeoutMs?: number, gitArgs?: string[] }} [opts]
+ * @returns {Promise<boolean>}
+ */
+export async function incorporated(cwd, tip, branch, opts = {}) {
+  assertDirectory(cwd, 'cwd')
+  if (typeof tip !== 'string' || !/^[0-9a-f]{40,64}$/.test(tip)) throw new TypeError('tip must be a full sha')
+  const ref = `refs/heads/${assertBranchName(branch)}`
+  // `git merge-base --is-ancestor` against the local branch.
+  const ancestor = await git(cwd, ['merge-base', '--is-ancestor', tip, ref], opts)
+  if (ancestor.ok) return true
+  const head = await git(cwd, ['rev-parse', '--verify', '--quiet', `${ref}^{tree}`], opts)
+  const source = await git(cwd, ['rev-parse', '--verify', '--quiet', `${tip}^{tree}`], opts)
+  return head.ok && source.ok && head.stdout.trim() === source.stdout.trim()
+}
+
+/** Patch text without hunk position numbers (a rebase merge keeps the changes, not the line offsets). */
+function stripHunkHeaders(patch) {
+  return patch.split('\n').filter(line => !/^@@ /.test(line) && !/^index /.test(line) && !/^--- /.test(line) && !/^\+\+\+ /.test(line)).join('\n')
 }
 
 /**

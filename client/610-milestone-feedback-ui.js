@@ -414,7 +414,7 @@
       startingId, setStartingId, startRun, qaReports, openFeedback, forge = null, forgePanel = null,
     }) {
       const canOpen = typeof openSession === 'function'
-      const forgeTasks = forgeTaskRunner({ store, project: view?.project ?? null, forge })
+      const forgeTasks = forgeTaskRunner({ project: view?.project ?? null, forge, perform })
       const handlers = {
         openSession: canOpen ? (id) => openSession(id) : undefined,
         approve: (id, body) => perform(() => taskRequest(store, id, 'approve', body, projectId)).then((result) => {
@@ -436,9 +436,9 @@
         qaReports: qaHandle(projectId, view, qaReports), // M5.1: client/650-qa-reports.js
         // M17.2: PR/MRs through the DSH forge (client/665-forge.js).
         forge: forge?.data ?? null,
-        openChangeRequest: forge ? (task) => perform(() => forgeTasks.open(task)) : undefined,
-        mergeChangeRequest: forge ? (task, body) => perform(() => forgeTasks.merge(task, body)) : undefined,
-        retryChangeRequest: forge ? (task, body) => perform(() => forgeTasks.retry(task, body)) : undefined,
+        openChangeRequest: forge ? forgeTasks.open : undefined,
+        mergeChangeRequest: forge ? forgeTasks.merge : undefined,
+        retryChangeRequest: forge ? forgeTasks.retry : undefined,
         openChangeRequestPanel: (sessionId, url) => forgePanel?.(sessionId, url),
       }
       if (capabilities?.start !== true) return { handlers, begin: null }

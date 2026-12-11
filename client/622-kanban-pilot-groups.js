@@ -30,12 +30,15 @@
       // The Host lists runs newest first: the first active run per milestone wins.
       const activeBy = new Map()
       const cleanupBy = new Map()
+      const doneBy = new Map()
       for (const pilot of Array.isArray(pilotRuns) ? pilotRuns : []) {
         if (pilot === null || typeof pilot !== 'object' || typeof pilot.milestoneId !== 'string') continue
         if (!['done', 'aborted'].includes(pilot.phase)) {
           if (!activeBy.has(pilot.milestoneId)) activeBy.set(pilot.milestoneId, pilot)
         } else if (pilotCleanupPending(pilot) && !cleanupBy.has(pilot.milestoneId)) {
           cleanupBy.set(pilot.milestoneId, pilot)
+        } else if (pilot.phase === 'done' && !doneBy.has(pilot.milestoneId)) {
+          doneBy.set(pilot.milestoneId, pilot)
         }
       }
       // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
@@ -102,7 +105,7 @@
       })
       // M17.2: a milestone whose pilot merged through a PR/MR shows its link on the Done group.
       const doneGroups = doneGroupsOf(columns.done, needle).map(group => {
-        const pilot = [...activeBy.values(), ...cleanupBy.values()].find(run => run.milestoneId === group.id && run.phase === 'done')
+        const pilot = doneBy.get(group.id)
         const changeRequest = pilot === undefined ? null
           : (forge?.changeRequests ?? []).find(row => row.subject === 'pilot' && row.subjectId === pilot.id && row.state === 'merged') ?? null
         return changeRequest === null ? group : { ...group, changeRequest, pilotSessionId: pilot.sessionId ?? null }

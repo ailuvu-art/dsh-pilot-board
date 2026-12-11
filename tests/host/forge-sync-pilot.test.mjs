@@ -297,7 +297,8 @@ test('origin mode validates bodies, refuses the local integrator, and still appr
   assert.equal(invalid.json.code, 'bad-request')
   // The merged-settings way an old client approves: refused in origin mode before any Git work.
   const task = (await f.service.readView(f.projectId)).milestones.flatMap(milestone => milestone.tasks).find(item => item.id === 'M2.1')
-  assert.equal(await integrator.approve({ projectId: f.projectId, taskId: 'M2.1', confirmation: task.integrationToken }), false)
+  await assert.rejects(integrator.approve({ projectId: f.projectId, taskId: 'M2.1', confirmation: task.integrationToken }), { code: 'forge-merge-required' })
+  await integrator.settledAll()
   assert.equal(await f.taskStatus('M2.1'), 'review')
   assert.equal(git(f.main, 'branch', '--list', 'task/m2-1-guard'), '')
 })
