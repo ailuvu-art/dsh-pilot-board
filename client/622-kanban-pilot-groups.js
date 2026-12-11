@@ -15,7 +15,7 @@
      * @param {any} view
      * @param {{ query?: string, hidden?: Iterable<string>, pilotRuns?: any[] }} [filters]
      */
-    function kanbanModel(view, { query = '', hidden = [], pilotRuns = [] } = {}) {
+    function kanbanModel(view, { query = '', hidden = [], pilotRuns = [], forge = null } = {}) {
       const index = taskIndex(view)
       const hiddenSet = new Set(hidden)
       const needle = String(query ?? '').trim().toLowerCase()
@@ -50,6 +50,8 @@
         const pilot = active ?? (dropped ? undefined : cleanupBy.get(milestone.id))
         const pilotCard = pilot === undefined ? null : {
           pilot, id: milestone.id, title, swatch, done: 0, total: tasks.length,
+          // M17.2: the PR/MR row of this pilot, so its card can link it.
+          changeRequest: (forge?.changeRequests ?? []).find(row => row.subject === 'pilot' && row.subjectId === pilot.id) ?? null,
           rows: [], matches: [], provisional: [], current: null, cleanupOnly: active === undefined,
         }
         const doneCount = tasks.filter(task => task.status === 'done').length
@@ -98,5 +100,12 @@
         totals.running += 1
         if (!milestoneHidden && (pilotCard.cleanupOnly || needle === '' || pilotCard.matches.length > 0)) pilotCards.push(pilotCard)
       })
-      return { index, columns, totals, chips, cards, shown, total, progress, pilotCards, doneGroups: doneGroupsOf(columns.done, needle) }
+      // M17.2: a milestone whose pilot merged through a PR/MR shows its link on the Done group.
+      const doneGroups = doneGroupsOf(columns.done, needle).map(group => {
+        const pilot = [...activeBy.values(), ...cleanupBy.values()].find(run => run.milestoneId === group.id && run.phase === 'done')
+        const changeRequest = pilot === undefined ? null
+          : (forge?.changeRequests ?? []).find(row => row.subject === 'pilot' && row.subjectId === pilot.id && row.state === 'merged') ?? null
+        return changeRequest === null ? group : { ...group, changeRequest, pilotSessionId: pilot.sessionId ?? null }
+      })
+      return { index, columns, totals, chips, cards, shown, total, progress, pilotCards, doneGroups }
     }

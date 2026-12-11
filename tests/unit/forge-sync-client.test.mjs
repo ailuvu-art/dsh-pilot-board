@@ -187,3 +187,55 @@ test('bindForgePanel falls back to the host page when the DSH panel is unavailab
     globalThis.window = savedWindow
   }
 })
+
+const PILOT = { id: 'pilot-1', projectId: 'p', milestoneId: 'M1', milestoneTitle: 'Ship', phase: 'awaiting_review', branch: 'pilot/m1-ship',
+  workflow: '', sessionId: 's-pilot', confirmation: 'c'.repeat(64), reviews: [{ commit: 'a'.repeat(40), verdict: 'clean' }],
+  qaRuns: [{ commit: 'a'.repeat(40), verdict: 'approve', reports: [] }] }
+const PILOT_ROW = { ...ROW, subject: 'pilot', subjectId: 'pilot-1', label: 'M1', url: 'https://github.com/o/r/pull/9', number: 9 }
+
+test('the pilot gate offers Open PR/MR and Merge on the host in origin mode, never a local merge', () => {
+  const calls = []
+  const tree = hooks.pilotForgeGate({
+    pilot: PILOT, project: { baseBranch: 'main' }, data: DATA, busy: false, busyAction: null, footer: null, t,
+    onAction: { forge: (kind, id, body) => calls.push([kind, id, body]) },
+  })
+  assert.ok(withAttr(tree, 'data-forge-open-pilot').length === 1)
+  assert.ok(withAttr(tree, 'data-forge-merge-pilot').length === 1)
+  assert.ok(!text(tree).includes(t('pilot.gate.merge')), 'no local merge confirmation')
+  withAttr(tree, 'data-forge-open-pilot')[0].props.onClick()
+  assert.deepEqual(calls, [['open', 'pilot-1', undefined]])
+})
+
+test('a host-refused pilot merge shows the reason with Retry and Send back', () => {
+  const calls = []
+  const failed = { ...PILOT_ROW, state: 'open', retryable: true, lastAction: { kind: 'merge', outcome: 'failed', reason: 'Review required', step: 'merge', at: 2 } }
+  const tree = hooks.pilotForgeGate({
+    pilot: { ...PILOT, phase: 'merging' }, project: { baseBranch: 'main' }, data: { ...DATA, changeRequests: [failed] }, busy: false, footer: null, t,
+    onAction: { forge: (kind, id) => calls.push([kind, id]) },
+  })
+  assert.equal(withAttr(tree, 'data-forge-pilot-gate')[0].props['data-forge-pilot-gate'], 'merging')
+  assert.match(text(tree), /Review required/)
+  withAttr(tree, 'data-forge-retry')[0].props.onClick()
+  assert.deepEqual(calls, [['retry', 'pilot-1']])
+  withAttr(tree, 'data-forge-return')[0].props.onClick()
+  assert.ok(withAttr(tree, 'data-forge-retry').length >= 0)
+})
+
+test('the running pilot card shows the PR/MR link, and a refused merge is its status', () => {
+  const failed = { ...PILOT_ROW, state: 'open', retryable: true, lastAction: { kind: 'merge', outcome: 'failed', reason: 'Protected branch rules', step: 'merge', at: 2 } }
+  const card = { pilot: { ...PILOT, phase: 'merging' }, id: 'M1', title: 'Ship', swatch: 'rb-kb-m1', done: 1, total: 2, rows: [], matches: [], provisional: [], current: null, cleanupOnly: false, changeRequest: failed }
+  const status = hooks.pilotForgeFailureStatus(card.pilot, { ...DATA, changeRequests: [failed] }, t)
+  assert.equal(status.kind, 'blocked')
+  assert.equal(status.title, t('pilot.card.forgeFailed'))
+  assert.match(status.why, /Protected branch rules/)
+  assert.equal(hooks.pilotForgeFailureStatus({ ...PILOT, phase: 'awaiting_review' }, DATA, t), null)
+  const tree = stateful()(() => hooks.pilotRunningCard({ card, selectedId: null, actions: {}, t }))
+  assert.equal(withAttr(tree, 'data-forge-link')[0]?.props?.['data-forge-link'], PILOT_ROW.url)
+})
+
+test('the Done milestone group shows the merged pilot PR/MR link', () => {
+  const group = { id: 'M1', title: 'Ship', swatch: 'rb-kb-m1', count: 2, done: 2, total: 2, cards: [], matches: [], changeRequest: { ...PILOT_ROW, state: 'merged' }, pilotSessionId: 's-pilot' }
+  const tree = stateful()(() => hooks.doneGroup({ group, projectId: 'p', selectedId: null, cardProps: { t }, t }))
+  assert.equal(withAttr(tree, 'data-forge-link')[0]?.props?.['data-forge-link'], PILOT_ROW.url)
+  assert.match(text(tree), /merged/)
+})

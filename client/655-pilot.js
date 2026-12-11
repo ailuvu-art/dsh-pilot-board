@@ -351,9 +351,13 @@
     }
 
     /** Which gate card a pilot needs, if any. */
-    function PilotGate({ pilot, project, busy, busyAction, onAction, footer, t }) {
+    function PilotGate({ pilot, project, busy, busyAction, onAction, footer, t, forge = null, openPanel }) {
       if (pilot.phase === 'asking') return h(PilotQuestionGate, { pilot, busy, onAction, footer, t })
       if (pilot.phase === 'awaiting_approval') return h(PilotPlanGate, { pilot, busy, onAction, footer, t })
+      // Origin mode reviews through the code host (the forge gate owns `merging` too).
+      if (forge?.syncMode === 'origin' && ['awaiting_review', 'merging'].includes(pilot.phase)) {
+        return h(PilotForgeGate, { pilot, project, data: forge, busy, busyAction, onAction, footer, t, openPanel })
+      }
       if (pilot.phase === 'awaiting_review') return h(PilotReviewGate, { pilot, project, busy, busyAction, onAction, footer, t })
       return null
     }
@@ -425,7 +429,7 @@
      */
     function PilotBoardSection({ view, projectId, store, compact = false, t, openChat, openSession, onClose,
       pilotData, selectedPilotId, onSelectPilot, openStart, onOpenStart, onCloseStart, onOpenSettings }) {
-      const { pilots = [], roster = null, skills, error, skillsError, loading, refresh } = pilotData ?? {}
+      const { pilots = [], roster = null, skills, error, skillsError, loading, refresh, forge: forgePilot } = pilotData ?? {}
       const [busyAction, setBusyAction] = useState(null)
       const [actionError, setActionError] = useState(null)
       const [footer, setFooter] = useState(null)
@@ -457,6 +461,11 @@
               : action === 'abort' ? pilotRequests.abort(pilotId)
                 : action === 'answer' ? pilotRequests.answer(pilotId, body?.text ?? '')
                   : pilotRequests.decide(pilotId, body))
+        },
+        // M17.2 origin mode: PR/MR actions (client/665-forge.js).
+        forge(kind, pilotId, body) {
+          if (typeof forgePilot?.forge !== 'function') return Promise.reject(new Error('PR/MR actions are unavailable.'))
+          return forgePilot.forge(kind, pilotId, body).then(after)
         },
       }
       const start = milestoneId => perform('start', () => pilotRequests.start(projectId, milestoneId), result => {
@@ -535,7 +544,10 @@
         selected === null ? null : h(PilotStrip, { key: selected.id, pilot: selected, t }),
         h(PilotSkillsPanel, { projectId, skills, error: skillsError, onOpenSettings, t }),
         h(PilotAgentsLine, { roster, onOpenSettings, t }),
-        selected === null ? null : h(PilotGate, { key: `${selected.id}:${selected.phase}`, pilot: selected, project, busy: working, busyAction, onAction, footer, t }),
+        selected === null ? null : h(PilotGate, {
+          key: `${selected.id}:${selected.phase}`, pilot: selected, project, busy: working, busyAction, onAction, footer, t,
+          forge: forgePilot?.data ?? null, openPanel: forgePilot?.openPanel,
+        }),
         h(ErrorLine, { error: (!openStart && actionError) || error, t })),
       selected === null || PILOT_FOOTLESS_STEPS.includes(selected.phase) ? null : h('footer', { className: 'rb-pilot-panelfoot' },
         h('div', { ref: setFooter, className: 'rb-pilot-footactions' }),

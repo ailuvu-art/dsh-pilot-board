@@ -92,7 +92,9 @@
         h(Glyph, { name: open ? 'chevronDown' : 'chevron', size: 12 }),
         h('span', { className: 'rb-kb-tag' }, group.id),
         h('span', { className: 'rb-kb-done-title', title: group.title }, group.title),
-        h('span', { className: 'rb-kb-count' }, String(group.count))),
+        h('span', { className: 'rb-kb-count' }, String(group.count)),
+        group.changeRequest === null || group.changeRequest === undefined ? null
+          : h(ChangeRequestLink, { row: group.changeRequest, sessionId: cardProps?.pilotSessionId ?? null, compact: true, openPanel: cardProps?.openPanel, t })),
         !open ? null : h('ul', { id: listId, className: 'rb-kb-list rb-kb-done-list' }, group.cards.map(card => h('li', {
           key: card.task.id, className: group.matches.includes(card.task.id) ? 'rb-kb-done-match' : undefined,
         }, h(KanbanCard, { ...cardProps, card, selected: selectedId === card.task.id, t })))))

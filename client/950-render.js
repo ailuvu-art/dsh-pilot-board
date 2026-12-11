@@ -139,6 +139,7 @@
         changeRequestLink: props => ChangeRequestLink(props), forgeFailure: props => ForgeFailure(props),
         forgeTaskReview: props => ForgeTaskReview(props), forgeSyncSettings: props => ForgeSyncSettings(props),
         forgeMergeConfirmation: props => ForgeMergeConfirmation(props),
+        pilotForgeGate: props => PilotForgeGate(props), pilotForgeFailureStatus: (pilot, forge, tr) => pilotForgeFailureStatus(pilot, forge, tr),
         pilotToolbar: PilotToolbar, pilotAttention: PilotAttention, pilotRunActions: PilotRunActions,
         pilotAgentsLine: PilotAgentsLine, pilotAttentionWhy, pilotSection: PilotBoardSection,
         pilotRunningCard: PilotRunningCard, pilotMergeNotices: (seen, pilots, t) => pilotMergeNotices(seen, pilots, t),

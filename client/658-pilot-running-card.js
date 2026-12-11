@@ -90,7 +90,7 @@
     }
 
     /** One active pilot in Running: header (the expand toggle), status block, task rows, footer. */
-    function PilotRunningCard({ card, selectedId = null, actions, t }) {
+    function PilotRunningCard({ card, selectedId = null, actions, forge = null, openPanel, t }) {
       const { pilot } = card
       const [stored, setStored] = useState(() => readPilotCardOpen(pilot.projectId, card.id))
       // A search opens the card for its matches; closing it then holds only for that same set of matches.
@@ -98,7 +98,8 @@
       const matchKey = card.matches.join(',')
       const searching = card.matches.length > 0
       const open = !card.cleanupOnly && (searching ? closedFor !== matchKey : stored)
-      const status = pilotCardStatus(pilot, t)
+      // M17.2: a host-refused PR/MR merge is the pilot's status and its reason.
+      const status = pilotCardStatus(pilot, t) ?? pilotForgeFailureStatus(pilot, forge, t)
       const percent = card.total === 0 ? 0 : Math.round((card.done / card.total) * 100)
       const listId = `rb-pilot-card-${card.id}`
       const press = action => {
@@ -128,6 +129,8 @@
           h('span', { style: { width: `${percent}%` } })),
         card.current === null ? null : h('span', { key: 'now', className: 'rb-caption rb-pilot-card-now' },
           t('pilot.card.now', { id: card.current.task.id, title: String(card.current.task.title ?? '') })),
+        card.changeRequest === null || card.changeRequest === undefined ? null : h('span', { key: 'cr', className: 'rb-pilot-card-row' },
+          h(ChangeRequestLink, { row: card.changeRequest, sessionId: pilot.sessionId ?? null, compact: true, openPanel, t })),
       ]
       return h('article', {
         className: `rb-pilot-card ${card.swatch}${status === null ? '' : ` rb-pilot-card-${status.kind}`}`,

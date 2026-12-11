@@ -269,7 +269,7 @@
     }
 
     /** One column: tone + glyph + name + count, a hint, and its cards; Done can collapse to a rail. */
-    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, onChat, compact, t, pilotCards = [], pilotActions, doneGroups, projectId = null }) {
+    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, onChat, compact, t, pilotCards = [], pilotActions, doneGroups, projectId = null, kanbanForge = null }) {
       const name = t(`kanban.column.${id}`)
       const count = cards.length + pilotCards.length
       const label = t('kanban.columnLabel', { name, count })
@@ -299,10 +299,10 @@
         count === 0
           ? h('p', { className: 'rb-kb-empty' }, t('kanban.empty'))
           : id === 'done'
-            ? h(DoneGroups, { groups: doneGroups ?? doneGroupsOf(cards), projectId, selectedId, cardProps: { busy, startingId, onOpen, onStart, onChat }, t })
+            ? h(DoneGroups, { groups: doneGroups ?? doneGroupsOf(cards), projectId, selectedId, cardProps: { busy, startingId, onOpen, onStart, onChat, openPanel: kanbanForge?.openPanel }, t })
             : h('ul', { className: 'rb-kb-list' },
                 pilotCards.map(card => h('li', { key: `pilot:${card.id}` },
-                  h(PilotRunningCard, { card, selectedId, actions: pilotActions, t }))),
+                  h(PilotRunningCard, { card, selectedId, actions: pilotActions, forge: kanbanForge, openPanel: kanbanForge?.openPanel, t }))),
                 cards.map(card => h('li', { key: card.task.id },
                   h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t })))))
     }

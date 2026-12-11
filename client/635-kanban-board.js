@@ -24,10 +24,7 @@
         setSelectedId(null)
         setFeedback(null)
         setMilestoneInbox(null)
-        if (chatReturn.current !== null) {
-          chatReturn.current.focus = false
-          setChatId(null)
-        }
+        if (chatReturn.current !== null) { chatReturn.current.focus = false; setChatId(null) }
         setPilotPanel({ projectId, selectedPilotId, openStart })
       }
       const closePilot = () => { setPilotPanel(null); pilotButtonRef.current?.focus?.() }
@@ -143,6 +140,7 @@
       }, [])
 
       const perform = usePerform(setBusy, setActionError, setNotice)
+      const pilotForge = forgePilot(forge, perform)
       const open = useCallback((id) => {
         const active = globalThis.document?.activeElement
         returnFocus.current = { id, opener: active !== null && typeof active === 'object' ? active : null }
@@ -284,9 +282,9 @@
         }
       }, [selectedId])
 
-      const model = kanbanModel(view, { query, hidden, pilotRuns: pilotData.pilots })
+      const model = kanbanModel(view, { query, hidden, pilotRuns: pilotData.pilots, forge: forge.data })
       const done = useDoneColumn(query, model.columns.done.length)
-      const pilotActions = usePilotCardActions({ pilots: pilotData.pilots, compact, projectId, onOpenFull, showPilot, openSession, openTask: open, refresh: pilotData.refresh, setNotice, setActionError, t })
+      const pilotActions = usePilotCardActions({ pilots: pilotData.pilots, compact, projectId, onOpenFull, showPilot, openSession, openTask: open, refresh: pilotData.refresh, setNotice, setActionError, t, forge: pilotForge })
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
       // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
       const selectionGone = selectedId !== null && view !== null && selected === undefined
@@ -541,7 +539,7 @@
               ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
               : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
                 key: id, id, cards: model.columns[id], t, busy, startingId, selectedId, compact,
-                pilotCards: id === 'running' ? model.pilotCards : [], pilotActions, doneGroups: model.doneGroups, projectId,
+                pilotCards: id === 'running' ? model.pilotCards : [], pilotActions, doneGroups: model.doneGroups, projectId, kanbanForge: pilotForge,
                 collapsed: id === 'done' && done.collapsed,
                 onToggle: id === 'done' ? done.toggle : undefined,
                 onOpen: open,
@@ -566,7 +564,7 @@
         h('div', { className: pilotOpen && projectId !== null ? 'rb-kb-pilotwrap' : 'rb-kb-nowrap' },
           mainContent,
           pilotOpen && projectId !== null ? h(PilotBoardSection, {
-             key: projectId, view, projectId, store, compact, t, openChat, openSession, pilotData,
+             key: projectId, view, projectId, store, compact, t, openChat, openSession, pilotData: { ...pilotData, forge: pilotForge },
              selectedPilotId: pilotPanel.selectedPilotId, onSelectPilot: showPilot,
              onOpenStart: () => showPilot(pilotPanel.selectedPilotId, true),
              openStart: pilotPanel.openStart, onCloseStart: () => showPilot(pilotPanel.selectedPilotId),

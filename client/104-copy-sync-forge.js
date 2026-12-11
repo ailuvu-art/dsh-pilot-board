@@ -41,6 +41,7 @@
       'forge.pilot.backPlaceholder': 'What the agent should do next (optional)',
       'forge.pilot.sent': 'Sent back to the agent.',
       'forge.panelOpened': 'Opened in the DSH Session panel.',
+      'pilot.card.forgeFailed': 'PR/MR merge failed',
       'error.forge-mode-required': 'Switch this project to origin mode to use PR/MRs.',
       'error.forge-target-missing': 'This task or pilot has no branch to open a PR/MR for.',
       'error.forge-host-unsupported': 'This remote is not served by a supported forge.',
