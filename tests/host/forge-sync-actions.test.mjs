@@ -9,7 +9,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { BASE_PATH, createApiHandler } from '../../src/api.mjs'
 import { resolveConfig } from '../../src/core/config.mjs'
-import { memoryTable } from '../../src/core/store.mjs'
+import { memoryChangeRequestsTable, memoryTable } from '../../src/core/store.mjs'
 import { createRoadmapService } from '../../src/service.mjs'
 
 const TASK = 'M1.1'
@@ -54,6 +54,7 @@ function stubForge({ root, bare, main }) {
     },
     async fetchChecks(ref) {
       assert.deepEqual(ref, REF)
+      if (state === 'merged' && behavior.mergedReadFailure) return behavior.mergedReadFailure
       if (!state) return { code: 'not-found', message: 'PR not found' }
       return {
         ref: REF, url: URL, title: 'M1.1: CI setup', state, draft: false, author: 'agent',
@@ -102,7 +103,7 @@ function stubForge({ root, bare, main }) {
   } }
 }
 
-async function fixture(t, { local = false, noForge = false } = {}) {
+async function fixture(t, { local = false, noForge = false, changeRequests } = {}) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rb-forge-sync-test-')))
   const main = path.join(root, 'repo')
   const wt = path.join(root, 'repo-worktrees', 'm1-1')
@@ -119,7 +120,7 @@ async function fixture(t, { local = false, noForge = false } = {}) {
   const tip = git(wt, 'rev-parse', 'HEAD')
   const { behavior, calls, ports } = stubForge({ root, bare, main })
   const service = createRoadmapService({
-    table: memoryTable(), config: resolveConfig({ gitTimeoutMs: 20_000 }),
+    table: memoryTable(), changeRequests, config: resolveConfig({ gitTimeoutMs: 20_000 }),
     forgeSyncPorts: noForge ? {} : ports, logger: { warn() {} },
   })
   const projectId = await service.projectForCwd(main)
@@ -198,6 +199,15 @@ test('Open refuses local mode or an absent forge without pushing', async t => {
     assert.equal(refused.status, status)
     assert.equal(refused.json.code, code)
     assert.equal(git(f.bare, 'branch', '--list', BRANCH), '')
+  }
+})
+
+test('Open, Merge and Retry all require origin mode', async t => {
+  const f = await fixture(t, { local: true })
+  for (const suffix of ['', '/merge', '/retry']) {
+    const answer = await f.action(suffix, await f.confirm())
+    assert.equal(answer.status, 409)
+    assert.equal(answer.json.code, 'forge-mode-required')
   }
 })
 
@@ -282,6 +292,106 @@ test('A dirty base blocks fast-forward; Retry does not merge again on the host',
   await assertMerged(f, await f.action('/retry', await f.confirm()))
   assert.equal(f.calls.merge.length, 1)
   assert.equal(f.calls.create.length, 1)
+})
+
+test('Merge fetches the authoritative base even when the tracking ref is stale', async t => {
+  const f = await fixture(t)
+  git(f.main, 'config', 'remote.origin.fetch', `+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}`)
+  git(f.main, 'update-ref', 'refs/remotes/origin/main', f.base)
+  await assertMerged(f, await f.action('/merge', await f.confirm()))
+})
+
+test('A diverged local base refuses to finalize and retains the task worktree and branch', async t => {
+  const f = await fixture(t)
+  await commit(f.main, 'local.txt', 'local-only history\n')
+  const local = git(f.main, 'rev-parse', 'main')
+  const answer = await f.action('/merge', await f.confirm())
+  assert.equal(answer.status, 409)
+  assert.equal(answer.json.changeRequest.lastAction.step, 'fast-forward')
+  assert.equal((await f.task()).status, 'review')
+  assert.equal(git(f.main, 'rev-parse', 'main'), local)
+  assert.equal(git(f.main, 'rev-parse', BRANCH), f.tip)
+  assert.equal(git(f.wt, 'rev-parse', 'HEAD'), f.tip)
+})
+
+function faultTable(when) {
+  const table = memoryChangeRequestsTable()
+  let pending = true
+  return {
+    ...table,
+    async put(row) {
+      if (pending && when(row)) {
+        pending = false
+        throw new Error('temporary storage failure')
+      }
+      return table.put(row)
+    },
+  }
+}
+
+/** A table whose merged-state writes can be made to fail a fixed number of times. */
+function flakyMergedTable() {
+  const table = memoryChangeRequestsTable()
+  let remaining = 0
+  return {
+    ...table,
+    failNextMergedWrites(count) { remaining = count },
+    async put(row) {
+      if (remaining > 0 && row.state === 'merged') {
+        remaining -= 1
+        throw new Error('temporary storage failure')
+      }
+      return table.put(row)
+    },
+  }
+}
+
+test('Uncertain host status after a lost finalize write blocks pushing a deleted head', async t => {
+  const changeRequests = flakyMergedTable()
+  const f = await fixture(t, { changeRequests })
+  assert.equal((await f.action()).status, 201)
+  // The host merge succeeded, but both the "merged" checkpoint and the failure
+  // record could not be written: the stored row still says "checking status".
+  changeRequests.failNextMergedWrites(2)
+  const first = await f.action('/merge', await f.confirm())
+  assert.equal(first.status, 409)
+  assert.match(first.json.message, /temporary storage failure/)
+  assert.equal((await f.task()).status, 'review')
+  assert.equal(git(f.main, 'rev-parse', 'main'), f.base)
+  // The host merged the PR and auto-deleted its source branch.
+  git(f.bare, 'update-ref', '-d', `refs/heads/${BRANCH}`, f.tip)
+  f.behavior.mergedReadFailure = { code: 'unavailable', message: 'host hiccup' }
+  const unavailable = await f.action('/retry', await f.confirm())
+  assert.equal(unavailable.status, 409)
+  assert.equal(unavailable.json.changeRequest.lastAction.step, 'status')
+  assert.match(unavailable.json.changeRequest.lastAction.reason, /host hiccup/)
+  assert.equal(git(f.bare, 'branch', '--list', BRANCH), '')
+  f.behavior.mergedReadFailure = undefined
+  assert.equal((await f.action('/retry', await f.confirm())).status, 200)
+  assert.equal((await f.task()).status, 'done')
+  assert.equal(git(f.bare, 'branch', '--list', BRANCH), '')
+  assert.equal(f.calls.merge.length, 1)
+})
+
+test('Retry completes an approved task after the success row write fails', async t => {
+  const changeRequests = faultTable(row => row.lastAction?.kind === 'merge' && row.lastAction.outcome === 'ok')
+  const f = await fixture(t, { changeRequests })
+  const first = await f.action('/merge', await f.confirm())
+  assert.equal(first.status, 409)
+  assert.equal(first.json.changeRequest.lastAction.step, 'finalize')
+  assert.equal((await f.task()).status, 'done')
+  const retried = await f.action('/retry', await f.confirm())
+  await assertMerged(f, retried)
+  assert.equal(retried.json.changeRequest.lastAction.outcome, 'ok')
+  assert.equal(f.calls.merge.length, 1)
+})
+
+test('An accepted host merge completes even when the follow-up snapshot fails', async t => {
+  const f = await fixture(t)
+  f.behavior.mergedReadFailure = { code: 'unavailable', message: 'host hiccup' }
+  const result = await f.action('/merge', await f.confirm())
+  await assertMerged(f, result)
+  assert.match(result.json.changeRequest.stateError, /unavailable.*host hiccup/)
 })
 
 test('Retry does not recreate a merged source branch deleted by the host', async t => {

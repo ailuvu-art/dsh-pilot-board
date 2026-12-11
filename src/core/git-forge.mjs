@@ -93,6 +93,21 @@ export async function fetchRemote(cwd, remote, opts = {}) {
   return res.ok ? { ok: true, reason: null } : { ok: false, reason: reasonOf(res, 'git fetch failed') }
 }
 
+/** Fetch the named base itself, independent of the configured tracking refspec. */
+export async function fetchBase(cwd, remote, baseBranch, opts = {}) {
+  assertDirectory(cwd, 'cwd')
+  assertRemoteName(remote)
+  assertBranchName(baseBranch)
+  const fetched = await git(cwd, ['fetch', '--no-tags', '--refmap=', '--', remote, `refs/heads/${baseBranch}`], {
+    ...opts, timeoutMs: opts.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
+  })
+  if (!fetched.ok) return { ok: false, reason: reasonOf(fetched, 'git fetch failed'), commit: null }
+  const head = await git(cwd, ['rev-parse', '--verify', '--quiet', 'FETCH_HEAD^{commit}'], opts)
+  const commit = head.ok ? head.stdout.trim() : ''
+  if (commit === '') return { ok: false, reason: `Could not read the fetched ${baseBranch} head.`, commit: null }
+  return { ok: true, reason: null, commit }
+}
+
 /**
  * The fetched tip of `<remote>/<branch>`, or `null` when there is none.
  * @param {string} cwd @param {string} remote @param {string} branch

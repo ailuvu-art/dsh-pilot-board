@@ -1,11 +1,11 @@
 /** Task lifecycle for opening, merging and retrying code-host PR/MRs. */
 import * as gitModule from '../../core/git.mjs'
-import { deleteBranchAt, fastForwardBase, fetchRemote, remoteBranchHead } from '../../core/git-forge.mjs'
+import { deleteBranchAt, fastForwardBase, fetchBase } from '../../core/git-forge.mjs'
 import { fail as coreFail } from '../../core/errors.mjs'
 import { syncModeOf } from '../../core/sync-settings.mjs'
 import { fail } from './errors.mjs'
 import { applyAction, changeRequestText, emptyRow, mergeMethodOf, publicRow, validBranch } from './model.mjs'
-import { alreadyMerged, openRequest, readSnapshot, requireReadiness, sameRepo, updateSnapshot } from './open.mjs'
+import { openRequest, readKnownRequest, readSnapshot, requireReadiness, sameRepo, updateSnapshot } from './open.mjs'
 
 const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const messageOf = error => String(error?.message ?? error)
@@ -57,19 +57,23 @@ async function cleanup(ctx, mergedTip) {
 }
 
 /** Complete a host merge, requiring a fresh snapshot and its exact head. */
-async function mergeOnHost(ctx, { ref, snapshot }, localTip) {
+async function mergeOnHost(ctx, { ref, snapshot }, localTip, save) {
   if (!snapshot.ref) return { reason: snapshot.message, signIn: snapshot.code === 'unauthenticated' }
   if (snapshot.state === 'closed') return { reason: `The PR/MR is closed on ${ctx.repo.host}.` }
   if (!FULL_SHA.test(snapshot.headSha) || snapshot.headSha !== localTip) {
     return { reason: 'The host PR/MR head does not match the pushed branch; review its changes and retry.' }
   }
   if (snapshot.state === 'merged') return null
+  // Preserve the ref before the irreversible host action, even when Merge
+  // just created it. A crash can then recover with a read, never a blind push.
+  await save({ outcome: 'failed', step: 'status', reason: 'Checking whether the host merged the PR/MR.' })
   const failure = await ctx.forge.merge(ref, { method: mergeMethodOf(snapshot), headSha: snapshot.headSha }, AbortSignal.timeout(60_000))
   if (failure) return { reason: failure.message, signIn: failure.code === 'unauthenticated' }
   const after = await readSnapshot(ctx, ref)
-  updateSnapshot(ctx, after)
-  if (after.state !== 'merged') return { reason: 'The host did not report the PR/MR as merged yet; retry.' }
-  if (after.headSha !== snapshot.headSha) return { reason: 'The merged PR/MR head differs from the confirmed head.' }
+  if (!after.ref) updateSnapshot(ctx, after)
+  else if (after.state === 'merged' && after.headSha === snapshot.headSha) updateSnapshot(ctx, after)
+  else ctx.row = { ...ctx.row, stateError: 'The follow-up status did not match the merge the host accepted.' }
+  ctx.row = { ...ctx.row, state: 'merged', mergeReady: false }
   return null
 }
 
@@ -110,17 +114,20 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
       const { task } = kernel.findTask(await service.readView(projectId), subjectId)
       const branch = task.target?.branch
       const { baseBranch } = record
-      if (task.status !== 'review' || !validBranch(branch) || !validBranch(baseBranch) || branch === baseBranch) {
-        throw fail('forge-target-missing', `Task ${subjectId} must be in review and have a branch of its own.`)
-      }
-      if (kind === 'merge' && (typeof confirmation !== 'string' || confirmation !== task.integrationToken)) {
-        throw coreFail('integration-confirmation-required', 'The confirmation is missing or outdated. Reopen the confirmation and review it again.')
-      }
       const previous = await service.forgeRowOf(projectId, subject, subjectId)
       const sessionId = task.claim?.sessionId ?? null
       const row = previous?.branch === branch && previous.baseBranch === baseBranch && sameRepo(previous, repo)
         ? { ...previous, sessionId }
         : { ...emptyRow({ projectId, subject, subjectId, label: subjectId, branch, baseBranch, sessionId, now: kernel.now() }), ...repo }
+      const finalizing = kind === 'merge' && row.state === 'merged' && row.lastAction?.kind === 'merge' && row.lastAction.outcome === 'failed'
+      if ((task.status !== 'review' && !(task.status === 'done' && finalizing))
+        || !validBranch(branch) || !validBranch(baseBranch) || branch === baseBranch) {
+        throw fail('forge-target-missing', `Task ${subjectId} must be in review and have a branch of its own.`)
+      }
+      // An already-approved retry does not authorize any host mutation.
+      if (kind === 'merge' && task.status !== 'done' && (typeof confirmation !== 'string' || confirmation !== task.integrationToken)) {
+        throw coreFail('integration-confirmation-required', 'The confirmation is missing or outdated. Reopen the confirmation and review it again.')
+      }
       if (kind === 'merge') service.setIntegrating(projectId, { taskId: subjectId, step: 'push' })
       return { record, task, row, availability, repo, forge }
     })
@@ -148,34 +155,43 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
     let saved
     try {
       ctx.root = git.mainWorktreeRoot(commonDir)
-      const readiness = await requireReadiness(ctx)
-      if (readiness) {
-        step = readiness.signIn ? 'sign-in' : 'readiness'
-        throw refuse(readiness.reason, readiness.signIn)
-      }
+      if (!(kind === 'merge' && row.state === 'merged')) {
+        const readiness = await requireReadiness(ctx)
+        if (readiness) {
+          step = readiness.signIn ? 'sign-in' : 'readiness'
+          throw refuse(readiness.reason, readiness.signIn)
+        }
 
-      progress('push')
-      const localTip = await git.branchHead(commonDir, branch, options)
-      const merged = kind === 'merge' ? await alreadyMerged(ctx) : null
-      if (!merged) {
-        if (localTip === null) throw refuse(`Branch ${branch} has no local commit to push.`)
-        const pushed = await remote.pushBranch(commonDir, remoteName, branch, networkOptions)
-        if (!pushed.ok) throw refuse(pushed.reason ?? 'git push failed')
-      }
+        step = 'status'
+        const known = await readKnownRequest(ctx)
+        if (known && !known.snapshot.ref) {
+          updateSnapshot(ctx, known.snapshot)
+          throw refuse(known.snapshot.message, known.snapshot.code === 'unauthenticated')
+        }
+        const merged = kind === 'merge' && known?.snapshot.state === 'merged' ? known : null
+        progress('push')
+        const localTip = await git.branchHead(commonDir, branch, options)
+        if (!merged) {
+          if (localTip === null) throw refuse(`Branch ${branch} has no local commit to push.`)
+          const pushed = await remote.pushBranch(commonDir, remoteName, branch, networkOptions)
+          if (!pushed.ok) throw refuse(pushed.reason ?? 'git push failed')
+        }
 
-      step = 'create'
-      const opened = await openRequest(ctx, merged)
+        step = 'create'
+        const opened = await openRequest(ctx, merged)
+        if (kind === 'merge') {
+          progress('merge')
+          const failure = await mergeOnHost(ctx, opened, merged?.snapshot.headSha ?? localTip, save)
+          if (failure) throw refuse(failure.reason, failure.signIn)
+          step = 'finalize'
+          await save({ outcome: 'failed', step, reason: 'Host merged; finalizing locally.' })
+        }
+      }
       if (kind === 'merge') {
-        progress('merge')
-        const expectedTip = localTip ?? row.headSha
-        const failure = await mergeOnHost(ctx, opened, expectedTip)
-        if (failure) throw refuse(failure.reason, failure.signIn)
-
         progress('fetch')
-        const fetched = await fetchRemote(commonDir, remoteName, networkOptions)
-        if (!fetched.ok) throw refuse(fetched.reason ?? 'git fetch failed')
-        const target = await remoteBranchHead(commonDir, remoteName, baseBranch, options)
-        if (target === null) throw refuse(`The remote has no fetched ${baseBranch} branch.`)
+        const fetched = await fetchBase(commonDir, remoteName, baseBranch, networkOptions)
+        if (!fetched.ok || !fetched.commit) throw refuse(fetched.reason ?? 'git fetch failed')
+        const target = fetched.commit
 
         progress('fast-forward')
         if (!ctx.root) throw refuse('The repository has no main worktree to fast-forward.')
@@ -183,22 +199,39 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
         if (problem) throw refuse(`Cannot fast-forward the main worktree: ${problem}.`)
         const updated = await fastForwardBase(ctx.root, baseBranch, target, options)
         if (!updated.ok || !updated.commit) throw refuse(updated.reason ?? `Could not read the local ${baseBranch} head.`)
+        if (updated.commit !== target || !(await git.commitInBranch(ctx.root, target, baseBranch, options))
+          || await git.branchHead(ctx.root, baseBranch, options) !== target) {
+          throw refuse(`The local ${baseBranch} does not match the fetched host head; local cleanup was skipped.`)
+        }
 
         progress('cleanup')
-        const notes = await cleanup(ctx, expectedTip)
-        const newHead = updated.commit
-        step = 'record'
-        await service.recordIntegration({
-          projectId, taskId: subjectId, outcome: 'merged', commit: newHead, detail: notes.join('\n'),
-          text: `Merged ${ctx.row.url} on ${repo.host}; fast-forwarded ${baseBranch} to ${newHead.slice(0, 7)}.`,
-        })
-        await service.approve({ projectId, taskId: subjectId, merged: { base: baseBranch, commit: newHead, notes } })
+        const notes = await cleanup(ctx, ctx.row.headSha)
+        step = 'finalize'
+        if (task.status !== 'done') {
+          await save({ outcome: 'failed', step, reason: 'Host merged; finalizing locally.' })
+          if (task.integration?.outcome !== 'merged' || task.integration.commit !== target) {
+            await service.recordIntegration({
+              projectId, taskId: subjectId, outcome: 'merged', commit: target, detail: notes.join('\n'),
+              text: `Merged ${ctx.row.url} on ${repo.host}; fast-forwarded ${baseBranch} to ${target.slice(0, 7)}.`,
+            })
+          }
+          await service.approve({ projectId, taskId: subjectId, merged: { base: baseBranch, commit: target, notes } })
+        }
       }
       saved = await save({ outcome: 'ok' })
     } catch (error) {
       const reason = messageOf(error)
-      const failed = await save({ outcome: 'failed', reason, step })
-      throw fail(error?.signIn ? 'forge-sign-in-required' : 'forge-action-failed', failed.lastAction.reason, { changeRequest: publicRow(failed) })
+      // A storage outage while recording the failure must not replace the host
+      // reason with a generic 500: answer with what happened; the next Retry
+      // reads the stored row and the host status again.
+      let failed = null
+      try {
+        failed = await save({ outcome: 'failed', reason, step })
+      } catch (saveError) {
+        kernel.logger?.warn?.(`roadmap-board: could not record the failed PR/MR action for ${subjectId}: ${messageOf(saveError)}`)
+      }
+      throw fail(error?.signIn ? 'forge-sign-in-required' : 'forge-action-failed', failed ? failed.lastAction.reason : reason,
+        failed ? { changeRequest: publicRow(failed) } : undefined)
     } finally {
       if (kind === 'merge') service.setIntegrating(projectId, null)
     }
@@ -217,6 +250,9 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
     forgeOpen: input => locked(input.projectId, () => perform(input, 'open')),
     forgeMerge: input => locked(input.projectId, () => perform(input, 'merge')),
     forgeRetry: input => locked(input.projectId, async () => {
+      if (ports.facade.forgeSyncModeOf(input.projectId) !== 'origin') {
+        throw fail('forge-mode-required', 'Switch this project to origin mode to use PR/MRs.')
+      }
       const row = await ports.facade.forgeRowOf(input.projectId, input.subject, input.subjectId)
       if (row?.lastAction?.outcome !== 'failed') throw fail('forge-target-missing', 'There is no failed PR/MR action to retry.')
       return perform(input, row.lastAction.kind)

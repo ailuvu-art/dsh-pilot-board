@@ -28,7 +28,7 @@ export async function readSnapshot(ctx, ref) {
 /** Keep the reference even when fetching the host's status fails. */
 export function updateSnapshot(ctx, snapshot) {
   if (snapshot.ref) ctx.row = applySnapshot(ctx.row, snapshot, ctx.now())
-  else ctx.row = { ...ctx.row, stateError: String(snapshot.message).slice(0, 500) }
+  else ctx.row = { ...ctx.row, stateError: `${snapshot.code ? `${snapshot.code}: ` : ''}${snapshot.message}`.slice(0, 500) }
 }
 
 export async function requireReadiness({ forge, repo }) {
@@ -61,12 +61,12 @@ async function runCreate(ctx) {
 
 const findByHead = async ctx => (await ctx.forge.findByHead(ctx.repo, ctx.branch, signal()))[0]
 
-/** A previously merged request can be resumed without pushing its source again. */
-export async function alreadyMerged(ctx) {
+/** Read a known request before pushing, including terminal or uncertain status. */
+export async function readKnownRequest(ctx) {
   const ref = refOf(ctx.row)
   if (ref === null) return null
   const snapshot = await readSnapshot(ctx, ref)
-  return snapshot.state === 'merged' ? { ref, url: snapshot.url, snapshot } : null
+  return { ref, url: snapshot.url ?? ctx.row.url, snapshot }
 }
 
 async function locate(ctx) {
