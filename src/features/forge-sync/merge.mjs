@@ -150,9 +150,13 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
       const merged = ctx.kind === 'merge' && known?.snapshot.state === 'merged' ? known : null
       mark('push')
       const localTip = await git.branchHead(commonDir, branch, options)
+      ctx.expected = localTip
       if (ctx.subject === 'pilot') {
+        // Consent covers the reviewed commit only: every pilot merge, even a
+        // resumed one, must merge exactly the commit QA approved.
         const reviewed = reviewedPilotCommit(await ctx.ports.facade.pilotGetById(ctx.subjectId))
         if (reviewed === null) throw refuse('The pilot has no passing QA commit to merge.')
+        ctx.expected = reviewed
         if (localTip !== null && localTip !== reviewed) {
           throw refuse(`Branch ${branch} is not at the QA-approved commit ${reviewed.slice(0, 7)}; re-run review and QA.`)
         }
@@ -162,7 +166,9 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
       }
       if (!merged) {
         if (localTip === null) throw refuse(`Branch ${branch} has no local commit to push.`)
-        const pushed = await ctx.remote.pushBranch(commonDir, remoteName, branch, networkOptions)
+        const pushed = await ctx.remote.pushBranch(commonDir, remoteName, branch, {
+          ...networkOptions, ...(ctx.subject === 'pilot' ? { source: ctx.expected } : {}),
+        })
         if (!pushed.ok) throw refuse(pushed.reason ?? 'git push failed')
       }
 
@@ -170,13 +176,19 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
       const opened = await openRequest(ctx, merged)
       if (ctx.kind === 'merge') {
         mark('merge')
-        const failure = await mergeOnHost(ctx, opened, merged?.snapshot.headSha ?? localTip, save)
+        const failure = await mergeOnHost(ctx, opened, ctx.expected, save)
         if (failure) throw refuse(failure.reason, failure.signIn)
         step = 'finalize'
         await save({ outcome: 'failed', step, reason: 'Host merged; finalizing locally.' })
       }
     }
     if (ctx.kind === 'merge') {
+      if (ctx.subject === 'pilot') {
+        const reviewed = reviewedPilotCommit(await ctx.ports.facade.pilotGetById(ctx.subjectId))
+        if (reviewed === null || ctx.row.headSha !== reviewed) {
+          throw refuse(`The merged PR/MR head is not the QA-approved commit ${String(reviewed ?? '').slice(0, 7) || '(none)'}; re-run review and QA.`)
+        }
+      }
       mark('fetch')
       const fetched = await fetchBase(commonDir, remoteName, baseBranch, networkOptions)
       if (!fetched.ok || !fetched.commit) throw refuse(fetched.reason ?? 'git fetch failed')

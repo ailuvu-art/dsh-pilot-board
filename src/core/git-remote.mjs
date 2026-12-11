@@ -114,7 +114,14 @@ export async function pushBranch(cwd, remote, branch, opts = {}) {
   assertDirectory(cwd, 'cwd')
   assertRemoteName(remote)
   assertBranchName(branch)
-  const res = await git(cwd, ['push', '--', remote, `refs/heads/${branch}:refs/heads/${branch}`], {
+  // `opts.source` (a full sha) publishes exactly that commit, so a commit that
+  // arrives after the caller checked the branch is never pushed by mistake.
+  let source = `refs/heads/${branch}`
+  if (opts.source !== undefined) {
+    if (typeof opts.source !== 'string' || !/^[0-9a-f]{40,64}$/.test(opts.source)) throw new TypeError('dsh-pilot-board: source must be a full commit sha')
+    source = opts.source
+  }
+  const res = await git(cwd, ['push', '--', remote, `${source}:refs/heads/${branch}`], {
     ...opts,
     timeoutMs: opts.timeoutMs ?? DEFAULT_PUSH_TIMEOUT_MS,
   })

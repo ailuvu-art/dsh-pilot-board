@@ -56,8 +56,9 @@ async function commit(dir, file, data) {
 function stubForge({ root, bare, main }) {
   let state = null
   let mergedHead
+  let preset = null
   const calls = { create: [], merge: [], track: [], onMerged: [] }
-  const behavior = { readiness: { state: 'ready' }, failure: undefined, refusals: 0 }
+  const behavior = { readiness: { state: 'ready' }, failure: undefined, refusals: 0, set preset(value) { preset = value; if (value) { state = value.state; mergedHead = value.headSha } } }
   const forge = {
     repositoryFromRemote: url => url === bare ? REPOSITORY : undefined,
     changeRequestFromUrl: url => url === URL ? REF : undefined,
@@ -327,4 +328,20 @@ test('a stale pilot token is refused as a consent error, not as a forge failure'
   assert.equal((await f.service.pilotGetById(f.pilot.id)).phase, 'awaiting_review')
   const merged = await f.action('/merge', { confirmation: fresh })
   assert.equal(merged.status, 200, JSON.stringify(merged.json))
+})
+
+test('a resumed merge never finalizes a merged PR/MR whose head is not the approved QA commit', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.action()).status, 201)
+  // The host reports the PR as already merged at an unreviewed head while the
+  // stored row still says "checking status" (e.g. a lost checkpoint).
+  const stored = { ...(await f.row()), state: 'open' }
+  await f.service.forgeSaveRow({ ...stored, state: 'merged', headSha: 'e'.repeat(40), lastAction: { kind: 'merge', outcome: 'failed', reason: 'Host merged; finalizing locally.', step: 'finalize', at: Date.now() } })
+  f.behavior.preset = { merged: true, headSha: 'e'.repeat(40) }
+  const refused = await f.action('/merge', { confirmation: f.confirmation })
+  assert.equal(refused.status, 409, JSON.stringify(refused.json))
+  assert.match(refused.json.changeRequest.lastAction.reason, /QA-approved commit|approved QA commit/)
+  assert.equal(git(f.main, 'rev-parse', 'main'), f.base)
+  assert.match(git(f.main, 'branch', '--list', BRANCH), new RegExp(BRANCH))
+  assert.ok(await fs.access(f.wt).then(() => true, () => false))
 })
