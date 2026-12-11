@@ -3,9 +3,7 @@
 
     function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t,
       compact = false, onOpenFull, requestedPilot = null, sessionStore, sessionId, focusOnMount = false, chat }) {
-      const state = useBoard(store)
-      const projectId = state.projectId
-      const view = state.view
+      const state = useBoard(store), projectId = state.projectId, view = state.view
       const viewProject = view !== null && view?.project?.projectId === projectId ? projectId : null
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState(null)
@@ -14,11 +12,11 @@
       const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
       const [startingId, setStartingId] = useState(null)
       const pilotData = usePilots(viewProject)
+      const forge = useForgeSync(view)
       const [pilotPanel, setPilotPanel] = useState(() => requestedPilot === null ? null : { projectId, selectedPilotId: requestedPilot.id ?? null, openStart: false })
       const handledPilotRequest = useRef(null)
       const pilotOpen = pilotPanel !== null && pilotPanel.projectId === projectId
-      const waitingPilots = pilotData.pilots.filter(pilotNeedsAttention)
-      const pilotAttention = waitingPilots.length
+      const waitingPilots = pilotData.pilots.filter(pilotNeedsAttention), pilotAttention = waitingPilots.length
       const pilotButtonRef = useRef(null)
       const showPilot = (selectedPilotId = null, openStart = false) => {
         // One side pane at a time: the task drawer, inbox and chat are absolute
@@ -318,6 +316,7 @@
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
         startingId, setStartingId, startRun, qaReports,
         openFeedback: (milestoneId, taskId) => setFeedback({ milestoneId, taskId: taskId ?? null, nonce: ++captureRequests }),
+        forge, forgePanel: (session, url) => forgePanelPort?.open?.(session, url),
       })
       if (compact && begin !== null) {
         const scope = claimScope(sessionStore, store, sessionId)
@@ -459,6 +458,7 @@
           onClose: () => closeSettings(true),
            onSave: patch => perform(() => saveSettings(store, projectId, patch)),
            onAgents: () => setAgentsProjectId(projectId),
+           syncContent: h(ForgeSyncSettings, { view, data: forge.data, busy, onSave: saveSettings.bind(null, store), t }),
            skillsContent: h(PilotSkillsSettings, {
              projectId, skills: pilotData.skills, refresh: pilotData.refresh, store, busy,
              configVersion: view?.project?.configVersion ?? 1, loadError: pilotData.skillsError, onRetry: pilotData.refresh,
@@ -575,7 +575,7 @@
           }) : null),
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
-          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t,
+          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t, forge: forge.data,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
           notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
@@ -592,7 +592,8 @@
         chatOpen && !masterOpen ? h(TaskChatPane, {
           key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
           project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,
-          qa: handlers.qaReports,
+          qa: handlers.qaReports, forge: forge.data, onOpenPanel: handlers.openChangeRequestPanel,
+          onForgeOpen: handlers.openChangeRequest, onForgeMerge: handlers.mergeChangeRequest,
           // Approve without merging lives in the drawer: open it as a card click does (closes the chat).
           onOpenTask: open,
         }) : null)

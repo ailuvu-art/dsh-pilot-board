@@ -234,7 +234,9 @@
     }
 
     /** Review block: the agent's summary, Approve, and a feedback box. */
-    function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating, qa }) {
+    function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating, qa, forge = null, onForgeOpen, onForgeMerge, onOpenPanel }) {
+      // M17.2: origin mode merges through PR/MRs only (client/665-forge.js).
+      const origin = forge?.syncMode === 'origin'
       const [feedback, setFeedback] = useState('')
       const [busy, setBusy] = useState(null)
       const [notice, setNotice] = useState(null)
@@ -265,8 +267,13 @@
       return h('div', { className: 'rb-review' },
         h('h4', { className: 'rb-section-title' }, t('review.summary')),
         h('pre', { className: 'rb-pre' }, summary === '' ? '—' : summary),
+        origin ? h(ForgeTaskReview, {
+          task, project, data: forge, row: forgeRowFor(forge, 'task', task.id), busy: disabled === true || busy !== null,
+          t, openPanel: onOpenPanel, onOpen: (item) => onForgeOpen?.(item), onMerge: (item, body) => onForgeMerge?.(item, body),
+          onRetry: (item) => onForgeMerge?.(item, { confirmation: task.integrationToken }),
+        }) : null,
         h('div', { className: 'rb-row' },
-          confirming ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming({ task, project }) : () => approve() },
+          origin ? null : confirming ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming({ task, project }) : () => approve() },
             busy === 'approve' ? t('review.approving') : t('review.approve')),
           !confirming && ownBranch && canApproveWithoutMerge(task)
             ? h('button', { type: 'button', className: 'rb-btn', disabled: locked, onClick: () => approve({ merge: false }) }, t('integrate.approveWithoutMerge')) : null,
@@ -413,6 +420,10 @@
             worktree === null ? null : h('span', {
               className: 'rb-mono rb-caption', title: t('task.worktree', { path: worktree }),
             }, worktree.split('/').filter(Boolean).slice(-2).join('/')),
+            (handlers?.forge?.syncMode !== 'origin' ? null : (() => {
+              const row = forgeRowFor(handlers.forge, 'task', task.id)
+              return row === null ? null : h(ChangeRequestLink, { row, sessionId: claimant, openPanel: handlers.openChangeRequestPanel, compact: expanded !== true, t })
+            })()),
             claimant === null ? null : (canOpen
               ? h('button', {
                   type: 'button', className: 'rb-btn rb-btn-link rb-mono',
@@ -522,7 +533,8 @@
       if (task.status === 'review') {
         children.push(h(ReviewBox, {
           key: 'review', task, disabled, t, project: handlers.project, integrating: handlers.integrating, qa: taskQa,
-          onApprove: handlers.approve,
+          onApprove: handlers.approve, forge: handlers.forge, onForgeOpen: handlers.openChangeRequest,
+          onForgeMerge: handlers.mergeChangeRequest, onOpenPanel: handlers.openChangeRequestPanel,
           onFeedback: (id, text) => handlers.feedback(id, text),
         }))
       }

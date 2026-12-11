@@ -134,6 +134,11 @@
         /** M14.5 milestone pilot: requests, the board section, gates, strip and helpers. */
         pilotRequests, pilotStrip: PilotStrip, pilotGate: PilotGate,
         pilotPlanGate: PilotPlanGate, pilotReviewGate: PilotReviewGate, pilotQuestionGate: PilotQuestionGate,
+        /** M17.2 PR/MRs through the DSH forge (client/665-forge.js). */
+        forgeChangesAddress, forgeLinkState, forgeRowFor, forgeRequests, bindForgePanel, setForgePanelPort,
+        changeRequestLink: props => ChangeRequestLink(props), forgeFailure: props => ForgeFailure(props),
+        forgeTaskReview: props => ForgeTaskReview(props), forgeSyncSettings: props => ForgeSyncSettings(props),
+        forgeMergeConfirmation: props => ForgeMergeConfirmation(props),
         pilotToolbar: PilotToolbar, pilotAttention: PilotAttention, pilotRunActions: PilotRunActions,
         pilotAgentsLine: PilotAgentsLine, pilotAttentionWhy, pilotSection: PilotBoardSection,
         pilotRunningCard: PilotRunningCard, pilotMergeNotices: (seen, pilots, t) => pilotMergeNotices(seen, pilots, t),
