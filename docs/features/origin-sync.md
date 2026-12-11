@@ -10,6 +10,8 @@ Roadmap tasks: M17.1 · Code: `src/features/origin-sync/`, `src/core/git-remote.
 | `remoteName` | a plain Git remote name | `origin` | same record |
 | `originPush` | last recorded push outcome | absent | same record |
 
+In `origin` mode the board opens the change itself as a PR/MR and merges it on the code host ([forge-sync](forge-sync.md)); the local merge routes refuse with `forge-merge-required`.
+
 `local` is exactly the pre-M17 behaviour: a `.roadmap/` sync commits on the base branch and never contacts a remote. `origin` commits locally first, then pushes that branch to the configured remote. The push never forces, so a rejected (non-fast-forward) or unreachable remote keeps the local commit and records the reason for Retry.
 
 ## Setting and remote detection
