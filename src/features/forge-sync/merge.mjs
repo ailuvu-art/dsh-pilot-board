@@ -268,31 +268,33 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
     const sessionId = pilot.sessionId ?? null
     const row = rowFor({ previous, repo, branch, baseBranch, sessionId, now, projectId, subject: 'pilot', subjectId, label: pilot.milestoneId })
     const finalizing = kind === 'merge' && row.state === 'merged' && row.lastAction?.kind === 'merge' && row.lastAction.outcome === 'failed'
-    const retrying = kind === 'merge' && pilot.phase === 'merging' && row.lastAction?.outcome === 'failed'
+    // `pilot.step` is the row's state-machine step (the pilot feature's own `phase` field).
+    const step = pilot.phase
+    const retrying = kind === 'merge' && step === 'merging' && row.lastAction?.outcome === 'failed'
     const allowed = kind === 'open'
-      ? pilot.phase === 'awaiting_review'
-      : pilot.phase === 'awaiting_review' || retrying || (pilot.phase === 'done' && finalizing)
+      ? step === 'awaiting_review'
+      : step === 'awaiting_review' || retrying || (step === 'done' && finalizing)
     if (!allowed || !validBranch(branch) || !validBranch(baseBranch) || branch === baseBranch) {
-      throw fail('forge-target-missing', `Pilot ${subjectId} is ${pilot.phase}; it has no PR/MR to open or merge now.`)
+      throw fail('forge-target-missing', `Pilot ${subjectId} is ${step}; it has no PR/MR to open or merge now.`)
     }
     return {
       projectId, subject: 'pilot', subjectId, record, availability, repo, forge, row,
       branch, worktree: pilot.worktree, sessionId, label: pilot.milestoneId, title: pilot.milestoneTitle,
       text: changeRequestText({ subject: 'pilot', label: pilot.milestoneId, title: pilot.milestoneTitle, taskIds: pilot.taskIds }),
-      status: pilot.phase,
-      consent: kind === 'merge' && pilot.phase === 'awaiting_review'
+      status: step,
+      consent: kind === 'merge' && step === 'awaiting_review'
         ? () => service.pilotDecide({ pilotId: subjectId, gate: 'review', decision: 'approve', confirmation })
         : null,
-      alreadyFinalized: pilot.phase === 'done' && pilot.cleanup != null,
+      alreadyFinalized: step === 'done' && pilot.cleanup != null,
       async finalize(ctx, commit, notes, cleanup) {
         const summary = `Merged ${ctx.row.url} on ${repo.host}; fast-forwarded ${baseBranch} to ${commit.slice(0, 7)}.`
-        const current = await service.pilotGetById(subjectId)
-        if (current.phase !== 'done') {
+        const pilotTasks = await service.pilotGetById(subjectId)
+        if (pilotTasks.phase !== 'done') {
           const view = await service.readView(projectId)
-          const pending = current.taskIds.filter(id => taskStatusOf(view, id) !== 'done')
+          const pending = pilotTasks.taskIds.filter(id => taskStatusOf(view, id) !== 'done')
           if (pending.length) {
             await service.completeTasks({
-              projectId, taskIds: pending, sessionId: current.sessionId, branch, worktree: current.worktree,
+              projectId, taskIds: pending, sessionId: pilotTasks.sessionId, branch, worktree: pilotTasks.worktree,
               summary, merged: { base: baseBranch, commit, summary, detail: notes.join('\n') },
             })
           }
