@@ -1,6 +1,6 @@
 /** Storage domain specs (SPEC §9, P2.2), built lazily so tests never need DSH packages. */
 import { createRequire } from 'node:module'
-import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC, QA_BLOB_DOMAIN_SPEC, ROADMAPS_DOMAIN_SPEC, PILOTS_DOMAIN_SPEC } from './core/store.mjs'
+import { DOMAIN_SPEC, ARCHIVE_DOMAIN_SPEC, FEEDBACK_DOMAIN_SPEC, AGENTS_DOMAIN_SPEC, QA_BLOB_DOMAIN_SPEC, ROADMAPS_DOMAIN_SPEC, PILOTS_DOMAIN_SPEC, CHANGE_REQUESTS_DOMAIN_SPEC } from './core/store.mjs'
 import { roadmapDocSchema } from './core/roadmap-doc.mjs'
 import { agentDirectoryDocSchema } from './features/agents/schema.mjs'
 import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './features/milestone-feedback/service.mjs'
@@ -400,5 +400,55 @@ export function roadmapPilotsDomainSpec() {
     ...PILOTS_DOMAIN_SPEC,
     layout: 'per-record',
     tables: { pilots: storageDomain.domainTable(pilotRowSchema(zodModule())) },
+  })
+}
+
+/**
+ * One forge-sync row (M17.2; docs/features/forge-sync.md): the PR/MR a task or
+ * pilot opened on its code host. `retryable` is derived, never stored.
+ */
+export function changeRequestRowSchema(z) {
+  const text = z.string().nullable()
+  return z.object({
+    projectId: z.string(),
+    subject: z.enum(['task', 'pilot']),
+    subjectId: z.string(),
+    label: z.string(),
+    url: text,
+    forge: text,
+    host: text,
+    owner: text,
+    name: text,
+    number: z.number().int().nullable(),
+    branch: z.string(),
+    baseBranch: z.string(),
+    headSha: text,
+    state: z.enum(['none', 'open', 'merged', 'closed']),
+    draft: z.boolean(),
+    checksRollup: z.enum(['none', 'pending', 'success', 'failure']),
+    reviewDecision: z.enum(['approved', 'changes-requested', 'review-required', 'none']),
+    mergeReady: z.boolean(),
+    sessionId: text,
+    lastAction: z.object({
+      kind: z.enum(['open', 'merge']),
+      outcome: z.enum(['ok', 'failed']),
+      reason: text,
+      step: text,
+      at: z.number().int(),
+    }).nullable(),
+    stateError: text,
+    refreshedAt: z.number().int().nullable(),
+    createdAt: z.number().int(),
+    updatedAt: z.number().int(),
+  })
+}
+
+/** The forge-sync domain (M17.2): opened on the first change-request read or write. */
+export function changeRequestsDomainSpec() {
+  const storageDomain = require('@deepseek-ai/dsh-storage-domain')
+  return storageDomain.defineDomain({
+    ...CHANGE_REQUESTS_DOMAIN_SPEC,
+    layout: 'per-record',
+    tables: { change_requests: storageDomain.domainTable(changeRequestRowSchema(zodModule())) },
   })
 }

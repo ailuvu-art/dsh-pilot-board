@@ -22,7 +22,9 @@ export function createRoadmapService(options = {}) {
   // Shared between origin-sync (which fills `pushMain`) and project-sync (which
   // calls it inside its own write slot); the composition root owns the wiring.
   const originSyncPorts = options.originSyncPorts ?? {}
-  const featureDeps = { ...options, pilotPorts, projectSyncPorts, originSyncPorts }
+  // M17.2: DSH forge ports (`forge`, `forgeSession`, `session`, `run`); empty until the host builds them.
+  const forgeSyncPorts = options.forgeSyncPorts ?? {}
+  const featureDeps = { ...options, pilotPorts, projectSyncPorts, originSyncPorts, forgeSyncPorts }
   const extensions = FEATURES
     .filter(feature => typeof feature.extendService === 'function')
     .map(feature => kernel => feature.extendService(kernel, featureDeps))

@@ -10,6 +10,7 @@
 import * as activity from './activity/index.mjs'
 import * as agents from './agents/index.mjs'
 import * as delegate from './delegate/index.mjs'
+import * as forgeSync from './forge-sync/index.mjs'
 import * as integration from './integration/index.mjs'
 import * as manualCompletion from './manual-completion/index.mjs'
 import * as master from './master/index.mjs'
@@ -26,6 +27,7 @@ export const FEATURES = Object.freeze([
   activity,
   agents,
   delegate,
+  forgeSync,
   integration,
   manualCompletion,
   master,

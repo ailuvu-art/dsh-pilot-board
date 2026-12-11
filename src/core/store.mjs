@@ -47,6 +47,8 @@ export const AGENTS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_agent
 export const ROADMAPS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_roadmaps_v1', version: 1 })
 /** Milestone pilot rows (M14.2). Storage-domain names allow `[a-z0-9_]` only, like the other domains. */
 export const PILOTS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_pilots_v1', version: 1 })
+/** PR/MR rows of the forge-sync feature (M17.2): table `change_requests`, opened on first use. */
+export const CHANGE_REQUESTS_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_change_requests_v1', version: 1 })
 
 /** QA evidence content domain identity (M5.1): large, so opened only when evidence is written or read. */
 export const QA_BLOB_DOMAIN_SPEC = Object.freeze({ name: 'dsh_roadmap_board_qa_blobs_v1', version: 1 })
@@ -257,6 +259,47 @@ export function lazyPilotsTable(opener) {
   }
 }
 
+/** Physical key of one forge-sync row: `cr_<base64url([projectId, subject, subjectId])>`. */
+export function changeRequestKey(projectId, subject, subjectId) {
+  return tupleKey('cr', [projectId, subject, subjectId])
+}
+
+/**
+ * The forge-sync rows (M17.2) over a key/value table: one row per
+ * `[projectId, subject, subjectId]`, keyed like the other tuple tables.
+ * @param {{ get: (key: string) => any, entries: () => Iterable<[string, any]>, put: (key: string, value: any) => Promise<void> }} kv
+ */
+export function changeRequestsTable(kv) {
+  const keyOf = changeRequestKey
+  return {
+    get: async (projectId, subject, subjectId) => {
+      const row = kv.get(keyOf(projectId, subject, subjectId))
+      return row?.projectId === projectId && row.subject === subject && row.subjectId === subjectId ? row : undefined
+    },
+    put: async row => { await kv.put(keyOf(row.projectId, row.subject, row.subjectId), row) },
+    listByProject: async projectId => Array.from(kv.entries(), ([key, row]) =>
+      row?.projectId === projectId && key === keyOf(projectId, row.subject, row.subjectId) ? row : null).filter(row => row !== null),
+  }
+}
+
+/** Change-request rows over a memory table (tests, no storage facility). */
+export function memoryChangeRequestsTable(kv = memoryTable()) {
+  return { ...changeRequestsTable(kv), isOpen: () => true, close: async () => {}, kv }
+}
+
+/** Change-request rows over a lazily opened domain (M17.2). @param {ArchiveOpener} opener */
+export function lazyChangeRequestsTable(opener) {
+  const domain = lazyDomain(opener, 'roadmap-store-unavailable', 'Change request storage')
+  const rows = handle => changeRequestsTable(handle.table('change_requests'))
+  return {
+    get: (projectId, subject, subjectId) => domain.call(handle => rows(handle).get(projectId, subject, subjectId)),
+    put: row => domain.call(handle => rows(handle).put(row)),
+    listByProject: projectId => domain.call(handle => rows(handle).listByProject(projectId)),
+    isOpen: domain.isOpen,
+    close: domain.close,
+  }
+}
+
 /** The feedback table over a lazily opened feedback domain (M6.1). @param {ArchiveOpener} opener */
 export function lazyFeedbackTable(opener) {
   const domain = lazyDomain(opener, 'feedback-unavailable', 'Feedback storage')
@@ -407,9 +450,11 @@ export function archiveTable(domain) {
  * @param {ArchiveOpener} [qaBlobDomain] how to open the QA evidence content domain (M5.1); omit for none
  * @param {ArchiveOpener} [roadmapsDomain] how to open the roadmap documents domain (M12.2); omit for none
  * @param {ArchiveOpener} [pilotsDomain] how to open the pilot domain; omit for none
+ * @param {ArchiveOpener} [changeRequestsDomain] how to open the forge-sync domain (M17.2); omit for none
  */
-export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlobDomain, roadmapsDomain, pilotsDomain) {
+export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlobDomain, roadmapsDomain, pilotsDomain, changeRequestsDomain) {
   const active = domain.table('projects')
+  const changeRequests = changeRequestsDomain === undefined ? undefined : lazyChangeRequestsTable(changeRequestsDomain)
   const pilots = pilotsDomain === undefined ? undefined : lazyPilotsTable(pilotsDomain)
   const roadmaps = roadmapsDomain === undefined ? undefined : lazyRoadmapTable(roadmapsDomain)
   const qaBlobs = qaBlobDomain === undefined ? undefined : lazyBlobTable(qaBlobDomain)
@@ -458,7 +503,9 @@ export function fromDomain(domain, archives, feedbackDomain, agentsDomain, qaBlo
     agents,
     roadmaps,
     pilots,
+    changeRequests,
     close: async () => {
+      await changeRequests?.close()
       await pilots?.close()
       await roadmaps?.close()
       await qaBlobs?.close()

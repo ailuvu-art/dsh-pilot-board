@@ -56,6 +56,10 @@ export const STATUS_BY_CODE = Object.freeze({
   // M17.1: a project cannot switch to origin mode without a configured remote.
   'origin-missing': 409,
   'origin-probe-failed': 503,
+  // Shared by origin-sync and forge-sync: the action needs origin sync mode.
+  'origin-mode-required': 409,
+  // M17.2: integration and pilot routes refuse a local merge while a PR/MR must merge on the host.
+  'forge-merge-required': 409,
 })
 
 /** @param {keyof typeof STATUS_BY_CODE} code @param {string} message @param {Record<string, unknown>} [details] */

@@ -101,6 +101,9 @@ export function installHost(ctx, config, domainSpecs) {
       delegate: delegatePorts,
       pilots: store.pilots,
       pilotPorts,
+      // M17.2: PR/MR rows; the forge ports are built in a later step (empty: forge reads bundle-missing).
+      changeRequests: store.changeRequests,
+      forgeSyncPorts: {},
       sessionParent: (id) => {
         const header = ctx.get('sessions')?.get?.(id)?.header
         return header?.origin === 'subagent' && typeof header.parentSession === 'string' ? header.parentSession : undefined
@@ -298,7 +301,7 @@ export async function cwdOfSession(ctx, sessionId) {
  * and agents domains open on first use.
  */
 async function openTable(ctx, domainSpecs) {
-  const { memoryTable, memoryBlobTable, memoryRoadmapTable, memoryPilotsTable, fromDomain, feedbackTable, agentTables } = await import('./src/core/store.mjs')
+  const { memoryTable, memoryBlobTable, memoryRoadmapTable, memoryPilotsTable, memoryChangeRequestsTable, fromDomain, feedbackTable, agentTables } = await import('./src/core/store.mjs')
   const facility = ctx.get('storageDomain')
   if (facility === undefined) {
     const table = memoryTable()
@@ -314,6 +317,7 @@ async function openTable(ctx, domainSpecs) {
       agents: agentTables({ mappings: memoryTable(), delegations: memoryTable(), definitions: memoryTable() }),
       roadmaps: memoryRoadmapTable(memoryTable()),
       pilots: memoryPilotsTable(),
+      changeRequests: memoryChangeRequestsTable(),
     }
   }
   const specs = { ...await import('./src/domain.mjs'), ...domainSpecs }
@@ -335,6 +339,9 @@ async function openTable(ctx, domainSpecs) {
     open,
   }, {
     spec: specs.roadmapPilotsDomainSpec,
+    open,
+  }, {
+    spec: specs.changeRequestsDomainSpec,
     open,
   })
 }
