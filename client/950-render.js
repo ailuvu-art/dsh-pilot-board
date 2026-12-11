@@ -140,6 +140,7 @@
         pilotCardStatus: (pilot, t) => pilotCardStatus(pilot, t),
         pilotCleanupPending: pilot => pilotCleanupPending(pilot),
         pilotSkillsPanel: PilotSkillsPanel, pilotSkillsSettings: PilotSkillsSettings, pilotStartDialog: PilotStartDialog, pilotBranchName, pilotableMilestone, pilotRevisionDiff, pilotKeepFocus, pilotFocusLost,
+        pilotPreviewAddress, bindPilotPreview, PilotDocumentRow,
         chatBoundary: ChatBoundary,
         glyphs: GLYPHS,
         taskConversation: TaskConversation,

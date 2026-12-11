@@ -117,6 +117,8 @@
       'pilot.gate.showSpecOne': 'Show spec (1 line)',
       'pilot.gate.showPlan': 'Show plan ({count} lines)',
       'pilot.gate.showPlanOne': 'Show plan (1 line)',
+      'pilot.gate.openSpec': 'Open spec in Preview',
+      'pilot.gate.openPlan': 'Open plan in Preview',
       'pilot.gate.specTitle': 'Pilot spec',
       'pilot.gate.planTitle': 'Pilot plan',
       'pilot.gate.noDiff': 'No spec or plan changes since the previous revision.',
