@@ -314,7 +314,7 @@
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
         startingId, setStartingId, startRun, qaReports,
         openFeedback: (milestoneId, taskId) => setFeedback({ milestoneId, taskId: taskId ?? null, nonce: ++captureRequests }),
-        forge, forgePanel: (session, url) => forgePanelPort?.open?.(session, url),
+        forge, forgePanel: (session, url) => forgePanelPort?.(session, url),
       })
       if (compact && begin !== null) {
         const scope = claimScope(sessionStore, store, sessionId)
@@ -573,7 +573,7 @@
           }) : null),
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
-          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t, forge: forge.data,
+          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t, forge: handlers.forge,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
           notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
@@ -590,7 +590,7 @@
         chatOpen && !masterOpen ? h(TaskChatPane, {
           key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
           project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,
-          qa: handlers.qaReports, forge: forge.data, onOpenPanel: handlers.openChangeRequestPanel,
+          qa: handlers.qaReports, forge: handlers.forge, onOpenPanel: handlers.openChangeRequestPanel,
           onForgeOpen: handlers.openChangeRequest, onForgeMerge: handlers.mergeChangeRequest, onForgeRetry: handlers.retryChangeRequest,
           // Approve without merging lives in the drawer: open it as a card click does (closes the chat).
           onOpenTask: open,

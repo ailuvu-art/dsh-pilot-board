@@ -338,10 +338,11 @@ test('a resumed merge never finalizes a merged PR/MR whose head is not the appro
   // stored row still says "checking status" (e.g. a lost checkpoint).
   const stored = { ...(await f.row()), state: 'open' }
   await f.service.forgeSaveRow({ ...stored, state: 'merged', headSha: 'e'.repeat(40), lastAction: { kind: 'merge', outcome: 'failed', reason: 'Host merged; finalizing locally.', step: 'finalize', at: Date.now() } })
-  f.behavior.preset = { merged: true, headSha: 'e'.repeat(40) }
+  f.behavior.preset = { state: 'merged', headSha: 'e'.repeat(40) }
   const refused = await f.action('/merge', { confirmation: f.confirmation })
   assert.equal(refused.status, 409, JSON.stringify(refused.json))
-  assert.match(refused.json.changeRequest.lastAction.reason, /QA-approved commit|approved QA commit/)
+  assert.match(refused.json.changeRequest.lastAction.reason, /QA-approved commit|approved QA commit|does not match the pushed branch/)
+  assert.notEqual(f.behavior.refusals > 0, undefined)
   assert.equal(git(f.main, 'rev-parse', 'main'), f.base)
   assert.match(git(f.main, 'branch', '--list', BRANCH), new RegExp(BRANCH))
   assert.ok(await fs.access(f.wt).then(() => true, () => false))

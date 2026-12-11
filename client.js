@@ -653,7 +653,7 @@ window.__ModuleLoader__.load({
       'forge.mergeTitle': 'Merge on {host}',
       'forge.mergeAction': 'Merge PR/MR',
       'forge.merging': 'Merging…',
-      'forge.mergeNote': 'GitHub checks, reviews and branch protection decide. The board then fetches {remote}, fast-forwards {base} and cleans up.',
+      'forge.mergeNote': 'The code host decides with its checks, reviews and branch protection. The board then fetches {remote}, fast-forwards {base} and cleans up.',
       'forge.mergeSteps': 'Push {branch} → create the PR/MR on {host} if missing → merge it there → fetch {remote} and fast-forward {base} → remove the worktree {worktree} and delete the branch',
       'forge.noWorktree': '(no task worktree)',
       'forge.cancel': 'Cancel',
@@ -2766,7 +2766,8 @@ ${DONE_GROUPS_CSS}
     /** Review block: the agent's summary, Approve, and a feedback box. */
     function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating, qa, forge = null, onForgeOpen, onForgeMerge, onForgeRetry, onOpenPanel }) {
       // M17.2: origin mode merges through PR/MRs only (client/665-forge.js).
-      const origin = forge?.syncMode === 'origin'
+      // M17.2: origin mode merges through PR/MRs only (client/665-forge.js).
+      const origin = forge !== null && forge !== undefined && (forge.unresolved === true || forge.syncMode === 'origin')
       const [feedback, setFeedback] = useState('')
       const [busy, setBusy] = useState(null)
       const [notice, setNotice] = useState(null)
@@ -2800,7 +2801,7 @@ ${DONE_GROUPS_CSS}
         origin ? h(ForgeTaskReview, {
           task, project, data: forge, row: forgeRowFor(forge, 'task', task.id), busy: disabled === true || busy !== null,
           t, openPanel: onOpenPanel,
-          onChange: action => (action === 'open' ? onForgeOpen : action === 'merge' ? onForgeMerge : onForgeRetry)?.(task),
+          onChange: (action, body) => (action === 'open' ? onForgeOpen : action === 'merge' ? onForgeMerge : onForgeRetry)?.(task, body),
         }) : null,
         h('div', { className: 'rb-row' },
           origin ? null : confirming ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming({ task, project }) : () => approve() },
@@ -3541,7 +3542,8 @@ ${DONE_GROUPS_CSS}
         openFeedback,
         qaReports: qaHandle(projectId, view, qaReports), // M5.1: client/650-qa-reports.js
         // M17.2: PR/MRs through the DSH forge (client/665-forge.js).
-        forge: forge?.data ?? null,
+        // A started read that is not back yet is marked unresolved: the card fails closed.
+        forge: forge === FORGE_UNRESOLVED ? forge : (forge?.data ?? null),
         openChangeRequest: forge ? forgeTasks.open : undefined,
         mergeChangeRequest: forge ? forgeTasks.merge : undefined,
         retryChangeRequest: forge ? forgeTasks.retry : undefined,
@@ -4867,11 +4869,11 @@ ${DONE_GROUPS_CSS}
           onChange: (event) => setPicked(String(event?.target?.value ?? '')),
         }, ids.map((sessionId, position) => h('option', { key: sessionId, value: sessionId, title: sessionId },
           t(position === 0 ? 'chat.sessionLatest' : 'chat.sessionEarlier', { id: shortSession(sessionId) })))) : null,
-        forge?.syncMode === 'origin' && reviewable ? h(ForgeTaskReview, {
+        (forge?.syncMode === 'origin' || forge?.unresolved === true) && reviewable ? h(ForgeTaskReview, {
           task, project, data: forge, row: forgeRowFor(forge, 'task', id), busy: disabled === true || running, t, openPanel: onOpenPanel,
-          onChange: action => (action === 'open' ? onForgeOpen : action === 'merge' ? onForgeMerge : onForgeRetry)?.(task),
+          onChange: (action, body) => (action === 'open' ? onForgeOpen : action === 'merge' ? onForgeMerge : onForgeRetry)?.(task, body),
         }) : null,
-        forge?.syncMode === 'origin' || !reviewable || showConfirm ? null : h('button', {
+        forge?.syncMode === 'origin' || forge?.unresolved === true || !reviewable || showConfirm ? null : h('button', {
           type: 'button', className: 'rb-btn rb-btn-primary', ref: approveRef, 'data-chat-approve': id,
           // The name follows the visible label, in flight too (WCAG 2.5.3).
           'aria-label': t(approving ? 'chat.approvingLabel' : ownBranch ? 'chat.approveMergeLabel' : 'chat.approveLabel', { id }),
@@ -5236,7 +5238,7 @@ ${DONE_GROUPS_CSS}
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
         startingId, setStartingId, startRun, qaReports,
         openFeedback: (milestoneId, taskId) => setFeedback({ milestoneId, taskId: taskId ?? null, nonce: ++captureRequests }),
-        forge, forgePanel: (session, url) => forgePanelPort?.open?.(session, url),
+        forge, forgePanel: (session, url) => forgePanelPort?.(session, url),
       })
       if (compact && begin !== null) {
         const scope = claimScope(sessionStore, store, sessionId)
@@ -5495,7 +5497,7 @@ ${DONE_GROUPS_CSS}
           }) : null),
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
-          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t, forge: forge.data,
+          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t, forge: handlers.forge,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
           notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
@@ -5512,7 +5514,7 @@ ${DONE_GROUPS_CSS}
         chatOpen && !masterOpen ? h(TaskChatPane, {
           key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
           project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,
-          qa: handlers.qaReports, forge: forge.data, onOpenPanel: handlers.openChangeRequestPanel,
+          qa: handlers.qaReports, forge: handlers.forge, onOpenPanel: handlers.openChangeRequestPanel,
           onForgeOpen: handlers.openChangeRequest, onForgeMerge: handlers.mergeChangeRequest, onForgeRetry: handlers.retryChangeRequest,
           // Approve without merging lives in the drawer: open it as a card click does (closes the chat).
           onOpenTask: open,
@@ -6811,7 +6813,7 @@ ${DONE_GROUPS_CSS}
       if (pilot.phase === 'asking') return h(PilotQuestionGate, { pilot, busy, onAction, footer, t })
       if (pilot.phase === 'awaiting_approval') return h(PilotPlanGate, { pilot, busy, onAction, footer, t })
       // Origin mode reviews through the code host (the forge gate owns `merging` too).
-      if (forge?.syncMode === 'origin' && ['awaiting_review', 'merging'].includes(pilot.phase)) {
+      if (['awaiting_review', 'merging'].includes(pilot.phase) && (forge?.unresolved === true || forge?.syncMode === 'origin')) {
         return h(PilotForgeGate, { pilot, project, data: forge, busy, busyAction, onAction, footer, t, openPanel })
       }
       if (pilot.phase === 'awaiting_review') return h(PilotReviewGate, { pilot, project, busy, busyAction, onAction, footer, t })
@@ -8016,8 +8018,12 @@ ${DONE_GROUPS_CSS}
       const [confirming, setConfirming] = useState(false)
       useEffect(() => { if (task?.status !== 'review') setConfirming(false) }, [task?.status])
       const unavailable = forgeUnavailable(data, t)
-      const live = forgeLinkState(row, t).includes(t('forge.state.open')) || row?.draft === true
+      // A live PR/MR exists once the row has a number; `state: 'none'` has nothing opened yet.
+      const live = row !== null && row !== undefined && row.number !== null && row.number !== undefined
+        && (row.state === 'open' || row.draft === true)
       const call = (action) => { if (!busy) onChange?.(action) }
+      // The human just confirmed this exact state: its current consent token goes with the merge.
+      const confirmMerge = () => { if (!busy) onChange?.('merge', { confirmation: task?.integrationToken }) }
       return h('div', { className: 'rb-forge-review', 'data-forge-review': task?.id ?? '' },
         row === null || row === undefined ? null : h('div', { className: 'rb-row rb-wrap' }, h(ChangeRequestLink, { row, sessionId: task?.claim?.sessionId ?? null, openPanel, t })),
         unavailable === null ? null : h('p', { className: 'rb-notice rb-notice-error', 'data-forge-unavailable': data?.forge?.reason ?? '' }, unavailable),
@@ -8025,7 +8031,7 @@ ${DONE_GROUPS_CSS}
         row?.stateError === null || row?.stateError === undefined ? null : h('p', { className: 'rb-caption rb-forge-state-error', 'data-forge-state-error': '' }, row.stateError),
         confirming ? h(ForgeMergeConfirmation, {
           confirmation: { row, remote: data?.remoteName ?? 'origin', baseBranch: project?.baseBranch ?? 'main', worktree: task?.target?.worktree ?? null },
-          busy, onConfirm: () => { setConfirming(false); call('merge') }, onCancel: () => setConfirming(false), t,
+          busy, onConfirm: () => { setConfirming(false); confirmMerge() }, onCancel: () => setConfirming(false), t,
         }) : null,
         h('div', { className: 'rb-row rb-wrap' },
           h('button', {
@@ -8233,6 +8239,9 @@ ${DONE_GROUPS_CSS}
         : kind === 'retry' ? forgeRequests.retryPilot(pilotId, body)
           : kind === 'merge' ? forgeRequests.mergePilot(pilotId, body) : forgeRequests.openPilot(pilotId)
     }
+
+    /** A bound-free marker: the board handing an unresolved read to the cards (it fails closed). */
+    const FORGE_UNRESOLVED = Object.freeze({ data: null, unresolved: true })
 
     /** The pilot face of `forge` state for the board and its drawer: rows, actions, panel. */
     function forgePilot(forge, perform) {

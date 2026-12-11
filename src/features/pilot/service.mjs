@@ -481,10 +481,12 @@ export function extendService(kernel, deps = {}) {
     return saved
   }
 
-  async function pilotDecide({ pilotId, gate, revision = null, decision, text = null, confirmation }) {
+  async function pilotDecide({ pilotId, gate, revision = null, decision, text = null, confirmation, guard = null }) {
     if (!['plan', 'review'].includes(gate)) throw fail('pilot-gate-unmet', 'Gate must be plan or review.')
     const initial = await requirePilot(pilotId)
     const saved = await kernel.serialize(initial.projectId, async () => {
+      // A feature guard runs in the write slot, after any settings write queued before it (M17.2).
+      guard?.()
       const current = await requirePilot(pilotId)
       // Consent for the merge is bound to the exact reviewed state, and checked
       // here so a direct service call cannot skip the human confirmation (M14.3).

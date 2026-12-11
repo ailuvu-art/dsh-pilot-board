@@ -17,7 +17,7 @@
       'forge.mergeTitle': 'Merge on {host}',
       'forge.mergeAction': 'Merge PR/MR',
       'forge.merging': 'Merging…',
-      'forge.mergeNote': 'GitHub checks, reviews and branch protection decide. The board then fetches {remote}, fast-forwards {base} and cleans up.',
+      'forge.mergeNote': 'The code host decides with its checks, reviews and branch protection. The board then fetches {remote}, fast-forwards {base} and cleans up.',
       'forge.mergeSteps': 'Push {branch} → create the PR/MR on {host} if missing → merge it there → fetch {remote} and fast-forward {base} → remove the worktree {worktree} and delete the branch',
       'forge.noWorktree': '(no task worktree)',
       'forge.cancel': 'Cancel',

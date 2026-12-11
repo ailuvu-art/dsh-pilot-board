@@ -31,6 +31,32 @@ function taskStatusOf(view, taskId) {
   return view.removedTasks?.find(task => task.id === taskId)?.status
 }
 
+/**
+ * Whether the fetched base commit `head` carries the host's confirmed merge of
+ * `receipt.headSha`: ancestry, or (squash/rebase) the tip's own patch present
+ * in `head`'s changes since the merge base the host reported (or `head^`).
+ */
+async function mergeLanded(dir, receipt, head, options) {
+  if (await commitInBase(dir, receipt.headSha, head, options)) return true
+  const from = FULL_SHA.test(String(receipt.baseSha ?? '')) ? receipt.baseSha : `${head}^`
+  const res = await gitPatchIds(dir, [receipt.headSha, from, head], options)
+  return res !== null && res
+}
+
+/** Whether the cherry-picked patch of `tip` appears in the range `from..head`. */
+async function gitPatchIds(dir, [tip, from, head], options) {
+  const { execFile } = await import('node:child_process')
+  const { promisify } = await import('node:util')
+  const run = promisify(execFile)
+  const git = args => run('git', ['-C', dir, ...args], { timeout: options?.timeoutMs ?? 5000, maxBuffer: 32 * 1024 * 1024 })
+    .then(result => String(result.stdout), () => null)
+  const patch = await git(['format-patch', '--stdout', '-1', tip])
+  const range = await git(['format-patch', '--stdout', `${from}..${head}`])
+  if (patch === null || range === null || patch.trim() === '' || range.trim() === '') return false
+  const relevant = text => text.split('\n').filter(line => /^[+-]/.test(line) && !/^(\+\+\+|---) /.test(line)).join('\n')
+  return relevant(range).includes(relevant(patch))
+}
+
 /** Whether `tip` is `head` or an ancestor of it (a fetched commit, not a branch). */
 async function commitInBase(dir, tip, head, options) {
   const { execFile } = await import('node:child_process')
@@ -162,10 +188,13 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
         throw Object.assign(error, { typed: true })
       }
     }
-    // A row marked `merged` is a display hint (the status poll writes it); a
-    // merge is only finished from the receipt this action itself proved.
-    const alreadyMerged = ctx.kind === 'merge' && ctx.row.state === 'merged' && ctx.row.lastAction?.outcome === 'failed'
-      && ctx.row.lastAction.step === 'finalize' && FULL_SHA.test(String(ctx.row.headSha ?? ''))
+    // Only the receipt this feature journaled after the host confirmed the
+    // merge lets an operation finish without proof; the display `state` (which
+    // the status poll also writes) is never trusted.
+    const journaled = ctx.kind === 'merge' && ctx.row.mergeReceipt && typeof ctx.row.mergeReceipt === 'object'
+      && FULL_SHA.test(String(ctx.row.mergeReceipt.headSha ?? '')) && ctx.row.lastAction?.kind === 'merge'
+      && ctx.row.lastAction.outcome === 'failed' && ['finalize', 'fetch', 'fast-forward', 'cleanup'].includes(ctx.row.lastAction.step)
+    const alreadyMerged = journaled
     if (!alreadyMerged) {
       const readiness = await requireReadiness(ctx)
       if (readiness) {
@@ -216,8 +245,7 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
       }
     } else {
       // Resume from the journaled receipt: the source and base the host merged.
-      ctx.receipt = ctx.row.mergeReceipt ?? { url: ctx.row.url, headSha: ctx.row.headSha, baseBranch: ctx.row.baseBranch, baseSha: ctx.row.mergeBaseSha ?? null, at: ctx.row.updatedAt }
-      ctx.row = { ...ctx.row, state: 'merged', mergeReady: false }
+      ctx.receipt = ctx.row.mergeReceipt
     }
     if (ctx.kind === 'merge') {
       if (ctx.subject === 'pilot') {
@@ -234,15 +262,13 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
       const fetched = await fetchBase(commonDir, remoteName, baseBranch, { ...networkOptions, id: `${ctx.subjectId}-${ctx.now()}`.replace(/[^A-Za-z0-9._-]/g, '_') })
       if (!fetched.ok || !fetched.commit) throw refuse(fetched.reason ?? 'git fetch failed')
       const commit = fetched.commit
-      // The fetched base must already carry the confirmed source commit (merge
-      // commit, fast-forward, or its patch under squash/rebase merges).
-      // Proven either against the fetched commit or against the local branch
-      // (which some cases fast-forwarded already); anything else is no proof.
-      const fetchedContains = await commitInBase(commonDir, receipt.headSha, commit, options)
-      const localContains = (await commitInBase(commonDir, receipt.headSha, `refs/heads/${baseBranch}`, options))
-        && await incorporated(commonDir, receipt.headSha, baseBranch, options)
-      if (!fetchedContains && !localContains) {
-        throw refuse(`The fetched ${baseBranch} (${commit.slice(0, 7)}) does not contain the merged PR/MR head (${receipt.headSha.slice(0, 7)}); nothing was cleaned up. Retry once the host has merged it.`)
+      // The fetched base must already carry the confirmed source commit: as
+      // ancestry (merge commit or fast-forward), or — for a squash/rebase
+      // merge, which keeps the changes but no ancestry — the changes in the
+      // base range the host merged (from the recorded base, or its parent
+      // when the host did not report one).
+      if (!(await mergeLanded(commonDir, receipt, commit, options))) {
+        throw refuse(`The fetched ${baseBranch} (${commit.slice(0, 7)}) does not carry the merged PR/MR head (${receipt.headSha.slice(0, 7)}); nothing was cleaned up. Retry once the host has merged it.`)
       }
 
       mark('fast-forward')

@@ -78,6 +78,7 @@ function text(node, render) {
   return strings.join(' ')
 }
 
+const forgeRowForOf = (data, id) => (data?.changeRequests ?? []).find(entry => entry.subject === 'task' && entry.subjectId === id) ?? null
 const ROW = {
   projectId: 'p', subject: 'task', subjectId: 'M1.1', label: 'M1.1', url: 'https://github.com/o/r/pull/7',
   forge: 'github', host: 'github.com', owner: 'o', name: 'r', number: 7, branch: 'task/m1-1', baseBranch: 'main',
@@ -116,25 +117,31 @@ test('ReviewBox renders Open PR/MR and Merge in origin mode and never the local 
   const changes = []
   const handlers = {
     forge: DATA, project: { baseBranch: 'main' }, integrating: null,
-    openChangeRequest: task => changes.push(['open', task.id]),
-    mergeChangeRequest: task => changes.push(['merge', task.id]),
-    retryChangeRequest: task => changes.push(['retry', task.id]),
+    openChangeRequest: (task, body) => changes.push(['open', task.id, body]),
+    mergeChangeRequest: (task, body) => changes.push(['merge', task.id, body]),
+    retryChangeRequest: (task, body) => changes.push(['retry', task.id, body]),
   }
-  const origin = hooks.taskCard({ task: TASK, index: new Map(), handlers, t, expanded: true })
-  for (const [selector] of [['data-forge-open'], ['data-forge-merge']]) withAttr(origin, selector)[0].props.onClick()
-  assert.deepEqual(changes, [['open', 'M1.1']])
-  withAttr(origin, 'data-forge-merge')[0].props.onClick()
-  currentForm = null
-  // Merge asks first: the confirmation's own button sends it.
-  const confirm = withAttr(origin, 'data-forge-merge-confirm')[0]
-  assert.deepEqual(changes, [['open', 'M1.1']])
-  void confirm
-  const buttons = withAttr(origin, 'data-forge-open').concat(withAttr(origin, 'data-forge-merge'))
-  assert.ok(withAttr(origin, 'data-forge-open').length >= 1)
-  assert.ok(withAttr(origin, 'data-forge-merge').length >= 1)
-  assert.ok(buttons.length >= 2)
+  const render = stateful()
+  let origin = render(() => hooks.taskCard({ task: TASK, index: new Map(), handlers, t, expanded: true }))
   assert.ok(!text(origin).includes(t('review.approve')), 'no local Approve in origin mode')
-  // The link sits on the card, in the meta row.
+  withAttr(origin, 'data-forge-open')[0].props.onClick()
+  assert.deepEqual(changes, [['open', 'M1.1', undefined]])
+  // Merge asks first; the confirmation sends the current consent token.
+  withAttr(origin, 'data-forge-merge')[0].props.onClick()
+  // TaskCard renders the review through its helpers, so drive that helper the card uses directly.
+  origin = render(() => hooks.forgeTaskReview({
+    task: TASK, project: handlers.project, data: DATA, row: forgeRowForOf(DATA, TASK.id), busy: false, t,
+    onChange: (action, body) => (action === 'merge' ? handlers.mergeChangeRequest : handlers.retryChangeRequest)(TASK, body),
+  }))
+  withAttr(origin, 'data-forge-merge')[0].props.onClick()
+  origin = render(() => hooks.forgeTaskReview({
+    task: TASK, project: handlers.project, data: DATA, row: forgeRowForOf(DATA, TASK.id), busy: false, t,
+    onChange: (action, body) => (action === 'merge' ? handlers.mergeChangeRequest : handlers.retryChangeRequest)(TASK, body),
+  }))
+  const confirm = withAttr(origin, 'data-forge-merge-confirm')[0]
+  assert.ok(confirm, 'the confirmation renders')
+  confirm.props.onClick()
+  assert.deepEqual(changes.at(-1), ['merge', 'M1.1', { confirmation: TASK.integrationToken }])
   assert.equal(withAttr(origin, 'data-forge-link')[0]?.props?.['data-forge-link'], ROW.url)
 })
 

@@ -355,7 +355,7 @@
       if (pilot.phase === 'asking') return h(PilotQuestionGate, { pilot, busy, onAction, footer, t })
       if (pilot.phase === 'awaiting_approval') return h(PilotPlanGate, { pilot, busy, onAction, footer, t })
       // Origin mode reviews through the code host (the forge gate owns `merging` too).
-      if (forge?.syncMode === 'origin' && ['awaiting_review', 'merging'].includes(pilot.phase)) {
+      if (['awaiting_review', 'merging'].includes(pilot.phase) && (forge?.unresolved === true || forge?.syncMode === 'origin')) {
         return h(PilotForgeGate, { pilot, project, data: forge, busy, busyAction, onAction, footer, t, openPanel })
       }
       if (pilot.phase === 'awaiting_review') return h(PilotReviewGate, { pilot, project, busy, busyAction, onAction, footer, t })

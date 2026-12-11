@@ -229,8 +229,12 @@
       const [confirming, setConfirming] = useState(false)
       useEffect(() => { if (task?.status !== 'review') setConfirming(false) }, [task?.status])
       const unavailable = forgeUnavailable(data, t)
-      const live = forgeLinkState(row, t).includes(t('forge.state.open')) || row?.draft === true
+      // A live PR/MR exists once the row has a number; `state: 'none'` has nothing opened yet.
+      const live = row !== null && row !== undefined && row.number !== null && row.number !== undefined
+        && (row.state === 'open' || row.draft === true)
       const call = (action) => { if (!busy) onChange?.(action) }
+      // The human just confirmed this exact state: its current consent token goes with the merge.
+      const confirmMerge = () => { if (!busy) onChange?.('merge', { confirmation: task?.integrationToken }) }
       return h('div', { className: 'rb-forge-review', 'data-forge-review': task?.id ?? '' },
         row === null || row === undefined ? null : h('div', { className: 'rb-row rb-wrap' }, h(ChangeRequestLink, { row, sessionId: task?.claim?.sessionId ?? null, openPanel, t })),
         unavailable === null ? null : h('p', { className: 'rb-notice rb-notice-error', 'data-forge-unavailable': data?.forge?.reason ?? '' }, unavailable),
@@ -238,7 +242,7 @@
         row?.stateError === null || row?.stateError === undefined ? null : h('p', { className: 'rb-caption rb-forge-state-error', 'data-forge-state-error': '' }, row.stateError),
         confirming ? h(ForgeMergeConfirmation, {
           confirmation: { row, remote: data?.remoteName ?? 'origin', baseBranch: project?.baseBranch ?? 'main', worktree: task?.target?.worktree ?? null },
-          busy, onConfirm: () => { setConfirming(false); call('merge') }, onCancel: () => setConfirming(false), t,
+          busy, onConfirm: () => { setConfirming(false); confirmMerge() }, onCancel: () => setConfirming(false), t,
         }) : null,
         h('div', { className: 'rb-row rb-wrap' },
           h('button', {
@@ -446,6 +450,9 @@
         : kind === 'retry' ? forgeRequests.retryPilot(pilotId, body)
           : kind === 'merge' ? forgeRequests.mergePilot(pilotId, body) : forgeRequests.openPilot(pilotId)
     }
+
+    /** A bound-free marker: the board handing an unresolved read to the cards (it fails closed). */
+    const FORGE_UNRESOLVED = Object.freeze({ data: null, unresolved: true })
 
     /** The pilot face of `forge` state for the board and its drawer: rows, actions, panel. */
     function forgePilot(forge, perform) {

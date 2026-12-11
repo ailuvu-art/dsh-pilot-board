@@ -146,10 +146,6 @@ export async function incorporated(cwd, tip, branch, opts = {}) {
   return head.ok && source.ok && head.stdout.trim() === source.stdout.trim()
 }
 
-/** Patch text without hunk position numbers (a rebase merge keeps the changes, not the line offsets). */
-function stripHunkHeaders(patch) {
-  return patch.split('\n').filter(line => !/^@@ /.test(line) && !/^index /.test(line) && !/^--- /.test(line) && !/^\+\+\+ /.test(line)).join('\n')
-}
 
 /**
  * The fetched tip of `<remote>/<branch>`, or `null` when there is none.

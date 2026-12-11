@@ -183,11 +183,11 @@
           onChange: (event) => setPicked(String(event?.target?.value ?? '')),
         }, ids.map((sessionId, position) => h('option', { key: sessionId, value: sessionId, title: sessionId },
           t(position === 0 ? 'chat.sessionLatest' : 'chat.sessionEarlier', { id: shortSession(sessionId) })))) : null,
-        forge?.syncMode === 'origin' && reviewable ? h(ForgeTaskReview, {
+        (forge?.syncMode === 'origin' || forge?.unresolved === true) && reviewable ? h(ForgeTaskReview, {
           task, project, data: forge, row: forgeRowFor(forge, 'task', id), busy: disabled === true || running, t, openPanel: onOpenPanel,
-          onChange: action => (action === 'open' ? onForgeOpen : action === 'merge' ? onForgeMerge : onForgeRetry)?.(task),
+          onChange: (action, body) => (action === 'open' ? onForgeOpen : action === 'merge' ? onForgeMerge : onForgeRetry)?.(task, body),
         }) : null,
-        forge?.syncMode === 'origin' || !reviewable || showConfirm ? null : h('button', {
+        forge?.syncMode === 'origin' || forge?.unresolved === true || !reviewable || showConfirm ? null : h('button', {
           type: 'button', className: 'rb-btn rb-btn-primary', ref: approveRef, 'data-chat-approve': id,
           // The name follows the visible label, in flight too (WCAG 2.5.3).
           'aria-label': t(approving ? 'chat.approvingLabel' : ownBranch ? 'chat.approveMergeLabel' : 'chat.approveLabel', { id }),

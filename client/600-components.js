@@ -236,7 +236,8 @@
     /** Review block: the agent's summary, Approve, and a feedback box. */
     function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating, qa, forge = null, onForgeOpen, onForgeMerge, onForgeRetry, onOpenPanel }) {
       // M17.2: origin mode merges through PR/MRs only (client/665-forge.js).
-      const origin = forge?.syncMode === 'origin'
+      // M17.2: origin mode merges through PR/MRs only (client/665-forge.js).
+      const origin = forge !== null && forge !== undefined && (forge.unresolved === true || forge.syncMode === 'origin')
       const [feedback, setFeedback] = useState('')
       const [busy, setBusy] = useState(null)
       const [notice, setNotice] = useState(null)
@@ -270,7 +271,7 @@
         origin ? h(ForgeTaskReview, {
           task, project, data: forge, row: forgeRowFor(forge, 'task', task.id), busy: disabled === true || busy !== null,
           t, openPanel: onOpenPanel,
-          onChange: action => (action === 'open' ? onForgeOpen : action === 'merge' ? onForgeMerge : onForgeRetry)?.(task),
+          onChange: (action, body) => (action === 'open' ? onForgeOpen : action === 'merge' ? onForgeMerge : onForgeRetry)?.(task, body),
         }) : null,
         h('div', { className: 'rb-row' },
           origin ? null : confirming ? null : h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: locked, onClick: ownBranch ? () => setConfirming({ task, project }) : () => approve() },
