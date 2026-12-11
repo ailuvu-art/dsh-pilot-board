@@ -53,6 +53,9 @@ export const STATUS_BY_CODE = Object.freeze({
   'base-busy': 409,
   // The `.roadmap/` codec and tree reader throw it; the project-sync feature reports it.
   'bundle-invalid': 422,
+  // M17.1: a project cannot switch to origin mode without a configured remote.
+  'origin-missing': 409,
+  'origin-probe-failed': 503,
 })
 
 /** @param {keyof typeof STATUS_BY_CODE} code @param {string} message @param {Record<string, unknown>} [details] */

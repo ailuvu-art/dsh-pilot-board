@@ -14,6 +14,7 @@ import * as integration from './integration/index.mjs'
 import * as manualCompletion from './manual-completion/index.mjs'
 import * as master from './master/index.mjs'
 import * as milestoneFeedback from './milestone-feedback/index.mjs'
+import * as originSync from './origin-sync/index.mjs'
 import * as pilot from './pilot/index.mjs'
 import * as projectSync from './project-sync/index.mjs'
 import * as qaReports from './qa-reports/index.mjs'
@@ -29,6 +30,7 @@ export const FEATURES = Object.freeze([
   manualCompletion,
   master,
   milestoneFeedback,
+  originSync,
   pilot,
   projectSync,
   qaReports,

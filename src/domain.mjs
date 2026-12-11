@@ -94,6 +94,17 @@ export function projectRecordSchema(z) {
     // M12.2: where the roadmap lives and the settings version. Optional: undefined reads 'git' and 1.
     roadmapSource: z.enum(['git', 'db']).optional(),
     configVersion: z.number().int().positive().optional(),
+    // M17.1: where the board syncs. Undefined reads 'local'; remoteName defaults to 'origin'.
+    syncMode: z.enum(['local', 'origin']).optional(),
+    remoteName: z.string().optional(),
+    originPush: z.object({
+      outcome: z.enum(['pushed', 'failed']),
+      reason: z.string().nullable(),
+      at: z.number().int(),
+      commit: z.string().nullable(),
+      branch: z.string(),
+      remote: z.string(),
+    }).optional(),
     bundleSync: z.object({
       bundleHash: z.string(),
       localBundleHash: z.string().optional(),
