@@ -274,58 +274,6 @@
         }, t('pilot.gate.send')), footer))
     }
 
-    /** The spec approval gate: collapsed documents, the change diff, two decisions. */
-    function PilotPlanGate({ pilot, busy, onAction, footer, t }) {
-      const [reason, setReason] = useState('')
-      const [showSpec, setShowSpec] = useState(false)
-      const [showOutline, setShowOutline] = useState(false)
-      const revisions = Array.isArray(pilot.revisions) ? pilot.revisions : []
-      const latest = revisions.at(-1)
-      const previous = revisions.length > 1 ? revisions[revisions.length - 2] : null
-      const changes = useMemo(() => previous === null || latest === undefined ? [] : pilotRevisionDiff(previous[PILOT_GATE_PLAN], latest[PILOT_GATE_PLAN]), [previous?.[PILOT_GATE_PLAN], latest?.[PILOT_GATE_PLAN]])
-      const specChanges = useMemo(() => previous === null || latest === undefined ? [] : pilotRevisionDiff(previous.spec, latest.spec), [previous?.spec, latest?.spec])
-      if (latest === undefined) return null
-      const specLines = String(latest.spec ?? '').split('\n').length
-      const outlineLines = String(latest[PILOT_GATE_PLAN] ?? '').split('\n').length
-      const decide = decision => onAction.run('decide', pilot.id, {
-        gate: PILOT_GATE_PLAN, revision: latest.number, decision, text: decision === 'changes' ? reason.trim() : null,
-      })
-      const block = (label, { lines, header }) => h('div', { key: `${label} ${header}`, className: 'rb-pilot-diff' },
-        h('div', { className: 'rb-pilot-hunk' }, `${label} · ${header}`),
-        lines.map((line, position) => h('div', {
-          key: `l${position}`, className: `rb-pilot-line rb-pilot-${line.kind}`,
-        }, h('span', { className: 'rb-pilot-sign' }, line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '),
-        h('span', null, line.text === '' ? ' ' : line.text))))
-      return h('section', { className: 'rb-card rb-pilot-gate', 'data-pilot-gate': 'plan' },
-        h('h3', { className: 'rb-section-title' }, t('pilot.gate.plan')),
-        h('p', { className: 'rb-caption' }, t('pilot.gate.revision', { number: latest.number })),
-        h(PilotDisclosure, { label: t(specLines === 1 ? 'pilot.gate.showSpecOne' : 'pilot.gate.showSpec', { count: specLines }), open: showSpec, onToggle: () => setShowSpec(value => !value) }),
-        showSpec ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest.spec ?? '')) : null,
-        h(PilotDisclosure, { label: t(outlineLines === 1 ? 'pilot.gate.showPlanOne' : 'pilot.gate.showPlan', { count: outlineLines }), open: showOutline, onToggle: () => setShowOutline(value => !value) }),
-        showOutline ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest[PILOT_GATE_PLAN] ?? '')) : null,
-        previous === null ? null : h('div', { className: 'rb-pilot-diffs' },
-          h('h4', { className: 'rb-pilot-changes-title' }, t('pilot.gate.changesSince', { number: previous.number })),
-          (specChanges?.length ?? 1) + (changes?.length ?? 1) === 0 ? h('p', { className: 'rb-caption' }, t('pilot.gate.noDiff')) : null,
-          // A rewrite too large to diff is said so plainly; the document stays one click away.
-          specChanges === null ? h('p', { className: 'rb-caption', 'data-pilot-diff-too-large': 'spec' }, t('pilot.gate.diffTooLarge', { label: t('pilot.gate.specTitle') }))
-            : specChanges.map(hunk => block(t('pilot.gate.specTitle'), hunk)),
-          changes === null ? h('p', { className: 'rb-caption', 'data-pilot-diff-too-large': 'plan' }, t('pilot.gate.diffTooLarge', { label: t('pilot.gate.planTitle') }))
-            : changes.map(hunk => block(t('pilot.gate.planTitle'), hunk))),
-        h('label', { className: 'rb-pilot-field' },
-          h('span', { className: 'rb-caption' }, t('pilot.gate.changesPlaceholder')),
-          h('textarea', {
-            className: 'rb-pilot-textarea', rows: 2, value: reason,
-            onChange: event => setReason(String(event?.target?.value ?? '')),
-          })),
-        pilotFooter(h('div', { className: 'rb-row rb-wrap' },
-          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy, 'data-pilot-approve': pilot.id, onClick: () => decide('approve') },
-            t('pilot.gate.approve')),
-          h('button', {
-            type: 'button', className: 'rb-btn', disabled: busy || reason.trim() === '', 'data-pilot-changes': pilot.id,
-            onClick: () => decide('changes'),
-          }, t('pilot.gate.changes'))), footer))
-    }
-
     /** The final review: what was reviewed, what QA found, and the merge consent. */
     function PilotReviewGate({ pilot, project, busy, busyAction, onAction, footer, t }) {
       const [reason, setReason] = useState('')

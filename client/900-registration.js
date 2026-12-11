@@ -58,6 +58,8 @@
     function install(ctx) {
       ensureStyles()
       ctx.effect(() => () => removeStyles(), 'roadmap-board: styles')
+      setPilotPreview(bindPilotPreview(ctx))
+      ctx.effect(() => () => setPilotPreview(null), 'roadmap-board: pilot preview')
 
       if (ctx.sidebarRightTabs?.register !== undefined) ctx.effect(() => ctx.sidebarRightTabs.register({
         id: TAB_ID,
