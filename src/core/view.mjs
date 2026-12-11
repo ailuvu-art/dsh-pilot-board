@@ -126,6 +126,20 @@ export function needsHumanInputOf(state) {
 /** The source a project reads its roadmap from. @param {ProjectRecord} record @returns {'git'|'db'} */
 export const sourceOf = record => (record?.roadmapSource === 'db' ? 'db' : 'git')
 
+/** An empty board view before the project record is read. */
+export function emptyView(baseBranch, roadmapPath) {
+  return {
+    v: VIEW_VERSION,
+    project: { projectId: '', repoName: '', baseBranch, roadmapPath, baseCommit: null, verifyCommand: '', roadmapSource: 'git', roadmapVersion: null, configVersion: 1 },
+    title: null,
+    errors: [],
+    milestones: [],
+    removedTasks: [],
+    updatedAt: 0,
+    integrating: null,
+  }
+}
+
 /**
  * Derive a `BoardView` from a parsed roadmap and a project record. The only
  * input for status is `fold(record.events, record.checkpoints)` (SPEC §9).

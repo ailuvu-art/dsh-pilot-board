@@ -58,6 +58,39 @@ export function extendService(kernel, deps = {}) {
     deps.projectSyncPorts.hydrateFirstSight = hydration.hydrateFirstSight
   }
 
+  /**
+   * In origin mode, push the base branch after its local commit (M17.1). The
+   * outcome is written with the rest of this push's record update, so the local
+   * commit is always kept and a failure stays visible for Retry.
+   * @param {any} record
+   */
+  async function pushOriginAfterCommit(record) {
+    if (record?.syncMode !== 'origin') return null
+    const pushMain = deps.originSyncPorts?.pushMain
+    if (typeof pushMain !== 'function') {
+      return {
+        outcome: 'failed',
+        reason: 'Origin sync is unavailable in this composition.',
+        at: kernel.now(),
+        commit: null,
+        branch: record.baseBranch,
+        remote: record.remoteName ?? 'origin',
+      }
+    }
+    try {
+      return await pushMain(record)
+    } catch (error) {
+      return {
+        outcome: 'failed',
+        reason: String(error?.message ?? error).slice(0, 500),
+        at: kernel.now(),
+        commit: null,
+        branch: record.baseBranch,
+        remote: record.remoteName ?? 'origin',
+      }
+    }
+  }
+
   async function computeSyncStatus(projectId, record) {
     const [localBundle, state] = await Promise.all([
       buildLocalBundle(projectId, record),
@@ -115,6 +148,7 @@ export function extendService(kernel, deps = {}) {
             noop: true,
             filesWritten: 0,
             warnings: [],
+            push: null,
             view,
           }
         }
@@ -151,6 +185,9 @@ export function extendService(kernel, deps = {}) {
           filesWritten = written.filesWritten
         }
 
+        // Origin mode pushes main after its local commit. A failed push is
+        // recorded here, not thrown: the local commit is already the truth.
+        const push = commitToBase === false ? null : await pushOriginAfterCommit(record)
         const syncPoint = { bundleHash: localBundle.bundleHash, localBundleHash: localBundle.bundleHash, treeSha, baseCommit: commit, at }
         const nextRecord = {
           ...record,
@@ -158,13 +195,14 @@ export function extendService(kernel, deps = {}) {
           // recording the local hash here would invert `ahead` into `behind` and
           // invite a pull that throws the exported edit away.
           ...(commitToBase === false ? {} : { bundleSync: syncPoint }),
+          ...(push === null ? {} : { originPush: push }),
           updatedAt: at,
         }
         await kernel.table.put(projectId, nextRecord)
         const view = await kernel.refresh(projectId, { force: true })
         // A files-only export did not sync with git: answer the status the next
         // GET /sync reports (normally "ahead"), not a misleading "synced".
-        return { status: commitToBase === false ? status : 'synced', commit, treeSha, noop, filesWritten, warnings, view }
+        return { status: commitToBase === false ? status : 'synced', commit, treeSha, noop, filesWritten, warnings, push, view }
       })
     },
 
@@ -305,6 +343,7 @@ export function extendService(kernel, deps = {}) {
           }
         }
 
+        const push = commitToBase === false ? null : await pushOriginAfterCommit(record)
         const nextRecord = {
           ...draftRecord,
           bundleSync: {
@@ -314,11 +353,12 @@ export function extendService(kernel, deps = {}) {
             baseCommit: commit ?? baseCommit,
             at,
           },
+          ...(push === null ? {} : { originPush: push }),
         }
         await kernel.table.put(projectId, nextRecord)
         kernel.setWatchEnabled(projectId, false)
         const view = await kernel.refresh(projectId, { force: true })
-        return { status: 'synced', commit, removedLegacyMarkdown, warnings, view }
+        return { status: 'synced', commit, removedLegacyMarkdown, warnings, push, view }
       })
     },
 
@@ -361,6 +401,10 @@ export function extendService(kernel, deps = {}) {
           }
 
           const at = kernel.now()
+          const push = await pushOriginAfterCommit(record)
+          if (push?.outcome === 'failed') {
+            kernel.logger?.warn?.(`roadmap-board: post-merge auto-sync pushed no commit (${push.remote}): ${push.reason}`)
+          }
           const nextRecord = {
             ...record,
             bundleSync: {
@@ -370,6 +414,7 @@ export function extendService(kernel, deps = {}) {
               baseCommit: res.commit,
               at,
             },
+            ...(push === null ? {} : { originPush: push }),
             updatedAt: at,
           }
           await kernel.table.put(projectId, nextRecord)
