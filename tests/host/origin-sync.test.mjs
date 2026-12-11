@@ -246,6 +246,7 @@ test('a rejected push keeps the local commit, records the reason, and Retry push
   assert.equal(typeof rejected.json.push.reason, 'string')
   assert.ok(rejected.json.push.reason.length > 0, 'a rejected push records a reason')
   assert.equal(rejected.json.push.commit, rejected.json.commit)
+  assert.ok(rejected.json.warnings.some(warning => warning.includes(rejected.json.push.reason)), 'the failed remote push is a visible warning')
   assert.equal(git(repo, 'rev-parse', 'main'), rejected.json.commit, 'the local commit is kept')
   assert.equal(git(bare, 'rev-parse', 'refs/heads/main'), remoteAhead, 'a rejected push changes nothing on the remote')
 
@@ -301,6 +302,56 @@ test('manual push and retry are refused while the project is in local mode', asy
     assert.equal(res.status, 409)
     assert.equal(res.json.code, 'origin-mode-required')
   }
+})
+
+test('manual push refuses during an integration and succeeds after it finishes', async (t) => {
+  const root = await tempRoot(t)
+  const repo = await initRepo(root)
+  const bare = await initBare(root, 'origin.git')
+  git(repo, 'remote', 'add', 'origin', bare)
+  git(repo, 'push', '-q', '-u', 'origin', 'main')
+
+  const { service, request } = await boot(t)
+  const projectId = await projectOf(service, repo)
+  await request('PUT', `/projects/${projectId}/settings`, { syncMode: 'origin' })
+
+  service.setIntegrating(projectId, { taskId: 'M1.1', step: 'merge' })
+  const refused = await request('POST', `/projects/${projectId}/origin/push`, {})
+  assert.equal(refused.status, 409)
+  assert.equal(refused.json.code, 'integration-running')
+  assert.equal((await request('GET', `/projects/${projectId}/origin`)).json.push, null)
+  service.setIntegrating(projectId, null)
+
+  const pushed = await request('POST', `/projects/${projectId}/origin/push`, {})
+  assert.equal(pushed.status, 200)
+  assert.equal(pushed.json.syncMode, 'origin')
+  assert.equal(pushed.json.push.outcome, 'pushed')
+  assert.equal(pushed.json.retryable, false)
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/main'), pushed.json.commit)
+})
+
+test('post-merge .roadmap/ auto-sync pushes the new base commit in origin mode', async (t) => {
+  const root = await tempRoot(t)
+  const repo = await initRepo(root)
+  const bare = await initBare(root, 'origin.git')
+  git(repo, 'remote', 'add', 'origin', bare)
+  git(repo, 'push', '-q', '-u', 'origin', 'main')
+
+  const { service, request } = await boot(t)
+  const projectId = await projectOf(service, repo)
+  await request('PUT', `/projects/${projectId}/settings`, { syncMode: 'origin' })
+  await request('POST', `/projects/${projectId}/sync/push`, {})
+
+  // A board edit leaves the stored bundle ahead of the base branch; the
+  // post-merge hook commits it and must push that new base commit.
+  await request('PUT', `/projects/${projectId}/settings`, { verifyCommand: 'npm test' })
+  await service.projectSyncAutoAfterMerge(projectId, 'M1.1')
+
+  const head = git(repo, 'rev-parse', 'main')
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/main'), head)
+  const status = (await request('GET', `/projects/${projectId}/origin`)).json
+  assert.equal(status.push.outcome, 'pushed')
+  assert.equal(status.push.commit, head)
 })
 
 test('the git helper reports a configured remote and its URL, or null', async (t) => {

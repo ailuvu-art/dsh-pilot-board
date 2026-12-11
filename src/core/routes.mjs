@@ -5,6 +5,7 @@
  */
 
 import { RoadmapError } from './errors.mjs'
+import { normalizeRemoteName } from './git-remote.mjs'
 import { badRequest, optionalString, requiredQuery, requiredString } from './http.mjs'
 
 /**
@@ -61,10 +62,8 @@ export function routes(router, { service, cwdOfSession, streams }) {
       throw badRequest('"syncMode" must be "local" or "origin".')
     }
     if (patch.remoteName !== undefined) {
-      patch.remoteName = patch.remoteName.trim()
-      if (patch.remoteName === '' || !/^[A-Za-z0-9._-]+$/.test(patch.remoteName)) {
-        throw badRequest('"remoteName" must be a plain Git remote name.')
-      }
+      patch.remoteName = normalizeRemoteName(patch.remoteName)
+      if (patch.remoteName === null) throw badRequest('"remoteName" must be a plain Git remote name.')
     }
     // Optional optimistic check (M12.2): a stale editor gets 409 config-version-conflict.
     const base = input.baseConfigVersion

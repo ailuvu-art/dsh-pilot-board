@@ -91,6 +91,11 @@ export function extendService(kernel, deps = {}) {
     }
   }
 
+  /** A failed remote push is a warning the existing push/migrate UI already renders. */
+  function pushWarning(record, push) {
+    return `Could not push ${record.baseBranch} to ${push.remote}: ${push.reason}. The local commit is kept; Retry from the origin sync status.`
+  }
+
   async function computeSyncStatus(projectId, record) {
     const [localBundle, state] = await Promise.all([
       buildLocalBundle(projectId, record),
@@ -188,6 +193,7 @@ export function extendService(kernel, deps = {}) {
         // Origin mode pushes main after its local commit. A failed push is
         // recorded here, not thrown: the local commit is already the truth.
         const push = commitToBase === false ? null : await pushOriginAfterCommit(record)
+        if (push?.outcome === 'failed') warnings = [...warnings, pushWarning(record, push)]
         const syncPoint = { bundleHash: localBundle.bundleHash, localBundleHash: localBundle.bundleHash, treeSha, baseCommit: commit, at }
         const nextRecord = {
           ...record,
@@ -344,6 +350,7 @@ export function extendService(kernel, deps = {}) {
         }
 
         const push = commitToBase === false ? null : await pushOriginAfterCommit(record)
+        if (push?.outcome === 'failed') warnings = [...warnings, pushWarning(record, push)]
         const nextRecord = {
           ...draftRecord,
           bundleSync: {
@@ -403,7 +410,7 @@ export function extendService(kernel, deps = {}) {
           const at = kernel.now()
           const push = await pushOriginAfterCommit(record)
           if (push?.outcome === 'failed') {
-            kernel.logger?.warn?.(`roadmap-board: post-merge auto-sync pushed no commit (${push.remote}): ${push.reason}`)
+            kernel.logger?.warn?.(`roadmap-board: post-merge auto-sync could not push ${record.baseBranch} to ${push.remote}: ${push.reason}`)
           }
           const nextRecord = {
             ...record,

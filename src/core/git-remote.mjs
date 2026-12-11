@@ -25,9 +25,20 @@ function assertDirectory(value, name) {
   }
 }
 
+/**
+ * A trimmed plain remote name, or `null` when it could become an option or a
+ * ref expression. One validator for the route, the settings write, and Git.
+ * @param {unknown} value @returns {string|null}
+ */
+export function normalizeRemoteName(value) {
+  const name = typeof value === 'string' ? value.trim() : ''
+  if (name === '' || name.length > 200 || name === '.' || name === '..' || !/^[A-Za-z0-9._-]+$/.test(name)) return null
+  return name
+}
+
 /** Reject anything that is not a plain remote name, so it cannot become an option. */
 function assertRemoteName(value) {
-  if (typeof value !== 'string' || value === '' || value.length > 200 || value === '.' || value === '..' || !/^[A-Za-z0-9._-]+$/.test(value)) {
+  if (normalizeRemoteName(value) === null) {
     throw new TypeError(`dsh-pilot-board: invalid remote name: ${JSON.stringify(value)}`)
   }
 }

@@ -7,14 +7,7 @@
  * architecture size cap; the kernel calls this inside its project write slot.
  */
 import { RoadmapError, fail } from './errors.mjs'
-import { remoteUrl } from './git-remote.mjs'
-
-/** A plain Git remote name, or null with the reason. @param {unknown} value */
-function plainRemoteName(value) {
-  const name = typeof value === 'string' ? value.trim() : ''
-  if (name === '' || name.length > 200 || name === '.' || name === '..' || !/^[A-Za-z0-9._-]+$/.test(name)) return null
-  return name
-}
+import { normalizeRemoteName, remoteUrl } from './git-remote.mjs'
 
 /**
  * Apply `syncMode`/`remoteName` to `next` and refuse origin mode without a
@@ -36,7 +29,7 @@ export async function applySyncSettings({ record, next, settings, git = { remote
     next.syncMode = settings.syncMode
   }
   if (settings.remoteName !== undefined) {
-    const name = plainRemoteName(settings.remoteName)
+    const name = normalizeRemoteName(settings.remoteName)
     if (name === null) throw new RoadmapError('bad-request', '"remoteName" must be a plain Git remote name.', 400)
     next.remoteName = name
   }
@@ -51,7 +44,7 @@ export async function applySyncSettings({ record, next, settings, git = { remote
     const readRemote = typeof git?.remoteUrl === 'function' ? git.remoteUrl : remoteUrl
     url = await readRemote(record.commonDir, remoteName, gitOptions)
   } catch (error) {
-    throw new RoadmapError('bad-request', `Cannot inspect Git remote "${remoteName}": ${String(error?.message ?? error)}`, 400)
+    throw fail('origin-probe-failed', `Cannot inspect Git remote "${remoteName}": ${String(error?.message ?? error)}`, { remote: remoteName })
   }
   if (url === null) {
     throw fail('origin-missing', `No Git remote "${remoteName}" is configured for this project.`, { remote: remoteName })

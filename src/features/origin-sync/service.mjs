@@ -35,12 +35,13 @@ export function extendService(kernel, deps = {}) {
   /** The status answer shared by `GET /origin` and the push/retry responses. */
   async function statusOf(record) {
     const detected = await probeRemote(record)
+    const syncMode = syncModeOf(record)
     return {
-      syncMode: syncModeOf(record),
+      syncMode,
       remoteName: detected.name,
       remote: detected,
       push: pushOutcomeOf(record),
-      retryable: isRetryable(record),
+      retryable: syncMode === 'origin' && isRetryable(record),
       configVersion: record.configVersion ?? 1,
     }
   }
@@ -50,20 +51,28 @@ export function extendService(kernel, deps = {}) {
    * Never forces; a rejected, offline, or missing-remote push is a recorded
    * failure, not a throw, so the local commit always survives.
    * @param {any} record
-   * @param {{ remote?: string }} [options]
    */
-  async function pushMain(record, { remote: targetRemote } = {}) {
+  async function pushMain(record) {
     const branch = record.baseBranch
-    const name = targetRemote ?? remoteNameOf(record)
-    const commit = await git.baseHead(record.commonDir, branch, gitOptions)
+    const name = remoteNameOf(record)
+    let commit = null
+    try {
+      commit = await git.baseHead(record.commonDir, branch, gitOptions)
+    } catch (error) {
+      return failure(error, name, branch, commit)
+    }
     let outcome
-    if (commit === null) {
-      outcome = { ok: false, reason: `Branch ${branch} has no commit to push.` }
-    } else {
-      const url = await remote.remoteUrl(record.commonDir, name, gitOptions)
-      outcome = url === null
-        ? { ok: false, reason: `No Git remote "${name}" is configured for this project.` }
-        : await remote.pushBranch(record.commonDir, name, branch, pushOptions)
+    try {
+      if (commit === null) {
+        outcome = { ok: false, reason: `Branch ${branch} has no commit to push.` }
+      } else {
+        const url = await remote.remoteUrl(record.commonDir, name, gitOptions)
+        outcome = url === null
+          ? { ok: false, reason: `No Git remote "${name}" is configured for this project.` }
+          : await remote.pushBranch(record.commonDir, name, branch, pushOptions)
+      }
+    } catch (error) {
+      return failure(error, name, branch, commit)
     }
     return {
       outcome: outcome.ok ? 'pushed' : 'failed',
@@ -75,9 +84,22 @@ export function extendService(kernel, deps = {}) {
     }
   }
 
+  /** A push that could not even run (timeout, broken repository) is still a recorded failure. */
+  function failure(error, remote, branch, commit) {
+    return {
+      outcome: 'failed',
+      reason: String(error?.message ?? error ?? 'git push failed').slice(0, 500),
+      at: kernel.now(),
+      commit,
+      branch,
+      remote,
+    }
+  }
+
   /** Store the outcome and answer the board after a manual push or Retry. */
   async function pushAndPublish(projectId) {
     const result = await kernel.serialize(projectId, async () => {
+      kernel.assertNotIntegrating(projectId)
       const record = kernel.requireRecord(projectId)
       if (syncModeOf(record) !== 'origin') {
         throw fail('origin-mode-required', 'This project syncs locally; switch it to origin mode to push.', { syncMode: 'local' })
@@ -105,7 +127,6 @@ export function extendService(kernel, deps = {}) {
 
     /** `POST /projects/:projectId/origin/retry`: push again with the same recorded remote. */
     originRetry(projectId) {
-      kernel.requireRecord(projectId)
       return pushAndPublish(projectId)
     },
   }

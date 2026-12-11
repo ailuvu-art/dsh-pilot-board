@@ -41,11 +41,11 @@ Roadmap tasks: M17.1 · Code: `src/features/origin-sync/`, `src/core/git-remote.
 }
 ```
 
-`push` is `null` before the first push. `retryable` is true exactly when the last outcome is `failed`.
+`push` is `null` before the first push. `retryable` is true when the project is in `origin` mode and the last outcome is `failed`; switching back to `local` hides Retry even though the failed outcome stays recorded.
 
 ## Push and Retry
 
-`POST /projects/:projectId/origin/push` and `POST /projects/:projectId/origin/retry` push the project's `baseBranch` to the configured remote and record the outcome. They run in the project write slot, refuse while an integration is running, and are `409 origin-mode-required` in `local` mode. `Retry` is the same safe push again: it uses the current base head and never rewrites history.
+`POST /projects/:projectId/origin/push` and `POST /projects/:projectId/origin/retry` push the project's `baseBranch` to the configured remote and record the outcome. They run in the project write slot, refuse with `409 integration-running` while an integration is running, and are `409 origin-mode-required` in `local` mode. `Retry` is the same safe push again: it uses the current base head and never rewrites history.
 
 A push attempt records one `originPush`:
 
@@ -65,7 +65,7 @@ The response keeps the local answer and adds `push` (also `null` for a files-onl
   "filesWritten": 5, "warnings": [], "push": { "outcome": "failed", "reason": "! [rejected] ..." } }
 ```
 
-A failed remote push is not an HTTP error: the `.roadmap/` commit succeeded, the board is locally synced, and the warning plus Retry is the remote side. `GET /projects/:projectId/sync` still reports `synced`; the failure lives in `GET /projects/:projectId/origin`.
+A failed remote push is not an HTTP error: the `.roadmap/` commit succeeded, the board is locally synced, and the failure reason is appended to `warnings`, which the existing sync UI renders. `GET /projects/:projectId/sync` still reports `synced`; the full outcome and Retry live in `GET /projects/:projectId/origin`.
 
 ## Routes and errors
 
@@ -79,6 +79,7 @@ A failed remote push is not an HTTP error: the `.roadmap/` commit succeeded, the
 | Code | Status | Meaning |
 |---|---|---|
 | `origin-missing` | 409 | origin mode was requested but the remote is not configured; the setting is unchanged |
+| `origin-probe-failed` | 503 | Git could not be asked about the remote (timeout, missing Git, broken repository) |
 | `origin-mode-required` | 409 | a manual push or Retry was attempted in `local` mode |
 
 ## Tests

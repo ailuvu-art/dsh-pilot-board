@@ -203,6 +203,27 @@ test('ProjectRecord keeps bundleSync and qaEvidenceSchema keeps syncedWithoutBlo
   assert.equal(evSchema.safeParse({ ...evBase, syncedWithoutBlob: false }).success, false)
 })
 
+test('ProjectRecord keeps syncMode, remoteName and originPush (M17.1); older records still validate', { skip }, () => {
+  const schema = projectRecordSchema(z)
+  const stored = {
+    ...record([claim]),
+    syncMode: 'origin',
+    remoteName: 'upstream',
+    originPush: {
+      outcome: 'failed',
+      reason: '! [rejected] main -> main (non-fast-forward)',
+      at: 42,
+      commit: 'a'.repeat(40),
+      branch: 'main',
+      remote: 'upstream',
+    },
+  }
+  assert.deepEqual(schema.parse(JSON.parse(JSON.stringify(stored))), stored)
+  assert.deepEqual(schema.parse(record([claim])), record([claim]))
+  assert.equal(schema.safeParse({ ...stored, syncMode: 'remote' }).success, false)
+  assert.equal(schema.safeParse({ ...stored, originPush: { ...stored.originPush, outcome: 'ok' } }).success, false)
+})
+
 test('parseBundle output validates cleanly through real storage domain Zod schemas', { skip }, async () => {
   const reportId = '550e8400-e29b-41d4-a716-446655440000'
   const textEvId = '660e8400-e29b-41d4-a716-446655440001'
