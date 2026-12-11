@@ -2765,8 +2765,7 @@ ${DONE_GROUPS_CSS}
 
     /** Review block: the agent's summary, Approve, and a feedback box. */
     function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating, qa, forge = null, onForgeOpen, onForgeMerge, onForgeRetry, onOpenPanel }) {
-      // M17.2: origin mode merges through PR/MRs only (client/665-forge.js).
-      // M17.2: origin mode merges through PR/MRs only (client/665-forge.js).
+      // M17.2: origin mode merges through PR/MRs only (client/665-forge.js); an unresolved read fails closed.
       const origin = forge !== null && forge !== undefined && (forge.unresolved === true || forge.syncMode === 'origin')
       const [feedback, setFeedback] = useState('')
       const [busy, setBusy] = useState(null)
@@ -8030,7 +8029,8 @@ ${DONE_GROUPS_CSS}
       const [confirming, setConfirming] = useState(false)
       useEffect(() => { if (task?.status !== 'review') setConfirming(false) }, [task?.status])
       const unavailable = forgeUnavailable(data, t)
-      // A live PR/MR exists once the row has a number; `state: 'none'` has nothing opened yet.
+      // Open PR/MR stays available until an open request exists; a closed one can be
+      // replaced (the Host finds nothing for its head and creates a new PR/MR).
       const live = row !== null && row !== undefined && row.number !== null && row.number !== undefined
         && (row.state === 'open' || row.draft === true)
       const call = (action) => { if (!busy) onChange?.(action) }

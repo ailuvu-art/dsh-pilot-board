@@ -120,7 +120,7 @@ async function cleanup(ctx, mergedTip) {
 /** Complete a host merge, requiring a fresh snapshot and its exact head. */
 async function mergeOnHost(ctx, { ref, snapshot }, localTip, save) {
   if (!snapshot.ref) return { reason: snapshot.message, signIn: snapshot.code === 'unauthenticated' }
-  if (snapshot.state === 'closed') return { reason: `The PR/MR is closed on ${ctx.repo.host}.` }
+  if (snapshot.state === 'closed') return { reason: `The PR/MR ${snapshot.url ?? ''} is closed on ${ctx.repo.host}; open a new one.` }
   if (!FULL_SHA.test(snapshot.headSha) || snapshot.headSha !== localTip) {
     return { reason: 'The host PR/MR head does not match the pushed branch; review its changes and retry.' }
   }

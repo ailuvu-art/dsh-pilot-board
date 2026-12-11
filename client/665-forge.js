@@ -240,7 +240,8 @@
       const [confirming, setConfirming] = useState(false)
       useEffect(() => { if (task?.status !== 'review') setConfirming(false) }, [task?.status])
       const unavailable = forgeUnavailable(data, t)
-      // A live PR/MR exists once the row has a number; `state: 'none'` has nothing opened yet.
+      // Open PR/MR stays available until an open request exists; a closed one can be
+      // replaced (the Host finds nothing for its head and creates a new PR/MR).
       const live = row !== null && row !== undefined && row.number !== null && row.number !== undefined
         && (row.state === 'open' || row.draft === true)
       const call = (action) => { if (!busy) onChange?.(action) }

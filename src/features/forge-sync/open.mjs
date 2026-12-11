@@ -76,9 +76,8 @@ async function locate(ctx) {
     if (snapshot.state === 'open' || (ctx.kind === 'merge' && snapshot.state === 'merged')) {
       return { ref: saved, url: snapshot.url, snapshot }
     }
-    // findByHead lists open requests only. Keep a known closed one for Merge's
-    // refusal (Open is the explicit way to replace it).
-    if (ctx.kind === 'merge' && snapshot.state === 'closed') return { ref: saved, url: snapshot.url, snapshot }
+    // A closed PR/MR cannot be merged: Merge (and its Retry) replaces it with a
+    // new one below, as Open does; findByHead finds nothing for a closed head.
   }
 
   let ref = await findByHead(ctx)

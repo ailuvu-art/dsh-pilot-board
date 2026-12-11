@@ -235,8 +235,7 @@
 
     /** Review block: the agent's summary, Approve, and a feedback box. */
     function ReviewBox({ task, disabled, onApprove, onFeedback, t, project, integrating, qa, forge = null, onForgeOpen, onForgeMerge, onForgeRetry, onOpenPanel }) {
-      // M17.2: origin mode merges through PR/MRs only (client/665-forge.js).
-      // M17.2: origin mode merges through PR/MRs only (client/665-forge.js).
+      // M17.2: origin mode merges through PR/MRs only (client/665-forge.js); an unresolved read fails closed.
       const origin = forge !== null && forge !== undefined && (forge.unresolved === true || forge.syncMode === 'origin')
       const [feedback, setFeedback] = useState('')
       const [busy, setBusy] = useState(null)

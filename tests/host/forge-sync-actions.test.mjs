@@ -85,7 +85,7 @@ else git(scratch, 'merge', '-q', '--no-ff', '-m', 'Forge merged #7', `origin/${B
       state = 'merged'
     },
   }
-  return { behavior, calls, ports: {
+  return { behavior, calls, state: { set: value => { state = value; if (value !== 'merged') mergedHead = undefined } }, ports: {
     forge: () => forge,
     forgeSession: () => ({ track: (session, url) => calls.track.push({ session, url }) }),
     session: id => id === 'agent' ? { id } : undefined,
@@ -120,7 +120,7 @@ async function fixture(t, { local = false, noForge = false, changeRequests } = {
   git(main, 'worktree', 'add', '-q', '-b', BRANCH, wt, 'main')
   await commit(wt, 'ci.txt', 'task changes\n')
   const tip = git(wt, 'rev-parse', 'HEAD')
-  const { behavior, calls, ports } = stubForge({ root, bare, main })
+  const { behavior, calls, state, ports } = stubForge({ root, bare, main })
   const service = createRoadmapService({
     table: memoryTable(), changeRequests, config: resolveConfig({ gitTimeoutMs: 20_000 }),
     forgeSyncPorts: noForge ? {} : ports, logger: { warn() {} },
@@ -150,7 +150,7 @@ async function fixture(t, { local = false, noForge = false, changeRequests } = {
   const action = (suffix = '', input = {}) => request('POST', `/tasks/${TASK}/change-request${suffix}`, { projectId, ...input })
   const task = async () => (await service.readView(projectId)).milestones[0].tasks[0]
   const confirm = async () => ({ confirmation: (await task()).integrationToken })
-  return { main, bare, wt, root, base, tip, behavior, calls, service, projectId, request, action, task, confirm }
+  return { main, bare, wt, root, base, tip, behavior, calls, state, service, projectId, request, action, task, confirm }
 }
 
 test('Open pushes the task tip, tracks the link and reuses the stored PR', async t => {
@@ -502,3 +502,17 @@ test('a Retry resumes a receipt left by a failed fetch step without calling the 
   await assertMerged(f, retried)
   assert.equal(f.calls.merge.length, 1)
 })
+
+test('a closed PR/MR is replaced by a new one on Merge, which then merges', async (t) => {
+  const f = await fixture(t)
+  assert.equal((await f.action()).status, 201)
+  // The host closes the first PR/MR.
+  f.state.set('closed')
+  const merged = await f.action('/merge', await f.confirm())
+  assert.equal(merged.status, 200, JSON.stringify(merged.json))
+  // A second create happened, and the merge went through the new request.
+  assert.equal(f.calls.create.length, 2)
+  assert.equal(git(f.main, 'rev-parse', 'main'), git(f.bare, 'rev-parse', 'refs/heads/main'))
+  assert.equal((await f.task()).status, 'done')
+})
+
