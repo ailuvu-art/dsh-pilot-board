@@ -164,8 +164,9 @@ export function createArgs({ forge, repository, branch, baseBranch, title, body,
 export function firstUrl(text, pathPattern) {
   const given = typeof pathPattern === 'string' ? URL_PATHS[pathPattern] : pathPattern
   if (!(given instanceof RegExp)) return null
-  // A fresh non-global copy: `.test` on a caller's `g`/`y` RegExp would move its `lastIndex`.
-  const pattern = new RegExp(given.source, given.flags.replace(/[gy]/g, ''))
+  // A private clone with the same flags (sticky stays sticky): `.test` moves the
+  // `lastIndex` of a `g`/`y` RegExp, so only the clone's is reset, per candidate.
+  const pattern = new RegExp(given.source, given.flags)
   for (const match of String(text ?? '').matchAll(/https?:\/\/[^\s<>"'`]+/g)) {
     let url
     try {
@@ -173,6 +174,7 @@ export function firstUrl(text, pathPattern) {
     } catch {
       continue
     }
+    pattern.lastIndex = 0
     if (pattern.test(url.pathname)) return match[0]
   }
   return null

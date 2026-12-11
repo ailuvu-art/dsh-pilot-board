@@ -186,14 +186,21 @@ test('firstUrl picks the PR/MR URL out of noisy CLI output', () => {
   assert.equal(firstUrl(glab, URL_PATHS.gitlab), 'https://gitlab.example.com/group/proj/-/merge_requests/7')
 })
 
-test('firstUrl ignores the lastIndex state of a caller-owned global RegExp', () => {
+test('firstUrl keeps the caller RegExp flags without touching its lastIndex', () => {
   const text = 'https://github.com/acme/widgets/pull/42'
   const global = /\/pull\/\d+/g
   assert.equal(firstUrl(text, global), text)
-  assert.equal(firstUrl(text, global), text, 'a second call with the same RegExp still matches')
+  assert.equal(firstUrl(text, global), text, 'a second call with the same global RegExp still matches')
+  assert.equal(global.lastIndex, 0, 'the caller global RegExp is not moved')
+
   const sticky = /\/pull\/\d+/y
-  assert.equal(firstUrl(text, sticky), text)
-  assert.equal(firstUrl(text, sticky), text)
+  assert.equal(firstUrl(text, sticky), null, 'sticky matches only at the start of the path')
+  assert.equal(firstUrl('see https://example.test/pull/7 now', sticky), 'https://example.test/pull/7', 'sticky matches a path starting with /pull/')
+  assert.equal(firstUrl('https://example.test/pull/7', sticky), 'https://example.test/pull/7', 'repeat sticky call still matches')
+  sticky.lastIndex = 3
+  firstUrl('https://example.test/pull/7', sticky)
+  firstUrl(text, sticky)
+  assert.equal(sticky.lastIndex, 3, 'the caller sticky lastIndex is unchanged')
 })
 
 test('firstUrl returns null when no matching URL is present', () => {
