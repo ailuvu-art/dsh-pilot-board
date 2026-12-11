@@ -116,6 +116,10 @@ test('the file address names the pilot Session and encodes every path segment', 
     hooks.pilotPreviewAddress('session-a', 'docs/superpowers/specs/a b#c.md'),
     'dsh-resource://file/session/session-a/docs/superpowers/specs/a%20b%23c.md',
   )
+  assert.equal(
+    hooks.pilotPreviewAddress('session-a', 'C:/docs/plan.md'),
+    'dsh-resource://file/session/session-a/C:/docs/plan.md',
+  )
 })
 
 test('the bound port checks the text tab type and opens it by kind', () => {
@@ -123,7 +127,7 @@ test('the bound port checks the text tab type and opens it by kind', () => {
   const ctx = {
     sidebarRightTabs: { get: kind => (kind === 'text' ? { kind } : undefined) },
     get: name => (name === 'sidebarRight'
-      ? { openResource: (address, options) => { opened = { address, options } } }
+      ? { mounted: { getSnapshot: () => 'session-a' }, openResource: (address, options) => { opened = { address, options } } }
       : undefined),
   }
   const port = hooks.bindPilotPreview(ctx)
@@ -135,4 +139,12 @@ test('the bound port checks the text tab type and opens it by kind', () => {
   })
 
   assert.equal(hooks.bindPilotPreview({ sidebarRightTabs: { get: () => undefined }, get: () => undefined }).available(), false)
+
+  // A main panel fills the column, so there is no Session surface to open into.
+  const mainPanel = {
+    sidebarRightTabs: { get: () => ({ kind: 'text' }) },
+    get: () => ({ mounted: { getSnapshot: () => undefined }, openResource: () => { throw new Error('must not open') } }),
+  }
+  assert.equal(hooks.bindPilotPreview(mainPanel).available(), false)
+  assert.equal(hooks.bindPilotPreview(mainPanel).open('session-a', 'docs/x.md'), false)
 })

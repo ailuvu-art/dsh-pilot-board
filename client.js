@@ -6904,6 +6904,9 @@ ${DONE_GROUPS_CSS}
     /** Bound once by `install`; a test may pass its own `preview` prop instead. */
     let pilotPreviewPort = null
 
+    /** Component-encode one address segment, keeping `:` literal for drive letters. */
+    const encodePilotSegment = value => encodeURIComponent(value).replace(/%3A/gi, ':')
+
     function setPilotPreview(port) {
       pilotPreviewPort = port ?? null
     }
@@ -6916,8 +6919,8 @@ ${DONE_GROUPS_CSS}
      */
     function pilotPreviewAddress(sessionId, path) {
       const encoded = String(path ?? '').replace(/\\/g, '/').replace(/^(\.\/)+/, '')
-        .split('/').map(segment => encodeURIComponent(segment)).join('/')
-      return `dsh-resource://file/session/${encodeURIComponent(String(sessionId ?? ''))}/${encoded}`
+        .split('/').map(segment => encodePilotSegment(segment)).join('/')
+      return `dsh-resource://file/session/${encodePilotSegment(String(sessionId ?? ''))}/${encoded}`
     }
 
     /**
@@ -6929,11 +6932,15 @@ ${DONE_GROUPS_CSS}
      */
     function bindPilotPreview(ctx) {
       const tabs = () => ctx?.sidebarRightTabs ?? (typeof ctx?.get === 'function' ? ctx.get('sidebarRightTabs') : undefined)
+      const sidebar = () => (typeof ctx?.get === 'function' ? ctx.get('sidebarRight') : undefined)
       const available = () => {
         try {
-          return typeof ctx?.get === 'function'
-            && tabs()?.get?.(PILOT_PREVIEW_KIND) !== undefined
-            && typeof ctx.get('sidebarRight')?.openResource === 'function'
+          const right = sidebar()
+          return tabs()?.get?.(PILOT_PREVIEW_KIND) !== undefined
+            && typeof right?.openResource === 'function'
+            // A main panel fills the column without a Session surface; opening
+            // there throws, so the gate keeps its plain-text disclosure instead.
+            && right.mounted?.getSnapshot?.() !== undefined
         } catch {
           return false
         }
@@ -6941,11 +6948,11 @@ ${DONE_GROUPS_CSS}
       const open = (sessionId, path) => {
         try {
           if (typeof sessionId !== 'string' || sessionId === '' || typeof path !== 'string' || path === '') return false
-          const sidebar = ctx.get('sidebarRight')
-          if (typeof sidebar?.openResource !== 'function' || !available()) return false
+          const right = sidebar()
+          if (typeof right?.openResource !== 'function' || !available()) return false
           // Naming the kind skips the registry's ranking: the Markdown document
           // preview opens the file even when another type also claims it.
-          sidebar.openResource(pilotPreviewAddress(sessionId, path), { kind: PILOT_PREVIEW_KIND })
+          right.openResource(pilotPreviewAddress(sessionId, path), { kind: PILOT_PREVIEW_KIND })
           return true
         } catch {
           return false
@@ -6975,9 +6982,10 @@ ${DONE_GROUPS_CSS}
           onClick: () => preview.open(sessionId, path),
         }, h(Glyph, { name: 'doc', size: 12 }), t(kind === 'spec' ? 'pilot.gate.openSpec' : 'pilot.gate.openPlan'))
       }
-      return h('div', { className: 'rb-pilot-docrow', 'data-pilot-docrow': kind },
-        h(PilotDisclosure, { label, open, onToggle }),
-        open ? h('pre', { className: 'rb-pre rb-pilot-doc', 'data-pilot-doc': kind }, text) : null)
+      return [
+        h(PilotDisclosure, { key: 'toggle', label, open, onToggle }),
+        open ? h('pre', { key: 'document', className: 'rb-pre rb-pilot-doc', 'data-pilot-doc': kind }, text) : null,
+      ]
     }
 
     /** The spec approval gate: documents, the inline change diff, two decisions. */
