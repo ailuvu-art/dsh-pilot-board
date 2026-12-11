@@ -92,6 +92,10 @@ test('the helpers reject option-like remotes and branches', async (t) => {
   await assert.rejects(fastForwardBase(repo, 'main', 'HEAD~1'), TypeError)
   await assert.rejects(deleteBranchAt(repo, 'main@{1}', 'a'.repeat(40)), TypeError)
   await assert.rejects(fetchRemote('relative/dir', 'origin'), TypeError)
+  for (const bad of [null, undefined, '', ' origin ', 42, '..']) {
+    await assert.rejects(fetchRemote(repo, bad), TypeError, `remote ${JSON.stringify(bad)} is rejected`)
+    await assert.rejects(remoteBranchHead(repo, bad, 'main'), TypeError)
+  }
 })
 
 test('fastForwardBase moves the checked-out base to the fetched remote tip', async (t) => {
@@ -119,6 +123,14 @@ test('fastForwardBase refuses a diverged base and a root on another branch', asy
   assert.equal(elsewhere.ok, false)
   assert.match(elsewhere.reason, /main/)
   assert.equal(elsewhere.commit, null)
+})
+
+test('fastForwardBase is not fooled by a tag named like the base branch', async (t) => {
+  const { root, repo, bare } = await setup(t)
+  git(repo, 'tag', 'main')
+  const sha = await advanceRemote(root, bare)
+  await fetchRemote(repo, 'origin')
+  assert.deepEqual(await fastForwardBase(repo, 'main', sha), { ok: true, reason: null, commit: sha })
 })
 
 test('deleteBranchAt deletes an unmerged branch at its expected tip only', async (t) => {

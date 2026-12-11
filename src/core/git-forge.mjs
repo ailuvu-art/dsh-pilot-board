@@ -28,9 +28,9 @@ function assertDirectory(value, name) {
   }
 }
 
-/** @param {unknown} value */
+/** Only an already-plain remote name passes: `null`, padding, or option-like text throws. @param {unknown} value */
 function assertRemoteName(value) {
-  if (normalizeRemoteName(value) !== value) {
+  if (typeof value !== 'string' || normalizeRemoteName(value) !== value) {
     throw new TypeError(`dsh-pilot-board: invalid remote name: ${JSON.stringify(value)}`)
   }
 }
@@ -120,10 +120,11 @@ export async function fastForwardBase(root, baseBranch, target, opts = {}) {
   assertDirectory(root, 'root')
   assertBranchName(baseBranch)
   assertSha(target, 'target')
-  const current = await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'], opts)
-  const branch = current.ok ? current.stdout.trim() : ''
-  if (branch !== baseBranch) {
-    const where = branch === '' ? 'a detached HEAD' : `branch ${branch}`
+  // Full ref name: `--short` can print `heads/main` when a tag shares the name.
+  const current = await git(root, ['symbolic-ref', '--quiet', 'HEAD'], opts)
+  const ref = current.ok ? current.stdout.trim() : ''
+  if (ref !== `refs/heads/${baseBranch}`) {
+    const where = ref === '' ? 'a detached HEAD' : `branch ${ref.replace(/^refs\/heads\//, '')}`
     return { ok: false, reason: `The main worktree is on ${where}, not ${baseBranch}.`, commit: null }
   }
   const merged = await git(root, ['merge', '--ff-only', '--no-edit', target], opts)

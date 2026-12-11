@@ -2,22 +2,9 @@
  * Pure helpers of the origin-sync feature (M17.1): the project's sync mode,
  * its remote, the remote probe, and the recorded push outcome.
  *
- * No I/O lives here; `service.mjs` runs Git and storage.
+ * No I/O lives here; `service.mjs` runs Git and storage. The sync mode and
+ * remote name readers live in core (`src/core/sync-settings.mjs`), shared with forge-sync.
  */
-
-/** Default remote name when the project sets none. */
-export const DEFAULT_REMOTE = 'origin'
-
-/** Where a project syncs: an absent or unknown `syncMode` reads `'local'`. @param {{ syncMode?: string }|null|undefined} record */
-export function syncModeOf(record) {
-  return record?.syncMode === 'origin' ? 'origin' : 'local'
-}
-
-/** The project's Git remote name (`remoteName`, trimmed), defaulting to `origin`. @param {{ remoteName?: string }|null|undefined} record */
-export function remoteNameOf(record) {
-  const name = typeof record?.remoteName === 'string' ? record.remoteName.trim() : ''
-  return name === '' ? DEFAULT_REMOTE : name
-}
 
 /**
  * Probe answer for a remote: `{ name, exists, url }`. A missing remote is a

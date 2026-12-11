@@ -9,7 +9,8 @@
  */
 import * as gitRemoteModule from '../../core/git-remote.mjs'
 import { memoryChangeRequestsTable } from '../../core/store.mjs'
-import { applySnapshot, publicRow, refOf, remoteNameOf, syncModeOf } from './model.mjs'
+import { remoteNameOf, syncModeOf } from '../../core/sync-settings.mjs'
+import { applySnapshot, publicRow, refOf } from './model.mjs'
 
 /** An open row is re-read from the host at most this often per project. */
 export const REFRESH_INTERVAL_MS = 20_000

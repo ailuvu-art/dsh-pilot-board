@@ -13,7 +13,8 @@
 import * as gitModule from '../../core/git.mjs'
 import * as gitRemoteModule from '../../core/git-remote.mjs'
 import { fail } from './errors.mjs'
-import { isRetryable, pushOutcomeOf, remoteNameOf, remoteView, syncModeOf } from './model.mjs'
+import { remoteNameOf, syncModeOf } from '../../core/sync-settings.mjs'
+import { isRetryable, pushOutcomeOf, remoteView } from './model.mjs'
 
 /**
  * @param {import('../../core/service.mjs').Kernel} kernel

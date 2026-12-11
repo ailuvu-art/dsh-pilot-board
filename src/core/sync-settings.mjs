@@ -9,6 +9,20 @@
 import { RoadmapError, fail } from './errors.mjs'
 import { normalizeRemoteName, remoteUrl } from './git-remote.mjs'
 
+/** Default remote name when the project sets none. */
+export const DEFAULT_REMOTE = 'origin'
+
+/** Where a project syncs: an absent or unknown `syncMode` reads `'local'`. @param {{ syncMode?: string }|null|undefined} record */
+export function syncModeOf(record) {
+  return record?.syncMode === 'origin' ? 'origin' : 'local'
+}
+
+/** The project's Git remote name (`remoteName`, trimmed), defaulting to `origin`. @param {{ remoteName?: string }|null|undefined} record */
+export function remoteNameOf(record) {
+  const name = typeof record?.remoteName === 'string' ? record.remoteName.trim() : ''
+  return name === '' ? DEFAULT_REMOTE : name
+}
+
 /**
  * Apply `syncMode`/`remoteName` to `next` and refuse origin mode without a
  * configured remote. Nothing is written here.
@@ -37,7 +51,7 @@ export async function applySyncSettings({ record, next, settings, git = { remote
 
   // The effective pair: changing the remote of an existing origin project must
   // pass the same existence check as switching the mode.
-  const remoteName = next.remoteName ?? 'origin'
+  const remoteName = next.remoteName ?? DEFAULT_REMOTE
   let url = null
   try {
     // A test-injected git module may predate this helper; fall back to the core reader.

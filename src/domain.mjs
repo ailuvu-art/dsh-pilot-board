@@ -437,7 +437,7 @@ export function changeRequestRowSchema(z) {
       at: z.number().int(),
     }).nullable(),
     stateError: text,
-    refreshedAt: z.number().int().nullable(),
+    refreshedAt: z.number().int(),
     createdAt: z.number().int(),
     updatedAt: z.number().int(),
   })

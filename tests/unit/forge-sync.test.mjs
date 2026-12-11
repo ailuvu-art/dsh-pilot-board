@@ -10,10 +10,11 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { DEFAULT_REMOTE, remoteNameOf, syncModeOf } from '../../src/core/sync-settings.mjs'
 import { changeRequestRowSchema } from '../../src/domain.mjs'
 
 import {
-  SUBJECTS, URL_PATHS, applyAction, applySnapshot, changeRequestText, createArgs, crKey, emptyRow, firstUrl, mergeMethodOf, publicRow, refOf, remoteNameOf, syncModeOf,
+  SUBJECTS, URL_PATHS, applyAction, applySnapshot, changeRequestText, createArgs, crKey, emptyRow, firstUrl, mergeMethodOf, publicRow, refOf,
 } from '../../src/features/forge-sync/model.mjs'
 
 const base = { projectId: 'p1', subject: 'task', subjectId: 'M1.2', label: 'M1.2', branch: 'task/m1-2', baseBranch: 'main', sessionId: 's1', now: 100 }
@@ -53,6 +54,7 @@ test('sync mode and remote name read the project record with safe defaults', () 
   assert.equal(syncModeOf(undefined), 'local')
   assert.equal(syncModeOf({ syncMode: 'weird' }), 'local')
   assert.equal(syncModeOf({ syncMode: 'origin' }), 'origin')
+  assert.equal(DEFAULT_REMOTE, 'origin')
   assert.equal(remoteNameOf({}), 'origin')
   assert.equal(remoteNameOf({ remoteName: '  ' }), 'origin')
   assert.equal(remoteNameOf({ remoteName: ' upstream ' }), 'upstream')
@@ -75,7 +77,7 @@ test('emptyRow starts with no change request', () => {
     branch: 'task/m1-2', baseBranch: 'main', headSha: null,
     state: 'none', draft: false, checksRollup: 'none', reviewDecision: 'none', mergeReady: false,
     sessionId: 's1', lastAction: null, stateError: null,
-    refreshedAt: null, createdAt: 100, updatedAt: 100,
+    refreshedAt: 0, createdAt: 100, updatedAt: 100,
   })
   assert.equal(emptyRow({ ...base, sessionId: undefined }).sessionId, null)
 })
@@ -184,6 +186,16 @@ test('firstUrl picks the PR/MR URL out of noisy CLI output', () => {
   assert.equal(firstUrl(glab, URL_PATHS.gitlab), 'https://gitlab.example.com/group/proj/-/merge_requests/7')
 })
 
+test('firstUrl ignores the lastIndex state of a caller-owned global RegExp', () => {
+  const text = 'https://github.com/acme/widgets/pull/42'
+  const global = /\/pull\/\d+/g
+  assert.equal(firstUrl(text, global), text)
+  assert.equal(firstUrl(text, global), text, 'a second call with the same RegExp still matches')
+  const sticky = /\/pull\/\d+/y
+  assert.equal(firstUrl(text, sticky), text)
+  assert.equal(firstUrl(text, sticky), text)
+})
+
 test('firstUrl returns null when no matching URL is present', () => {
   assert.equal(firstUrl('error: a pull request already exists', 'github'), null)
   assert.equal(firstUrl('see https://github.com/acme/widgets/pull/42', URL_PATHS.gitlab), null)
@@ -224,4 +236,5 @@ test('changeRequestRowSchema parses an emptyRow, a refreshed row, and a failed a
   assert.deepEqual(schema.parse(full), full, 'no stored field is stripped')
   assert.throws(() => schema.parse({ ...row, state: 'draft' }))
   assert.throws(() => schema.parse({ ...row, subject: 'milestone' }))
+  assert.throws(() => schema.parse({ ...row, refreshedAt: null }), 'refreshedAt is always an int')
 })

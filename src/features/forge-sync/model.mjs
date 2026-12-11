@@ -14,20 +14,6 @@ const REASON_LIMIT = 500
 const TITLE_LIMIT = 200
 const BODY_LIMIT = 60_000
 
-/** Default remote name when the project sets none (same rule as origin-sync). */
-export const DEFAULT_REMOTE = 'origin'
-
-/** Where a project syncs: an absent or unknown `syncMode` reads `'local'`. @param {{ syncMode?: string }|null|undefined} record */
-export function syncModeOf(record) {
-  return record?.syncMode === 'origin' ? 'origin' : 'local'
-}
-
-/** The project's Git remote name (`remoteName`, trimmed), defaulting to `origin`. @param {{ remoteName?: string }|null|undefined} record */
-export function remoteNameOf(record) {
-  const name = typeof record?.remoteName === 'string' ? record.remoteName.trim() : ''
-  return name === '' ? DEFAULT_REMOTE : name
-}
-
 /** URL path of a change request page, per forge. */
 export const URL_PATHS = Object.freeze({
   github: /\/pull\/\d+/,
@@ -70,7 +56,7 @@ export function emptyRow({ projectId, subject, subjectId, label, branch, baseBra
     sessionId: sessionId ?? null,
     lastAction: null,
     stateError: null,
-    refreshedAt: null,
+    refreshedAt: 0,
     createdAt: now,
     updatedAt: now,
   }
@@ -176,8 +162,10 @@ export function createArgs({ forge, repository, branch, baseBranch, title, body,
  * @param {unknown} text @param {RegExp|string} pathPattern
  */
 export function firstUrl(text, pathPattern) {
-  const pattern = typeof pathPattern === 'string' ? URL_PATHS[pathPattern] : pathPattern
-  if (!(pattern instanceof RegExp)) return null
+  const given = typeof pathPattern === 'string' ? URL_PATHS[pathPattern] : pathPattern
+  if (!(given instanceof RegExp)) return null
+  // A fresh non-global copy: `.test` on a caller's `g`/`y` RegExp would move its `lastIndex`.
+  const pattern = new RegExp(given.source, given.flags.replace(/[gy]/g, ''))
   for (const match of String(text ?? '').matchAll(/https?:\/\/[^\s<>"'`]+/g)) {
     let url
     try {

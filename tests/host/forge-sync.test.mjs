@@ -195,14 +195,18 @@ test('with a forge and origin the forge is available and open rows refresh at mo
     ...repository, number: 42, state: 'open', url: 'https://github.com/acme/widgets/pull/42',
   }
   await service.forgeSaveRow(row)
-  // A row without a number is never sent to the forge.
-  await service.forgeSaveRow(emptyRow({ projectId, subject: 'pilot', subjectId: 'pilot-1', label: 'M2', branch: 'pilot/m2', baseBranch: 'main', sessionId: null, now: 1 }))
+  // An open row without a number (creation still pending) is never sent to the forge.
+  await service.forgeSaveRow({
+    ...emptyRow({ projectId, subject: 'pilot', subjectId: 'pilot-1', label: 'M2', branch: 'pilot/m2', baseBranch: 'main', sessionId: null, now: 1 }),
+    state: 'open', number: null,
+  })
 
   // A read with nothing to refresh does not take the project's refresh slot.
   const first = await request('GET', `/projects/${projectId}/change-requests`)
   assert.equal(first.status, 200)
   assert.equal(forge.calls.length, 1)
-  assert.deepEqual(forge.calls[0].ref, { repository, number: 42 })
+  assert.deepEqual(forge.calls[0].ref, { repository, number: 42 }, 'only the numbered open row is fetched')
+  assert.equal(first.json.changeRequests.find(entry => entry.subject === 'pilot').refreshedAt, 0, 'the numberless open row is not refreshed')
   const task = first.json.changeRequests.find(entry => entry.subject === 'task')
   assert.equal(task.state, 'merged')
   assert.equal(task.headSha, 'b'.repeat(40))
