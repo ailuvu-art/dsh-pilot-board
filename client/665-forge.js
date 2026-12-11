@@ -39,7 +39,12 @@
           },
           (error) => {
             last.current.inflight = false
-            if (mounted.current && last.current.projectId === projectId) setState(current => ({ data: current.data, error, ready: current.ready, projectId }))
+            if (mounted.current && last.current.projectId === projectId) {
+              // Keep the earlier data only when it belongs to this same project.
+              setState(current => current.projectId === projectId
+                ? { data: current.data, error, ready: current.ready, projectId }
+                : { data: null, error, ready: false, projectId })
+            }
             return undefined
           },
         )
@@ -71,7 +76,7 @@
         // Adopt one row from an action (its view arrives on the stream).
         adopt: (row) => {
           if (row === null || row === undefined) return
-          setState(current => ({ error: current.error, ready: current.ready, projectId: current.projectId, data: (() => {
+          setState(current => (current.projectId !== projectId ? current : { error: current.error, ready: current.ready, projectId: current.projectId, data: (() => {
             const base = current.data ?? { syncMode: 'origin', changeRequests: [] }
             const rows = (base.changeRequests ?? []).filter(entry => !(entry.subject === row.subject && entry.subjectId === row.subjectId))
             return { ...base, changeRequests: [...rows, row] }

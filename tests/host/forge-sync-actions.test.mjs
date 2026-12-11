@@ -459,10 +459,30 @@ test('a squash merge the board cannot prove is refused and keeps the local work'
   const refused = await f.action('/merge', await f.confirm())
   assert.equal(refused.status, 409, JSON.stringify(refused.json))
   // No ancestry proves it; the board refuses rather than delete work it cannot prove merged.
-  assert.match(refused.json.changeRequest.lastAction.reason, /does not carry the merged PR\/MR head/)
+  assert.match(refused.json.changeRequest.lastAction.reason, /does not contain the merged PR\/MR head .* by ancestry/)
   assert.equal((await f.task()).status, 'review')
   assert.equal(git(f.main, 'rev-parse', 'main'), f.base)
   assert.ok(await fs.access(f.wt).then(() => true, () => false))
   assert.match(git(f.main, 'branch', '--list', BRANCH), new RegExp(BRANCH))
 })
 
+
+test('a Merge after Send back and re-review without a new Open starts a new merge, not the old receipt', async (t) => {
+  const f = await fixture(t)
+  // An earlier cycle's receipt for a head that is gone.
+  const stale = {
+    projectId: f.projectId, subject: 'task', subjectId: 'M1.1', label: 'M1.1', url: null, forge: 'github', host: 'github.com',
+    owner: 'o', name: 'r', number: null, branch: BRANCH, baseBranch: 'main', headSha: 'a'.repeat(40), state: 'merged', draft: false,
+    checksRollup: 'none', reviewDecision: 'none', mergeReady: false, sessionId: 'agent', stateError: null, refreshedAt: 0,
+    createdAt: 1, updatedAt: 1, mergeBaseSha: null,
+    mergeReceipt: { url: null, headSha: 'a'.repeat(40), baseBranch: 'main', baseSha: null, at: 1 },
+    lastAction: { kind: 'open', outcome: 'ok', reason: null, step: null, at: 2 },
+  }
+  await f.service.forgeSaveRow(stale)
+  const merged = await f.action('/merge', await f.confirm())
+  await assertMerged(f, merged)
+  // The host ran (it was not skipped for the stale head) and the row carries this merge's head.
+  assert.equal(f.calls.merge.length, 1)
+  assert.equal(f.calls.merge[0], f.tip)
+  assert.equal((await f.service.forgeRowOf(f.projectId, 'task', 'M1.1')).mergeReceipt.headSha, f.tip)
+})

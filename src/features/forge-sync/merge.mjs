@@ -183,10 +183,11 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
       }
     }
     // A receipt this feature journaled after the host confirmed the merge lets a
-    // retry skip the host call (never the proof below); the display `state` and
-    // `lastAction` (which the status poll also writes) are never consulted. A task
-    // already done by an earlier run only finishes its bookkeeping.
-    const journaled = ctx.kind === 'merge' && validReceipt(ctx.row.mergeReceipt, baseBranch)
+    // Only an action whose last step was finalizing resumes a journaled merge
+    // (retry after a partial run). Any other Merge is a new merge and starts
+    // with no receipt, whatever an earlier cycle left on the row.
+    const resuming = ctx.row.lastAction?.kind === 'merge' && ctx.row.lastAction?.step === 'finalize'
+    const journaled = ctx.kind === 'merge' && resuming && validReceipt(ctx.row.mergeReceipt, baseBranch)
     /** A task already approved by an earlier run: only its bookkeeping is left. */
     const bookkeepingOnly = target.alreadyFinalized === true
     const alreadyMerged = journaled || bookkeepingOnly
@@ -269,7 +270,7 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
       // base range the host merged (from the recorded base, or its parent
       // when the host did not report one).
       if (!(await mergeLanded(commonDir, receipt, commit, options))) {
-        throw refuse(`The fetched ${baseBranch} (${commit.slice(0, 7)}) does not carry the merged PR/MR head (${receipt.headSha.slice(0, 7)}); nothing was cleaned up. Retry once the host has merged it.`)
+        throw refuse(`The fetched ${baseBranch} (${commit.slice(0, 7)}) does not contain the merged PR/MR head (${receipt.headSha.slice(0, 7)}) by ancestry — a squash or rebase merge cannot be proven here; the branch, worktree and PR/MR were kept. Finish it locally, or retry once ${baseBranch} carries that commit.`)
       }
 
       mark('fast-forward')
@@ -379,11 +380,14 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
     const { baseBranch } = record
     const sessionId = pilot.sessionId ?? null
     const row = rowFor({ previous, repo, branch, baseBranch, sessionId, now, projectId, subject: 'pilot', subjectId, label: pilot.milestoneId })
-    const finalizing = kind === 'merge' && validReceipt(row.mergeReceipt, baseBranch)
-    // `pilot.step` is the row's state-machine step (the pilot feature's own `phase` field).
+    const receipt = validReceipt(row.mergeReceipt, baseBranch) && row.lastAction?.step === 'finalize'
+    const finalizing = kind === 'merge' && receipt
+    // `pilot.step` is the pilot feature's own phase field.
     const step = pilot.phase
+    // `merging` is either a refused host merge (no receipt: Retry runs the host
+    // again) or an accepted one being finalized (the receipt decides; no display
+    // state is consulted).
     const retrying = kind === 'merge' && step === 'merging'
-      && row.lastAction?.kind === 'merge' && row.lastAction.outcome === 'failed'
     const allowed = kind === 'open'
       ? step === 'awaiting_review'
       : step === 'awaiting_review' || retrying || (step === 'done' && finalizing)
