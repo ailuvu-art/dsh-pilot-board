@@ -22,4 +22,22 @@ export function routes(router, { service }) {
       send(status, await service[method]({ projectId, subject: 'task', subjectId: params.taskId, confirmation: confirmationOf(input) }))
     })
   }
+
+  const pilotBase = '/pilot/runs/:pilotId/change-request'
+  router.post(pilotBase, async ({ params, send }) => {
+    send(201, await service.forgeOpenPilot({ pilotId: params.pilotId }))
+  })
+  router.post(`${pilotBase}/merge`, async ({ body, params, send }) => {
+    const input = await body()
+    send(200, await service.forgeMergePilot({ pilotId: params.pilotId, confirmation: confirmationOf(input) }))
+  })
+  router.post(`${pilotBase}/retry`, async ({ body, params, send }) => {
+    const input = await body()
+    send(200, await service.forgeRetryPilot({ pilotId: params.pilotId, confirmation: confirmationOf(input) }))
+  })
+  router.post(`${pilotBase}/return`, async ({ body, params, send }) => {
+    const input = await body()
+    if (input.text !== undefined && typeof input.text !== 'string') throw badRequest('"text" must be a string.')
+    send(200, await service.forgeReturnPilot({ pilotId: params.pilotId, text: input.text ?? null }))
+  })
 }

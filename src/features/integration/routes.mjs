@@ -24,6 +24,10 @@ export function routes(router, { service, integrator }) {
     const { taskId } = params
     const input = await body()
     const projectId = requiredString(input, 'projectId')
+    // Origin mode merges through PR/MRs only; a stale client must not merge locally.
+    if (input.merge !== false && service.forgeSyncModeOf?.(projectId) === 'origin') {
+      throw fail('forge-merge-required', 'This project merges through PR/MRs (origin mode). Use Open PR/MR or Merge.')
+    }
     checkConfirmation(input)
     // `merge: false`: the human approves without merging, e.g. a branch merged by hand.
     if (input.merge !== undefined && typeof input.merge !== 'boolean') throw badRequest('merge must be a boolean.')
@@ -42,6 +46,9 @@ export function routes(router, { service, integrator }) {
     const { taskId } = params
     const input = await body()
     const projectId = requiredString(input, 'projectId')
+    if (service.forgeSyncModeOf?.(projectId) === 'origin') {
+      throw fail('forge-merge-required', 'This project merges through PR/MRs (origin mode). Use Open PR/MR or Merge.')
+    }
     checkConfirmation(input)
     if (integrator === undefined || integrator === null) throw fail('not-integrable', 'Merging is not available on this Host.')
     await integrator.merge({ projectId, taskId, confirmation: input.confirmation })
