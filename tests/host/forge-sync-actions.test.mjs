@@ -1,0 +1,314 @@
+/** Task forge actions over HTTP, with real local and remote Git history. */
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import fs from 'node:fs/promises'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { BASE_PATH, createApiHandler } from '../../src/api.mjs'
+import { resolveConfig } from '../../src/core/config.mjs'
+import { memoryTable } from '../../src/core/store.mjs'
+import { createRoadmapService } from '../../src/service.mjs'
+
+const TASK = 'M1.1'
+const BRANCH = 'task/m1-1-ci'
+const URL = 'https://github.com/o/r/pull/7'
+const REPOSITORY = { forge: 'github', host: 'github.com', owner: 'o', name: 'r' }
+const REF = { repository: REPOSITORY, number: 7 }
+const ROADMAP = '# Roadmap: Demo\n\n## M1: Foundation\n\n### M1.1: CI setup\n- Depends: —\n- Done when: Run CI\n'
+
+function git(cwd, ...args) {
+  return execFileSync('git', args, {
+    cwd, encoding: 'utf8', stdio: 'pipe',
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
+  }).trim()
+}
+
+function identity(dir) {
+  git(dir, 'config', 'user.name', 'Forge Sync Test')
+  git(dir, 'config', 'user.email', 'forge-sync@test.local')
+  git(dir, 'config', 'commit.gpgsign', 'false')
+}
+
+async function commit(dir, file, data) {
+  await fs.writeFile(path.join(dir, file), data)
+  git(dir, 'add', '--', file)
+  git(dir, 'commit', '-qm', file)
+}
+
+function stubForge({ root, bare, main }) {
+  let state = null
+  let mergedHead
+  const calls = { create: [], merge: [], track: [], onMerged: [] }
+  const behavior = { readiness: { state: 'ready' }, failure: undefined }
+  const forge = {
+    repositoryFromRemote: url => url === bare ? REPOSITORY : undefined,
+    changeRequestFromUrl: url => url === URL ? REF : undefined,
+    changeRequestUrl: () => URL,
+    async readiness() { return behavior.readiness },
+    async findByHead(repo, branch) {
+      assert.deepEqual(repo, REPOSITORY)
+      return state === 'open' && branch === BRANCH ? [REF] : []
+    },
+    async fetchChecks(ref) {
+      assert.deepEqual(ref, REF)
+      if (!state) return { code: 'not-found', message: 'PR not found' }
+      return {
+        ref: REF, url: URL, title: 'M1.1: CI setup', state, draft: false, author: 'agent',
+        headBranch: BRANCH, headSha: mergedHead ?? git(bare, 'rev-parse', `refs/heads/${BRANCH}`), baseBranch: 'main',
+        baseSha: git(bare, 'rev-parse', 'refs/heads/main'), additions: 1, deletions: 0,
+        mergeability: 'mergeable', checksRollup: 'success', reviewDecision: 'approved', mergeReady: true,
+        mergeMethods: ['squash', 'merge'], branchUpdates: [], reviewers: [], reviewersTruncated: false,
+        canRequestReviews: false, checks: [], checksTruncated: false, canRerunChecks: false,
+        unresolvedThreads: 0, threadsTruncated: false, closingIssues: [], closingIssuesTruncated: false,
+        updatedAt: new Date().toISOString(), closedAt: null,
+      }
+    },
+    async merge(ref, { headSha, method }) {
+      assert.deepEqual(ref, REF)
+      assert.equal(state, 'open')
+      assert.equal(headSha, git(bare, 'rev-parse', `refs/heads/${BRANCH}`))
+      assert.equal(method, 'merge')
+      calls.merge.push(headSha)
+      if (behavior.failure) return behavior.failure
+      const scratch = path.join(root, 'forge-clone')
+      git(root, 'clone', '-q', '--branch', 'main', bare, scratch)
+      identity(scratch)
+      git(scratch, 'merge', '-q', '--no-ff', '-m', 'Forge merged #7', `origin/${BRANCH}`)
+      git(scratch, 'push', '-q', 'origin', 'main')
+      mergedHead = headSha
+      state = 'merged'
+    },
+  }
+  return { behavior, calls, ports: {
+    forge: () => forge,
+    forgeSession: () => ({ track: (session, url) => calls.track.push({ session, url }) }),
+    session: id => id === 'agent' ? { id } : undefined,
+    async run(command, args, { cwd }) {
+      assert.equal(command, 'gh')
+      assert.equal(cwd, main)
+      assert.deepEqual(args.slice(0, -1), ['pr', 'create', '--repo', 'github.com/o/r', '--head', BRANCH,
+        '--base', 'main', '--title', 'M1.1: CI setup', '--body-file'])
+      const bodyFile = args.at(-1)
+      assert.match(await fs.readFile(bodyFile, 'utf8'), /Opened from the DSH roadmap board for task M1\.1\./)
+      assert.ok(git(bare, 'rev-parse', `refs/heads/${BRANCH}`), 'push happens before create')
+      calls.create.push(bodyFile)
+      state = 'open'
+      return { exitCode: 0, stdout: `${URL}\n`, stderr: '' }
+    },
+    onMerged: (...args) => calls.onMerged.push(args),
+  } }
+}
+
+async function fixture(t, { local = false, noForge = false } = {}) {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rb-forge-sync-test-')))
+  const main = path.join(root, 'repo')
+  const wt = path.join(root, 'repo-worktrees', 'm1-1')
+  const bare = path.join(root, 'origin.git')
+  git(root, 'init', '-q', '-b', 'main', main)
+  git(root, 'init', '-q', '--bare', '-b', 'main', bare)
+  identity(main)
+  await commit(main, 'ROADMAP.md', ROADMAP)
+  git(main, 'remote', 'add', 'origin', bare)
+  git(main, 'push', '-q', 'origin', 'main')
+  const base = git(main, 'rev-parse', 'main')
+  git(main, 'worktree', 'add', '-q', '-b', BRANCH, wt, 'main')
+  await commit(wt, 'ci.txt', 'task changes\n')
+  const tip = git(wt, 'rev-parse', 'HEAD')
+  const { behavior, calls, ports } = stubForge({ root, bare, main })
+  const service = createRoadmapService({
+    table: memoryTable(), config: resolveConfig({ gitTimeoutMs: 20_000 }),
+    forgeSyncPorts: noForge ? {} : ports, logger: { warn() {} },
+  })
+  const projectId = await service.projectForCwd(main)
+  if (!local) await service.setProjectSettings(projectId, { syncMode: 'origin' })
+  const actor = { sessionId: 'agent', cwd: wt, taskId: TASK }
+  await service.claim(actor)
+  await service.submit({ ...actor, text: 'Ready' })
+  const handler = createApiHandler({ service })
+  const server = http.createServer(handler)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(async () => {
+    handler.close()
+    server.closeAllConnections?.()
+    await new Promise(resolve => server.close(resolve))
+    await service.close()
+    await fs.rm(root, { recursive: true, force: true })
+  })
+  const request = async (method, route, body) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${BASE_PATH}${route}`, {
+      method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    })
+    return { status: response.status, json: await response.json() }
+  }
+  const action = (suffix = '', input = {}) => request('POST', `/tasks/${TASK}/change-request${suffix}`, { projectId, ...input })
+  const task = async () => (await service.readView(projectId)).milestones[0].tasks[0]
+  const confirm = async () => ({ confirmation: (await task()).integrationToken })
+  return { main, bare, wt, root, base, tip, behavior, calls, service, projectId, request, action, task, confirm }
+}
+
+test('Open pushes the task tip, tracks the link and reuses the stored PR', async t => {
+  const f = await fixture(t)
+  const opened = await f.action()
+  assert.equal(opened.status, 201, JSON.stringify(opened.json))
+  assert.equal(git(f.bare, 'rev-parse', `refs/heads/${BRANCH}`), f.tip)
+  assert.equal(opened.json.changeRequest.url, URL)
+  assert.equal(opened.json.changeRequest.state, 'open')
+  assert.deepEqual(f.calls.track, [{ session: { id: 'agent' }, url: URL }])
+  assert.equal((await f.action()).status, 201)
+  assert.equal(f.calls.create.length, 1)
+  await assert.rejects(fs.access(f.calls.create[0]), { code: 'ENOENT' })
+  assert.equal((await f.task()).status, 'review')
+})
+
+async function assertMerged(f, answer) {
+  assert.equal(answer.status, 200, JSON.stringify(answer.json))
+  assert.equal(answer.json.changeRequest.state, 'merged')
+  assert.equal(answer.json.changeRequest.retryable, false)
+  const newHead = git(f.bare, 'rev-parse', 'refs/heads/main')
+  assert.notEqual(newHead, f.base)
+  assert.equal(git(f.main, 'rev-parse', 'main'), newHead)
+  assert.equal(git(f.main, 'rev-parse', 'main^2'), git(f.bare, 'rev-parse', `refs/heads/${BRANCH}`))
+  assert.equal(git(f.main, 'branch', '--list', BRANCH), '')
+  await assert.rejects(fs.access(f.wt), { code: 'ENOENT' })
+  const task = await f.task()
+  assert.equal(task.status, 'done')
+  assert.equal(task.integration.outcome, 'merged')
+  assert.equal(task.integration.commit, newHead)
+  assert.deepEqual(f.calls.onMerged, [[f.projectId, 'M1.1 CI setup']])
+  assert.equal(answer.json.view.integrating, null)
+}
+
+for (const alreadyOpen of [true, false]) {
+  test(`Merge fast-forwards to the host commit ${alreadyOpen ? 'using an existing PR' : 'after creating a PR'}`, async t => {
+    const f = await fixture(t)
+    if (alreadyOpen) assert.equal((await f.action()).status, 201)
+    await assertMerged(f, await f.action('/merge', await f.confirm()))
+    assert.equal(f.calls.create.length, 1)
+  })
+}
+
+test('Open refuses local mode or an absent forge without pushing', async t => {
+  for (const [options, status, code] of [[{ local: true }, 409, 'forge-mode-required'], [{ noForge: true }, 503, 'forge-unavailable']]) {
+    const f = await fixture(t, options)
+    const refused = await f.action()
+    assert.equal(refused.status, status)
+    assert.equal(refused.json.code, code)
+    assert.equal(git(f.bare, 'branch', '--list', BRANCH), '')
+  }
+})
+
+test('Merge requires a current, well-formed confirmation before touching the remote', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.action('/merge', { confirmation: 'not-a-token' })).status, 400)
+  const refused = await f.action('/merge', { confirmation: 'a'.repeat(64) })
+  assert.equal(refused.status, 409)
+  assert.equal(refused.json.code, 'integration-confirmation-required')
+  assert.equal(git(f.bare, 'branch', '--list', BRANCH), '')
+})
+
+async function assertRefused(f, answer, { code = 'forge-action-failed', reason, step = 'merge', kind = 'merge' } = {}) {
+  assert.equal(answer.status, 409, JSON.stringify(answer.json))
+  assert.equal(answer.json.code, code)
+  const row = answer.json.changeRequest
+  assert.equal(row.lastAction.kind, kind)
+  assert.equal(row.lastAction.step, step)
+  if (typeof reason === 'string') assert.equal(row.lastAction.reason, reason)
+  else assert.match(row.lastAction.reason, reason)
+  assert.equal(row.retryable, true)
+  assert.equal((await f.task()).status, 'review')
+  assert.equal(git(f.main, 'rev-parse', 'main'), f.base)
+  assert.equal(f.service.view(f.projectId).integrating, null)
+  const status = await f.request('GET', `/projects/${f.projectId}/change-requests`)
+  assert.deepEqual(status.json.changeRequests[0].lastAction, row.lastAction)
+}
+
+for (const [code, message] of [
+  ['failed', 'Required status check "ci" is failing'], ['failed', 'Review required'], ['failed', 'Protected branch rules'],
+  ['stale', 'Head branch was modified'], ['unauthenticated', 'gh auth required'],
+]) {
+  test(`${message}: keep the task in review until Retry succeeds`, async t => {
+    const f = await fixture(t)
+    f.behavior.failure = { code, message }
+    await assertRefused(f, await f.action('/merge', await f.confirm()), {
+      reason: message, code: code === 'unauthenticated' ? 'forge-sign-in-required' : 'forge-action-failed',
+    })
+    f.behavior.failure = undefined
+    await assertMerged(f, await f.action('/retry', await f.confirm()))
+    assert.equal(f.calls.create.length, 1)
+  })
+}
+
+test('Open records the sign-in command and Retry opens after login', async t => {
+  const f = await fixture(t)
+  f.behavior.readiness = { state: 'unauthenticated', message: 'Sign in first.', signIn: { command: 'gh auth login' } }
+  await assertRefused(f, await f.action(), {
+    reason: 'Sign in first. Run: gh auth login', code: 'forge-sign-in-required', step: 'sign-in', kind: 'open',
+  })
+  assert.equal(git(f.bare, 'branch', '--list', BRANCH), '')
+  f.behavior.readiness = { state: 'ready' }
+  const retried = await f.action('/retry')
+  assert.ok([200, 201].includes(retried.status))
+  assert.equal(retried.json.changeRequest.url, URL)
+  assert.equal(retried.json.changeRequest.retryable, false)
+})
+
+test('Non-fast-forward task push records a refusal and Retry works after resolving divergence', async t => {
+  const f = await fixture(t)
+  const other = path.join(f.root, 'other')
+  git(f.root, 'clone', '-q', f.bare, other)
+  identity(other)
+  await commit(other, 'other.txt', 'remote task changes\n')
+  git(other, 'push', '-q', 'origin', `HEAD:refs/heads/${BRANCH}`)
+  const remoteTip = git(other, 'rev-parse', 'HEAD')
+  await assertRefused(f, await f.action('/merge', await f.confirm()), { reason: /rejected/, step: 'push' })
+  assert.equal(git(f.bare, 'rev-parse', `refs/heads/${BRANCH}`), remoteTip)
+  git(f.wt, 'fetch', '-q', 'origin')
+  git(f.wt, 'merge', '-q', '--no-edit', `origin/${BRANCH}`)
+  await assertMerged(f, await f.action('/retry', await f.confirm()))
+})
+
+test('A dirty base blocks fast-forward; Retry does not merge again on the host', async t => {
+  const f = await fixture(t)
+  const roadmap = path.join(f.main, 'ROADMAP.md')
+  await fs.appendFile(roadmap, '\nLocal edit\n')
+  await assertRefused(f, await f.action('/merge', await f.confirm()), { reason: /uncommitted changes/, step: 'fast-forward' })
+  assert.notEqual(git(f.bare, 'rev-parse', 'main'), f.base)
+  assert.equal(f.calls.merge.length, 1)
+  await fs.writeFile(roadmap, ROADMAP)
+  await assertMerged(f, await f.action('/retry', await f.confirm()))
+  assert.equal(f.calls.merge.length, 1)
+  assert.equal(f.calls.create.length, 1)
+})
+
+test('Retry does not recreate a merged source branch deleted by the host', async t => {
+  const f = await fixture(t)
+  const roadmap = path.join(f.main, 'ROADMAP.md')
+  await fs.appendFile(roadmap, '\nLocal edit\n')
+  await assertRefused(f, await f.action('/merge', await f.confirm()), { reason: /uncommitted changes/, step: 'fast-forward' })
+  // Simulate the code host's delete-source-branch policy on the fixture only.
+  git(f.bare, 'update-ref', '-d', `refs/heads/${BRANCH}`, f.tip)
+  await fs.writeFile(roadmap, ROADMAP)
+  const retried = await f.action('/retry', await f.confirm())
+  assert.equal(retried.status, 200, JSON.stringify(retried.json))
+  assert.equal(f.calls.merge.length, 1)
+  assert.equal((await f.task()).status, 'done')
+  assert.equal(git(f.bare, 'branch', '--list', BRANCH), '')
+})
+
+test('Merge keeps a dirty task worktree and its branch without failing approval', async t => {
+  const f = await fixture(t)
+  const untracked = path.join(f.wt, 'local.txt')
+  await fs.writeFile(untracked, 'do not remove')
+  const merged = await f.action('/merge', await f.confirm())
+  assert.equal(merged.status, 200, JSON.stringify(merged.json))
+  const task = await f.task()
+  assert.equal(task.status, 'done')
+  assert.match(task.integration.detail, /Kept worktree/)
+  assert.match(task.integration.detail, /Kept branch/)
+  assert.equal(await fs.readFile(untracked, 'utf8'), 'do not remove')
+  assert.equal(git(f.main, 'rev-parse', BRANCH), f.tip)
+})

@@ -11,6 +11,7 @@ import * as gitRemoteModule from '../../core/git-remote.mjs'
 import { memoryChangeRequestsTable } from '../../core/store.mjs'
 import { remoteNameOf, syncModeOf } from '../../core/sync-settings.mjs'
 import { applySnapshot, publicRow, refOf } from './model.mjs'
+import { createForgeActions } from './merge.mjs'
 
 /** An open row is re-read from the host at most this often per project. */
 export const REFRESH_INTERVAL_MS = 20_000
@@ -72,14 +73,13 @@ export function extendService(kernel, deps = {}) {
     }
   }
 
-  async function forgeAvailability(record) {
+  async function forgeAvailability(record, forge = forgeOf()) {
     const name = remoteNameOf(record)
     const url = await remote.remoteUrl(record.commonDir, name, gitOptions)
     const remoteInfo = { name, exists: url !== null, url }
     const answer = (reason, repo) => ({
       available: reason === null, reason, forge: repo?.forge ?? null, host: repo?.host ?? null, remote: remoteInfo,
     })
-    const forge = forgeOf()
     if (forge === undefined) return answer('bundle-missing')
     if (url === null) return answer('remote-missing')
     let repo
@@ -119,6 +119,7 @@ export function extendService(kernel, deps = {}) {
   }
 
   return {
+    ...createForgeActions({ kernel, ports, remote, git: deps.git, forgeOf, forgeAvailability }),
     /** Every stored row of a project. @param {string} projectId */
     forgeRowsOf: projectId => table.listByProject(projectId),
 

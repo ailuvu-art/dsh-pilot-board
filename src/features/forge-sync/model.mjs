@@ -14,6 +14,10 @@ const REASON_LIMIT = 500
 const TITLE_LIMIT = 200
 const BODY_LIMIT = 60_000
 
+/** A branch name that can safely be passed to Git and the forge CLI. */
+export const validBranch = value => typeof value === 'string' && value !== '' && value !== 'HEAD'
+  && !value.startsWith('-') && !value.includes('..') && !/[\^~:?*[\\@{\s]/.test(value)
+
 /** URL path of a change request page, per forge. */
 export const URL_PATHS = Object.freeze({
   github: /\/pull\/\d+/,

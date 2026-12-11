@@ -28,5 +28,8 @@ export function createRoadmapService(options = {}) {
   const extensions = FEATURES
     .filter(feature => typeof feature.extendService === 'function')
     .map(feature => kernel => feature.extendService(kernel, featureDeps))
-  return createKernelService({ ...featureDeps, extensions: [...extensions, ...(options.extensions ?? [])] })
+  const api = createKernelService({ ...featureDeps, extensions: [...extensions, ...(options.extensions ?? [])] })
+  // Forge orchestration reads the completed facade lazily when an action runs.
+  forgeSyncPorts.facade = api
+  return api
 }

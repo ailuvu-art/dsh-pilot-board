@@ -5,6 +5,7 @@ import { ROUTE_AUTH, createRequestGuard } from './src/core/admission.mjs'
 import { createGoalPort } from './src/features/pilot/goal-port.mjs'
 import { createPilotStarter } from './src/features/pilot/starter.mjs'
 import { createPilotMerger } from './src/features/pilot/merge.mjs'
+import { createForgeSyncPorts } from './src/features/forge-sync/host.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -82,6 +83,7 @@ export function installHost(ctx, config, domainSpecs) {
     const delegatePorts = {}
     const pilotPorts = { goals: createGoalPort(ctx) }
     const projectSyncPorts = {}
+    const forgeSyncPorts = createForgeSyncPorts(ctx, config)
     service = createRoadmapService({
       table: store.table,
       archives: store.archives,
@@ -101,9 +103,9 @@ export function installHost(ctx, config, domainSpecs) {
       delegate: delegatePorts,
       pilots: store.pilots,
       pilotPorts,
-      // M17.2: PR/MR rows; the forge ports are built in a later step (empty: forge reads bundle-missing).
+      // M17.2: PR/MR rows and optional live DSH forge services.
       changeRequests: store.changeRequests,
-      forgeSyncPorts: {},
+      forgeSyncPorts,
       sessionParent: (id) => {
         const header = ctx.get('sessions')?.get?.(id)?.header
         return header?.origin === 'subagent' && typeof header.parentSession === 'string' ? header.parentSession : undefined
@@ -117,6 +119,7 @@ export function installHost(ctx, config, domainSpecs) {
     host.service = service
     await service.pilotHydrate().catch(error => log(`roadmap-board: could not load pilots: ${String(error?.message ?? error)}`))
     const onMerged = (projectId, label) => service.projectSyncAutoAfterMerge(projectId, label)
+    forgeSyncPorts.onMerged = onMerged
     const pilotMerger = createPilotMerger({ service, config, logger: { warn: log }, onMerged })
     host.pilotMerger = pilotMerger
     // Approve merges the task branch and cleans up (M8.1).
