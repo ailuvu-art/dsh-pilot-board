@@ -542,8 +542,8 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
         // action) is retired; the PR/MR link stays for the next Merge. The pilot has
         // already moved on, so a failed retirement is logged, not reported as a
         // failed Send back: the leftover journal stays harmless, because a later
-        // Retry needs the consent of that old merge and a restart needs a journal
-        // newer than the next approval.
+        // Retry needs the consent and settings of that old merge, and a restart
+        // needs a journal recorded under the latest approval (`mergeApprovalAt`).
         let retired = row
         try {
           retired = await kernel.serialize(pilot.projectId, async () => {

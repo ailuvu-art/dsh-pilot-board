@@ -21,7 +21,7 @@ export function mergeTargetOf(record, repo) {
 
 /**
  * A merge that continues an earlier one (a Retry, any merge of a pilot already
- * in `merging`, or the bookkeeping of a task already done) carries no
+ * in `merging`, or the bookkeeping of a task or pilot already done) carries no
  * confirmation the human saw for the state it runs on, so it is bound to the
  * merge that started it: the same branch, base and repository, the same sync
  * settings (`mergeTarget`), and — when that merge needed consent — exactly the
@@ -30,7 +30,8 @@ export function mergeTargetOf(record, repo) {
  */
 export function bindMergeConsent({ subject, retry, confirmation, previous, resolved, record, repo }) {
   const needsConsent = subject === 'task' ? resolved.status !== 'done' : resolved.status === 'awaiting_review'
-  const continuing = retry || (subject === 'pilot' && resolved.status === 'merging') || (subject === 'task' && resolved.status === 'done')
+  const continuing = retry || (subject === 'pilot' && ['merging', 'done'].includes(resolved.status))
+    || (subject === 'task' && resolved.status === 'done')
   const target = mergeTargetOf(record, repo)
   if (!continuing) {
     resolved.row = { ...resolved.row, mergeTarget: target, ...(needsConsent ? { mergeConsent: confirmation } : {}) }
