@@ -191,10 +191,14 @@
       states.map(state => h('span', { key: state, className: 'rb-forge-chip', 'data-forge-state': state }, state)))
     }
 
-    /** The Session a task's PR/MR link opens: its claimant, else its latest chat Session. */
+    /**
+     * The Session a task's PR/MR link opens: its claimant, else its most recent
+     * chat Session (the ledger lists the newest first), else null so the link
+     * falls back to the Session recorded on the PR/MR row.
+     */
     function taskSessionOf(task) {
       const chats = Array.isArray(task?.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
-      return task?.claim?.sessionId ?? chats.at(-1) ?? null
+      return task?.claim?.sessionId ?? chats[0] ?? null
     }
 
     /** A failed forge action: the code host's reason and Retry. */

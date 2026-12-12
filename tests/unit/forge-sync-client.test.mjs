@@ -345,13 +345,18 @@ test('Running card Send back reaches the return route and the pilot confirmation
   assert.match(copy, new RegExp(String(PILOT.qaRuns[0].commit).slice(0, 7)))
 })
 
-test('a done task\'s PR/MR link opens the Session recorded on the row, not the browser', () => {
+test('a done task\'s PR/MR link opens its newest chat Session, else the Session on the row', () => {
   const opened = []
-  const done = { ...TASK, status: 'done', claim: null, chatSessionIds: [] }
-  const tree = hooks.changeRequestLink({ row: { ...ROW, sessionId: 's-row' }, sessionId: null, openPanel: (session, url) => opened.push([session, url]), t })
-  tree.props.onClick()
-  assert.deepEqual(opened, [['s-row', ROW.url]])
-  void done
+  const openPanel = (session, url) => opened.push([session, url])
+  // The ledger lists the newest chat Session first.
+  const done = { ...TASK, status: 'done', claim: null, chatSessionIds: ['s-new', 's-old'] }
+  const card = { task: done, column: 'done', flags: { blocked: false, waiting: [], droppedDeps: [] }, swatch: 'rb-kb-m1', milestoneId: 'M1', milestoneTitle: 'F' }
+  const tree = hooks.kanbanCard({ card, selected: false, busy: false, startingId: null, onOpen: () => {}, onStart: () => {}, onChat: () => {}, t, forge: DATA, cardForge: { openPanel } })
+  withAttr(tree, 'data-forge-link')[0].props.onClick()
+  assert.deepEqual(opened.at(-1), ['s-new', ROW.url])
+  // No claimant and no chat: the Session recorded on the PR/MR row.
+  hooks.changeRequestLink({ row: { ...ROW, sessionId: 's-row' }, sessionId: hooks.taskSessionOf({ ...done, chatSessionIds: [] }), openPanel, t }).props.onClick()
+  assert.deepEqual(opened.at(-1), ['s-row', ROW.url])
 })
 
 test('Retry of a failed task Merge sends the current consent; a pilot Retry sends the pilot confirmation', () => {

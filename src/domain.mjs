@@ -440,6 +440,8 @@ export function changeRequestRowSchema(z) {
     // The verified host merge a retry finalizes from (M17.2 review), and the
     // base the host started from; optional so rows written before it validate.
     mergeBaseSha: text.optional(),
+    // The confirmation a merge was given; its Retry must still match it (M17.2 review).
+    mergeConsent: text.optional(),
     mergeReceipt: z.object({
       url: text, headSha: z.string(), baseBranch: z.string(), baseSha: text, at: z.number().int(),
     }).nullable().optional(),

@@ -4,7 +4,7 @@ import { deleteBranchAt, fastForwardBase, fetchBase, isAncestor } from '../../co
 import { fail as coreFail } from '../../core/errors.mjs'
 import { syncModeOf } from '../../core/sync-settings.mjs'
 import { fail } from './errors.mjs'
-import { applyAction, applySnapshot, changeRequestText, emptyRow, mergeMethodOf, publicRow, validBranch } from './model.mjs'
+import { applyAction, applySnapshot, changeRequestText, emptyRow, mergeMethodOf, publicRow, RESUMABLE_STEPS, validBranch } from './model.mjs'
 import { openRequest, readKnownRequest, readSnapshot, requireReadiness, sameRepo, updateSnapshot } from './open.mjs'
 
 const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
@@ -282,13 +282,40 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
     // reads the stored row and the host status again.
     let failed = null
     try {
-      failed = await save({ outcome: 'failed', reason, step })
+      // After the host accepted, the failure record carries this run's receipt
+      // (its own journal write may be the one that failed), so Retry resumes it.
+      const resumable = ctx.receipt && RESUMABLE_STEPS.has(step) ? { receipt: ctx.receipt } : {}
+      failed = await save({ outcome: 'failed', reason, step, ...resumable })
     } catch (saveError) {
       logger?.warn?.(`roadmap-board: could not record the failed PR/MR action for ${target.subjectId}: ${messageOf(saveError)}`)
     }
     throw Object.assign(new Error(failed ? failed.lastAction.reason : reason), {
       signIn: error?.signIn === true, failedRow: failed,
     })
+  }
+}
+
+/**
+ * A merge Retry carries no confirmation the human saw for the state it retries,
+ * so it is bound to the merge that failed: the same branch, base and repository
+ * (a remote switched to another repository is a different target), and — when
+ * the merge needs consent — exactly the confirmation that merge was given. Any
+ * change (settings, remote, review cycle) makes the current confirmation differ,
+ * so the human confirms again through Merge. A fresh Merge records its consent.
+ */
+function bindMergeConsent({ subject, retry, confirmation, previous, resolved }) {
+  const needsConsent = subject === 'task' ? resolved.status !== 'done' : resolved.status === 'awaiting_review'
+  if (!retry) {
+    if (needsConsent) resolved.row = { ...resolved.row, mergeConsent: confirmation }
+    return
+  }
+  const sameTarget = previous != null && previous.branch === resolved.row.branch
+    && previous.baseBranch === resolved.row.baseBranch && sameRepo(previous, resolved.row)
+  if (!sameTarget) {
+    throw coreFail('integration-confirmation-required', 'The remote or PR/MR target changed since the failed merge. Open the merge confirmation again.')
+  }
+  if (needsConsent && (typeof confirmation !== 'string' || confirmation !== previous.mergeConsent)) {
+    throw coreFail('integration-confirmation-required', 'The project or the review changed since the failed merge. Open the merge confirmation again.')
   }
 }
 
@@ -425,6 +452,7 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
       const previous = await service.forgeRowOf(projectId, subject, subjectId)
       const shared = { projectId, subjectId, kind, confirmation, record, availability, repo, forge, previous, now: kernel.now }
       const resolved = subject === 'task' ? await resolveTask(shared) : await resolvePilot(shared)
+      if (kind === 'merge') bindMergeConsent({ subject, retry, confirmation, previous, resolved })
       if (kind === 'merge') service.setIntegrating(projectId, { taskId: resolved.label, step: 'push' })
       return resolved
     })
@@ -439,8 +467,12 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
     const progress = step => {
       if (kind === 'merge') service.setIntegrating(projectId, { taskId: target.label, step })
     }
+    // The in-memory row follows every journal write at once, even if storage then
+    // fails: a later write in this run starts from what this run meant (an older
+    // receipt dropped by the pre-merge write never comes back from memory).
     const save = action => {
       const next = applyAction(ctx.row, { kind, ...action }, kernel.now())
+      ctx.row = next
       return kernel.serialize(projectId, () => service.forgeSaveRow(next))
     }
 
@@ -526,7 +558,13 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
           pilotId, outcome: 'blocked',
           text: `The PR/MR could not be merged on ${row.host}: ${row.lastAction.reason ?? 'the host refused it.'}${extra}`,
         })
-        return { changeRequest: publicRow(row), pilot: saved }
+        // Sent back, the failed merge is over: its journal (receipt, consent, failed
+        // action) is retired, so neither a Retry nor a restart can resume it after a
+        // new review. The PR/MR link stays for the next Merge.
+        const { mergeReceipt: _receipt, mergeBaseSha: _base, mergeConsent: _consent, ...kept } = row
+        const retired = { ...kept, lastAction: null, updatedAt: kernel.now() }
+        await kernel.serialize(pilot.projectId, () => ports.facade.forgeSaveRow(retired))
+        return { changeRequest: publicRow(retired), pilot: saved }
       })
     },
     close: () => Promise.allSettled(running.values()),

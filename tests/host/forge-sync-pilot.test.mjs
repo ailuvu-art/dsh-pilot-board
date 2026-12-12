@@ -247,7 +247,25 @@ test('Send back returns a failed pilot merge to the agent and keeps the link', a
   assert.match(history.text, /Protected branch rules/)
   assert.match(history.text, /Fix the protection rule first\./)
   assert.equal(sent.json.changeRequest.url, URL)
-  assert.equal((await f.row()).lastAction.outcome, 'failed')
+  // The failed merge is retired: no Retry, and no restart can resume it after a new review.
+  const row = await f.row()
+  assert.equal(row.url, URL)
+  assert.equal(row.lastAction, null)
+  assert.equal(row.mergeReceipt ?? null, null)
+  assert.equal(row.mergeConsent ?? null, null)
+  assert.equal((await f.action('/retry', {})).status, 409)
+  assert.equal(await f.service.forgePilotMergeResumable(f.projectId, f.pilot.id, null), false)
+})
+
+test('a restart resumes only a pilot merge journaled since the latest final-review approval', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.action()).status, 201)
+  f.behavior.failure = { code: 'failed', message: 'Review required' }
+  assert.equal((await f.action('/merge', { confirmation: f.confirmation })).status, 409)
+  const at = (await f.row()).lastAction.at
+  assert.equal(await f.service.forgePilotMergeResumable(f.projectId, f.pilot.id, at - 1), true)
+  // An approval after the journal (a new attempt that crashed before writing) does not resume it.
+  assert.equal(await f.service.forgePilotMergeResumable(f.projectId, f.pilot.id, at + 1), false)
 })
 
 test('Origin mode refuses local task and pilot merges but keeps approve-without-merge', async t => {

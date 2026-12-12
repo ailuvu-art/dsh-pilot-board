@@ -49,8 +49,9 @@ async function fixture(t, options = {}) {
   const startService = { ...service }
   for (const name of ['readView', 'pilotList', 'pilotCreateRow', 'pilotAttachGoal']) startService[name] = record(name, service[name])
   const git = { ...gitModule, addWorktree: record('addWorktree', gitModule.addWorktree) }
-  const starter = createPilotStarter({ service: startService, git, sessions, goals, rosterText: async () => 'Project roster', installProjectSkills: options.installProjectSkills })
-  return { cwd, calls, live, service, startService, starter, projectId, gitRun, table, pilots, options, goal: () => goal,
+  const makeStarter = (extra = {}) => createPilotStarter({ service: startService, git, sessions, goals, rosterText: async () => 'Project roster', installProjectSkills: options.installProjectSkills, ...extra })
+  const starter = makeStarter()
+  return { cwd, calls, live, service, startService, starter, makeStarter, projectId, gitRun, table, pilots, options, goal: () => goal,
     start: () => starter.start({ projectId, milestoneId: 'M1' }), names: () => calls.map(([name]) => name) }
 }
 
@@ -232,16 +233,17 @@ test('in origin mode a restart keeps a journaled PR/MR merge in merging for Retr
   await f.service.pilotFinishImplementation({ sessionId, cwd, summary: 'done' })
   const stored = await f.service.pilotGetById(pilotId)
   await f.pilots.put({ ...stored, phase: 'merging' })
-  // The forge-sync facade methods the starter reads (origin mode, the pilot's PR/MR row).
-  let request = { lastAction: { kind: 'merge', outcome: 'failed', step: 'finalize' }, mergeReceipt: { headSha: 'a'.repeat(40) } }
-  f.startService.forgeSyncModeOf = () => 'origin'
-  f.startService.forgeRowOf = async () => request
+  // The composition root injects whether the merge is resumable (forge-sync decides).
+  let resumable = true
+  const asked = []
+  const starter = f.makeStarter({ mergeResumable: async row => { asked.push(row.id); return resumable } })
 
-  assert.deepEqual(await f.starter.reconcile(), [{ pilotId, action: 'kept-forge-merge' }])
+  assert.deepEqual(await starter.reconcile(), [{ pilotId, action: 'kept-forge-merge' }])
+  assert.deepEqual(asked, [pilotId])
   assert.equal((await f.service.pilotGetById(pilotId)).phase, 'merging')
 
-  // No retryable journal (the crash came before the first journal write): recover as before.
-  request = { lastAction: { kind: 'open', outcome: 'ok', step: null } }
-  assert.deepEqual(await f.starter.reconcile(), [{ pilotId, action: 'recovered-merge' }])
+  // Not resumable (no journal, or local mode): recover as before.
+  resumable = false
+  assert.deepEqual(await starter.reconcile(), [{ pilotId, action: 'recovered-merge' }])
   assert.equal((await f.service.pilotGetById(pilotId)).phase, 'implementing')
 })

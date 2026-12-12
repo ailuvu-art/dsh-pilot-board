@@ -487,10 +487,11 @@ test('a fresh Merge that stops before the host accepts retires the old receipt; 
   assert.equal(fresh.json.changeRequest.lastAction.step, 'sign-in')
   // Retry re-reads the host (it does not finalize run 1's receipt blindly) and then finishes.
   f.behavior.readiness = { state: 'ready' }
+  const readsBefore = f.calls.status.length
   const retried = await f.action('/retry', await f.confirm())
   await assertMerged(f, retried)
   assert.equal(f.calls.merge.length, 1, 'the host already reports the PR merged, so it is not merged twice')
-  assert.ok(f.calls.status.length >= 2, 'Retry read the host status again')
+  assert.ok(f.calls.status.length > readsBefore, 'Retry read the host status again instead of resuming the old receipt')
 })
 
 test('a Retry resumes a receipt left by a failed fetch step without calling the host again', async (t) => {
@@ -532,5 +533,49 @@ test('Open ignores an open PR from the same branch into another base and creates
   assert.equal(opened.json.changeRequest.number, 7)
   assert.equal(f.calls.create.length, 1)
   // Merge then works through #7 rather than aborting on a mismatched identity.
+  await assertMerged(f, await f.action('/merge', await f.confirm()))
+})
+
+test('if the receipt\'s own journal write fails, the failure record keeps this run\'s receipt and Retry resumes it', async (t) => {
+  const table = memoryChangeRequestsTable()
+  let failNext = true
+  const changeRequests = {
+    ...table,
+    async put(row) {
+      // The first write that journals the confirmed host merge fails once.
+      if (failNext && row.mergeReceipt && row.lastAction?.step === 'finalize' && row.lastAction.outcome === 'failed') {
+        failNext = false
+        throw new Error('temporary storage failure')
+      }
+      return table.put(row)
+    },
+  }
+  const f = await fixture(t, { changeRequests })
+  const first = await f.action('/merge', await f.confirm())
+  assert.equal(first.status, 409, JSON.stringify(first.json))
+  const stored = await f.service.forgeRowOf(f.projectId, 'task', 'M1.1')
+  assert.equal(stored.mergeReceipt?.headSha, f.tip, 'the failure record carries the receipt of this run')
+  assert.equal(stored.lastAction.step, 'finalize')
+  const retried = await f.action('/retry', await f.confirm())
+  await assertMerged(f, retried)
+  assert.equal(f.calls.merge.length, 1, 'Retry resumed the receipt; the host was not asked to merge again')
+})
+
+test('a merge Retry is bound to the consent of the failed merge: a remote switch needs a new confirmation', async (t) => {
+  const f = await fixture(t)
+  assert.equal((await f.action()).status, 201)
+  f.behavior.failure = { code: 'failed', message: 'Review required' }
+  const refused = await f.action('/merge', await f.confirm())
+  assert.equal(refused.status, 409)
+  // The project now syncs through another remote name (here, the same repository).
+  git(f.main, 'remote', 'add', 'mirror', f.bare)
+  await f.service.setProjectSettings(f.projectId, { remoteName: 'mirror' })
+  f.behavior.failure = undefined
+  // Retry with the freshly rendered token: the human never confirmed it for this merge.
+  const retried = await f.action('/retry', await f.confirm())
+  assert.equal(retried.status, 409, JSON.stringify(retried.json))
+  assert.equal(retried.json.code, 'integration-confirmation-required')
+  assert.equal(f.calls.merge.length, 1, 'no host merge ran on the unconfirmed Retry')
+  // Merge, through the confirmation the human sees, works.
   await assertMerged(f, await f.action('/merge', await f.confirm()))
 })

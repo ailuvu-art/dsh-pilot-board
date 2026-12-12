@@ -135,6 +135,21 @@ export function extendService(kernel, deps = {}) {
     /** The project's sync mode (absent → `'local'`). @param {string} projectId */
     forgeSyncModeOf: projectId => syncModeOf(kernel.requireRecord(projectId)),
 
+    /**
+     * Whether a pilot's PR/MR merge can be resumed after a restart: origin mode,
+     * and its row journaled a failed merge or a confirmed host merge (receipt)
+     * since the latest final-review approval (`approvedAt`, epoch ms).
+     * @param {string} projectId @param {string} pilotId @param {number|null} [approvedAt]
+     */
+    async forgePilotMergeResumable(projectId, pilotId, approvedAt = null) {
+      if (syncModeOf(kernel.requireRecord(projectId)) !== 'origin') return false
+      const row = await table.get(projectId, 'pilot', pilotId)
+      const journaled = row?.lastAction?.kind === 'merge' && (row.lastAction.outcome === 'failed' || Boolean(row.mergeReceipt))
+      // Only a journal written for the current approval counts: an older one
+      // (before the latest final-review approval) belongs to an earlier attempt.
+      return journaled && (approvedAt === null || row.lastAction.at >= approvedAt)
+    },
+
     /** Whether PR/MRs can be opened for this project's remote, and why not. */
     forgeAvailability,
 

@@ -136,7 +136,7 @@
         pilotPlanGate: PilotPlanGate, pilotReviewGate: PilotReviewGate, pilotQuestionGate: PilotQuestionGate,
         /** M17.2 PR/MRs through the DSH forge (client/665-forge.js). */
         forgeChangesAddress, forgeLinkState, forgeRowFor, forgeRequests, bindForgePanel, setForgePanelPort, forgeAction, forgePilot, usePilotCardActions,
-        reviewBox: props => ReviewBox(props), forgeTaskRunner,
+        reviewBox: props => ReviewBox(props), forgeTaskRunner, taskSessionOf,
         kanbanCard: props => KanbanCard(props), kanbanModel, doneGroup: props => DoneGroup(props),
         changeRequestLink: props => ChangeRequestLink(props), forgeFailure: props => ForgeFailure(props),
         forgeTaskReview: props => ForgeTaskReview(props), forgeSyncSettings: props => ForgeSyncSettings(props),

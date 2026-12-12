@@ -204,6 +204,11 @@ export function installHost(ctx, config, domainSpecs) {
     const pilotStarter = createPilotStarter({
       service, git: gitModule, sessions: sessionsPort, goals: pilotPorts.goals,
       gitOptions: { timeoutMs: config.gitTimeoutMs }, rosterText: async projectId => renderRoster(await agents.roster(projectId)),
+      // An origin-mode PR/MR merge journaled by forge-sync survives a restart (M17.2).
+      mergeResumable: async row => {
+        const approval = row.decisions?.findLast?.(item => item.gate === 'review' && item.decision === 'approve')
+        return (await service.forgePilotMergeResumable?.(row.projectId, row.id, approval?.at ?? null)) === true
+      },
       // A project-level Superpowers setup is committed on the pilot branch, so
       // the main checkout stays clean and the skills are reviewed with the work.
       installProjectSkills: async ({ projectId, worktree }) => {
