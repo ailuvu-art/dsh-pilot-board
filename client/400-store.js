@@ -60,6 +60,8 @@
         sessionId: store.sessionId,
         projectId: store.projectId,
         view: store.view,
+        viewRevision: store.viewRevision ?? 0,
+        viewUpdatedAt: store.view?.updatedAt ?? 0,
         loadError: store.loadError,
         streamError: store.streamError,
         connected: store.connected,
@@ -280,6 +282,7 @@
       if (expected !== undefined && projectId !== undefined && projectId !== expected) return false
       if (typeof projectId === 'string' && projectId !== '') store.projectId = projectId
       store.view = state
+      store.viewRevision = (store.viewRevision ?? 0) + 1
       store.loadError = null
       store.streamError = null
       publish(store)

@@ -86,8 +86,10 @@ test('answer and plan approval update the stored pilot; resume restores or rearm
 test('review approval passes consent to the merger and preserves its HTTP error', async () => {
   const input = { gate: 'review', decision: 'approve', confirmation: 'fresh' }
   const path = 'runs/run/decide'
-  assert.equal((await api()(path, input))[0], 503)
-  const approve = api({ pilotMerger: { async begin({ pilotId, confirmation }) {
+  // Origin-mode projects merge through PR/MRs; the route must read the pilot's project.
+  const local = { pilotGetById: async () => ({ projectId: 'p' }), forgeSyncModeOf: () => 'local' }
+  assert.equal((await api({ service: local })(path, input))[0], 503)
+  const approve = api({ service: local, pilotMerger: { async begin({ pilotId, confirmation }) {
     assert.equal(pilotId, 'run')
     if (confirmation !== 'fresh') throw fail('integration-confirmation-required', 'Stale consent')
     return { started: true }

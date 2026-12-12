@@ -33,7 +33,10 @@
  * @typedef {{ projectId: string, commonDir: string, repoName: string, baseBranch: string, roadmapPath: string,
  *             events: LedgerEvent[], updatedAt: number, sequenceFloor?: number,
  *             checkpoints?: import('./ledger.mjs').Checkpoint[], verifyCommand?: string,
- *             roadmapSource?: 'git'|'db', configVersion?: number }} ProjectRecord
+ *             roadmapSource?: 'git'|'db', configVersion?: number,
+ *             syncMode?: 'local'|'origin', remoteName?: string,
+ *             originPush?: { outcome: 'pushed'|'failed', reason: string|null, at: number,
+ *                            commit: string|null, branch: string, remote: string } }} ProjectRecord
  * @typedef {{ projectId: string }} BoardCaller
  * @typedef {{ put: (key: string, value: LedgerEvent) => Promise<void>,
  *             readTask: (projectId: string, taskId: string, through: number) => Promise<LedgerEvent[]> }} ArchiveTable
@@ -57,7 +60,8 @@ import { applyCommand, capEvents, checkpointClaim, findRawClaim, fold } from './
 import { parseRoadmap, taskIndex } from './parser.mjs'
 import { docToParsed } from './roadmap-doc.mjs'
 import { memoryRoadmapTable, memoryTable, newProjectRecord } from './store.mjs'
-import { ACTIVE, TIMELINE_LIMIT, VIEW_VERSION, blankRoadmap, decorateView, deriveView, isPlainString, lastSeq, needsUnmerged, sourceOf, targetOf } from './view.mjs'
+import { applySyncSettings } from './sync-settings.mjs'
+import { ACTIVE, TIMELINE_LIMIT, blankRoadmap, decorateView, deriveView, emptyView, isPlainString, lastSeq, needsUnmerged, sourceOf, targetOf } from './view.mjs'
 
 export { approvalMessage, collectFeedback, feedbackMessage, isPlainString }
 
@@ -215,20 +219,6 @@ export function createRoadmapService({
     state.watchEnabled = enabled === true
     if (state.watchEnabled) armWatch(projectId, state)
     else disarmWatch(state)
-  }
-
-  /** @param {string} baseBranch @param {string} roadmapPath @returns {BoardView} */
-  function emptyView(baseBranch, roadmapPath) {
-    return {
-      v: VIEW_VERSION,
-      project: { projectId: '', repoName: '', baseBranch, roadmapPath, baseCommit: null, verifyCommand: '', roadmapSource: 'git', roadmapVersion: null, configVersion: 1 },
-      title: null,
-      errors: [],
-      milestones: [],
-      removedTasks: [],
-      updatedAt: 0,
-      integrating: null,
-    }
   }
 
   /** @param {string} projectId @returns {ProjectRecord} */
@@ -801,7 +791,8 @@ export function createRoadmapService({
 
     /**
      * @param {string} projectId
-     * @param {{ baseBranch?: string, roadmapPath?: string, verifyCommand?: string, baseConfigVersion?: number }} [settings]
+     * @param {{ baseBranch?: string, roadmapPath?: string, verifyCommand?: string,
+     *           syncMode?: 'local'|'origin', remoteName?: string, baseConfigVersion?: number }} [settings]
      */
     async setProjectSettings(projectId, settings = {}) {
       requireRecord(projectId)
@@ -833,6 +824,7 @@ export function createRoadmapService({
           if (command.trim() === '') delete next.verifyCommand
           else next.verifyCommand = command.trim()
         }
+        await applySyncSettings({ record, next, settings, git, gitOptions })
         await table.put(projectId, next)
         const state = liveOf(projectId)
         state.headChecked = false
@@ -951,8 +943,11 @@ export function createRoadmapService({
     },
 
     /** Revalidate consent and reserve in the same slot as all board writes. */
-    reserveIntegration({ projectId, taskId, mode, confirmation, unavailable }) {
+    reserveIntegration({ projectId, taskId, mode, confirmation, unavailable, guard }) {
       return serialize(projectId, async () => {
+        // A feature guard runs inside the write slot, after any settings write
+        // queued before this reservation (M17.2: origin mode never merges locally).
+        guard?.()
         const target = await this.integrationTarget({ projectId, taskId })
         const { task, project } = target
         const wanted = mode === 'approve' ? 'review' : 'done'
@@ -1182,7 +1177,8 @@ export function createRoadmapService({
  * @property {(projectId: string) => string|null} projectRoot
  * @property {() => { projectId: string, repoName: string }[]} listProjects
  * @property {(projectId: string, fn: (view: BoardView) => void) => (() => void)} subscribe
- * @property {(projectId: string, settings: { baseBranch?: string, roadmapPath?: string, verifyCommand?: string }) => Promise<BoardView>} setProjectSettings
+ * @property {(projectId: string, settings: { baseBranch?: string, roadmapPath?: string, verifyCommand?: string,
+ *   syncMode?: 'local'|'origin', remoteName?: string }) => Promise<BoardView>} setProjectSettings
  * @property {(op: Caller & { taskId: string }) => Promise<ClaimOpResult>} claim
  * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} note
  * @property {(op: Caller & { taskId: string, text: string }) => Promise<WriteOpResult>} submit

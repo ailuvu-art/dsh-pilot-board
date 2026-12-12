@@ -187,7 +187,7 @@
     }
 
     /** One card: milestone colour + id, two-line title, claimant, flags, one primary action. */
-    function KanbanCard({ card, selected, busy, startingId, onOpen, onStart, onChat, t }) {
+    function KanbanCard({ card, selected, busy, startingId, onOpen, onStart, onChat, t, forge = null, cardForge = null }) {
       const { task, column, flags, swatch } = card
       const title = String(task.title ?? '')
       const claimant = typeof task.claim?.sessionId === 'string' && task.claim.sessionId !== '' ? task.claim.sessionId : null
@@ -195,6 +195,10 @@
       const moreWaiting = flags.waiting.length - 2
       const stop = (event) => event?.stopPropagation?.()
       const flagNodes = []
+      // M17.2: the task's PR/MR link (a sibling, never nested in the card button).
+      const link = forge?.syncMode !== 'origin' ? null : h(ChangeRequestLink, {
+        row: forgeRowFor(forge, 'task', task.id), sessionId: taskSessionOf(task), compact: true, openPanel: cardForge?.openPanel, t,
+      })
       // Called, not mounted: the badge is plain markup with no state of its own.
       const input = inputBadge({ task, onChat, t, key: 'input' })
       if (input !== null) flagNodes.push(input)
@@ -243,7 +247,7 @@
         },
         onKeyDown: stop,
       }, h(Glyph, { name: 'chat', size: 11 }), t('chat.action'))
-      return h('article', {
+      const cardBody = h('article', {
         className: `rb-kb-card ${swatch}${column === 'done' ? ' rb-kb-card-done' : ''}`,
         tabIndex: 0,
         'data-kanban-task': task.id,
@@ -266,10 +270,11 @@
       h('div', { className: 'rb-kb-cardtitle', title }, title),
       flagNodes.length === 0 ? null : h('div', { className: 'rb-kb-flags' }, flagNodes),
       action === null && chat === null ? null : h('div', { className: 'rb-row' }, action, chat))
+      return link === null ? cardBody : h('div', { className: `rb-kb-cardwrap${column === 'done' ? ' rb-kb-card-done' : ''}` }, cardBody, link)
     }
 
     /** One column: tone + glyph + name + count, a hint, and its cards; Done can collapse to a rail. */
-    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, onChat, compact, t, pilotCards = [], pilotActions, doneGroups, projectId = null }) {
+    function KanbanColumn({ id, cards, collapsed, onToggle, selectedId, busy, startingId, onOpen, onStart, onChat, compact, t, pilotCards = [], pilotActions, doneGroups, projectId = null, kanbanForge = null }) {
       const name = t(`kanban.column.${id}`)
       const count = cards.length + pilotCards.length
       const label = t('kanban.columnLabel', { name, count })
@@ -299,12 +304,12 @@
         count === 0
           ? h('p', { className: 'rb-kb-empty' }, t('kanban.empty'))
           : id === 'done'
-            ? h(DoneGroups, { groups: doneGroups ?? doneGroupsOf(cards), projectId, selectedId, cardProps: { busy, startingId, onOpen, onStart, onChat }, t })
+            ? h(DoneGroups, { groups: doneGroups ?? doneGroupsOf(cards), projectId, selectedId, cardProps: { busy, startingId, onOpen, onStart, onChat, forge: kanbanForge?.data, cardForge: kanbanForge }, t })
             : h('ul', { className: 'rb-kb-list' },
                 pilotCards.map(card => h('li', { key: `pilot:${card.id}` },
-                  h(PilotRunningCard, { card, selectedId, actions: pilotActions, t }))),
+                  h(PilotRunningCard, { card, selectedId, actions: pilotActions, forge: kanbanForge, openPanel: kanbanForge?.openPanel, t }))),
                 cards.map(card => h('li', { key: card.task.id },
-                  h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t })))))
+                  h(KanbanCard, { card, selected: selectedId === card.task.id, busy, startingId, onOpen, onStart, onChat, t, forge: kanbanForge?.data, cardForge: kanbanForge })))))
     }
 
     /**
@@ -337,7 +342,7 @@
      * timeline, QA reports, review with Approve / Feedback, Give feedback) and,
      * once asked, the milestone feedback form.
      */
-    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, feedback, notice, actionError, onClose, onFeedbackLinked, onChat, sessions = false, t }) {
+    function KanbanDrawer({ card, model, view, projectId, now, busy, handlers, feedback, notice, actionError, onClose, onFeedbackLinked, onChat, sessions = false, forge = null, t }) {
       const closeRef = useRef(null)
       const task = card.task
       useEffect(() => {
@@ -366,6 +371,7 @@
         h(ErrorLine, { error: actionError, t }),
         notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
         h(AttentionContent, { index: own, t, onChat, inTask: true }),
+        forge?.syncMode !== 'origin' ? null : h(ChangeRequestLink, { row: forgeRowFor(forge, 'task', task.id), sessionId: taskSessionOf(task), openPanel: handlers?.openChangeRequestPanel, t }),
         h(TaskCard, { task, milestoneId: card.milestoneId, index: model.index, now, disabled: busy, handlers, t, expanded: true }),
         feedback === null || milestone === undefined || projectId === null ? null : h(FeedbackInbox, {
           key: `kb-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index: model.index, t,
@@ -483,7 +489,7 @@
     }
 
     /** Settings popover markup (called, not mounted: SettingsForm owns the state). */
-    function kanbanSettingsPopover({ id, popoverRef, view, busy, onClose, onSave, onAgents = null, skillsContent = null, onKeyDown, onBlur, t }) {
+    function kanbanSettingsPopover({ id, popoverRef, view, busy, onClose, onSave, onAgents = null, skillsContent = null, syncContent = null, onKeyDown, onBlur, t }) {
       const formKey = `${view?.project?.projectId ?? ''}:${view?.project?.baseBranch ?? ''}:${view?.project?.roadmapPath ?? ''}:${view?.project?.verifyCommand ?? ''}`
       return h('div', {
         id, ref: popoverRef, className: 'rb-kb-pop rb-kb-settings-pop', role: 'dialog', 'aria-label': t('kanban.settings'),
@@ -495,7 +501,7 @@
             h('div', { className: 'rb-label' }, t('kanban.subagents')),
             h('p', { className: 'rb-caption', style: { margin: '0' } }, t('settings.agentsHint'))),
           h('span', { className: 'rb-grow' }),
-          h('button', { type: 'button', className: 'rb-btn', 'data-settings-agents': '', onClick: () => { onClose?.(); onAgents() } }, t('settings.agentsManage'))), skillsContent),
+          h('button', { type: 'button', className: 'rb-btn', 'data-settings-agents': '', onClick: () => { onClose?.(); onAgents() } }, t('settings.agentsManage'))), syncContent, skillsContent),
       }))
     }
 

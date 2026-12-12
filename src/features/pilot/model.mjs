@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { fail as coreFail } from '../../core/errors.mjs'
+import { remoteNameOf, syncModeOf } from '../../core/sync-settings.mjs'
 import { fail } from './errors.mjs'
 import { PILOT_PHASES } from './schema.mjs'
 
@@ -43,6 +44,8 @@ export function pilotConfirmationToken(record, pilot) {
   const latestQa = pilot.qaRuns.at(-1) ?? null
   const facts = [
     record.projectId, record.commonDir, record.baseBranch, record.verifyCommand ?? '',
+    // Origin mode merges through this remote's host: switching either needs a new confirmation.
+    syncModeOf(record), remoteNameOf(record),
     pilot.id, pilot.phase, pilot.branch, pilot.worktree,
     pilot.reviews.length, pilot.decisions.length, pilot.qaRuns.length,
     latestQa?.commit ?? null, latestQa?.verdict ?? null, latestQa?.at ?? null,

@@ -274,58 +274,6 @@
         }, t('pilot.gate.send')), footer))
     }
 
-    /** The spec approval gate: collapsed documents, the change diff, two decisions. */
-    function PilotPlanGate({ pilot, busy, onAction, footer, t }) {
-      const [reason, setReason] = useState('')
-      const [showSpec, setShowSpec] = useState(false)
-      const [showOutline, setShowOutline] = useState(false)
-      const revisions = Array.isArray(pilot.revisions) ? pilot.revisions : []
-      const latest = revisions.at(-1)
-      const previous = revisions.length > 1 ? revisions[revisions.length - 2] : null
-      const changes = useMemo(() => previous === null || latest === undefined ? [] : pilotRevisionDiff(previous[PILOT_GATE_PLAN], latest[PILOT_GATE_PLAN]), [previous?.[PILOT_GATE_PLAN], latest?.[PILOT_GATE_PLAN]])
-      const specChanges = useMemo(() => previous === null || latest === undefined ? [] : pilotRevisionDiff(previous.spec, latest.spec), [previous?.spec, latest?.spec])
-      if (latest === undefined) return null
-      const specLines = String(latest.spec ?? '').split('\n').length
-      const outlineLines = String(latest[PILOT_GATE_PLAN] ?? '').split('\n').length
-      const decide = decision => onAction.run('decide', pilot.id, {
-        gate: PILOT_GATE_PLAN, revision: latest.number, decision, text: decision === 'changes' ? reason.trim() : null,
-      })
-      const block = (label, { lines, header }) => h('div', { key: `${label} ${header}`, className: 'rb-pilot-diff' },
-        h('div', { className: 'rb-pilot-hunk' }, `${label} · ${header}`),
-        lines.map((line, position) => h('div', {
-          key: `l${position}`, className: `rb-pilot-line rb-pilot-${line.kind}`,
-        }, h('span', { className: 'rb-pilot-sign' }, line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '),
-        h('span', null, line.text === '' ? ' ' : line.text))))
-      return h('section', { className: 'rb-card rb-pilot-gate', 'data-pilot-gate': 'plan' },
-        h('h3', { className: 'rb-section-title' }, t('pilot.gate.plan')),
-        h('p', { className: 'rb-caption' }, t('pilot.gate.revision', { number: latest.number })),
-        h(PilotDisclosure, { label: t(specLines === 1 ? 'pilot.gate.showSpecOne' : 'pilot.gate.showSpec', { count: specLines }), open: showSpec, onToggle: () => setShowSpec(value => !value) }),
-        showSpec ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest.spec ?? '')) : null,
-        h(PilotDisclosure, { label: t(outlineLines === 1 ? 'pilot.gate.showPlanOne' : 'pilot.gate.showPlan', { count: outlineLines }), open: showOutline, onToggle: () => setShowOutline(value => !value) }),
-        showOutline ? h('pre', { className: 'rb-pre rb-pilot-doc' }, String(latest[PILOT_GATE_PLAN] ?? '')) : null,
-        previous === null ? null : h('div', { className: 'rb-pilot-diffs' },
-          h('h4', { className: 'rb-pilot-changes-title' }, t('pilot.gate.changesSince', { number: previous.number })),
-          (specChanges?.length ?? 1) + (changes?.length ?? 1) === 0 ? h('p', { className: 'rb-caption' }, t('pilot.gate.noDiff')) : null,
-          // A rewrite too large to diff is said so plainly; the document stays one click away.
-          specChanges === null ? h('p', { className: 'rb-caption', 'data-pilot-diff-too-large': 'spec' }, t('pilot.gate.diffTooLarge', { label: t('pilot.gate.specTitle') }))
-            : specChanges.map(hunk => block(t('pilot.gate.specTitle'), hunk)),
-          changes === null ? h('p', { className: 'rb-caption', 'data-pilot-diff-too-large': 'plan' }, t('pilot.gate.diffTooLarge', { label: t('pilot.gate.planTitle') }))
-            : changes.map(hunk => block(t('pilot.gate.planTitle'), hunk))),
-        h('label', { className: 'rb-pilot-field' },
-          h('span', { className: 'rb-caption' }, t('pilot.gate.changesPlaceholder')),
-          h('textarea', {
-            className: 'rb-pilot-textarea', rows: 2, value: reason,
-            onChange: event => setReason(String(event?.target?.value ?? '')),
-          })),
-        pilotFooter(h('div', { className: 'rb-row rb-wrap' },
-          h('button', { type: 'button', className: 'rb-btn rb-btn-primary', disabled: busy, 'data-pilot-approve': pilot.id, onClick: () => decide('approve') },
-            t('pilot.gate.approve')),
-          h('button', {
-            type: 'button', className: 'rb-btn', disabled: busy || reason.trim() === '', 'data-pilot-changes': pilot.id,
-            onClick: () => decide('changes'),
-          }, t('pilot.gate.changes'))), footer))
-    }
-
     /** The final review: what was reviewed, what QA found, and the merge consent. */
     function PilotReviewGate({ pilot, project, busy, busyAction, onAction, footer, t }) {
       const [reason, setReason] = useState('')
@@ -403,9 +351,13 @@
     }
 
     /** Which gate card a pilot needs, if any. */
-    function PilotGate({ pilot, project, busy, busyAction, onAction, footer, t }) {
+    function PilotGate({ pilot, project, busy, busyAction, onAction, footer, t, forge = null, openPanel }) {
       if (pilot.phase === 'asking') return h(PilotQuestionGate, { pilot, busy, onAction, footer, t })
       if (pilot.phase === 'awaiting_approval') return h(PilotPlanGate, { pilot, busy, onAction, footer, t })
+      // Origin mode reviews through the code host (the forge gate owns `merging` too).
+      if (['awaiting_review', 'merging'].includes(pilot.phase) && (forge?.unresolved === true || forge?.syncMode === 'origin')) {
+        return h(PilotForgeGate, { pilot, project, data: forge, busy, busyAction, onAction, footer, t, openPanel })
+      }
       if (pilot.phase === 'awaiting_review') return h(PilotReviewGate, { pilot, project, busy, busyAction, onAction, footer, t })
       return null
     }
@@ -477,7 +429,7 @@
      */
     function PilotBoardSection({ view, projectId, store, compact = false, t, openChat, openSession, onClose,
       pilotData, selectedPilotId, onSelectPilot, openStart, onOpenStart, onCloseStart, onOpenSettings }) {
-      const { pilots = [], roster = null, skills, error, skillsError, loading, refresh } = pilotData ?? {}
+      const { pilots = [], roster = null, skills, error, skillsError, loading, refresh, forge: forgePilot } = pilotData ?? {}
       const [busyAction, setBusyAction] = useState(null)
       const [actionError, setActionError] = useState(null)
       const [footer, setFooter] = useState(null)
@@ -509,6 +461,11 @@
               : action === 'abort' ? pilotRequests.abort(pilotId)
                 : action === 'answer' ? pilotRequests.answer(pilotId, body?.text ?? '')
                   : pilotRequests.decide(pilotId, body))
+        },
+        // M17.2 origin mode: PR/MR actions (client/665-forge.js).
+        forge(kind, pilotId, body) {
+          if (typeof forgePilot?.forge !== 'function') return Promise.reject(new Error('PR/MR actions are unavailable.'))
+          return forgePilot.forge(kind, pilotId, body).then(after)
         },
       }
       const start = milestoneId => perform('start', () => pilotRequests.start(projectId, milestoneId), result => {
@@ -587,7 +544,10 @@
         selected === null ? null : h(PilotStrip, { key: selected.id, pilot: selected, t }),
         h(PilotSkillsPanel, { projectId, skills, error: skillsError, onOpenSettings, t }),
         h(PilotAgentsLine, { roster, onOpenSettings, t }),
-        selected === null ? null : h(PilotGate, { key: `${selected.id}:${selected.phase}`, pilot: selected, project, busy: working, busyAction, onAction, footer, t }),
+        selected === null ? null : h(PilotGate, {
+          key: `${selected.id}:${selected.phase}`, pilot: selected, project, busy: working, busyAction, onAction, footer, t,
+          forge: forgePilot?.data ?? null, openPanel: forgePilot?.openPanel,
+        }),
         h(ErrorLine, { error: (!openStart && actionError) || error, t })),
       selected === null || PILOT_FOOTLESS_STEPS.includes(selected.phase) ? null : h('footer', { className: 'rb-pilot-panelfoot' },
         h('div', { ref: setFooter, className: 'rb-pilot-footactions' }),

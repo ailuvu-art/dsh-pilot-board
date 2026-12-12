@@ -411,9 +411,10 @@
      */
     function taskHandlers({
       store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
-      startingId, setStartingId, startRun, qaReports, openFeedback,
+      startingId, setStartingId, startRun, qaReports, openFeedback, forge = null, forgePanel = null,
     }) {
       const canOpen = typeof openSession === 'function'
+      const forgeTasks = forgeTaskRunner({ project: view?.project ?? null, forge, perform })
       const handlers = {
         openSession: canOpen ? (id) => openSession(id) : undefined,
         approve: (id, body) => perform(() => taskRequest(store, id, 'approve', body, projectId)).then((result) => {
@@ -433,6 +434,13 @@
         startingId,
         openFeedback,
         qaReports: qaHandle(projectId, view, qaReports), // M5.1: client/650-qa-reports.js
+        // M17.2: PR/MRs through the DSH forge (client/665-forge.js).
+        // A started read that is not back yet is marked unresolved: the card fails closed.
+        forge: forge === null ? null : (forge.ready === false ? { unresolved: true } : forge.data),
+        openChangeRequest: forge ? forgeTasks.open : undefined,
+        mergeChangeRequest: forge ? forgeTasks.merge : undefined,
+        retryChangeRequest: forge ? forgeTasks.retry : undefined,
+        openChangeRequestPanel: (sessionId, url) => forgePanel?.(sessionId, url),
       }
       if (capabilities?.start !== true) return { handlers, begin: null }
       /** Start (new session) or Claim here (this session); errors render from actionError. */

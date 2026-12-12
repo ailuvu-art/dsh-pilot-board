@@ -15,7 +15,7 @@
      * @param {any} view
      * @param {{ query?: string, hidden?: Iterable<string>, pilotRuns?: any[] }} [filters]
      */
-    function kanbanModel(view, { query = '', hidden = [], pilotRuns = [] } = {}) {
+    function kanbanModel(view, { query = '', hidden = [], pilotRuns = [], forge = null } = {}) {
       const index = taskIndex(view)
       const hiddenSet = new Set(hidden)
       const needle = String(query ?? '').trim().toLowerCase()
@@ -30,12 +30,15 @@
       // The Host lists runs newest first: the first active run per milestone wins.
       const activeBy = new Map()
       const cleanupBy = new Map()
+      const doneBy = new Map()
       for (const pilot of Array.isArray(pilotRuns) ? pilotRuns : []) {
         if (pilot === null || typeof pilot !== 'object' || typeof pilot.milestoneId !== 'string') continue
         if (!['done', 'aborted'].includes(pilot.phase)) {
           if (!activeBy.has(pilot.milestoneId)) activeBy.set(pilot.milestoneId, pilot)
         } else if (pilotCleanupPending(pilot) && !cleanupBy.has(pilot.milestoneId)) {
           cleanupBy.set(pilot.milestoneId, pilot)
+        } else if (pilot.phase === 'done' && !doneBy.has(pilot.milestoneId)) {
+          doneBy.set(pilot.milestoneId, pilot)
         }
       }
       // A dropped milestone has no chip; its in-flight tasks (anything not `dropped`) stay as cards.
@@ -50,6 +53,8 @@
         const pilot = active ?? (dropped ? undefined : cleanupBy.get(milestone.id))
         const pilotCard = pilot === undefined ? null : {
           pilot, id: milestone.id, title, swatch, done: 0, total: tasks.length,
+          // M17.2: the PR/MR row of this pilot, so its card can link it.
+          changeRequest: (forge?.changeRequests ?? []).find(row => row.subject === 'pilot' && row.subjectId === pilot.id) ?? null,
           rows: [], matches: [], provisional: [], current: null, cleanupOnly: active === undefined,
         }
         const doneCount = tasks.filter(task => task.status === 'done').length
@@ -98,5 +103,12 @@
         totals.running += 1
         if (!milestoneHidden && (pilotCard.cleanupOnly || needle === '' || pilotCard.matches.length > 0)) pilotCards.push(pilotCard)
       })
-      return { index, columns, totals, chips, cards, shown, total, progress, pilotCards, doneGroups: doneGroupsOf(columns.done, needle) }
+      // M17.2: a milestone whose pilot merged through a PR/MR shows its link on the Done group.
+      const doneGroups = doneGroupsOf(columns.done, needle).map(group => {
+        const pilot = doneBy.get(group.id)
+        const changeRequest = pilot === undefined ? null
+          : (forge?.changeRequests ?? []).find(row => row.subject === 'pilot' && row.subjectId === pilot.id && row.state === 'merged') ?? null
+        return changeRequest === null ? group : { ...group, changeRequest, pilotSessionId: pilot.sessionId ?? null }
+      })
+      return { index, columns, totals, chips, cards, shown, total, progress, pilotCards, doneGroups }
     }

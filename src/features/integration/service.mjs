@@ -36,7 +36,14 @@ export function createIntegrator({ service, config, git = gitModule, check = run
    */
   async function begin(projectId, taskId, mode, confirmation) {
     if (stopped) throw fail('integration-unavailable', 'The board is shutting down; merging is not available until it restarts.')
-    const target = await service.reserveIntegration({ projectId, taskId, mode, confirmation, unavailable: () => stopped })
+    // Inside the project write slot the setting is settled: a settings write
+    // queued before this reservation has run, so origin mode is seen as it is.
+    const target = await service.reserveIntegration({ projectId, taskId, mode, confirmation, unavailable: () => stopped,
+      guard: () => {
+        if (service.forgeSyncModeOf?.(projectId) === 'origin') {
+          throw fail('forge-merge-required', 'This project merges through PR/MRs (origin mode). Use Open PR/MR or Merge.')
+        }
+      } })
     if (target === null) return false
     const { task, project, verificationPending } = target
     const job = run(projectId, task, project, mode, verificationPending)

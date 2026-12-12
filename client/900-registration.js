@@ -58,6 +58,11 @@
     function install(ctx) {
       ensureStyles()
       ctx.effect(() => () => removeStyles(), 'roadmap-board: styles')
+      setPilotPreview(bindPilotPreview(ctx))
+      ctx.effect(() => () => setPilotPreview(null), 'roadmap-board: pilot preview')
+      // M17.2: PR/MR links open the DSH Session panel (client/665-forge.js).
+      setForgePanelPort(bindForgePanel(ctx))
+      ctx.effect(() => () => setForgePanelPort(null), 'roadmap-board: forge panel')
 
       if (ctx.sidebarRightTabs?.register !== undefined) ctx.effect(() => ctx.sidebarRightTabs.register({
         id: TAB_ID,

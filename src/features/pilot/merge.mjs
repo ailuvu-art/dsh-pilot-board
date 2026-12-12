@@ -38,9 +38,17 @@ export function createPilotMerger({ service, config, git = gitModule, check, log
     if (running.has(projectId) || service.view(projectId).integrating) {
       throw coreFail('integration-running', 'Another merge is running for this project.')
     }
+    // The setting is re-checked inside the same write slot as the decision
+    // below: a settings write to origin queued before it is seen there, so a
+    // local merge never starts in origin mode.
+    const originGuard = () => {
+      if (service.forgeSyncModeOf?.(projectId) === 'origin') {
+        throw coreFail('forge-merge-required', 'This project merges through PR/MRs (origin mode). Use Open PR/MR or Merge.')
+      }
+    }
     const setStep = step => service.setIntegrating(projectId, { taskId: pilot.milestoneId, step })
     setStep('preflight')
-    const pending = service.pilotDecide({ pilotId, gate: 'review', decision: 'approve', confirmation })
+    const pending = service.pilotDecide({ pilotId, gate: 'review', decision: 'approve', confirmation, guard: originGuard })
     const job = pending.then(() => merge(pilot, project, setStep)).catch(async error => {
       warn(`pilot ${pilotId} merge stopped: ${String(error?.message ?? error)}`)
       if ((await service.pilotGetById(pilotId)).phase === 'merging') {

@@ -5,6 +5,7 @@ import { ROUTE_AUTH, createRequestGuard } from './src/core/admission.mjs'
 import { createGoalPort } from './src/features/pilot/goal-port.mjs'
 import { createPilotStarter } from './src/features/pilot/starter.mjs'
 import { createPilotMerger } from './src/features/pilot/merge.mjs'
+import { createForgeSyncPorts } from './src/features/forge-sync/host.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -82,6 +83,7 @@ export function installHost(ctx, config, domainSpecs) {
     const delegatePorts = {}
     const pilotPorts = { goals: createGoalPort(ctx) }
     const projectSyncPorts = {}
+    const forgeSyncPorts = createForgeSyncPorts(ctx, config)
     service = createRoadmapService({
       table: store.table,
       archives: store.archives,
@@ -101,6 +103,9 @@ export function installHost(ctx, config, domainSpecs) {
       delegate: delegatePorts,
       pilots: store.pilots,
       pilotPorts,
+      // M17.2: PR/MR rows and optional live DSH forge services.
+      changeRequests: store.changeRequests,
+      forgeSyncPorts,
       sessionParent: (id) => {
         const header = ctx.get('sessions')?.get?.(id)?.header
         return header?.origin === 'subagent' && typeof header.parentSession === 'string' ? header.parentSession : undefined
@@ -114,6 +119,7 @@ export function installHost(ctx, config, domainSpecs) {
     host.service = service
     await service.pilotHydrate().catch(error => log(`roadmap-board: could not load pilots: ${String(error?.message ?? error)}`))
     const onMerged = (projectId, label) => service.projectSyncAutoAfterMerge(projectId, label)
+    forgeSyncPorts.onMerged = onMerged
     const pilotMerger = createPilotMerger({ service, config, logger: { warn: log }, onMerged })
     host.pilotMerger = pilotMerger
     // Approve merges the task branch and cleans up (M8.1).
@@ -198,6 +204,11 @@ export function installHost(ctx, config, domainSpecs) {
     const pilotStarter = createPilotStarter({
       service, git: gitModule, sessions: sessionsPort, goals: pilotPorts.goals,
       gitOptions: { timeoutMs: config.gitTimeoutMs }, rosterText: async projectId => renderRoster(await agents.roster(projectId)),
+      // An origin-mode PR/MR merge journaled by forge-sync survives a restart (M17.2).
+      mergeResumable: async row => {
+        const approval = row.decisions?.findLast?.(item => item.gate === 'review' && item.decision === 'approve')
+        return (await service.forgePilotMergeResumable?.(row.projectId, row.id, approval?.at ?? null)) === true
+      },
       // A project-level Superpowers setup is committed on the pilot branch, so
       // the main checkout stays clean and the skills are reviewed with the work.
       installProjectSkills: async ({ projectId, worktree }) => {
@@ -298,7 +309,7 @@ export async function cwdOfSession(ctx, sessionId) {
  * and agents domains open on first use.
  */
 async function openTable(ctx, domainSpecs) {
-  const { memoryTable, memoryBlobTable, memoryRoadmapTable, memoryPilotsTable, fromDomain, feedbackTable, agentTables } = await import('./src/core/store.mjs')
+  const { memoryTable, memoryBlobTable, memoryRoadmapTable, memoryPilotsTable, memoryChangeRequestsTable, fromDomain, feedbackTable, agentTables } = await import('./src/core/store.mjs')
   const facility = ctx.get('storageDomain')
   if (facility === undefined) {
     const table = memoryTable()
@@ -314,6 +325,7 @@ async function openTable(ctx, domainSpecs) {
       agents: agentTables({ mappings: memoryTable(), delegations: memoryTable(), definitions: memoryTable() }),
       roadmaps: memoryRoadmapTable(memoryTable()),
       pilots: memoryPilotsTable(),
+      changeRequests: memoryChangeRequestsTable(),
     }
   }
   const specs = { ...await import('./src/domain.mjs'), ...domainSpecs }
@@ -335,6 +347,9 @@ async function openTable(ctx, domainSpecs) {
     open,
   }, {
     spec: specs.roadmapPilotsDomainSpec,
+    open,
+  }, {
+    spec: specs.changeRequestsDomainSpec,
     open,
   })
 }

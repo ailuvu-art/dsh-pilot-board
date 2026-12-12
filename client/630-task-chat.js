@@ -28,7 +28,8 @@
      * surrounding Session: without a seat, a service or an open reference,
      * the pane says so and offers Retry and Open in DSH.
      */
-    function TaskChatPane({ task, chat, openSession, compact = false, onClose, t, project = null, integrating = null, onApprove, disabled = false, onOpenTask, qa }) {
+    function TaskChatPane({ task, chat, openSession, compact = false, onClose, t, project = null, integrating = null, onApprove, disabled = false, onOpenTask, qa,
+      forge = null, onForgeOpen = null, onForgeMerge = null, onForgeRetry = null, onOpenPanel = null }) {
       const ids = chatIdsOf(task)
       const [picked, setPicked] = useState(null)
       const selected = picked !== null && ids.includes(picked) ? picked : (ids[0] ?? null)
@@ -182,7 +183,11 @@
           onChange: (event) => setPicked(String(event?.target?.value ?? '')),
         }, ids.map((sessionId, position) => h('option', { key: sessionId, value: sessionId, title: sessionId },
           t(position === 0 ? 'chat.sessionLatest' : 'chat.sessionEarlier', { id: shortSession(sessionId) })))) : null,
-        !reviewable || showConfirm ? null : h('button', {
+        (forge?.syncMode === 'origin' || forge?.unresolved === true) && reviewable ? h(ForgeTaskReview, {
+          task, project, data: forge, row: forgeRowFor(forge, 'task', id), busy: disabled === true || running, t, openPanel: onOpenPanel,
+          onChange: (action, body) => (action === 'open' ? onForgeOpen : action === 'merge' ? onForgeMerge : onForgeRetry)?.(task, body),
+        }) : null,
+        forge?.syncMode === 'origin' || forge?.unresolved === true || !reviewable || showConfirm ? null : h('button', {
           type: 'button', className: 'rb-btn rb-btn-primary', ref: approveRef, 'data-chat-approve': id,
           // The name follows the visible label, in flight too (WCAG 2.5.3).
           'aria-label': t(approving ? 'chat.approvingLabel' : ownBranch ? 'chat.approveMergeLabel' : 'chat.approveLabel', { id }),

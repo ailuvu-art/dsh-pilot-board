@@ -31,17 +31,20 @@ import { blindQaPrompt, gateResumeMessage, pilotPhaseInstructions } from './prom
 import { pilotRowParser } from './schema.mjs'
 import { createPilotSkills } from './skills-service.mjs'
 import { createPilotCleanup } from './cleanup.mjs'
+import { pilotDocuments } from './documents.mjs'
 
 const messageOf = error => String(error?.message ?? error)
 
 /**
  * @param {import('../../core/service.mjs').Kernel} kernel
- * @param {{ pilots?: any, pilotPorts?: Record<string, any>, git?: any }} deps
+ * @param {{ pilots?: any, pilotPorts?: Record<string, any>, git?: any,
+ *   documents?: (input: { worktree: string, baseBranch: string, timeoutMs: number }) => Promise<{ spec: string|null, plan: string|null }> }} deps
  */
 export function extendService(kernel, deps = {}) {
   const pilots = deps.pilots ?? memoryPilotsTable()
   const pilotPorts = deps.pilotPorts ?? {}
   const pilotSkills = createPilotSkills({ kernel, pilotPorts })
+  const resolveDocuments = deps.documents ?? pilotDocuments
   const validate = pilotRowParser()
   const gitTimeoutMs = kernel.config?.gitTimeoutMs ?? 5000
 
@@ -205,8 +208,8 @@ export function extendService(kernel, deps = {}) {
   }
 
   function pilotProject(projectId) {
-    const { commonDir, repoName, baseBranch, verifyCommand, pilotConfig } = kernel.requireRecord(projectId)
-    return { projectId, commonDir, repoName, baseBranch, verifyCommand, pilotConfig: { ...pilotConfig } }
+    const { commonDir, repoName, baseBranch, verifyCommand, pilotConfig, syncMode, remoteName } = kernel.requireRecord(projectId)
+    return { projectId, commonDir, repoName, baseBranch, verifyCommand, syncMode, remoteName, pilotConfig: { ...pilotConfig } }
   }
 
   async function pilotCreateRow({
@@ -285,6 +288,15 @@ export function extendService(kernel, deps = {}) {
 
   async function publicPilot(row, includeGoal = true) {
     const copy = structuredClone(row)
+    // The plan gate can open its two documents in DSH Preview when the pilot
+    // committed them on its branch; the plain-text disclosure is the fallback.
+    if (copy.phase === 'awaiting_approval' && typeof copy.worktree === 'string' && copy.worktree !== '') {
+      copy.documents = { spec: null, plan: null }
+      try {
+        const record = kernel.requireRecord(copy.projectId)
+        copy.documents = await resolveDocuments({ worktree: copy.worktree, baseBranch: record.baseBranch, timeoutMs: gitTimeoutMs })
+      } catch { /* Preview is optional; a failed read must not break the pilot view. */ }
+    }
     if (copy.phase === 'awaiting_review') copy.confirmation = pilotConfirmationToken(pilotProject(copy.projectId), copy)
     if (includeGoal && isPilotActive(row)) {
       copy.goalDisarmed = false
@@ -469,10 +481,12 @@ export function extendService(kernel, deps = {}) {
     return saved
   }
 
-  async function pilotDecide({ pilotId, gate, revision = null, decision, text = null, confirmation }) {
+  async function pilotDecide({ pilotId, gate, revision = null, decision, text = null, confirmation, guard = null }) {
     if (!['plan', 'review'].includes(gate)) throw fail('pilot-gate-unmet', 'Gate must be plan or review.')
     const initial = await requirePilot(pilotId)
     const saved = await kernel.serialize(initial.projectId, async () => {
+      // A feature guard runs in the write slot, after any settings write queued before it (M17.2).
+      guard?.()
       const current = await requirePilot(pilotId)
       // Consent for the merge is bound to the exact reviewed state, and checked
       // here so a direct service call cannot skip the human confirmation (M14.3).

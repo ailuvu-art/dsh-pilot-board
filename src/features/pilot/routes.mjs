@@ -39,6 +39,11 @@ export function routes(router, deps) {
     const { gate, revision, confirmation, decision, text } = await body()
     const { pilotId } = params
     if (gate === 'review' && decision === 'approve') {
+      // Origin mode merges through PR/MRs only; the forge route owns that path.
+      const { projectId } = typeof deps.service.forgeSyncModeOf === 'function' ? await deps.service.pilotGetById(pilotId) : {}
+      if (projectId !== undefined && deps.service.forgeSyncModeOf(projectId) === 'origin') {
+        throw fail('forge-merge-required', 'This project merges through PR/MRs (origin mode). Use Open PR/MR or Merge.')
+      }
       if (!deps.pilotMerger) throw fail('pilot-goal-unavailable', 'Pilot merging is unavailable on this Host.')
       return send(202, await deps.pilotMerger.begin({ pilotId, confirmation }))
     }

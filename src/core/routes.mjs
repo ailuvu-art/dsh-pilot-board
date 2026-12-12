@@ -5,6 +5,7 @@
  */
 
 import { RoadmapError } from './errors.mjs'
+import { normalizeRemoteName } from './git-remote.mjs'
 import { badRequest, optionalString, requiredQuery, requiredString } from './http.mjs'
 
 /**
@@ -48,12 +49,21 @@ export function routes(router, { service, cwdOfSession, streams }) {
       baseBranch: optionalString(input, 'baseBranch'),
       roadmapPath: optionalString(input, 'roadmapPath'),
       verifyCommand: optionalString(input, 'verifyCommand'),
+      syncMode: optionalString(input, 'syncMode'),
+      remoteName: optionalString(input, 'remoteName'),
     }
-    if (patch.baseBranch === undefined && patch.roadmapPath === undefined && patch.verifyCommand === undefined) {
-      throw badRequest('Provide "baseBranch", "roadmapPath" or "verifyCommand".')
+    if (Object.values(patch).every(field => field === undefined)) {
+      throw badRequest('Provide "baseBranch", "roadmapPath", "verifyCommand", "syncMode" or "remoteName".')
     }
     for (const field of ['baseBranch', 'roadmapPath']) {
       if (patch[field] !== undefined && patch[field].trim() === '') throw badRequest(`"${field}" must not be empty.`)
+    }
+    if (patch.syncMode !== undefined && patch.syncMode !== 'local' && patch.syncMode !== 'origin') {
+      throw badRequest('"syncMode" must be "local" or "origin".')
+    }
+    if (patch.remoteName !== undefined) {
+      patch.remoteName = normalizeRemoteName(patch.remoteName)
+      if (patch.remoteName === null) throw badRequest('"remoteName" must be a plain Git remote name.')
     }
     // Optional optimistic check (M12.2): a stale editor gets 409 config-version-conflict.
     const base = input.baseConfigVersion

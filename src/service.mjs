@@ -19,9 +19,17 @@ export * from './core/service.mjs'
 export function createRoadmapService(options = {}) {
   const pilotPorts = options.pilotPorts ?? {}
   const projectSyncPorts = options.projectSyncPorts ?? {}
-  const featureDeps = { ...options, pilotPorts, projectSyncPorts }
+  // Shared between origin-sync (which fills `pushMain`) and project-sync (which
+  // calls it inside its own write slot); the composition root owns the wiring.
+  const originSyncPorts = options.originSyncPorts ?? {}
+  // M17.2: DSH forge ports (`forge`, `forgeSession`, `session`, `run`); empty until the host builds them.
+  const forgeSyncPorts = options.forgeSyncPorts ?? {}
+  const featureDeps = { ...options, pilotPorts, projectSyncPorts, originSyncPorts, forgeSyncPorts }
   const extensions = FEATURES
     .filter(feature => typeof feature.extendService === 'function')
     .map(feature => kernel => feature.extendService(kernel, featureDeps))
-  return createKernelService({ ...featureDeps, extensions: [...extensions, ...(options.extensions ?? [])] })
+  const api = createKernelService({ ...featureDeps, extensions: [...extensions, ...(options.extensions ?? [])] })
+  // Forge orchestration reads the completed facade lazily when an action runs.
+  forgeSyncPorts.facade = api
+  return api
 }

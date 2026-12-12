@@ -3,9 +3,7 @@
 
     function KanbanBoard({ store, projects, onSelectProject, onRefreshProjects, openSession, t,
       compact = false, onOpenFull, requestedPilot = null, sessionStore, sessionId, focusOnMount = false, chat }) {
-      const state = useBoard(store)
-      const projectId = state.projectId
-      const view = state.view
+      const state = useBoard(store), projectId = state.projectId, view = state.view
       const viewProject = view !== null && view?.project?.projectId === projectId ? projectId : null
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState(null)
@@ -14,11 +12,11 @@
       const [capabilities, setCapabilities] = useState(() => CAPABILITIES ?? { start: false })
       const [startingId, setStartingId] = useState(null)
       const pilotData = usePilots(viewProject)
+      const forge = useForgeSync(view)
       const [pilotPanel, setPilotPanel] = useState(() => requestedPilot === null ? null : { projectId, selectedPilotId: requestedPilot.id ?? null, openStart: false })
       const handledPilotRequest = useRef(null)
       const pilotOpen = pilotPanel !== null && pilotPanel.projectId === projectId
-      const waitingPilots = pilotData.pilots.filter(pilotNeedsAttention)
-      const pilotAttention = waitingPilots.length
+      const waitingPilots = pilotData.pilots.filter(pilotNeedsAttention), pilotAttention = waitingPilots.length
       const pilotButtonRef = useRef(null)
       const showPilot = (selectedPilotId = null, openStart = false) => {
         // One side pane at a time: the task drawer, inbox and chat are absolute
@@ -26,10 +24,7 @@
         setSelectedId(null)
         setFeedback(null)
         setMilestoneInbox(null)
-        if (chatReturn.current !== null) {
-          chatReturn.current.focus = false
-          setChatId(null)
-        }
+        if (chatReturn.current !== null) { chatReturn.current.focus = false; setChatId(null) }
         setPilotPanel({ projectId, selectedPilotId, openStart })
       }
       const closePilot = () => { setPilotPanel(null); pilotButtonRef.current?.focus?.() }
@@ -145,6 +140,7 @@
       }, [])
 
       const perform = usePerform(setBusy, setActionError, setNotice)
+      const pilotForge = forgePilot(forge, perform)
       const open = useCallback((id) => {
         const active = globalThis.document?.activeElement
         returnFocus.current = { id, opener: active !== null && typeof active === 'object' ? active : null }
@@ -286,9 +282,10 @@
         }
       }, [selectedId])
 
-      const model = kanbanModel(view, { query, hidden, pilotRuns: pilotData.pilots })
+      const forgeData = forge.ready === true ? forge.data : null
+      const model = kanbanModel(view, { query, hidden, pilotRuns: pilotData.pilots, forge: forgeData })
       const done = useDoneColumn(query, model.columns.done.length)
-      const pilotActions = usePilotCardActions({ pilots: pilotData.pilots, compact, projectId, onOpenFull, showPilot, openSession, openTask: open, refresh: pilotData.refresh, setNotice, setActionError, t })
+      const pilotActions = usePilotCardActions({ pilots: pilotData.pilots, compact, projectId, onOpenFull, showPilot, openSession, openTask: open, refresh: pilotData.refresh, setNotice, setActionError, t, forge: pilotForge })
       const selected = selectedId === null ? undefined : model.cards.get(selectedId)
       // A task that left the roadmap closes its drawer for good (it does not pop back if it returns).
       const selectionGone = selectedId !== null && view !== null && selected === undefined
@@ -318,6 +315,7 @@
         store, projectId, view, perform, t, setNotice, setActionError, openSession, capabilities,
         startingId, setStartingId, startRun, qaReports,
         openFeedback: (milestoneId, taskId) => setFeedback({ milestoneId, taskId: taskId ?? null, nonce: ++captureRequests }),
+        forge, forgePanel: (session, url) => forgePanelPort?.(session, url),
       })
       if (compact && begin !== null) {
         const scope = claimScope(sessionStore, store, sessionId)
@@ -459,6 +457,7 @@
           onClose: () => closeSettings(true),
            onSave: patch => perform(() => saveSettings(store, projectId, patch)),
            onAgents: () => setAgentsProjectId(projectId),
+           syncContent: h(ForgeSyncSettings, { view, data: forge.data, busy, onSave: saveSettings.bind(null, store), t }),
            skillsContent: h(PilotSkillsSettings, {
              projectId, skills: pilotData.skills, refresh: pilotData.refresh, store, busy,
              configVersion: view?.project?.configVersion ?? 1, loadError: pilotData.skillsError, onRetry: pilotData.refresh,
@@ -541,7 +540,7 @@
               ? h('p', { className: 'rb-notice rb-kb-notice rb-kb-noresults' }, h('span', null, t('kanban.noResults')), clearButton())
               : h('div', { className: 'rb-kb-board', ref: scrollerRef }, KANBAN_COLUMNS.map(id => h(KanbanColumn, {
                 key: id, id, cards: model.columns[id], t, busy, startingId, selectedId, compact,
-                pilotCards: id === 'running' ? model.pilotCards : [], pilotActions, doneGroups: model.doneGroups, projectId,
+                pilotCards: id === 'running' ? model.pilotCards : [], pilotActions, doneGroups: model.doneGroups, projectId, kanbanForge: pilotForge,
                 collapsed: id === 'done' && done.collapsed,
                 onToggle: id === 'done' ? done.toggle : undefined,
                 onOpen: open,
@@ -566,7 +565,7 @@
         h('div', { className: pilotOpen && projectId !== null ? 'rb-kb-pilotwrap' : 'rb-kb-nowrap' },
           mainContent,
           pilotOpen && projectId !== null ? h(PilotBoardSection, {
-             key: projectId, view, projectId, store, compact, t, openChat, openSession, pilotData,
+             key: projectId, view, projectId, store, compact, t, openChat, openSession, pilotData: { ...pilotData, forge: pilotForge },
              selectedPilotId: pilotPanel.selectedPilotId, onSelectPilot: showPilot,
              onOpenStart: () => showPilot(pilotPanel.selectedPilotId, true),
              openStart: pilotPanel.openStart, onCloseStart: () => showPilot(pilotPanel.selectedPilotId),
@@ -575,7 +574,7 @@
           }) : null),
         h(DroppedGroup, { milestones: droppedMilestones(view), t }),
         selected === undefined || chatOpen ? null : h(KanbanDrawer, {
-          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t,
+          key: `drawer:${selected.task.id}`, card: selected, model, view, projectId, now, busy, handlers, t, forge: handlers.forge,
           feedback: feedback !== null && feedback.taskId === selected.task.id ? feedback : null,
           notice, actionError, onClose: close, onChat: openChat, sessions: capabilities?.start === true,
           onFeedbackLinked: () => { reloadProject(store, projectId).catch(() => {}) },
@@ -592,7 +591,8 @@
         chatOpen && !masterOpen ? h(TaskChatPane, {
           key: `chat:${chatTask.id}`, task: chatTask, chat, openSession, compact, onClose: closeChat, t,
           project: handlers.project, integrating: handlers.integrating, onApprove: handlers.approve, disabled: busy,
-          qa: handlers.qaReports,
+          qa: handlers.qaReports, forge: handlers.forge, onOpenPanel: handlers.openChangeRequestPanel,
+          onForgeOpen: handlers.openChangeRequest, onForgeMerge: handlers.mergeChangeRequest, onForgeRetry: handlers.retryChangeRequest,
           // Approve without merging lives in the drawer: open it as a card click does (closes the chat).
           onOpenTask: open,
         }) : null)
