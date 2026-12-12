@@ -1,6 +1,6 @@
 /** Task and pilot lifecycle for opening, merging and retrying code-host PR/MRs. */
 import * as gitModule from '../../core/git.mjs'
-import { deleteBranchAt, fastForwardBase, fetchBase } from '../../core/git-forge.mjs'
+import { deleteBranchAt, fastForwardBase, fetchBase, isAncestor } from '../../core/git-forge.mjs'
 import { fail as coreFail } from '../../core/errors.mjs'
 import { syncModeOf } from '../../core/sync-settings.mjs'
 import { fail } from './errors.mjs'
@@ -46,23 +46,7 @@ function taskStatusOf(view, taskId) {
  * retries); the board never deletes work it cannot prove was merged.
  */
 async function mergeLanded(dir, receipt, head, options) {
-  return await commitInBase(dir, receipt.headSha, head, options)
-}
-
-
-
-/** Whether `tip` is `head` or an ancestor of it (a fetched commit, not a branch). */
-async function commitInBase(dir, tip, head, options) {
-  const { execFile } = await import('node:child_process')
-  const { promisify } = await import('node:util')
-  const run = promisify(execFile)
-  try {
-    await run('git', ['-C', dir, 'merge-base', '--is-ancestor', tip, head], { timeout: options?.timeoutMs ?? 5000 })
-    return true
-  } catch (error) {
-    if (error?.code === 1) return false
-    throw error
-  }
+  return isAncestor(dir, receipt.headSha, head, options)
 }
 
 /** Never remove a worktree whose branch or tip changed since the host merge. */
@@ -182,10 +166,9 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
         throw Object.assign(error, { typed: true })
       }
     }
-    // A receipt this feature journaled after the host confirmed the merge lets a
-    // Only an action whose last step was finalizing resumes a journaled merge
-    // (retry after a partial run). Any other Merge is a new merge and starts
-    // with no receipt, whatever an earlier cycle left on the row.
+    // Only an explicit Retry resumes a journaled merge run (the row keeps a
+    // receipt only for the run that earned it, see `applyAction`). Any other
+    // Merge is a new merge: it reads the host again and journals its own.
     const resuming = ctx.retry === true && ctx.row.lastAction?.kind === 'merge'
     const journaled = ctx.kind === 'merge' && resuming && validReceipt(ctx.row.mergeReceipt, baseBranch)
     /** A task already approved by an earlier run: only its bookkeeping is left. */
@@ -264,11 +247,9 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
       const fetched = await fetchBase(commonDir, remoteName, baseBranch, { ...networkOptions, id: `${ctx.subjectId}-${ctx.now()}`.replace(/[^A-Za-z0-9._-]/g, '_') })
       if (!fetched.ok || !fetched.commit) throw refuse(fetched.reason ?? 'git fetch failed')
       const commit = fetched.commit
-      // The fetched base must already carry the confirmed source commit: as
-      // ancestry (merge commit or fast-forward), or — for a squash/rebase
-      // merge, which keeps the changes but no ancestry — the changes in the
-      // base range the host merged (from the recorded base, or its parent
-      // when the host did not report one).
+      // The fetched base must carry the confirmed source commit by ancestry (a
+      // merge commit or a fast-forward). A squash/rebase merge cannot be proven
+      // locally, so it is refused with everything kept (docs/features/forge-sync.md).
       if (!(await mergeLanded(commonDir, receipt, commit, options))) {
         throw refuse(`The fetched ${baseBranch} (${commit.slice(0, 7)}) does not contain the merged PR/MR head (${receipt.headSha.slice(0, 7)}) by ancestry — a squash or rebase merge cannot be proven here; the branch, worktree and PR/MR were kept. Finish it locally, or retry once ${baseBranch} carries that commit.`)
       }
@@ -490,9 +471,10 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
   /** The kind of the failed action Retry re-runs; read inside the project lock. */
   async function failedKindOf(projectId, subject, subjectId) {
     const row = await ports.facade.forgeRowOf(projectId, subject, subjectId)
-    const mergeRun = row?.lastAction?.kind === 'merge' && (row.lastAction.outcome === 'failed' || row.mergeReceipt)
-    if (mergeRun) return 'merge'
-    if (subject === 'task' && row?.lastAction?.outcome === 'failed') return row.lastAction.kind
+    // Retry re-runs whatever failed, for tasks and pilots alike: an Open, a merge
+    // the host refused, or a merge run that stopped after the host accepted.
+    if (row?.lastAction?.kind === 'merge' && (row.lastAction.outcome === 'failed' || row.mergeReceipt)) return 'merge'
+    if (row?.lastAction?.kind === 'open' && row.lastAction.outcome === 'failed') return 'open'
     throw fail('forge-target-missing', 'There is no failed PR/MR action to retry.')
   }
 

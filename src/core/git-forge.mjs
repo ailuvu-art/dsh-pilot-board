@@ -179,9 +179,23 @@ async function checkedOutBranches(cwd, opts) {
 }
 
 /**
+ * Whether commit `tip` is `head` or one of its ancestors. A missing or invalid
+ * commit is `false` (no proof), never a throw.
+ * @param {string} cwd @param {string} tip @param {string} head - full shas
+ * @param {{ timeoutMs?: number, gitArgs?: string[] }} [opts]
+ * @returns {Promise<boolean>}
+ */
+export async function isAncestor(cwd, tip, head, opts = {}) {
+  assertDirectory(cwd, 'cwd')
+  assertSha(tip, 'tip')
+  assertSha(head, 'head')
+  const res = await git(cwd, ['merge-base', '--is-ancestor', tip, head], opts)
+  return res.ok
+}
+
+/**
  * Delete a local branch only while it still points at `tip` (compare-and-swap).
- * A squash or rebase host merge leaves the local branch unmerged, so the
- * confirmed host merge — not ancestry — is the proof the caller holds.
+ * The caller has already proven the merge by ancestry on the fetched base.
  * @param {string} root @param {string} branch @param {string} tip
  * @param {{ timeoutMs?: number, gitArgs?: string[] }} [opts]
  * @returns {Promise<{ ok: boolean, message: string }>}

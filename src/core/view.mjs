@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto'
 import { dropView } from './dropped.mjs'
 import { checkpointClaim, findRawClaim, fold } from './ledger.mjs'
 import { taskIndex } from './parser.mjs'
+import { remoteNameOf, syncModeOf } from './sync-settings.mjs'
 
 /** SPEC §9: payload version, bumped only on a breaking shape change. */
 export const VIEW_VERSION = 1
@@ -87,7 +88,10 @@ function claimOf(state) {
 /** Bind consent to the displayed action, checkout and project configuration. */
 export function integrationToken(record, task, state) {
   if (!task.target || task.target.branch === record.baseBranch || !['review', 'done'].includes(task.status)) return null
-  const facts = [record.projectId, record.commonDir, record.baseBranch, record.verifyCommand ?? '', record.roadmapPath, task.id,
+  // The sync mode and remote are part of what the human confirms (origin mode
+  // names the remote and its host): a settings change needs a fresh confirmation.
+  const facts = [record.projectId, record.commonDir, record.baseBranch, record.verifyCommand ?? '', record.roadmapPath,
+    syncModeOf(record), remoteNameOf(record), task.id,
     task.status, task.title, task.target.branch, task.target.worktree, state?.claim?.at ?? null,
     state?.events?.findLast(event => ['claim', 'reopen', 'submit', 'approve'].includes(event.kind))?.seq ?? null]
   return createHash('sha256').update(JSON.stringify(facts)).digest('hex')

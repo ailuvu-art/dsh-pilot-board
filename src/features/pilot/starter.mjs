@@ -59,6 +59,13 @@ export function createPilotStarter({ service, git, sessions, goals, gitOptions =
     }
   }
 
+  /** Whether an origin-mode pilot's PR/MR merge left a retryable journal (forge-sync row). */
+  async function forgeMergeJournaled(row) {
+    if (service.forgeSyncModeOf?.(row.projectId) !== 'origin') return false
+    const request = await service.forgeRowOf?.(row.projectId, 'pilot', row.id)
+    return request?.lastAction?.kind === 'merge' && (request.lastAction.outcome === 'failed' || Boolean(request.mergeReceipt))
+  }
+
   async function reconcile() {
     let rows
     try {
@@ -74,6 +81,13 @@ export function createPilotStarter({ service, git, sessions, goals, gitOptions =
         // A crash between the pilot moving to `merging` and its outcome being
         // recorded would otherwise leave the pilot stuck forever: put it back
         // into implementation so a fresh review and consent are required.
+        // In origin mode a journaled PR/MR merge (a host refusal or a run that
+        // stopped after the host accepted) stays in `merging`: its Retry and Send
+        // back resume it on the code host, and its worktree may already be gone.
+        if (row.phase === 'merging' && await forgeMergeJournaled(row)) {
+          results.push({ pilotId, action: 'kept-forge-merge' })
+          continue
+        }
         if (row.phase === 'merging') {
           await service.pilotRecordMergeOutcome({
             pilotId,

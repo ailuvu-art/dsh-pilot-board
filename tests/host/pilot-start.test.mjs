@@ -50,7 +50,7 @@ async function fixture(t, options = {}) {
   for (const name of ['readView', 'pilotList', 'pilotCreateRow', 'pilotAttachGoal']) startService[name] = record(name, service[name])
   const git = { ...gitModule, addWorktree: record('addWorktree', gitModule.addWorktree) }
   const starter = createPilotStarter({ service: startService, git, sessions, goals, rosterText: async () => 'Project roster', installProjectSkills: options.installProjectSkills })
-  return { cwd, calls, live, service, starter, projectId, gitRun, table, pilots, options, goal: () => goal,
+  return { cwd, calls, live, service, startService, starter, projectId, gitRun, table, pilots, options, goal: () => goal,
     start: () => starter.start({ projectId, milestoneId: 'M1' }), names: () => calls.map(([name]) => name) }
 }
 
@@ -217,4 +217,31 @@ test('a pilot left merging by a crash is recovered into implementation, not left
   // DSH disarms goals on restart. Recovery records the outcome but must not
   // resume or message the session, so the board shows Resume instead.
   assert.equal(f.names().filter(name => name === 'resume' || name === 'deliver').length, 0)
+})
+
+test('in origin mode a restart keeps a journaled PR/MR merge in merging for Retry; an unjournaled one recovers', async t => {
+  const f = await fixture(t)
+  const { pilotId, sessionId, worktree: cwd } = await f.start()
+  await f.service.pilotAsk({ sessionId, cwd, question: 'Scope?' })
+  await f.service.pilotAnswer({ pilotId, text: 'M1 only' })
+  await f.service.pilotSubmitSpec({ sessionId, cwd, spec: 'Spec' })
+  await f.service.pilotSubmitPlan({ sessionId, cwd, plan: 'Plan' })
+  await f.service.pilotDecide({ pilotId, gate: 'plan', revision: 1, decision: 'approve' })
+  await f.service.pilotTaskDone({ sessionId, cwd, taskId: 'M1.1', note: 'one' })
+  await f.service.pilotTaskDone({ sessionId, cwd, taskId: 'M1.2', note: 'two' })
+  await f.service.pilotFinishImplementation({ sessionId, cwd, summary: 'done' })
+  const stored = await f.service.pilotGetById(pilotId)
+  await f.pilots.put({ ...stored, phase: 'merging' })
+  // The forge-sync facade methods the starter reads (origin mode, the pilot's PR/MR row).
+  let request = { lastAction: { kind: 'merge', outcome: 'failed', step: 'finalize' }, mergeReceipt: { headSha: 'a'.repeat(40) } }
+  f.startService.forgeSyncModeOf = () => 'origin'
+  f.startService.forgeRowOf = async () => request
+
+  assert.deepEqual(await f.starter.reconcile(), [{ pilotId, action: 'kept-forge-merge' }])
+  assert.equal((await f.service.pilotGetById(pilotId)).phase, 'merging')
+
+  // No retryable journal (the crash came before the first journal write): recover as before.
+  request = { lastAction: { kind: 'open', outcome: 'ok', step: null } }
+  assert.deepEqual(await f.starter.reconcile(), [{ pilotId, action: 'recovered-merge' }])
+  assert.equal((await f.service.pilotGetById(pilotId)).phase, 'implementing')
 })

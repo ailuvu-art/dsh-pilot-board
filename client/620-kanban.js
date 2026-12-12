@@ -197,7 +197,7 @@
       const flagNodes = []
       // M17.2: the task's PR/MR link (a sibling, never nested in the card button).
       const link = forge?.syncMode !== 'origin' ? null : h(ChangeRequestLink, {
-        row: forgeRowFor(forge, 'task', task.id), sessionId: claimant, compact: true, openPanel: cardForge?.openPanel, t,
+        row: forgeRowFor(forge, 'task', task.id), sessionId: taskSessionOf(task), compact: true, openPanel: cardForge?.openPanel, t,
       })
       // Called, not mounted: the badge is plain markup with no state of its own.
       const input = inputBadge({ task, onChat, t, key: 'input' })
@@ -371,7 +371,7 @@
         h(ErrorLine, { error: actionError, t }),
         notice === null ? null : h('p', { className: 'rb-notice rb-notice-ok', role: 'status' }, notice),
         h(AttentionContent, { index: own, t, onChat, inTask: true }),
-        forge?.syncMode !== 'origin' ? null : h(ChangeRequestLink, { row: forgeRowFor(forge, 'task', task.id), sessionId: task.claim?.sessionId ?? null, openPanel: handlers?.openChangeRequestPanel, t }),
+        forge?.syncMode !== 'origin' ? null : h(ChangeRequestLink, { row: forgeRowFor(forge, 'task', task.id), sessionId: taskSessionOf(task), openPanel: handlers?.openChangeRequestPanel, t }),
         h(TaskCard, { task, milestoneId: card.milestoneId, index: model.index, now, disabled: busy, handlers, t, expanded: true }),
         feedback === null || milestone === undefined || projectId === null ? null : h(FeedbackInbox, {
           key: `kb-inbox:${projectId}:${milestone.id}`, projectId, milestone, milestones, index: model.index, t,

@@ -422,7 +422,7 @@
             }, worktree.split('/').filter(Boolean).slice(-2).join('/')),
             (handlers?.forge?.syncMode !== 'origin' ? null : (() => {
               const row = forgeRowFor(handlers.forge, 'task', task.id)
-              return row === null ? null : h(ChangeRequestLink, { row, sessionId: claimant, openPanel: handlers.openChangeRequestPanel, compact: expanded !== true, t })
+              return row === null ? null : h(ChangeRequestLink, { row, sessionId: taskSessionOf(task), openPanel: handlers.openChangeRequestPanel, compact: expanded !== true, t })
             })()),
             claimant === null ? null : (canOpen
               ? h('button', {

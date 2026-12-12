@@ -100,7 +100,9 @@ test('forgeChangesAddress encodes the session and the change request URL', () =>
 test('forgeLinkState spells the state and the checks a reader needs', () => {
   assert.deepEqual(hooks.forgeLinkState(ROW, t), ['open', 'checks failing', 'changes requested'])
   assert.deepEqual(hooks.forgeLinkState({ ...ROW, state: 'merged', checksRollup: 'success' }, t), ['merged'])
-  assert.deepEqual(hooks.forgeLinkState({ ...ROW, state: 'draft', checksRollup: 'pending', reviewDecision: 'approved' }, t), ['draft', 'checks pending'])
+  // DSH reports a draft as an open request with `draft: true`.
+  assert.deepEqual(hooks.forgeLinkState({ ...ROW, state: 'open', draft: true, checksRollup: 'pending', reviewDecision: 'approved' }, t), ['draft', 'checks pending'])
+  assert.deepEqual(hooks.forgeLinkState({ ...ROW, state: 'closed', draft: true }, t), ['closed'])
   assert.deepEqual(hooks.forgeLinkState(null, t), [])
 })
 
@@ -341,4 +343,47 @@ test('Running card Send back reaches the return route and the pilot confirmation
   withAttr(tree, 'data-forge-merge-pilot')[0].props.onClick()
   const copy = text(tree)
   assert.match(copy, new RegExp(String(PILOT.qaRuns[0].commit).slice(0, 7)))
+})
+
+test('a done task\'s PR/MR link opens the Session recorded on the row, not the browser', () => {
+  const opened = []
+  const done = { ...TASK, status: 'done', claim: null, chatSessionIds: [] }
+  const tree = hooks.changeRequestLink({ row: { ...ROW, sessionId: 's-row' }, sessionId: null, openPanel: (session, url) => opened.push([session, url]), t })
+  tree.props.onClick()
+  assert.deepEqual(opened, [['s-row', ROW.url]])
+  void done
+})
+
+test('Retry of a failed task Merge sends the current consent; a pilot Retry sends the pilot confirmation', () => {
+  const calls = []
+  const failedMerge = { ...ROW, retryable: true, lastAction: { kind: 'merge', outcome: 'failed', reason: 'Review required', step: 'merge', at: 2 } }
+  const tree = stateful()(() => hooks.forgeTaskReview({
+    task: TASK, project: { baseBranch: 'main' }, data: { ...DATA, changeRequests: [failedMerge] }, row: failedMerge, busy: false, t,
+    onChange: (action, body) => calls.push([action, body]),
+  }))
+  withAttr(tree, 'data-forge-retry')[0].props.onClick()
+  assert.deepEqual(calls, [['retry', { confirmation: TASK.integrationToken }]])
+
+  const pilotCalls = []
+  const failedOpen = { ...PILOT_ROW, url: null, number: null, state: 'none', retryable: true, lastAction: { kind: 'open', outcome: 'failed', reason: 'push rejected', step: 'push', at: 2 } }
+  const gate = stateful()(() => hooks.pilotForgeGate({
+    pilot: PILOT, project: { baseBranch: 'main' }, data: { ...DATA, changeRequests: [failedOpen] }, busy: false, footer: null, t,
+    onAction: { forge: (kind, id, body) => pilotCalls.push([kind, id, body]) },
+  }))
+  withAttr(gate, 'data-forge-retry')[0].props.onClick()
+  assert.deepEqual(pilotCalls, [['retry', 'pilot-1', { confirmation: PILOT.confirmation }]])
+})
+
+test('the task Retry request carries the consent the server requires', async () => {
+  const sent = []
+  const original = globalThis.fetch
+  globalThis.fetch = async (url, init) => { sent.push([String(url), JSON.parse(init.body)]); return new Response(JSON.stringify({ changeRequest: ROW }), { status: 200, headers: { 'content-type': 'application/json' } }) }
+  try {
+    const actions = hooks.forgeTaskRunner({ project: { projectId: 'p' }, forge: { adopt: () => {}, refresh: () => {} }, perform: work => work() })
+    await actions.retry(TASK)
+  } finally {
+    globalThis.fetch = original
+  }
+  assert.match(sent[0][0], /\/tasks\/M1\.1\/change-request\/retry$/)
+  assert.deepEqual(sent[0][1], { projectId: 'p', confirmation: TASK.integrationToken })
 })

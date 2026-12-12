@@ -45,23 +45,23 @@ DSH 0.2.3-alpha.3 `ctx.forge` has no create method, so the board **creates** PR/
 
 ## Actions
 
-**Open PR/MR** (task in review with a branch of its own, or pilot `awaiting_review`) pushes the task/pilot branch (`git push -- <remote> refs/heads/<b>:refs/heads/<b>`, never forced; a pilot pushes the exact QA-approved commit), reuses the open PR/MR for that branch or the recorded one, creates it otherwise, reads its state and records the row. The answer is `201 { changeRequest, view }`.
+**Open PR/MR** (task in review with a branch of its own, or pilot `awaiting_review`) pushes the task/pilot branch (`git push -- <remote> refs/heads/<b>:refs/heads/<b>`, never forced; a pilot pushes the exact QA-approved commit), reuses the recorded PR/MR or an open one from that branch into the board's base (a PR from the same branch into another base is ignored), creates it otherwise, reads its state and records the row. The answer is `201 { changeRequest, view }`.
 
 **Merge** (task, with its `integrationToken`; pilot, with the pilot confirmation token — the pilot Decides through `pilotDecide`, so the phase becomes `merging`) then:
 
 1. checks the forge readiness, then the recorded PR/MR or `findByHead`, and creates the PR/MR when missing;
 2. merges on the host: `ctx.forge.merge(ref, { method, headSha })` with the head the snapshot reported (`merge` when the host accepts it); checks, reviews, branch protection and a stale head all surface as the host's own refusal message;
-3. fetches the base explicitly (`git fetch --refmap= -- <remote> refs/heads/<base>`, never the tracking ref) and requires the fetched head;
+3. fetches the base into a ref of this action (`git fetch --refmap= -- <remote> +refs/heads/<base>:refs/dsh-forge/<id>/base`, never the tracking ref or `FETCH_HEAD`) and requires that the fetched head contains the merged source commit by ancestry;
 4. fast-forwards local `main` (`git merge --ff-only <sha>`), refusing when the main worktree is busy, on another branch or dirty, and verifying the local head is exactly the fetched head before any cleanup;
-5. removes the worktree when it is the registered, clean checkout of the branch, and deletes the local branch at its recorded tip (a squash/rebase host merge leaves it unmerged, so the confirmed host merge is the proof);
+5. removes the worktree when it is the registered, clean checkout of the branch, and deletes the local branch only while it still points at the merged tip (compare-and-swap);
 6. records the merge: a task gets an `integrate` event plus approval (task `done`, claim released); a pilot completes its milestone tasks, records the merge outcome (phase `done`) and the cleanup (worktree/branch/session), then archives the Session as every merged pilot is;
 7. runs the post-merge `.roadmap/` auto-sync: when the project's `.roadmap/` bundle is initialized, it commits and (in origin mode) pushes `main`; a project without the bundle or with a failed push keeps its local commit and records the reason.
 
-A host "accepted" is not proof: the merge counts only once the host's own status reports the PR/MR merged at exactly the confirmed head into the configured base; otherwise nothing changes locally and the reason is offered with Retry. The confirmed merge is then journaled as a receipt on the row. A receipt lets a retry of the same merge skip the host call, but never the local proof below, and a new Open (a fresh review cycle) or a new merge drops it — the display `state` and `lastAction`, which the status poll also writes, are never trusted. The base is fetched into a ref of that action (`refs/dsh-forge/<id>/base`), never through the repository-wide `FETCH_HEAD`, and the fetched base must already contain the confirmed source commit by ancestry — a merge commit or a fast-forward — before local `main` moves or anything is cleaned up.
+Two proofs are needed before anything changes locally. First, a host "accepted" counts only once the host's own status reports the PR/MR merged at exactly the confirmed head into the configured base; otherwise nothing changes locally and the reason is offered with Retry. That confirmation is journaled as a receipt on the row; it belongs to that merge run only. A Retry of the run (after a fetch, fast-forward, cleanup or finalize failure) resumes it without calling the host again; an Open, or a merge that stops before the host accepts, drops it, so a later Retry never finalizes an older head. The display `state` and `lastAction`, which the status poll also writes, are never trusted. Second, the local proof below. The base is fetched into a ref of that action (`refs/dsh-forge/<id>/base`), never through the repository-wide `FETCH_HEAD`, and the fetched base must already contain the confirmed source commit by ancestry — a merge commit or a fast-forward — before local `main` moves or anything is cleaned up.
 
 A squash or rebase merge keeps the changes but no ancestry, and the local commit objects cannot prove that what the base received is exactly the merged range. Such a merge is refused after the host merged it, with the task still in review (the pilot in `merging`) and its branch, worktree and PR kept: finish locally or retry once the base carries the commit by ancestry. The board never deletes work it cannot prove was merged. Every step is idempotent: a Retry after a partial run skips what the host and Git already did (a recorded PR/MR that is already merged is never pushed again, so a source branch the host auto-deleted is not recreated).
 
-**Retry** (task or pilot) re-runs the failed action with the current confirmation. A stale token answers `409 integration-confirmation-required`, so the human confirms again. **Send back** (pilot, phase `merging`, a failed merge) records the host's reason (plus optional text) with `pilotRecordMergeOutcome({ outcome: 'blocked' })`, which returns the pilot to `implementing` and resumes its agent; the PR/MR link stays for the next Merge.
+**Retry** (task or pilot) re-runs the failed action — an Open, a merge the host refused, or a merge run that stopped after the host accepted — with the current confirmation (the task's `integrationToken`, the pilot's confirmation while it awaits review). A stale token answers `409 integration-confirmation-required`, so the human confirms again. **Send back** (pilot, phase `merging`, a failed merge) records the host's reason (plus optional text) with `pilotRecordMergeOutcome({ outcome: 'blocked' })`, which returns the pilot to `implementing` and resumes its agent; the PR/MR link stays for the next Merge.
 
 ### What a merge never does
 
@@ -106,7 +106,7 @@ One row per task or pilot, stored in the lazily opened `dsh_roadmap_board_change
 }
 ```
 
-`state` is `none | open | merged | closed`; `lastAction.step` names where an action stopped (`readiness`, `sign-in`, `consent`, `status`, `push`, `create`, `merge`, `fetch`, `fast-forward`, `cleanup`, `finalize`). `retryable` is derived: it is true while the last action failed. Open rows with a number are re-read from the host at most every 20 s per project on `GET /change-requests`; a failed read keeps the row and records `stateError`. Rows are journaled before the irreversible host call and after the host accepted the merge, so a crash or storage outage leaves a resumable state instead of a blind retry.
+`state` is `none | open | merged | closed` (a draft is `open` with `draft: true`); `lastAction.step` names where an action stopped (`readiness`, `sign-in`, `consent`, `status`, `push`, `create`, `merge`, `fetch`, `fast-forward`, `cleanup`, `finalize`). `retryable` is derived: it is true while the last action failed. Open rows with a number are re-read from the host at most every 20 s per project on `GET /change-requests`; a failed read keeps the row and records `stateError`. Rows are journaled before the irreversible host call and after the host accepted the merge, so a crash or storage outage leaves a resumable state instead of a blind retry. On restart, an origin-mode pilot in `merging` with such a journal stays in `merging` (Retry and Send back remain); without one it is recovered into `implementing` as a local merge is.
 
 ## Errors
 
@@ -119,7 +119,7 @@ One row per task or pilot, stored in the lazily opened `dsh_roadmap_board_change
 | `forge-sign-in-required` | 409 | the host has no usable sign-in; the reason names the command |
 | `forge-action-failed` | 409 | the push, create, host merge, fetch, fast-forward or finalize failed; the reason is the host's or Git's line and Retry is offered |
 | `forge-merge-required` (core) | 409 | origin mode refuses a local merge; use Open PR/MR or Merge |
-| `integration-confirmation-required` (core) | 409 | a missing or stale confirmation/consent token |
+| `integration-confirmation-required` (core) | 409 | a missing or stale confirmation/consent token (it also changes with the sync mode and the remote, so a settings change needs a fresh confirmation) |
 | `integration-running` (core) | 409 | another merge or forge action runs for this project |
 
 ## Tests

@@ -208,8 +208,8 @@ export function extendService(kernel, deps = {}) {
   }
 
   function pilotProject(projectId) {
-    const { commonDir, repoName, baseBranch, verifyCommand, pilotConfig } = kernel.requireRecord(projectId)
-    return { projectId, commonDir, repoName, baseBranch, verifyCommand, pilotConfig: { ...pilotConfig } }
+    const { commonDir, repoName, baseBranch, verifyCommand, pilotConfig, syncMode, remoteName } = kernel.requireRecord(projectId)
+    return { projectId, commonDir, repoName, baseBranch, verifyCommand, syncMode, remoteName, pilotConfig: { ...pilotConfig } }
   }
 
   async function pilotCreateRow({

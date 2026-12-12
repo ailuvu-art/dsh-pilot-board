@@ -95,8 +95,10 @@
     /** Human text for a row's state and checks. */
     function forgeLinkState(row, t) {
       if (row === null || row === undefined) return []
-      const states = [t(`forge.state.${row.state === 'none' ? 'open' : row.state}`)]
-      if (row.state === 'open' || row.state === 'draft') {
+      // DSH reports a draft as `state: 'open'` with `draft: true`.
+      const shown = row.state === 'open' && row.draft === true ? 'draft' : row.state === 'none' ? 'open' : row.state
+      const states = [t(`forge.state.${shown}`)]
+      if (row.state === 'open') {
         if (row.checksRollup === 'pending') states.push(t('forge.state.pending'))
         if (row.checksRollup === 'failure') states.push(t('forge.state.failing'))
         if (row.reviewDecision === 'changes-requested') states.push(t('forge.state.changes'))
@@ -176,15 +178,23 @@
     /** The PR/MR link with its state; click opens the DSH Session panel (or the host page). */
     function ChangeRequestLink({ row, sessionId, compact = false, openPanel, t }) {
       if (row === null || row === undefined || typeof row.url !== 'string' || row.url === '') return null
+      // A done task has no claimant any more: the Session recorded on the row still opens the panel.
+      const session = typeof sessionId === 'string' && sessionId !== '' ? sessionId : row.sessionId ?? null
       const states = forgeLinkState(row, t)
       const label = row.number === null || row.number === undefined ? 'PR/MR' : t('forge.link', { number: row.number })
       return h('button', {
         type: 'button', className: `rb-btn rb-btn-link rb-forge-link${compact ? ' rb-forge-link-compact' : ''}`,
         'data-forge-link': row.url, title: row.url, 'aria-label': `${label} — ${states.join(', ')}`,
-        onClick: () => { if (typeof openPanel === 'function') openPanel(sessionId, row.url) },
+        onClick: () => { if (typeof openPanel === 'function') openPanel(session, row.url) },
       },
       h('span', { className: 'rb-mono' }, label),
       states.map(state => h('span', { key: state, className: 'rb-forge-chip', 'data-forge-state': state }, state)))
+    }
+
+    /** The Session a task's PR/MR link opens: its claimant, else its latest chat Session. */
+    function taskSessionOf(task) {
+      const chats = Array.isArray(task?.chatSessionIds) ? task.chatSessionIds.filter(id => typeof id === 'string' && id !== '') : []
+      return task?.claim?.sessionId ?? chats.at(-1) ?? null
     }
 
     /** A failed forge action: the code host's reason and Retry. */
@@ -242,15 +252,15 @@
       const unavailable = forgeUnavailable(data, t)
       // Open PR/MR stays available until an open request exists; a closed one can be
       // replaced (the Host finds nothing for its head and creates a new PR/MR).
-      const live = row !== null && row !== undefined && row.number !== null && row.number !== undefined
-        && (row.state === 'open' || row.draft === true)
+      const live = row !== null && row !== undefined && row.number !== null && row.number !== undefined && row.state === 'open'
       const call = (action) => { if (!busy) onChange?.(action) }
       // The human just confirmed this exact state: its current consent token goes with the merge.
       const confirmMerge = () => { if (!busy) onChange?.('merge', { confirmation: task?.integrationToken }) }
       return h('div', { className: 'rb-forge-review', 'data-forge-review': task?.id ?? '' },
-        row === null || row === undefined ? null : h('div', { className: 'rb-row rb-wrap' }, h(ChangeRequestLink, { row, sessionId: task?.claim?.sessionId ?? null, openPanel, t })),
+        row === null || row === undefined ? null : h('div', { className: 'rb-row rb-wrap' }, h(ChangeRequestLink, { row, sessionId: taskSessionOf(task), openPanel, t })),
         unavailable === null ? null : h('p', { className: 'rb-notice rb-notice-error', 'data-forge-unavailable': data?.forge?.reason ?? '' }, unavailable),
-        h(ForgeFailure, { row, busy, onRetry: () => call('retry'), t }),
+        // A failed Merge's Retry re-merges, so it carries the current consent too.
+        h(ForgeFailure, { row, busy, onRetry: () => { if (!busy) onChange?.('retry', { confirmation: task?.integrationToken }) }, t }),
         row?.stateError === null || row?.stateError === undefined ? null : h('p', { className: 'rb-caption rb-forge-state-error', 'data-forge-state-error': '' }, row.stateError),
         confirming ? h(ForgeMergeConfirmation, {
           confirmation: {
@@ -290,7 +300,7 @@
       const run = Array.isArray(pilot?.qaRuns) ? pilot.qaRuns.at(-1) : null
       const unavailable = forgeUnavailable(data, t)
       const hasToken = typeof pilot?.confirmation === 'string' && pilot.confirmation.length > 0
-      const live = row?.state === 'open' || row?.state === 'draft'
+      const live = row?.state === 'open'
       const runAction = (kind, body) => { if (!busy) onAction?.(kind, pilot?.id, body) }
       return h('section', { className: 'rb-card rb-pilot-gate rb-forge-pilot-gate', 'data-forge-pilot-gate': 'review' },
         h('h3', { className: 'rb-section-title' }, t('pilot.gate.review')),
@@ -298,7 +308,7 @@
         run === null ? null : h('p', { className: 'rb-caption' }, t('pilot.gate.reviewQa', { verdict: run.verdict, commit: String(run.commit).slice(0, 7) })),
         row === null ? null : h('div', { className: 'rb-row rb-wrap' }, h(ChangeRequestLink, { row, sessionId: pilot?.sessionId ?? null, openPanel, t })),
         unavailable === null ? null : h('p', { className: 'rb-notice rb-notice-error', 'data-forge-unavailable': data?.forge?.reason ?? '' }, unavailable),
-        h(ForgeFailure, { row, busy, onRetry: () => runAction('retry'), t }),
+        h(ForgeFailure, { row, busy, onRetry: () => runAction('retry', { confirmation: pilot?.confirmation }), t }),
         confirming ? h(ForgeMergeConfirmation, {
           confirmation: {
             row: { ...row, branch: row?.branch ?? pilot?.branch, host: row?.host ?? data?.forge?.host, subjectId: pilot?.id },
@@ -462,7 +472,7 @@
         open: task => perform(forgeAction(forge, () => send('', task))),
         merge: (task, body) => perform(forgeAction(forge, () => send('/merge', task, body))),
         // The Host re-runs the action that failed (Open or Merge) with its own consent.
-        retry: task => perform(forgeAction(forge, () => send('/retry', task))),
+        retry: (task, body) => perform(forgeAction(forge, () => send('/retry', task, body ?? { confirmation: task?.integrationToken }))),
       }
     }
 

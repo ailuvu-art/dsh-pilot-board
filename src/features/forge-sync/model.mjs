@@ -91,6 +91,9 @@ export function applySnapshot(row, snapshot, now) {
   }
 }
 
+/** Merge steps after the host accepted: a failure there keeps the run's receipt for Retry. */
+export const RESUMABLE_STEPS = new Set(['finalize', 'fetch', 'fast-forward', 'cleanup'])
+
 /**
  * Record the outcome of an Open or Merge.
  * @param {any} row
@@ -99,11 +102,13 @@ export function applySnapshot(row, snapshot, now) {
  */
 export function applyAction(row, { kind, outcome, reason = null, step = null, receipt = null }, now) {
   if (receipt === null || receipt === undefined) {
-    // A receipt belongs to the one merge that earned it. An Open supersedes it (a
-    // new review cycle must not finalize an old head); a failure record keeps it
-    // (that is the finalized-either-way checkpoint) but marks the action failed.
+    // A receipt belongs to the one merge run that earned it: it survives only that
+    // run's success and its failures after the host accepted (the steps a Retry
+    // resumes). An Open, or any merge that stopped before the host accepted, is a
+    // different attempt, so an older receipt can never be finalized by its Retry.
     const lastAction = { kind, outcome, reason: reason === null ? null : String(reason).slice(0, REASON_LIMIT), step, at: now }
-    if (kind !== 'open') return { ...row, lastAction, updatedAt: now }
+    const keeps = kind === 'merge' && (outcome === 'ok' || RESUMABLE_STEPS.has(step))
+    if (keeps) return { ...row, lastAction, updatedAt: now }
     const { mergeReceipt: _receipt, mergeBaseSha: _base, ...rest } = row
     return { ...rest, lastAction, updatedAt: now }
   }

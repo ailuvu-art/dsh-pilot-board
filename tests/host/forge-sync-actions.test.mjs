@@ -38,10 +38,18 @@ async function commit(dir, file, data) {
   git(dir, 'commit', '-qm', file)
 }
 
+const OTHER_REF = { repository: { forge: 'github', host: 'github.com', owner: 'o', name: 'r' }, number: 99 }
+const OTHER_URL = 'https://github.com/o/r/pull/99'
+
 function stubForge({ root, bare, main }) {
+  const openSnapshot = () => ({
+    state: 'open', draft: false, author: 'agent', title: 'Release backport', headBranch: BRANCH,
+    headSha: git(bare, 'rev-parse', `refs/heads/${BRANCH}`), baseSha: git(bare, 'rev-parse', 'refs/heads/main'),
+    checksRollup: 'success', reviewDecision: 'approved', mergeReady: true, mergeMethods: ['merge'],
+  })
   let state = null
   let mergedHead
-  const calls = { create: [], merge: [], track: [], onMerged: [] }
+  const calls = { create: [], merge: [], track: [], onMerged: [], status: [] }
   const behavior = { readiness: { state: 'ready' }, failure: undefined, overrideHead: null, squashMerge: null }
   const forge = {
     repositoryFromRemote: url => url === bare ? REPOSITORY : undefined,
@@ -50,10 +58,16 @@ function stubForge({ root, bare, main }) {
     async readiness() { return behavior.readiness },
     async findByHead(repo, branch) {
       assert.deepEqual(repo, REPOSITORY)
-      return state === 'open' && branch === BRANCH ? [REF] : []
+      // Newest first, whatever the target: a PR into another base may come first.
+      const other = behavior.otherBasePr && branch === BRANCH ? [OTHER_REF] : []
+      return [...other, ...(state === 'open' && branch === BRANCH ? [REF] : [])]
     },
     async fetchChecks(ref) {
+      if (ref.number === OTHER_REF.number) {
+        return { ...openSnapshot(), ref: OTHER_REF, url: OTHER_URL, baseBranch: 'release' }
+      }
       assert.deepEqual(ref, REF)
+      calls.status.push(state)
       if (state === 'merged' && behavior.mergedReadFailure) return behavior.mergedReadFailure
       if (!state) return { code: 'not-found', message: 'PR not found' }
       return {
@@ -442,16 +456,6 @@ test('Merge keeps a dirty task worktree and its branch without failing approval'
   assert.equal(git(f.main, 'rev-parse', BRANCH), f.tip)
 })
 
-test('a squash merge on the host is proven by the exact range before cleanup', async (t) => {
-  const f = await fixture(t)
-  assert.equal((await f.action()).status, 201)
-  const squash = await f.action('/merge', await f.confirm()).catch(error => error)
-  // The default stub makes a merge commit, which ancestry already proves.
-  assert.equal(squash.status, 200, JSON.stringify(squash.json ?? String(squash)))
-})
-
-
-
 test('a squash merge the board cannot prove is refused and keeps the local work', async (t) => {
   const f = await fixture(t)
   assert.equal((await f.action()).status, 201)
@@ -467,25 +471,26 @@ test('a squash merge the board cannot prove is refused and keeps the local work'
 })
 
 
-test('a Retry after a failed Ancestry proof resumes the receipt; a new Merge does not', async (t) => {
+test('a fresh Merge that stops before the host accepts retires the old receipt; Retry runs the host again', async (t) => {
   const f = await fixture(t)
-  // An earlier cycle's receipt for a head that is gone.
-  const stale = {
-    projectId: f.projectId, subject: 'task', subjectId: 'M1.1', label: 'M1.1', url: null, forge: 'github', host: 'github.com',
-    owner: 'o', name: 'r', number: null, branch: BRANCH, baseBranch: 'main', headSha: 'a'.repeat(40), state: 'merged', draft: false,
-    checksRollup: 'none', reviewDecision: 'none', mergeReady: false, sessionId: 'agent', stateError: null, refreshedAt: 0,
-    createdAt: 1, updatedAt: 1, mergeBaseSha: null,
-    mergeReceipt: { url: null, headSha: 'a'.repeat(40), baseBranch: 'main', baseSha: null, at: 1 },
-    lastAction: { kind: 'open', outcome: 'ok', reason: null, step: null, at: 2 },
-  }
-  await f.service.forgeSaveRow(stale)
-  // An explicit Merge is a new merge: the stale receipt is not resumed, the host runs.
+  // Run 1: the host accepts, then the local fast-forward fails (dirty main): a receipt is journaled.
+  await commit(f.main, 'dirty.txt', 'x\n')
+  const first = await f.action('/merge', await f.confirm())
+  assert.equal(first.status, 409, JSON.stringify(first.json))
+  assert.equal(first.json.changeRequest.mergeReceipt.headSha, f.tip)
+  git(f.main, 'reset', '-q', '--hard', f.base)
+  // Run 2: a fresh Merge stops at sign-in, before any host call: the old receipt is gone.
+  f.behavior.readiness = { state: 'unauthenticated', message: 'gh auth login required' }
   const fresh = await f.action('/merge', await f.confirm())
-  await assertMerged(f, fresh)
-  // The host ran (it was not skipped for the stale head) and the row carries this merge's head.
-  assert.equal(f.calls.merge.length, 1)
-  assert.equal(f.calls.merge[0], f.tip)
-  assert.equal((await f.service.forgeRowOf(f.projectId, 'task', 'M1.1')).mergeReceipt.headSha, f.tip)
+  assert.equal(fresh.status, 409, JSON.stringify(fresh.json))
+  assert.equal(fresh.json.changeRequest.mergeReceipt ?? null, null)
+  assert.equal(fresh.json.changeRequest.lastAction.step, 'sign-in')
+  // Retry re-reads the host (it does not finalize run 1's receipt blindly) and then finishes.
+  f.behavior.readiness = { state: 'ready' }
+  const retried = await f.action('/retry', await f.confirm())
+  await assertMerged(f, retried)
+  assert.equal(f.calls.merge.length, 1, 'the host already reports the PR merged, so it is not merged twice')
+  assert.ok(f.calls.status.length >= 2, 'Retry read the host status again')
 })
 
 test('a Retry resumes a receipt left by a failed fetch step without calling the host again', async (t) => {
@@ -516,3 +521,16 @@ test('a closed PR/MR is replaced by a new one on Merge, which then merges', asyn
   assert.equal((await f.task()).status, 'done')
 })
 
+
+test('Open ignores an open PR from the same branch into another base and creates the right one', async (t) => {
+  const f = await fixture(t)
+  f.behavior.otherBasePr = true
+  const opened = await f.action()
+  assert.equal(opened.status, 201, JSON.stringify(opened.json))
+  // The release-bound #99 was skipped; the board created and recorded #7 into main.
+  assert.equal(opened.json.changeRequest.url, 'https://github.com/o/r/pull/7')
+  assert.equal(opened.json.changeRequest.number, 7)
+  assert.equal(f.calls.create.length, 1)
+  // Merge then works through #7 rather than aborting on a mismatched identity.
+  await assertMerged(f, await f.action('/merge', await f.confirm()))
+})

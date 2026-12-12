@@ -245,3 +245,22 @@ test('changeRequestRowSchema parses an emptyRow, a refreshed row, and a failed a
   assert.throws(() => schema.parse({ ...row, subject: 'milestone' }))
   assert.throws(() => schema.parse({ ...row, refreshedAt: null }), 'refreshedAt is always an int')
 })
+
+test('merge consent tokens change when the sync mode or remote changes', async () => {
+  const { integrationToken } = await import('../../src/core/view.mjs')
+  const { pilotConfirmationToken } = await import('../../src/features/pilot/model.mjs')
+  const record = { projectId: 'p', commonDir: '/repo/.git', baseBranch: 'main', verifyCommand: '', roadmapPath: 'ROADMAP.md' }
+  const task = { id: 'M1.1', status: 'review', title: 'CI', target: { branch: 'task/m1-1', worktree: '/wt' } }
+  const local = integrationToken(record, task, undefined)
+  // An absent setting reads local/origin: the token is unchanged for existing projects.
+  assert.equal(integrationToken({ ...record, syncMode: 'local', remoteName: 'origin' }, task, undefined), local)
+  assert.notEqual(integrationToken({ ...record, syncMode: 'origin' }, task, undefined), local)
+  const origin = integrationToken({ ...record, syncMode: 'origin' }, task, undefined)
+  assert.notEqual(integrationToken({ ...record, syncMode: 'origin', remoteName: 'upstream' }, task, undefined), origin)
+
+  const pilot = { id: 'x', phase: 'awaiting_review', branch: 'pilot/m1', worktree: '/wt', reviews: [], decisions: [], qaRuns: [], lastMerge: null }
+  const pilotLocal = pilotConfirmationToken(record, pilot)
+  assert.notEqual(pilotConfirmationToken({ ...record, syncMode: 'origin' }, pilot), pilotLocal)
+  assert.notEqual(pilotConfirmationToken({ ...record, syncMode: 'origin', remoteName: 'upstream' }, pilot),
+    pilotConfirmationToken({ ...record, syncMode: 'origin' }, pilot))
+})
