@@ -3,6 +3,7 @@ import * as gitModule from '../../core/git.mjs'
 import { deleteBranchAt, fastForwardBase, fetchBase, isAncestor } from '../../core/git-forge.mjs'
 import { fail as coreFail } from '../../core/errors.mjs'
 import { syncModeOf } from '../../core/sync-settings.mjs'
+import { bindMergeConsent } from './consent.mjs'
 import { fail } from './errors.mjs'
 import { applyAction, applySnapshot, changeRequestText, emptyRow, mergeMethodOf, publicRow, RESUMABLE_STEPS, validBranch } from './model.mjs'
 import { openRequest, readKnownRequest, readSnapshot, requireReadiness, sameRepo, updateSnapshot } from './open.mjs'
@@ -161,7 +162,10 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
     if (target.consent) {
       step = 'consent'
       try {
-        await target.consent()
+        const approved = await target.consent()
+        // The approval this merge runs under identifies the attempt for a restart.
+        const at = approved?.decisions?.findLast?.(item => item.gate === 'review' && item.decision === 'approve')?.at
+        if (Number.isInteger(at)) ctx.row = { ...ctx.row, mergeApprovalAt: at }
       } catch (error) {
         throw Object.assign(error, { typed: true })
       }
@@ -292,30 +296,6 @@ export async function runPipeline(ctx, target, { save, progress, logger }) {
     throw Object.assign(new Error(failed ? failed.lastAction.reason : reason), {
       signIn: error?.signIn === true, failedRow: failed,
     })
-  }
-}
-
-/**
- * A merge Retry carries no confirmation the human saw for the state it retries,
- * so it is bound to the merge that failed: the same branch, base and repository
- * (a remote switched to another repository is a different target), and — when
- * the merge needs consent — exactly the confirmation that merge was given. Any
- * change (settings, remote, review cycle) makes the current confirmation differ,
- * so the human confirms again through Merge. A fresh Merge records its consent.
- */
-function bindMergeConsent({ subject, retry, confirmation, previous, resolved }) {
-  const needsConsent = subject === 'task' ? resolved.status !== 'done' : resolved.status === 'awaiting_review'
-  if (!retry) {
-    if (needsConsent) resolved.row = { ...resolved.row, mergeConsent: confirmation }
-    return
-  }
-  const sameTarget = previous != null && previous.branch === resolved.row.branch
-    && previous.baseBranch === resolved.row.baseBranch && sameRepo(previous, resolved.row)
-  if (!sameTarget) {
-    throw coreFail('integration-confirmation-required', 'The remote or PR/MR target changed since the failed merge. Open the merge confirmation again.')
-  }
-  if (needsConsent && (typeof confirmation !== 'string' || confirmation !== previous.mergeConsent)) {
-    throw coreFail('integration-confirmation-required', 'The project or the review changed since the failed merge. Open the merge confirmation again.')
   }
 }
 
@@ -452,7 +432,7 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
       const previous = await service.forgeRowOf(projectId, subject, subjectId)
       const shared = { projectId, subjectId, kind, confirmation, record, availability, repo, forge, previous, now: kernel.now }
       const resolved = subject === 'task' ? await resolveTask(shared) : await resolvePilot(shared)
-      if (kind === 'merge') bindMergeConsent({ subject, retry, confirmation, previous, resolved })
+      if (kind === 'merge') bindMergeConsent({ subject, retry, confirmation, previous, resolved, record, repo })
       if (kind === 'merge') service.setIntegrating(projectId, { taskId: resolved.label, step: 'push' })
       return resolved
     })
@@ -559,11 +539,21 @@ export function createForgeActions({ kernel, ports, git = gitModule, remote, for
           text: `The PR/MR could not be merged on ${row.host}: ${row.lastAction.reason ?? 'the host refused it.'}${extra}`,
         })
         // Sent back, the failed merge is over: its journal (receipt, consent, failed
-        // action) is retired, so neither a Retry nor a restart can resume it after a
-        // new review. The PR/MR link stays for the next Merge.
-        const { mergeReceipt: _receipt, mergeBaseSha: _base, mergeConsent: _consent, ...kept } = row
-        const retired = { ...kept, lastAction: null, updatedAt: kernel.now() }
-        await kernel.serialize(pilot.projectId, () => ports.facade.forgeSaveRow(retired))
+        // action) is retired; the PR/MR link stays for the next Merge. The pilot has
+        // already moved on, so a failed retirement is logged, not reported as a
+        // failed Send back: the leftover journal stays harmless, because a later
+        // Retry needs the consent of that old merge and a restart needs a journal
+        // newer than the next approval.
+        let retired = row
+        try {
+          retired = await kernel.serialize(pilot.projectId, async () => {
+            const latest = await ports.facade.forgeRowOf(pilot.projectId, 'pilot', pilotId) ?? row
+            const { mergeReceipt: _r, mergeBaseSha: _b, mergeConsent: _c, mergeTarget: _t, mergeApprovalAt: _a, ...kept } = latest
+            return ports.facade.forgeSaveRow({ ...kept, lastAction: null, updatedAt: kernel.now() })
+          })
+        } catch (error) {
+          kernel.logger?.warn?.(`roadmap-board: could not retire the sent-back merge of ${pilotId}: ${messageOf(error)}`)
+        }
         return { changeRequest: publicRow(retired), pilot: saved }
       })
     },

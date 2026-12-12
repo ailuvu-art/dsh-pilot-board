@@ -117,7 +117,7 @@ function stubForge({ root, bare, main }) {
   } }
 }
 
-async function fixture(t, { local = false } = {}) {
+async function fixture(t, { local = false, changeRequests = memoryChangeRequestsTable() } = {}) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rb-forge-pilot-')))
   const main = path.join(root, 'repo')
   const wt = path.join(root, 'repo-worktrees', 'pilot')
@@ -136,7 +136,7 @@ async function fixture(t, { local = false } = {}) {
   const { behavior, calls, ports } = stubForge({ root, bare, main })
   const pilots = memoryPilotsTable()
   const service = createRoadmapService({
-    table: memoryTable(), pilots, changeRequests: memoryChangeRequestsTable(),
+    table: memoryTable(), pilots, changeRequests,
     config: resolveConfig({ gitTimeoutMs: 20_000 }), forgeSyncPorts: ports, logger: { warn() {} },
     pilotPorts: {
       goals: Object.fromEntries(['pause', 'resume', 'complete', 'clear'].map(name => [name, () => {}])),
@@ -253,19 +253,23 @@ test('Send back returns a failed pilot merge to the agent and keeps the link', a
   assert.equal(row.lastAction, null)
   assert.equal(row.mergeReceipt ?? null, null)
   assert.equal(row.mergeConsent ?? null, null)
+  assert.equal(row.mergeApprovalAt ?? null, null)
   assert.equal((await f.action('/retry', {})).status, 409)
   assert.equal(await f.service.forgePilotMergeResumable(f.projectId, f.pilot.id, null), false)
 })
 
-test('a restart resumes only a pilot merge journaled since the latest final-review approval', async t => {
+test('a restart resumes only the pilot merge attempt started under the latest final-review approval', async t => {
   const f = await fixture(t)
   assert.equal((await f.action()).status, 201)
   f.behavior.failure = { code: 'failed', message: 'Review required' }
   assert.equal((await f.action('/merge', { confirmation: f.confirmation })).status, 409)
-  const at = (await f.row()).lastAction.at
-  assert.equal(await f.service.forgePilotMergeResumable(f.projectId, f.pilot.id, at - 1), true)
-  // An approval after the journal (a new attempt that crashed before writing) does not resume it.
-  assert.equal(await f.service.forgePilotMergeResumable(f.projectId, f.pilot.id, at + 1), false)
+  const pilot = await f.service.pilotGetById(f.pilot.id)
+  const approvedAt = pilot.decisions.findLast(item => item.gate === 'review' && item.decision === 'approve').at
+  assert.equal((await f.row()).mergeApprovalAt, approvedAt, 'the attempt records the approval it runs under')
+  assert.equal(await f.service.forgePilotMergeResumable(f.projectId, f.pilot.id, approvedAt), true)
+  // Another approval (a new attempt that crashed before journaling), or none, never resumes it.
+  assert.equal(await f.service.forgePilotMergeResumable(f.projectId, f.pilot.id, approvedAt + 1), false)
+  assert.equal(await f.service.forgePilotMergeResumable(f.projectId, f.pilot.id, null), false)
 })
 
 test('Origin mode refuses local task and pilot merges but keeps approve-without-merge', async t => {
@@ -364,4 +368,53 @@ test('a resumed merge never finalizes a merged PR/MR whose head is not the appro
   assert.equal(git(f.main, 'rev-parse', 'main'), f.base)
   assert.match(git(f.main, 'branch', '--list', BRANCH), new RegExp(BRANCH))
   assert.ok(await fs.access(f.wt).then(() => true, () => false))
+})
+
+test('a pilot in merging cannot Retry or Merge after the sync settings changed, until it is re-approved', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.action()).status, 201)
+  f.behavior.failure = { code: 'failed', message: 'Review required' }
+  assert.equal((await f.action('/merge', { confirmation: f.confirmation })).status, 409)
+  assert.equal((await f.service.pilotGetById(f.pilot.id)).phase, 'merging')
+  const merges = f.calls.merge.length
+  // The project now syncs through another remote name (here, the same repository).
+  git(f.main, 'remote', 'add', 'mirror', f.bare)
+  await f.service.setProjectSettings(f.projectId, { remoteName: 'mirror' })
+  f.behavior.failure = undefined
+  for (const [suffix, body] of [['/retry', {}], ['/merge', {}]]) {
+    const refused = await f.action(suffix, body)
+    assert.equal(refused.status, 409, `${suffix}: ${JSON.stringify(refused.json)}`)
+    assert.equal(refused.json.code, 'integration-confirmation-required')
+  }
+  assert.equal(f.calls.merge.length, merges, 'no host merge ran without a new approval')
+  // Send back still works, so the pilot can be reviewed and approved again.
+  assert.equal((await f.action('/return', {})).status, 200)
+})
+
+test('Send back succeeds even if retiring the merge journal fails, and the leftover journal stays harmless', async t => {
+  const table = memoryChangeRequestsTable()
+  let failRetire = true
+  const changeRequests = {
+    ...table,
+    async put(row) {
+      if (failRetire && row.lastAction === null) {
+        failRetire = false
+        throw new Error('temporary storage failure')
+      }
+      return table.put(row)
+    },
+  }
+  const f = await fixture(t, { changeRequests })
+  assert.equal((await f.action()).status, 201)
+  f.behavior.failure = { code: 'failed', message: 'Review required' }
+  assert.equal((await f.action('/merge', { confirmation: f.confirmation })).status, 409)
+  const sent = await f.action('/return', {})
+  assert.equal(sent.status, 200, JSON.stringify(sent.json))
+  assert.equal(sent.json.pilot.phase, 'implementing')
+  // The old journal is still there, but it no longer matches any approval.
+  assert.equal((await f.row()).lastAction.outcome, 'failed')
+  const approval = (await f.service.pilotGetById(f.pilot.id)).decisions.findLast(item => item.gate === 'review' && item.decision === 'approve')
+  assert.equal(await f.service.forgePilotMergeResumable(f.projectId, f.pilot.id, approval.at + 1), false)
+  // In implementing, Retry cannot merge.
+  assert.equal((await f.action('/retry', {})).status, 409)
 })

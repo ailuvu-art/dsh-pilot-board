@@ -138,16 +138,17 @@ export function extendService(kernel, deps = {}) {
     /**
      * Whether a pilot's PR/MR merge can be resumed after a restart: origin mode,
      * and its row journaled a failed merge or a confirmed host merge (receipt)
-     * since the latest final-review approval (`approvedAt`, epoch ms).
+     * for the attempt started under the latest final-review approval (`approvedAt`).
      * @param {string} projectId @param {string} pilotId @param {number|null} [approvedAt]
      */
     async forgePilotMergeResumable(projectId, pilotId, approvedAt = null) {
       if (syncModeOf(kernel.requireRecord(projectId)) !== 'origin') return false
       const row = await table.get(projectId, 'pilot', pilotId)
       const journaled = row?.lastAction?.kind === 'merge' && (row.lastAction.outcome === 'failed' || Boolean(row.mergeReceipt))
-      // Only a journal written for the current approval counts: an older one
-      // (before the latest final-review approval) belongs to an earlier attempt.
-      return journaled && (approvedAt === null || row.lastAction.at >= approvedAt)
+      // Only the journal of the attempt started under the latest final-review
+      // approval counts: the row records that approval (`mergeApprovalAt`), and
+      // anything else — no approval, an older one — belongs to another attempt.
+      return journaled && Number.isInteger(approvedAt) && row.mergeApprovalAt === approvedAt
     },
 
     /** Whether PR/MRs can be opened for this project's remote, and why not. */

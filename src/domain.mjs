@@ -442,6 +442,10 @@ export function changeRequestRowSchema(z) {
     mergeBaseSha: text.optional(),
     // The confirmation a merge was given; its Retry must still match it (M17.2 review).
     mergeConsent: text.optional(),
+    // The sync settings and repository the merge was started for (M17.2 review).
+    mergeTarget: text.optional(),
+    // The pilot approval (decision time) a merge attempt runs under: its restart identity.
+    mergeApprovalAt: z.number().int().optional(),
     mergeReceipt: z.object({
       url: text, headSha: z.string(), baseBranch: z.string(), baseSha: text, at: z.number().int(),
     }).nullable().optional(),

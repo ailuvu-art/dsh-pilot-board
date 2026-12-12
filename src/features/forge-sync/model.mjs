@@ -111,7 +111,11 @@ export function applyAction(row, { kind, outcome, reason = null, step = null, re
     if (keeps) return { ...row, lastAction, updatedAt: now }
     // An Open starts a new attempt: the last merge's consent goes with its receipt.
     const { mergeReceipt: _receipt, mergeBaseSha: _base, ...rest } = row
-    if (kind === 'open') delete rest.mergeConsent
+    if (kind === 'open') {
+      delete rest.mergeConsent
+      delete rest.mergeTarget
+      delete rest.mergeApprovalAt
+    }
     return { ...rest, lastAction, updatedAt: now }
   }
   // The merge receipt: what the host confirmed, kept independent of the display
