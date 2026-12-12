@@ -392,3 +392,16 @@ test('the task Retry request carries the consent the server requires', async () 
   assert.match(sent[0][0], /\/tasks\/M1\.1\/change-request\/retry$/)
   assert.deepEqual(sent[0][1], { projectId: 'p', confirmation: TASK.integrationToken })
 })
+
+test('awaiting review, a stale failed merge on the row offers no Retry; a failed Open does', () => {
+  const staleMerge = { ...PILOT_ROW, retryable: true, lastAction: { kind: 'merge', outcome: 'failed', reason: 'Review required', step: 'merge', at: 2 } }
+  const gate = stateful()(() => hooks.pilotForgeGate({
+    pilot: PILOT, project: { baseBranch: 'main' }, data: { ...DATA, changeRequests: [staleMerge] }, busy: false, footer: null, t, onAction: { forge: () => {} },
+  }))
+  assert.equal(withAttr(gate, 'data-forge-retry').length, 0)
+  const failedOpen = { ...staleMerge, lastAction: { ...staleMerge.lastAction, kind: 'open', step: 'push' } }
+  const open = stateful()(() => hooks.pilotForgeGate({
+    pilot: PILOT, project: { baseBranch: 'main' }, data: { ...DATA, changeRequests: [failedOpen] }, busy: false, footer: null, t, onAction: { forge: () => {} },
+  }))
+  assert.equal(withAttr(open, 'data-forge-retry').length, 1)
+})

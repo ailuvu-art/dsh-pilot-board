@@ -37,9 +37,11 @@ export function bindMergeConsent({ subject, retry, confirmation, previous, resol
     resolved.row = { ...resolved.row, mergeTarget: target, ...(needsConsent ? { mergeConsent: confirmation } : {}) }
     return
   }
+  // A row journaled before `mergeTarget` existed (development builds) is bound by
+  // its branch, base, repository and consent only, so it can still be finished.
   const sameTarget = previous != null && previous.branch === resolved.row.branch
     && previous.baseBranch === resolved.row.baseBranch && sameRepo(previous, resolved.row)
-    && previous.mergeTarget === target
+    && (previous.mergeTarget === undefined || previous.mergeTarget === target)
   if (!sameTarget) {
     throw coreFail('integration-confirmation-required', 'The project settings, remote or PR/MR target changed since the merge started. Open the merge confirmation again.')
   }

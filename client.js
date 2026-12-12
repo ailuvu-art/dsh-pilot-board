@@ -8101,7 +8101,10 @@ ${DONE_GROUPS_CSS}
         run === null ? null : h('p', { className: 'rb-caption' }, t('pilot.gate.reviewQa', { verdict: run.verdict, commit: String(run.commit).slice(0, 7) })),
         row === null ? null : h('div', { className: 'rb-row rb-wrap' }, h(ChangeRequestLink, { row, sessionId: pilot?.sessionId ?? null, openPanel, t })),
         unavailable === null ? null : h('p', { className: 'rb-notice rb-notice-error', 'data-forge-unavailable': data?.forge?.reason ?? '' }, unavailable),
-        h(ForgeFailure, { row, busy, onRetry: () => runAction('retry', { confirmation: pilot?.confirmation }), t }),
+        // Awaiting review, only a failed Open is retryable: any merge failure left on
+        // the row belongs to an earlier attempt (a merge that starts moves the pilot to
+        // `merging`), and its Retry would be refused, so it is not offered.
+        h(ForgeFailure, { row: row?.lastAction?.kind === 'open' ? row : null, busy, onRetry: () => runAction('retry', { confirmation: pilot?.confirmation }), t }),
         confirming ? h(ForgeMergeConfirmation, {
           confirmation: {
             row: { ...row, branch: row?.branch ?? pilot?.branch, host: row?.host ?? data?.forge?.host, subjectId: pilot?.id },
